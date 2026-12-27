@@ -1030,21 +1030,28 @@
   // act returns a promise; the sheet stays open, and says why, when that fails.
   function ask({ heading, body, yes, no, act }) {
     const go = h('button.btn.wide.danger', h('span', yes));
+    const why = h('p.wrong', { role: 'alert', hidden: true });
+    // It may have been closed meanwhile, and another sheet opened.
+    const isOpen = () => go.isConnected && !go.closest('[data-leaving]');
     go.addEventListener('click', async () => {
-      go.disabled = true;
+      go.disabled = why.hidden = true;
       try {
         await act();
-        // It may have been closed meanwhile, and another sheet opened.
-        if (go.isConnected && !go.closest('[data-leaving]')) shut();
+        if (isOpen()) shut();
       } catch (failure) {
         go.disabled = false;
-        kit.toast(kit.words(failure));
+        if (!isOpen()) return kit.toast(kit.words(failure));
+        why.textContent = kit.words(failure);
+        why.hidden = false;
       }
     });
+    // A message still up would lie over the answers.
+    $('#toast').classList.remove('on');
     raise(
       [
         h('h2', { id: 'sheet-title' }, heading),
         h('p.ask', body),
+        why,
         go,
         h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no)),
       ],

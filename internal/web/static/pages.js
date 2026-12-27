@@ -129,8 +129,6 @@
     if (!p) return;
     const stay = () => (p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 260));
     const ask = () => {
-      // A message still up would lie over the question's answers.
-      $('#toast').classList.remove('on');
       budget.ask({
         heading: 'Discard your changes?',
         body: 'What you changed on this page isn’t saved.',

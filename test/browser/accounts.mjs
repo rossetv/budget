@@ -169,7 +169,7 @@ export default async function accounts({
       expect(await ticked(page, 'Sam'), 'the tick moved before the question was answered');
       // The last one that counts stays.
       await answer(page, 'Take it out');
-      await page.until(`document.getElementById('toast').textContent.includes('only account that counts')`, 'why it stays');
+      await page.until(`document.querySelector('#sheet .wrong').textContent.includes('only account that counts')`, 'why it stays');
       expect((await server(page, id)).counts, 'the last counting account was taken out');
       await answer(page, 'Keep it counting');
       await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
