@@ -370,7 +370,7 @@ func (v *View) InsightsCategories(ctx context.Context, p model.Person, r model.I
 }
 
 // trend is the amounts of the strip's weeks, out of those of all the frame's: nil for one that has not come,
-// that the tracking start cuts or that has no rate.
+// that is over and was cut by the tracking start, or that has no rate.
 func (in insights) trend(weekly []model.Cents) []*model.Cents {
 	out := make([]*model.Cents, len(in.strip))
 	// Under a weekly budget the week the start cuts can begin on the start's own day. A Monday to Sunday week
@@ -379,7 +379,7 @@ func (in insights) trend(weekly []model.Cents) []*model.Cents {
 	cut := r.Frame(r.Oldest())
 	short := cut.Every == model.Weekly && cut.First == in.money.track && cut.First.DaysTo(cut.Last)+1 < r.Length(r.Oldest())
 	for i, w := range in.strip {
-		if short && w.First == cut.First && w.Last <= cut.Last {
+		if short && w.First == cut.First && w.Last <= cut.Last && w.Last < in.f.today {
 			continue
 		}
 		if w.First >= in.money.track && w.First <= in.f.today && in.rated(w.InsightsSpan) {

@@ -559,4 +559,20 @@ func TestInsightsListsAWeekTheTrackingStartCutsHasNoValueInAStrip(t *testing.T) 
 	if got := week(monthly, "2027-04-19"); got == nil || *got != 700 {
 		t.Errorf("a whole Monday to Sunday week: %v", got)
 	}
+	// Weeks from Friday, tracked from a Monday, then a month: the Monday to Sunday week reaches past the cut one.
+	fridays, _ := oneAccount(t, tuesday, 100000, entries...)
+	friday := weeklyFrom("", 40000)
+	friday.Day = 5
+	fridays.budgets(friday, monthlyFrom("2027-05-01", 90000))
+	fridays.trackFrom("2027-04-19")
+	if got := week(fridays, "2027-04-19"); got == nil || *got != 700 {
+		t.Errorf("a Monday to Sunday week longer than the cut one: %v", got)
+	}
+	// The first week of tracking, still running, shows what it has.
+	first, _ := oneAccount(t, "2027-05-07T11:30:00Z", 100000, bought("2027-03-01", "1111", 100), bought("2027-05-06", "1111", 1600))
+	first.weekly(40000)
+	first.trackFrom("2027-05-05")
+	if got := week(first, "2027-05-05"); got == nil || *got != 1600 {
+		t.Errorf("the current week, begun on Wednesday: %v", got)
+	}
 }
