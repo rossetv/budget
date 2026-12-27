@@ -4,7 +4,7 @@ export default async function plan(helpers) {
   const openPlan = async (page) => {
     await page.until(`!!document.querySelector('button.me')`, 'the page');
     await page.run(`budget.push('plan')`);
-    await page.until(`!!top_().querySelector('.acc-list section, .plan-empty')`, 'the plan');
+    await page.until(`!!top_().querySelector('.acc-list section, .plan-say')`, 'the plan');
   };
   const text = (page) => page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
   const says = async (page, ...wanted) => {
@@ -18,6 +18,7 @@ export default async function plan(helpers) {
   const byHand = (name, monthday) => ({
     name, amount: 3000, currency: 'EUR', every: 'month', monthday, section: 'Health', by_hand: true,
   });
+  const lamp = { name: 'Hall lamp', amount: 8900, currency: 'EUR', every: 'once', start: '2027-01-01', by_hand: true };
   // Changes what the server answers for the plan before the page sees it.
   const answering = (change) => async (page) => {
     await page.send('Page.addScriptToEvaluateOnNewDocument', {
@@ -49,10 +50,12 @@ export default async function plan(helpers) {
       'Paid 1 Feb',
       'Late, due Mon 8',
       '1 of 4 paid',
-      '€180 a year',
+      '€980',
+      'a month',
       'Set aside',
       'Apr, by hand',
-      '€260 every Friday',
+      'Every Friday',
+      '4 × €260',
       'Add to your plan',
     );
     await snap(page, 'plan-usual');
@@ -68,6 +71,8 @@ export default async function plan(helpers) {
       await page.until(`!!document.querySelector('button.me')`, 'the page');
       await added(page, [byHand('Gym', 20), byHand('Dentist', 2)]);
       await openPlan(page);
+      // What is ticked off by hand still says when it is due.
+      await says(page, 'Due Sat 20');
       // A day that was past when the line was made is not late: nobody could have ticked it.
       expect(!(await text(page)).includes('Late, due Tue 2'), 'a time from before the line was made is late');
       await page.until(`!!top_().querySelector('[aria-label="Tick off Dentist"]')`, 'it can still be ticked');
@@ -84,6 +89,8 @@ export default async function plan(helpers) {
   await withState('several-accounts', '', async (dev) => {
     await check('plan is shared by ticking a person, who can look and not change it', async () => {
       const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await added(page, [lamp]);
       await openPlan(page);
       await tap(page, 'button.row', 'Who sees your plan');
       await page.until(`heading_() === 'Who sees your plan'`, 'who sees the plan');
@@ -104,7 +111,8 @@ export default async function plan(helpers) {
         await theirs.run(`budget.push('plan')`);
         await tap(theirs, 'button.row', 'Alex’s plan');
         await theirs.until(`heading_() === 'Alex’s plan' && !!top_().querySelector('.reg')`, 'Alex’s plan');
-        await says(theirs, 'Alex shared it with you', 'Rent', 'Money in');
+        // What was never paid must not pass for done with, and only its owner can tick it.
+        await says(theirs, 'Alex shared it with you', 'Rent', 'Money in', 'Hall lamp', 'Not paid, January');
         const controls = await theirs.run(`[...top_().querySelectorAll('button')].map((b) => b.textContent)`);
         expect(controls.length === 1 && controls[0] === 'Plan', `the shared plan offers ${quoted(controls)}`);
         const found = await text(theirs);
@@ -123,21 +131,22 @@ export default async function plan(helpers) {
   await everyLook('plan empty starts from what repeats', 'several-no-plan', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await openPlan(page);
-    await says(page, 'Left over each month', 'No plan yet', '10 payments repeat in your accounts', 'Start from nothing');
+    await says(page, 'No plan yet', '10 payments repeat in your accounts', 'Start from nothing', 'Money in', 'Money out', 'Every Friday');
+    expect((await page.run(`top_().querySelectorAll('.way input').length`)) === 10, 'the payments that repeat are not listed');
     await snap(page, 'plan-empty');
-    await fits(page);
-    await tap(page, 'button', 'Look at the 10');
-    await page.until(`top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
-    await says(page, 'Payments that repeat', 'Money in', 'Money out', 'Every Friday');
-    await snap(page, 'plan-found');
     await fits(page);
     // The last one is like no other, so no line that is added covers it.
     await page.run(`[...top_().querySelectorAll('.way input')].at(-1).click()`);
-    await tap(page, 'button', 'Add 9 to your plan');
-    await page.until(`heading_() === 'Plan' && !!top_().querySelector('.acc-list section')`, 'the plan');
+    await tap(page, 'button', 'Add 9');
+    await page.until(`!top_().querySelector('.plan-say') && !!top_().querySelector('.acc-list section .reg')`, 'the plan');
     const { lines } = await asJson(page, '/api/plan');
     expect(lines.length === 9 && lines.every((l) => l.account), `the plan holds ${quoted(lines.map((l) => l.name))}`);
     await says(page, '1 more payment repeats');
+    await tap(page, 'button', 'Look');
+    await page.until(`top_().querySelectorAll('.way input').length === 1`, 'the one that is left');
+    await says(page, 'Payments that repeat', 'Add it');
+    await snap(page, 'plan-found');
+    await fits(page);
     await finished(page);
   });
 
@@ -168,7 +177,8 @@ export default async function plan(helpers) {
         rent.amount = 123456789012;
       }));
       await openPlan(page);
-      await says(page, 'Short in February', 'Not counted, with no exchange rate: Boat club', 'You can’t see its account, so tick it by hand', 'Tick off');
+      await says(page, 'Short in February', 'Not counted, with no exchange rate: Boat club', 'You can’t see its account, so tick it by hand');
+      expect(await page.run(`!!top_().querySelector('[aria-label^="Tick off A very long name"]')`), 'it cannot be ticked');
       const old = await page.run(`[...top_().querySelectorAll('.flag')].filter((f) => f.textContent === 'Old rate').length`);
       expect(old === 2, `"Old rate" stands ${old} times, not on the card and the one line`);
       // Which is late is said in words, not by the colour alone.
@@ -200,9 +210,8 @@ export default async function plan(helpers) {
     await check('plan from what repeats is sorted into sections and what is left over follows', async () => {
       const page = await open(dev.address, phone);
       await openPlan(page);
-      await tap(page, 'button', 'Look at the 10');
-      await tap(page, 'button', 'Add 10 to your plan');
-      await page.until(`heading_() === 'Plan' && !!top_().querySelector('.acc-list section')`, 'the plan');
+      await tap(page, 'button', 'Add all 10');
+      await page.until(`!top_().querySelector('.plan-say') && !!top_().querySelector('.acc-list section .reg')`, 'the plan');
       const read = () => asJson(page, '/api/plan');
       const change = async (name, fields) => {
         const { id } = (await read()).lines.find((l) => l.name === name);
@@ -367,11 +376,13 @@ export default async function plan(helpers) {
   // A plan being started from what repeats, with the request that adds the lines still unanswered.
   const adding = async (dev) => {
     const page = await open(dev.address, phone);
+    await page.until(`!!document.querySelector('button.me')`, 'the page');
+    await added(page, [byHand('Gym', 20)]);
     await openPlan(page);
     await holding(page, 'POST', '/api/plan/lines');
-    await tap(page, 'button', 'Look at the 10');
+    await tap(page, 'button', 'Look');
     await page.until(`top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
-    await tap(page, 'button', 'Add 10 to your plan');
+    await tap(page, 'button', 'Add all 10');
     return page;
   };
 
@@ -388,13 +399,110 @@ export default async function plan(helpers) {
     await check('plan closes no page but its own when the lines are added after going back', async () => {
       const page = await adding(dev);
       await back(page, 'Plan');
-      await tap(page, 'button', 'Look at the 10');
+      await tap(page, 'button', 'Look');
       await page.run('release_()');
       await page.until(`window.answered_`, 'the lines to be added');
       await page.settled();
       const heading = await page.run('heading_()');
       expect(heading === 'Payments that repeat', `the page on top is ${quoted(heading)}`);
       await says(page, 'Nothing that repeats is missing from your plan.');
+      await finished(page);
+    });
+  });
+
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan is read again before the page that added to it closes', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await added(page, [byHand('Gym', 20)]);
+      await openPlan(page);
+      await tap(page, 'button', 'Look');
+      await page.until(`top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
+      // Holds back the reading of the plan that follows the adding.
+      await page.run(`(() => {
+        const real = window.fetch;
+        const gate = new Promise((done) => (window.release_ = done));
+        window.fetch = async (address, options) => {
+          if ((options?.method || 'GET') === 'GET' && String(address) === '/api/plan') {
+            window.asked_ = true;
+            await gate;
+          }
+          return real(address, options);
+        };
+      })()`);
+      await tap(page, 'button', '10');
+      await page.until(`window.asked_`, 'the plan to be read again');
+      // Long enough for a page that does not wait to have gone.
+      await new Promise((done) => setTimeout(done, 900));
+      const heading = await page.run('heading_()');
+      expect(heading === 'Payments that repeat', `the page on top is ${quoted(heading)}, over a plan not yet read`);
+      await page.run('release_()');
+      await page.until(`heading_() === 'Plan' && !top_().querySelector('.way input')`, 'the plan');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan shows every amount in the person’s currency, with the line’s own beside it', async () => {
+      const page = await open(dev.address, phone);
+      const { me } = await asJson(page, '/api/period?ago=0');
+      const [status] = await ask(page, 'PATCH', `/api/people/${me}`, { currency: 'KZT' });
+      expect(status < 300, `choosing a currency answered ${status}`);
+      await openPlan(page);
+      await says(page, '₸493,038', '€980', '₸90,558 a year');
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan adds what repeats though its figure is at an old rate', async () => {
+      const page = await open(dev.address, phone, false, (p) =>
+        p.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const real = window.fetch;
+            window.fetch = async (address, options) => {
+              const answer = await real(address, options);
+              if (String(address) !== '/api/plan/repeats') return answer;
+              return new Response(JSON.stringify((await answer.json()).map((r) => ({ ...r, rate_day: '2027-02-01' }))), answer);
+            };
+          })()`,
+        }),
+      );
+      await openPlan(page);
+      await says(page, 'rate of 1 Feb');
+      await tap(page, 'button', 'Add all 10');
+      await page.until(`!top_().querySelector('.plan-say') && !!top_().querySelector('.acc-list section .reg')`, 'the plan');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan shows what is late from last month before this month’s', async () => {
+      const page = await open(dev.address, phone, false, answering((body) => {
+        const rent = body.lines.find((l) => l.name === 'Rent');
+        Object.assign(rent, { late_before: [{ due: '2027-01-31', state: 'late', by: null, day: null, amount: null }] });
+      }));
+      await openPlan(page);
+      await says(page, 'Late, due 31 Jan');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan keeps an unpaid one-off until it is ticked, and moves the focus on as its row goes', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      // The passport keeps the section there once the lamp is gone from it.
+      await added(page, [lamp, { ...lamp, name: 'New passport', start: '2027-03-01' }]);
+      await openPlan(page);
+      await says(page, 'Not this month', 'Hall lamp', 'Not paid, January');
+      await page.run(`top_().querySelector('[aria-label="Tick off Hall lamp"]').focus()`);
+      await page.run(`document.activeElement.click()`);
+      await page.until(`!top_().innerText.includes('Hall lamp')`, 'the paid one-off to leave the list');
+      const [focused, later] = await page.run(`[document.activeElement.textContent, [...top_().querySelectorAll('.reg-head h2')].some((h2) => h2.textContent === 'Not this month')]`);
+      expect(later, 'the section went');
+      expect(await page.run(`top_().querySelector('.acc-list').contains(document.activeElement) && document.activeElement.closest('section').querySelector('h2').textContent === 'Not this month'`), `the focus is on ${quoted(focused)}`);
       await finished(page);
     });
   });
