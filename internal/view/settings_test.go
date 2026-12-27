@@ -212,3 +212,52 @@ func TestSettingsSayTheRateOfTheAdminsOwnCurrencyForTheBudgets(t *testing.T) {
 		t.Errorf("amounts stay in the account's currency, not %s", s.Budget.Currency.Code)
 	}
 }
+
+func TestSettingsGiveEarlierBudgetsTheRateOfTheFirstPeriodTheyWereUsedIn(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-04-13", "2222", 99), bought("2027-05-03", "2222", 30840))
+	h.with(fakeRates{"2027-04-12": 420, "2027-04-20": 450, "2027-04-26": 480})
+	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TrackFrom = "2027-04-13" }))
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{
+			budgetOf("", 40000, model.Weekly, 1),
+			budgetOf("2027-04-19", 30000, model.Weekly, 1),
+			budgetOf("2027-05-03", 20000, model.Weekly, 1),
+		}}, nil
+	}))
+	h.currency(h.alex, "KZT")
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	if len(s.Budgets.Entries) != 3 {
+		t.Fatalf("budgets %+v", s.Budgets.Entries)
+	}
+	now, second, first := s.Budgets.Entries[0], s.Budgets.Entries[1], s.Budgets.Entries[2]
+	if now.Translated != nil || now.Rate != nil {
+		t.Errorf("the present budget goes at today's rate, given once: %+v", now)
+	}
+	// The week of 19 April ends on the 25th, and the rate of the 20th is named as it is five days older.
+	if second.Translated == nil || *second.Translated != 135000 || second.Rate.Rate != 450 || second.Rate.Day != "2027-04-20" {
+		t.Errorf("the second budget %+v", second)
+	}
+	// Tracking began inside the week of 12 April.
+	if first.Translated == nil || *first.Translated != 168000 || first.Rate.Rate != 420 || first.Rate.To.Code != "KZT" {
+		t.Errorf("the first budget %+v", first)
+	}
+	if *first.Amount != 40000 || first.Currency.Code != "EUR" {
+		t.Errorf("the account's amount stays: %+v", first)
+	}
+
+	for name, set := range map[string]func(){
+		"no rate is known":           func() { h.with(fakeRates{}) },
+		"the account's own currency": func() { h.currency(h.alex, "") },
+	} {
+		set()
+		s, err := h.Settings(t.Context())
+		h.must(err)
+		for _, e := range s.Budgets.Entries {
+			if e.Translated != nil || e.Rate != nil {
+				t.Errorf("%s: %+v", name, e)
+			}
+		}
+	}
+}

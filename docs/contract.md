@@ -788,7 +788,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   `a`. `Shown` gives the decimals as shown: tenge none, so a translated tenge amount is whole tenge. A purchase's
   `original` keeps the bank's own currency and decimals, and carries `approximate` (boolean, present and true only when the amount was worked out and is not the only fit). When the person's currency is the account's, nothing is
   translated: no `rate`, decimals as they are. The same holds for `from == to`. Settings keeps its amounts in the account's
-  currency and carries `rate` as `Profile` does, by which the page shows the current and later budgets.
+  currency and carries `rate` as `Profile` does, by which the page shows the current and later budgets. An earlier
+  budget also carries `translated` and its own `rate`: its amount at the rate of the first period it was used in,
+  both null where it cannot be translated. Claude's `get_budget` gives an earlier budget's amount that way,
+  marked `approximate`, with the account's own in `inAccount`.
 - A currency equal to the account's own is stored as empty. While no account counts, any of `OwnCurrencies` is
   allowed. If the account's currency later becomes the one chosen, nothing is translated.
 - `Rates.Rate(from, to, day)` is a pair worked out through the tenge from the days `Store.RatesOn` holds, and

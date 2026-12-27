@@ -2,6 +2,7 @@ package view
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"time"
 
@@ -114,6 +115,35 @@ func (s *sight) settings() model.Settings {
 		out.People = append(out.People, detail(p))
 	}
 	return out
+}
+
+// translateEarlier gives each earlier budget its amount at the rate of the first period it was used in.
+func (s *sight) translateEarlier(ctx context.Context, entries []model.BudgetEntry) error {
+	rules := s.money.rules
+	for i := range entries {
+		e := &entries[i]
+		if e.Phase != model.BudgetEarlier || e.Amount == nil || e.Currency.Code != rules.Currency().Code {
+			continue
+		}
+		// The first day it was used: what is before the tracking start or the first period is not.
+		day := e.First
+		for _, start := range []model.Date{s.ledger.Installation.TrackFrom, rules.Frame(rules.Oldest()).First} {
+			if start > day && start <= e.Last {
+				day = start
+			}
+		}
+		if day == "" {
+			day = e.Last
+		}
+		c, err := s.conversion(ctx, s.rateDay(day))
+		if err != nil {
+			return err
+		}
+		if c.active() {
+			e.Translated, e.Rate = c.maybe(e.Amount), c.line
+		}
+	}
+	return nil
 }
 
 // nameSources says the owner's name for an account money came from, to who may see it, and else its own name
