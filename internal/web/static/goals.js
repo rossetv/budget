@@ -667,6 +667,8 @@
     const stood = key && focused.getBoundingClientRect().top;
     const cards = $$('.gl-head', page.panel).map((one) => one.dataset.key);
     page.panel.removeAttribute('aria-busy');
+    // WebKit keeps no place of its own: what replaces the list would open at its top.
+    const { scrollTop } = page.p.el;
     page.panel.replaceChildren(
       ...(d.goals.length
         ? [
@@ -681,6 +683,7 @@
           ].filter(Boolean)
         : [empty()]),
     );
+    page.p.el.scrollTop = scrollTop;
     const next = key && refocus(key, cards);
     if (next) {
       // What stayed where it was is left alone: the page may have been scrolled away from it on purpose.
