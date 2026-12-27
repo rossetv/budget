@@ -610,8 +610,8 @@ func (s *shopping) pending() (id string) {
 	return id
 }
 
-// A pending purchase's id holds its place among those of its day and amount, which another can take after a read.
-func TestALinkForAPendingPurchaseNeverAddsToAnotherThatTookItsID(t *testing.T) {
+// A pending purchase has its place among those of its day and amount, which another can take after a read.
+func TestALinkForAPendingPurchaseNeverAddsToAnotherThatTookItsPlace(t *testing.T) {
 	s := newShopping(t)
 	s.pendingAt("Pier Kiosk")
 	id := s.pending()
@@ -621,12 +621,14 @@ func TestALinkForAPendingPurchaseNeverAddsToAnotherThatTookItsID(t *testing.T) {
 	s.want(unmoved, []byte(pdfFile), "", http.StatusOK, "")
 
 	s.pendingAt("Harbour Cafe")
-	if s.pending() != id {
-		t.Fatal("the other purchase did not take the id")
+	other := s.pending()
+	if other == "" || other == id {
+		t.Fatalf("the other purchase has the id %q, the one before it had %q", other, id)
 	}
-	s.want(moved, photoOf(t, 20, 20), "", http.StatusNotFound, "Find the purchase again in a list")
+	s.want(moved, photoOf(t, 20, 20), "", http.StatusNotFound, "This link is unknown, used or expired")
 	s.want(unmoved, []byte(pdfFile), "", http.StatusGone, "Do not send the file again")
-	if got := s.receipts(id); len(got) > 1 {
+	// The one from before can be carried over with the place.
+	if got := s.receipts(other); len(got) > 1 {
 		t.Errorf("the other shop's purchase was given a receipt: %+v", got)
 	}
 }
