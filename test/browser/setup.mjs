@@ -220,6 +220,27 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
+  await inState('setup-accounts', 'each ticked account says whether it is shared', async (dev) => {
+    const page = await open(dev.address, phone);
+    const said = `[...top_().querySelectorAll('.way .hint')].map((e) => e.textContent.match(/Shared|Private/)?.[0] || '')`;
+    const first = `top_().querySelector('input[type=checkbox]')`;
+    const is = async (word, when) => {
+      const words = await page.run(said);
+      expect(words[0] === word && words.slice(1).every((w) => !w), `${when}: ${quoted(words)}`);
+    };
+    await is('', 'unticked');
+    await page.run(`${first}.click()`);
+    await is('Shared', 'ticked');
+    await tap(page, 'button.btn.main', 'Continue');
+    await tap(page, '.sure button', 'Not yet');
+    await is('Private', 'after Not yet');
+    await page.run(`${first}.click()`);
+    await is('', 'the tick taken away');
+    await page.run(`${first}.click()`);
+    await is('Shared', 'ticked again');
+    await finished(page);
+  });
+
   await inState('setup-tracking', 'another bank given up on leads back to the accounts and their ticks', async (dev) => {
     const page = await open(dev.address, phone);
     const first = `top_().querySelector('input[type=checkbox]')`;

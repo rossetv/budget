@@ -858,6 +858,8 @@
 
   const accounts = () => house().banks.flatMap((bank) => bank.accounts);
   const usable = (account) => account.state === 'open' && account.currency;
+  // Ticked, but the answer to whether to share it was not yet: it stays private until asked again.
+  const declined = new Set();
 
   function accountsStep(failure) {
     const line = problem();
@@ -878,8 +880,11 @@
         const other = usable(account) && currency && account.currency !== currency;
         input.disabled = !usable(account) || (other && !input.checked);
         input.closest('.way').classList.toggle('off', input.disabled);
-        hint.textContent =
-          other && !input.checked ? `In ${account.currency}. Those ticked are in ${currency}.` : base;
+        hint.textContent = input.checked
+          ? `${base} · ${declined.has(account.id) ? 'Private' : 'Shared'}`
+          : other
+            ? `In ${account.currency}. Those ticked are in ${currency}.`
+            : base;
       }
       button.disabled = !ticked.length;
       agreed = false;
@@ -904,7 +909,7 @@
             // Of someone else's account only its name and whose it is are known here.
             const whose = account.owner && house().people.find((one) => one.id === account.owner)?.name;
             const base = whose
-              ? `${whose}’s account. It can count once everyone sees it.`
+              ? `${whose}’s account${account.counts ? '' : '. It can count once everyone sees it.'}`
               : !account.currency
                 ? 'Holds several currencies, so it can’t count'
                 : STATES[account.state] || (account.ending ? `${kind} ending ${account.ending}` : kind);
@@ -912,7 +917,7 @@
               type: 'checkbox',
               value: account.id,
               checked: kept && usable(account) ? kept.includes(account.id) : account.counts,
-              onchange: () => (keepTicks(ticks()), update()),
+              onchange: () => (declined.delete(account.id), keepTicks(ticks()), update()),
             });
             const hint = h('span.hint', base);
             rows.push({ account, input, hint, base });
@@ -953,12 +958,14 @@
     function ask(form, share) {
       const names = share.map((row) => toldApart(row.account) || KINDS[row.account.kind] || 'Account');
       const keep = () => {
-        sure.hidden = true;
+        share.forEach((row) => declined.add(row.account.id));
+        update();
         button.focus();
       };
       const yes = () => {
+        share.forEach((row) => declined.delete(row.account.id));
+        update();
         agreed = true;
-        sure.hidden = true;
         form.requestSubmit();
       };
       sure.hidden = false;
@@ -986,10 +993,6 @@
           h('span.av.plus', { 'aria-hidden': 'true' }, icons.plus()),
           h('.t', h('b', 'Connect another bank')),
         ),
-      ),
-      h(
-        'p.hint.after',
-        'Ticked accounts count in the shared budget, and everyone in the household sees them. The others are private to you, in Accounts.',
       ),
       sure,
       line,
@@ -1122,14 +1125,7 @@
             ? 'The app is still reading the accounts for a transfer that arrives regularly, such as every Monday.'
             : 'The budget can come from a transfer that arrives regularly, such as every Monday. The app hasn’t seen one yet.',
         },
-        h(
-          '.grow',
-          h(
-            '.note',
-            h('b', 'Leave it to the app,'),
-            ' and the budget appears once the same transfer has arrived three times. Or set it yourself now.',
-          ),
-        ),
+        h('.grow'),
         line,
         later,
         myself,
