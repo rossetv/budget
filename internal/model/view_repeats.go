@@ -10,6 +10,7 @@ type Repeat struct {
 	Currency string `json:"currency"`
 	// AmountNow is Amount in the looking person's currency, nil without a rate.
 	AmountNow *Cents        `json:"amount_now"`
+	RateDay   Date          `json:"rate_day,omitempty"` // as PlanMonth.RateDay, for AmountNow
 	Account   RepeatAccount `json:"account"`
 	Every     PlanEvery     `json:"every"`    // week or month
 	Weekday   int           `json:"weekday"`  // weekly only, 1 is Monday

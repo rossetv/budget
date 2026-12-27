@@ -943,3 +943,23 @@ func TestPlanNoDifferenceIsGivenThatRoundsToNothing(t *testing.T) {
 		t.Errorf("got %+v, over now %v", got, got.OverNow)
 	}
 }
+
+func TestPlanAPaymentToPickSaysItsRateIsOld(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.with(dayRates{day: "2027-04-10"})
+	many := account("many", "Travel account", "IE29AIBK93115212342222")
+	many.Currency = "XXX"
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), many)
+	dollars := paidOut("many", "1", "2027-04-01", 1000, model.Party{Name: "Corner Gym"})
+	dollars.Currency = "USD"
+	h.read(conn, leftOut("many", dollars))
+	l := monthlyLine("Gym", "many", 1, 1000)
+	l.Currency = "USD"
+	id := h.planLines(h.alex, l)[0]
+	got, err := h.PlanPayments(t.Context(), h.alex, id, "2027-04-01")
+	h.must(err)
+	if len(got) != 1 || got[0].RateDay != "2027-04-10" {
+		t.Errorf("got %+v", got)
+	}
+}

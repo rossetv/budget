@@ -385,7 +385,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   `amount_now` and `over_now` (their difference, null where it rounds to nothing), and the `amount_now` of a `PlanPayment` and of a `Repeat`. An amount paid in another
   currency than the line's is converted from that one. Each time is converted and rounded by itself, so a line's
   times add up to what it counts.
-- `rate_day`, on the month and on a line, is there when a figure stands on an old exchange rate: that rate's day.
+- `rate_day`, on the month, on a line, a `PlanPayment` and a `Repeat`, is there when a figure stands on an old exchange rate: that rate's day.
 - A change to a line turns the booked payments the bank ticked off since the start of last month into ticks by
   hand of them, so that they stay; not a change of its section or group alone, nor one that has it look in another
   account or for money the other way.

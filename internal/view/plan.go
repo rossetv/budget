@@ -500,7 +500,7 @@ func (v *View) PlanPayments(ctx context.Context, p model.Person, line string, du
 		}
 	}
 	out := []model.PlanPayment{}
-	_, convert, _, failed := f.s.planConverter(ctx, f.stored.Lines, f.plan.Today)
+	_, convert, old, failed := f.s.planConverter(ctx, f.stored.Lines, f.plan.Today)
 	for _, pay := range f.plan.Accounts[l.Account].Payments {
 		if pay.Day < from || pay.Day > to || pay.Amount == 0 || (pay.Amount > 0) != l.Incoming ||
 			// One picked now would be booked as another, perhaps of another amount.
@@ -508,8 +508,13 @@ func (v *View) PlanPayments(ctx context.Context, p model.Person, line string, du
 			continue
 		}
 		amount := max(pay.Amount, -pay.Amount)
+		now := worthNow(convert, amount, l.Currency)
+		var rateDay model.Date
+		if now != nil {
+			rateDay = old[l.Currency]
+		}
 		out = append(out, model.PlanPayment{ID: pay.ID, Day: pay.Day, Name: f.names[l.Account+"\x00"+pay.ID],
-			Amount: amount, AmountNow: worthNow(convert, amount, l.Currency), Words: pay.Words, Account: account, TicksOff: taken[pay.ID], Holder: holders[pay.ID]})
+			Amount: amount, AmountNow: now, RateDay: rateDay, Words: pay.Words, Account: account, TicksOff: taken[pay.ID], Holder: holders[pay.ID]})
 	}
 	// The free ones first.
 	slices.SortStableFunc(out, func(a, b model.PlanPayment) int { return min(len(a.TicksOff), 1) - min(len(b.TicksOff), 1) })

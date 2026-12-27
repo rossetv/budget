@@ -202,9 +202,9 @@ func TestRepeatsComeInThePersonsCurrencyToo(t *testing.T) {
 		dollars[i].Currency = "USD"
 	}
 	h := twoAccounts(t, nil, dollars)
-	h.with(dayRates{day: "2026-12-22"})
+	h.with(dayRates{day: "2026-12-12"})
 	// Dollars are 450/500 euros.
-	if got := h.repeats(h.alex); len(got) != 1 || got[0].AmountNow == nil || *got[0].AmountNow != 900 {
+	if got := h.repeats(h.alex); len(got) != 1 || got[0].AmountNow == nil || *got[0].AmountNow != 900 || got[0].RateDay != "2026-12-12" {
 		t.Errorf("got %+v", got)
 	}
 }

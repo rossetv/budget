@@ -82,9 +82,11 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		out = append(out, r)
 	}
 	out = uncovered(out, plan.Lines)
-	_, convert, _, failed := s.planConverter(ctx, plan.Lines, s.money.rules.Today())
+	_, convert, old, failed := s.planConverter(ctx, plan.Lines, s.money.rules.Today())
 	for i := range out {
-		out[i].AmountNow = worthNow(convert, out[i].Amount, out[i].Currency)
+		if out[i].AmountNow = worthNow(convert, out[i].Amount, out[i].Currency); out[i].AmountNow != nil {
+			out[i].RateDay = old[out[i].Currency]
+		}
 	}
 	slices.SortStableFunc(out, func(a, b model.Repeat) int {
 		if a.Incoming != b.Incoming {

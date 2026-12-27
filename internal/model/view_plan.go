@@ -98,6 +98,7 @@ type PlanPayment struct {
 	Amount Cents  `json:"amount"` // above 0 in either direction
 	// AmountNow is Amount in the looking person's currency, nil without a rate.
 	AmountNow *Cents `json:"amount_now"`
+	RateDay   Date   `json:"rate_day,omitempty"` // as PlanMonth.RateDay, for AmountNow
 	// TicksOff is the name of the other line of the plan that this payment ticks off now, or empty.
 	TicksOff string `json:"ticks_off,omitempty"`
 	Words    string `json:"-"` // what the line learns when this one is picked
