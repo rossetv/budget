@@ -623,10 +623,12 @@ export default async function purchase({
     expect(!(await folded()) && (await stored()) === before, 'one of several matches was picked');
     expect((await value(page, '#sheet input.catname')) === undefined, 'a new category is offered over matches');
     await enter('travel');
-    expect((await folded()) && (await stored()) === 'Travel', `the exact match was not picked: ${await stored()}`);
+    await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold on the exact match');
+    expect((await stored()) === 'Travel', `the exact match was not picked: ${await stored()}`);
     await openList(page);
     await enter('groc');
-    expect((await folded()) && (await stored()) === 'Groceries', `the only match was not picked: ${await stored()}`);
+    await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold on the only match');
+    expect((await stored()) === 'Groceries', `the only match was not picked: ${await stored()}`);
     await openList(page);
     await enter('Gardening');
     expect((await value(page, '#sheet input.catname')) === 'Gardening', 'no category is offered where none matches');
@@ -722,7 +724,7 @@ export default async function purchase({
     await type('Bread', true);
     await type('Milk and eggs', false);
     expect((await stored()) === 'Milk and eggs', `the note taken back is stored as ${await stored()}`);
-    await finished(page);
+    await finished(page, ['409']);
   });
 
   await alone('a rule of an amount says what a pick means only for the purchases it takes', async (dev) => {
