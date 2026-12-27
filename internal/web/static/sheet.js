@@ -1264,7 +1264,11 @@
       if (income) return false;
       const { rules } = await kit.api('GET', '/api/rules');
       const shop = state.name.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
-      return rules.some((rule) => shop.includes(rule.key));
+      // As the server compares them: in the account's currency, "over" taking the amount itself too.
+      const size = p.paid ?? p.amount;
+      return rules.some(
+        (rule) => shop.includes(rule.key) && (rule.band === 'any' || (size < (rule.own ?? rule.amount)) === (rule.band === 'under')),
+      );
     }
 
     async function choose(categoryId) {

@@ -724,4 +724,24 @@ export default async function purchase({
     expect((await stored()) === 'Milk and eggs', `the note taken back is stored as ${await stored()}`);
     await finished(page);
   });
+
+  await alone('a rule of an amount says what a pick means only for the purchases it takes', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    const { id } = await categoryCalled(page, 'Home');
+    const rule = async (band) => (await ask(page, 'POST', '/api/rules', { contains: 'corner', band, amount: 100000, category: id, past: false }))[0];
+    const pick = async (name) => {
+      await openList(page);
+      await press(page, '#sheet .catpick label.way', name);
+      await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
+      await pause(800);
+      return text(page, '#sheet .catbox small');
+    };
+    expect((await rule('over')) === 200, 'the rule was not made');
+    const above = await pick('Travel');
+    expect(above === 'Travel Next time too', `under the rule’s amount it says ${above}`);
+    expect((await rule('under')) === 200, 'the second rule was not made');
+    const below = await pick('Transport');
+    expect(below === 'Transport', `taken by the rule it says ${below}`);
+    await finished(page);
+  });
 }
