@@ -238,6 +238,22 @@ export default async function smooth({
   const rows = '.deck-card, .deck-body > *, .lim-list li, .lim-fold';
 
   await withState('limits', 'alex', async (dev) => {
+    await check('smooth: the Limits card moves its lower edge when the limit it shows is removed', async () => {
+      const page = await limits(dev);
+      await page.run(release);
+      await page.until(`!!top_().querySelector('.lim-row')`, 'the categories');
+      await rest(page);
+      await tap(page, '.lim-row', await page.run(`top_().querySelector('.lim-card .deck-head b').textContent`));
+      await page.until(`!!top_().querySelector('.lim.open .catdel')`, 'the row to open');
+      await rest(page);
+      const { edge, edgeWay } = await follow(page, `top_().querySelector('.lim-list')`, `top_().querySelector('.lim.open .catdel').click()`, `!top_().querySelector('.lim.open')`);
+      expect(edgeWay > 10, `the card changed by only ${Math.round(edgeWay)}px, so nothing was tried`);
+      expect(edge < edgeWay / 2, `the card jumped ${Math.round(edge)}px of ${Math.round(edgeWay)}px in one frame`);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
     await check('smooth: the Limits list comes in without a jump', async () => {
       const page = await limits(dev);
       even(await follow(page, `top_().querySelector('.lim-list')`, release, `!!top_().querySelector('.lim-row')`), 'the list');

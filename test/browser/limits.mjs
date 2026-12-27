@@ -749,12 +749,69 @@ export default async function limits({
       await page.until(`!!document.querySelector('#toast.on button')`, 'the way to undo');
       // as its six seconds ending would
       await page.run(`document.getElementById('toast').classList.remove('on')`);
+      // a status region that is hidden may not be read out when the next message comes
+      await pause(400);
+      expect((await page.run(`getComputedStyle(document.getElementById('toast')).visibility`)) === 'visible', 'the status region is hidden between messages');
       await page.until(`(() => {
         const button = document.querySelector('#toast button');
         button.blur();
         button.focus();
         return document.activeElement !== button;
       })()`, 'the faded Undo to be out of reach');
+      await finished(page);
+    });
+  });
+
+  await withState('rules', 'alex', async (dev) => {
+    await check('limits rules fold the open row shut before the list moves, on saving and on deleting', async () => {
+      const page = await onRules(await open(dev.address, narrow));
+      await page.run(`(() => {
+        window.folds_ = 0;
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, options) {
+          if (this.classList.contains('rl-fold') && frames.at(-1).height === '0px') window.folds_++;
+          return animate.call(this, frames, options);
+        };
+      })()`);
+      await opened(page, 0);
+      await type(page, openName, 'coffee');
+      await save(page, '.rl-rule.open');
+      await page.until(`top_().querySelector('.rl-rules').innerText.includes('coffee')`, 'the change');
+      expect((await page.run('window.folds_')) === 1, 'the saved rule’s fields went at once');
+      await page.settled();
+      await opened(page, 0);
+      await press(page, '.rl-rule.open .catdel');
+      await tap(page, 'button', 'Delete rule', 'document');
+      await page.until(`top_().querySelectorAll('.rl-rule').length === 2`, 'the rule gone');
+      expect((await page.run('window.folds_')) === 2, 'the deleted rule’s fields went at once');
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits of up to nine digits in tenge fit their field on a 360 wide phone', async () => {
+      const page = await open(dev.address, narrow);
+      await currency(page, 'KZT');
+      await reload(page);
+      await onLimits(page);
+      await openRow(page, 'Groceries');
+      for (const amount of ['1,234,567', '123,456,789']) {
+        await type(page, field, amount);
+        const clear = await page.run(`(() => {
+          const input = top_().querySelector(${quoted(field)});
+          const box = input.getBoundingClientRect();
+          const style = getComputedStyle(input);
+          const ink = document.createElement('canvas').getContext('2d');
+          ink.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+          const end = box.left + parseFloat(style.paddingLeft) + ink.measureText(input.value).width;
+          const own = top_().querySelector('.lim.open .lim-own').getBoundingClientRect();
+          return input.scrollWidth <= input.clientWidth && end <= box.right - parseFloat(style.paddingRight) && (own.top >= box.bottom - 1 || end <= own.left);
+        })()`);
+        expect(clear, `${amount} does not fit beside the figure in euros`);
+      }
+      await fits(page);
+      await snap(page, 'limits-long');
+      await currency(page, 'EUR');
       await finished(page);
     });
   });
@@ -870,6 +927,29 @@ export default async function limits({
       await page.until(`!!byText_('button', 'Stop alerts on this', top_())`, 'the switches back');
       expect((await switches(page)).join() === 'true,true,true,true,false,false', `the switches read ${await switches(page)}`);
       expect((await kindsOnServer(page)) === '1,2,3,4', `the server holds ${await kindsOnServer(page)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('alerts', '', async (dev) => {
+    await check('limits alerts stopped at the foot of the page move nothing over what comes into view', async () => {
+      const page = await inAlerts(dev, narrow, false, { permission: 'granted', subscribed: true });
+      const screen = `top_().querySelector('.alerts').closest('.screen')`;
+      await page.run(`(() => {
+        window.glides_ = 0;
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, options) {
+          if (this.closest('.alerts') && JSON.stringify(frames).includes('translateY(')) window.glides_++;
+          return animate.call(this, frames, options);
+        };
+        ${screen}.scrollTop = 1e6;
+      })()`);
+      const was = await page.run(`${screen}.scrollTop`);
+      await tap(page, 'button', 'Stop alerts on this');
+      await page.until(`!!byText_('button', 'Switch alerts on', top_())`, 'alerts to be off');
+      expect((await page.run(`${screen}.scrollTop`)) < was, 'the page did not get shorter than where it stood');
+      expect((await page.run('window.glides_')) === 0, 'parts glide over what has just come into view');
+      await idle(page);
       await finished(page);
     });
   });

@@ -381,18 +381,26 @@
     // Redraws what is under the card: what stays glides to its place and what is new fades in.
     function glide(change, focus) {
       budget.keepFocus([list], () => list.querySelector(`[data-go="${focus}"]:enabled`) || list.querySelector('.rl-open') || formHost.querySelector('input'), () =>
-        swap(() => [hits, rules, ...list.children].filter((el) => !el.hidden), change, formHost.closest('.deck-card')),
+        swap(() => [hits, rules, ...list.children].filter((el) => !el.hidden), change, formHost.closest('.deck-card'), list),
       );
     }
 
-    function toggle(rule, li, kept) {
+    // Folds the open rule shut, and settles once its fields are gone.
+    function shut() {
       const was = open;
-      if (was) {
-        open = null;
-        was.row.setAttribute('aria-expanded', 'false');
-        was.li.classList.remove('open');
-        unfold(was.box, false).then((shut) => shut && was.box.remove());
-        if (was.id === rule.id) return;
+      open = null;
+      was.row.setAttribute('aria-expanded', 'false');
+      was.li.classList.remove('open');
+      return unfold(was.box, false).then((whole) => whole && was.box.remove());
+    }
+    // Before the rules move about it.
+    const shutOf = (id) => (open?.id === id ? shut() : Promise.resolve());
+
+    function toggle(rule, li, kept) {
+      if (open) {
+        const same = open.id === rule.id;
+        shut();
+        if (same) return;
       }
       const row = li.querySelector('.rl-open');
       li.querySelector('.rl-fold')?.remove();
@@ -407,11 +415,13 @@
         kept,
         shown: found,
         saved: ({ rules: now }) =>
-          glide(() => {
-            if (open?.id === rule.id) open = null;
-            page.rules = now;
-            drawRules();
-          }, `rules-row/${rule.id}`),
+          shutOf(rule.id).then(() =>
+            glide(() => {
+              if (open?.id === rule.id) open = null;
+              page.rules = now;
+              drawRules();
+            }, `rules-row/${rule.id}`),
+          ),
         extra: [
           h('button.quiet.catdel', { type: 'button', onclick: () => remove(rule) }, 'Delete'),
           h('button.quiet.cancel', { type: 'button', onclick: close }, 'Cancel'),
@@ -461,10 +471,12 @@
         no: 'Keep it',
         act: async () => {
           const answer = await api('DELETE', `/api/rules/${rule.id}`);
-          glide(() => {
-            page = { ...page, ...answer };
-            drawRules();
-          });
+          shutOf(rule.id).then(() =>
+            glide(() => {
+              page = { ...page, ...answer };
+              drawRules();
+            }),
+          );
         },
       });
     }

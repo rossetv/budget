@@ -233,7 +233,7 @@
             ];
       const change = () => holder.replaceChildren(...parts.flat().filter(Boolean));
       const same = holder.contains(rows) && holder.contains(document.activeElement) && document.activeElement;
-      if (holder.isConnected && holder.children.length) kit.swap(() => [...holder.children], change);
+      if (holder.isConnected && holder.children.length) kit.swap(() => [...holder.children], change, null, holder);
       else change();
       // Drawing the rows again takes the focus from the switch just used.
       if (same) (same.isConnected ? same : boxes.get(KINDS[0].id)).focus({ preventScroll: true });

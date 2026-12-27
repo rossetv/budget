@@ -324,13 +324,18 @@
   // Lets change redraw parts of a page: what stays glides from where it stood, and what is new fades in. parts()
   // gives them before and after; one drawn again is known by its data-key. A box that holds some of what changes,
   // such as a card, has its lower edge travel to where it ends up, and what follows it goes along.
+  // Where a change that can shorten a page is given an element of it as within, nothing glides if the page's
+  // scroll is pulled back: parts would travel over what has just come into view.
   const glides = new WeakMap();
-  function swap(parts, change, box) {
+  function swap(parts, change, box, within) {
     if (calm()) return change();
+    const scroller = within?.closest('.screen');
+    const scrolled = scroller?.scrollTop;
     const tall = box?.getBoundingClientRect().height;
     const known = (el) => el.dataset.key ?? el;
     const stood = new Map(parts().map((el) => [known(el), el.getBoundingClientRect().top]));
     change();
+    if (scroller && scroller.scrollTop < scrolled - 1) return;
     const now = parts();
     for (const el of [box, ...now]) glides.get(el)?.cancel();
     const height = box?.getBoundingClientRect().height;

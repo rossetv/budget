@@ -166,7 +166,7 @@
           page = answer;
           draw();
           if (other !== null) attach(other);
-        }),
+        }, card.closest('.deck-card')),
       );
       const field = at && open?.box.querySelector('input');
       if (field) {
@@ -249,6 +249,8 @@
         note.hidden = !note.textContent;
         // A suggestion stays quiet until the person takes it up.
         input.classList.toggle('guess', !hand && !row);
+        // A long figure has no room beside it for the account's.
+        fields.classList.toggle('long', input.value.length + own.textContent.length > 16);
         lower.disabled = amount() <= step();
         save.disabled = !amount() || same();
         for (const button of segment.children) button.setAttribute('aria-pressed', String(button.value === every));
@@ -351,10 +353,11 @@
         );
       }
 
+      const fields = h('.lim-amount', lower, vars(h('span.money', h('span.unit', symbol), input, own), { '--unit': symbol.length }), raise);
       const form = h(
         'form.lim-edit',
         { novalidate: true },
-        h('.lim-amount', lower, vars(h('span.money', h('span.unit', symbol), input, own), { '--unit': symbol.length }), raise),
+        fields,
         segment,
         note,
         wrong,
