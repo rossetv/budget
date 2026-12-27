@@ -91,6 +91,22 @@
 .hint.after {
   margin-top: 14px;
 }
+/* the button under a long list stays in sight */
+.stay {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin: 0 -24px -26px;
+  padding: 0 24px calc(26px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, var(--paper) 22px);
+}
+.step:has(.stay) {
+  scroll-padding-bottom: 110px;
+}
+/* a message stands clear of the button at the bottom */
+#toast {
+  bottom: calc(92px + env(safe-area-inset-bottom));
+}
 .fixed {
   min-height: 48px;
   display: flex;
@@ -224,6 +240,9 @@ button.row.add b {
   font-size: 15px;
   font-weight: 500;
   color: light-dark(#b3260b, #ff9c85);
+}
+.page > .in > .sure {
+  margin-bottom: 18px;
 }
 .sure .pair {
   display: grid;
