@@ -20,7 +20,7 @@ const HELD = `(() => {
 })()`;
 
 export default async function smooth({
-  withState, check, open, finished, expect, tap, quoted, fromMenu, phone, pressKey, openNewestPurchaseSheet, settleSheet, failRequests, asJson,
+  withState, check, open, finished, expect, tap, quoted, fromMenu, phone, pressKey, openNewestPurchaseSheet, settleSheet, asJson,
 }) {
   async function start(dev, size = phone) {
     const page = await open(dev.address, size, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', { source: HELD }));
@@ -141,10 +141,6 @@ export default async function smooth({
     await leftNothing(page, drawn);
     return page;
   }
-  const rowNamed = (name) => `byText_('button.limits-row', ${quoted(name)}, top_())`;
-  const remove = `top_().querySelector('.limits-remove')`;
-  const offered = `!!${remove}?.offsetHeight`;
-
   await withState('several-accounts', '', async (dev) => {
     await check('smooth: the Accounts placeholder gives way to the accounts without a jump', async () => {
       const page = await start(dev);
@@ -227,7 +223,7 @@ export default async function smooth({
 
   await withState('rules', '', async (dev) => {
     await check('smooth: the Category rules form comes in without a jump', async () => {
-      const page = await fromHeld(dev, 'Category rules', '/api/rules', `!!top_().querySelector('.rl-form .fine')`, `!!top_().querySelector('.rl-new')`);
+      const page = await fromHeld(dev, 'Category rules', '/api/rules', `!!top_().querySelector('.rl-host .fine')`, `!!top_().querySelector('.rl-form .rl-field')`);
       await finished(page);
     });
   });
@@ -239,70 +235,87 @@ export default async function smooth({
     await rest(page);
     return page;
   }
-  const rows = '.deck-card, .deck-body > *, .limits-list > *, .limits-removal';
+  const rows = '.deck-card, .deck-body > *, .lim-list li, .lim-fold';
 
   await withState('limits', 'alex', async (dev) => {
     await check('smooth: the Limits list comes in without a jump', async () => {
       const page = await limits(dev);
-      even(await follow(page, `top_().querySelector('.limits-list').parentElement`, release, `!!top_().querySelector('.limits-row')`), 'the list');
+      even(await follow(page, `top_().querySelector('.lim-list')`, release, `!!top_().querySelector('.lim-row')`), 'the list');
       await leftNothing(page, rows);
       await finished(page);
     });
 
-    await check('smooth: a limit set and removed moves the rows from where they stood, and focus stays', async () => {
+    // The row pressed scrolls only as far as what opens under it needs, a little at each frame.
+    await check('smooth: a row of Limits opens and closes without a jump, and a saved limit glides to its group', async () => {
       const page = await limits(dev);
       await page.run(release);
-      await page.until(`!!top_().querySelector('.limits-row')`, 'the categories');
-      const name = await page.run(`top_().querySelector('.limits-row .add').closest('button').querySelector('.name').textContent`);
-      await tap(page, 'button.limits-row', name);
+      await page.until(`!!top_().querySelector('.lim-row')`, 'the categories');
       await rest(page);
-      const plus = `top_().querySelector('.stepper button:last-child')`;
-      await page.run(`${plus}.focus()`);
-      even(await follow(page, `top_().querySelector('.limits-key')`, `${plus}.click()`, offered), 'the list, as a limit is set');
-      expect(await page.run(`document.activeElement === ${plus}`), 'the focus left the + button');
-      await leftNothing(page, rows);
-
-      await page.run(`${remove}.focus(); ${plus}.click()`);
-      expect(await page.run(`document.activeElement === ${remove}`), 'a redraw took the focus from the way to remove');
-      even(await follow(page, rowNamed(name), `${remove}.click()`, `!${remove}?.offsetHeight || !!${remove}.closest('[inert]')`), 'the row, as its limit is removed');
-      expect(!(await page.run(offered)), 'the way to remove is still there');
-      expect(await page.run(`document.activeElement === ${rowNamed(name)}`), 'the focus did not go to the category’s row');
+      const unset = `top_().querySelector('.lim-row:has(.add)')`;
+      const [stepped, shown] = await page.run(`new Promise((done) => {
+        const at = () => ${unset}.getBoundingClientRect().top;
+        let last = at();
+        let most = 0;
+        let frames = 0;
+        const tick = () => {
+          most = Math.max(most, Math.abs(at() - last));
+          last = at();
+          if (++frames > 30 && !top_().querySelector('.lim-fold.folding')) done([most, top_().querySelector('.lim.open button[type=submit]').getBoundingClientRect().bottom <= innerHeight]);
+          else if (frames > 900) done([Infinity, false]);
+          else requestAnimationFrame(tick);
+        };
+        ${unset}.click();
+        requestAnimationFrame(tick);
+      })`);
+      expect(stepped < 20, `the pressed row jumped ${Math.round(stepped)}px in one frame`);
+      expect(shown, 'the button that sets the limit is out of view');
+      await rest(page);
+      const id = await page.run(`top_().querySelector('.lim.open').dataset.key`);
+      await page.run(`(() => {
+        const input = top_().querySelector('.lim.open input');
+        input.value = '50';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      const row = `top_().querySelector('[data-go="limits-row/${id}"]')`;
+      const [most, way] = await page.run(`new Promise((done) => {
+        const at = () => (${row})?.getBoundingClientRect().top ?? 0;
+        let last = at();
+        const from = last;
+        let most = 0;
+        let frames = 0;
+        const tick = () => {
+          most = Math.max(most, Math.abs(at() - last));
+          last = at();
+          if (++frames > 30 && !document.getAnimations().some((a) => a.effect.getComputedTiming().endTime !== Infinity && a.playState === 'running') && !top_().querySelector('.lim.open')) done([most, Math.abs(at() - from)]);
+          else if (frames > 900) done([Infinity, 0]);
+          else requestAnimationFrame(tick);
+        };
+        top_().querySelector('.lim.open button[type=submit]').click();
+        requestAnimationFrame(tick);
+      })`);
+      expect(way > 25, `the row moved only ${Math.round(way)}px, so nothing was tried`);
+      expect(most < way / 2, `the row jumped ${Math.round(most)}px of ${Math.round(way)}px in one frame`);
       await leftNothing(page, rows);
       await finished(page);
     });
 
-    await check('smooth: a Limits card that gains or loses a line moves its lower edge, also in mid-glide', async () => {
-      const page = await limits(dev);
-      await page.run(release);
-      await page.until(`!!top_().querySelector('.limits-row')`, 'the categories');
-      await rest(page);
-      const id = await page.run(`top_().querySelector('.limits-row[aria-pressed="true"]').dataset.key`);
-      await failRequests(page, 'PUT', `/api/limits/${id}`);
-      const raise = `top_().querySelector('.stepper button:last-child').click()`;
-      const refused = `!!top_().querySelector('.limits-wrong')`;
-      const key = `top_().querySelector('.limits-key')`;
-      even(await follow(page, key, raise, refused), 'the list, as the card says why');
-      await follow(page, key, raise, refused);
-      // Raised again, the note goes, and is back before the edge has arrived.
-      const again = await follow(page, key, raise, refused);
-      expect(again.edge < 20 && again.gap < 2, `in mid-glide the edge jumped ${Math.round(again.edge)}px, the room under it changed by ${Math.round(again.gap)}px`);
-      await leftNothing(page, rows);
-      await finished(page);
-    });
-
-    await check('smooth: with reduced motion the Limits list is there at once', async () => {
+    await check('smooth: with reduced motion the Limits list is there at once, and a row opens at once', async () => {
       const page = await limits(dev);
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       // Looked at the moment the rows are put in, before any frame.
       const moving = await page.run(`new Promise((done) => {
         new MutationObserver((_, watch) => {
-          if (!top_().querySelector('.limits-row')) return;
+          if (!top_().querySelector('.lim-row')) return;
           watch.disconnect();
           done(top_().getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().endTime !== Infinity).length);
-        }).observe(top_().querySelector('.limits-list'), { childList: true });
+        }).observe(top_().querySelector('.lim-list'), { childList: true });
         window.release();
       })`);
       expect(moving === 0, `${moving} parts were set moving`);
+      await page.run(`top_().querySelector('.lim-row').click()`);
+      // at a tenth of the speed, the one millisecond a calm motion takes is over by now
+      await page.run(`new Promise((done) => setTimeout(done, 100))`);
+      expect((await page.run(running)) === 0, 'opening a row set parts moving');
       await finished(page);
     });
   });
