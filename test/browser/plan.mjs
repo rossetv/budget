@@ -126,8 +126,11 @@ export default async function plan(helpers) {
       await snap(page, 'plan-line-asks');
       await back(page, 'Plan');
       const press = (which) => page.run(`top_().querySelector('[data-key="${which}/${id}"]').click()`);
+      await page.run(`top_().querySelector('[data-key="no/${id}"]').focus()`);
       await press('no');
       await page.until(`!top_().querySelector('[data-key="yes/${id}"]')`, 'the no to be kept');
+      const focused = await page.run(`document.activeElement.textContent`);
+      expect(focused === line.name, `after No the focus is on ${quoted(focused)}`);
       await says(page, 'Not paid, January');
       const [not] = (await mine()).late_before;
       expect(not.state === 'late' && !not.maybe, `the time is ${JSON.stringify(not)}`);

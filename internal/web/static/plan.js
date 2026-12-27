@@ -153,6 +153,8 @@
       toast(`Not kept. ${words(failure)}`);
       return;
     }
+    // The buttons go with the answer, and a new question's must not take the focus: the line's name does.
+    if (buttons.contains(document.activeElement)) buttons.closest('.reg, .plan-sub').querySelector('.plan-open').focus({ preventScroll: true });
     budget.reread();
   }
 
