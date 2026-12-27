@@ -3,6 +3,7 @@ package view
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -138,8 +139,21 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 			for id, sum := range t.cat {
 				shown := c.cents(sum)
 				byCat[i][id] += shown
-				size[id] += shown
 			}
+		}
+		// The categories add up to the bar, as the rows of the insights page do to its total.
+		ids := slices.SortedFunc(maps.Keys(byCat[i]), func(a, b int64) int {
+			return cmp.Or(cmp.Compare(byCat[i][b], byCat[i][a]), cmp.Compare(names[a], names[b]))
+		})
+		rows := make([]model.Cents, len(ids))
+		into := make([]*model.Cents, len(ids))
+		for n, id := range ids {
+			rows[n], into[n] = byCat[i][id], &rows[n]
+		}
+		addUp(whole[i], into)
+		for n, id := range ids {
+			byCat[i][id] = rows[n]
+			size[id] += rows[n]
 		}
 	}
 

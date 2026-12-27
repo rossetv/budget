@@ -150,6 +150,7 @@ func (g *glance) lists(ctx context.Context, r model.InsightsRange, rate *model.R
 				return insights{}, err
 			}
 			p = c.purchase(p)
+			p.Rate = c.line
 		}
 		in.purchases = append(in.purchases, p)
 	}
@@ -169,6 +170,8 @@ type tally struct {
 	before    int         // purchases in the days compared with
 	visits    int
 	weekly    []model.Cents
+	mine      []model.Purchase   // those in the range
+	inWeek    [][]model.Purchase // those of each of the frame's weeks
 }
 
 func (t *tally) add(f insightsFrame, p model.Purchase) {
@@ -177,7 +180,7 @@ func (t *tally) add(f insightsFrame, p model.Purchase) {
 	}
 	switch {
 	case inSpan(f.period, p.Date):
-		t.cur += p.Amount
+		t.mine = append(t.mine, p)
 		t.here++
 		if p.Amount > 0 {
 			t.visits++
@@ -190,7 +193,7 @@ func (t *tally) add(f insightsFrame, p model.Purchase) {
 	}
 	for i, w := range f.weeks {
 		if inSpan(w, p.Date) {
-			t.weekly[i] += p.Amount
+			t.inWeek[i] = append(t.inWeek[i], p)
 		}
 	}
 }
@@ -220,14 +223,20 @@ func (in insights) tallies(by func(model.Purchase) (key, name string)) []*tally 
 		t := byKey[key]
 		if t == nil {
 			t = &tally{key: key, name: name, id: p.CategoryID, initial: initial(name), cats: map[int64]string{},
-				count: map[int64]int{}, weekly: make([]model.Cents, len(in.f.weeks))}
+				count: map[int64]int{}, weekly: make([]model.Cents, len(in.f.weeks)), inWeek: make([][]model.Purchase, len(in.f.weeks))}
 			byKey[key] = t
 			out = append(out, t)
 		}
 		t.add(in.f, p)
 	}
 	out = slices.DeleteFunc(out, func(t *tally) bool { return t.here == 0 })
-	slices.SortFunc(out, func(a, b *tally) int {
+	for _, t := range out {
+		t.cur = in.once(t.mine)
+		for w := range t.weekly {
+			t.weekly[w] = in.once(t.inWeek[w])
+		}
+	}
+	largest := func(a, b *tally) int {
 		switch {
 		case a.cur != b.cur:
 			return int(b.cur - a.cur)
@@ -235,7 +244,19 @@ func (in insights) tallies(by func(model.Purchase) (key, name string)) []*tally 
 			return strings.Compare(a.name, b.name)
 		}
 		return strings.Compare(a.key, b.key)
-	})
+	}
+	slices.SortFunc(out, largest)
+	rows := make([]*model.Cents, len(out))
+	for i, t := range out {
+		rows[i] = &t.cur
+	}
+	addUp(in.spent, rows)
+	slices.SortFunc(out, largest)
+	for _, t := range out {
+		if i := slices.Index(in.f.weeks, in.f.period); i >= 0 {
+			t.weekly[i] = t.cur
+		}
+	}
 	return out
 }
 
@@ -412,7 +433,7 @@ func (v *View) InsightsCategoryPurchases(ctx context.Context, p model.Person, r 
 	if id != 0 && !ok {
 		return model.InsightsPurchases{}, model.ErrNotFound
 	}
-	out := in.sheet(r, "category", strconv.FormatInt(id, 10), func(p model.Purchase) bool { return p.CategoryID == id })
+	out := in.sheet(r, "category", strconv.FormatInt(id, 10), byCategory)
 	out.Name, out.Icon = uncategorised, uncategorisedIcon
 	if id != 0 {
 		out.Name, out.Icon = c.Name, c.Icon
@@ -426,7 +447,7 @@ func (v *View) InsightsPlacePurchases(ctx context.Context, p model.Person, r mod
 	if err != nil {
 		return model.InsightsPurchases{}, err
 	}
-	out := in.sheet(r, "place", key, func(p model.Purchase) bool { return placeKey(p) == key })
+	out := in.sheet(r, "place", key, byPlace)
 	if len(out.Days) == 0 {
 		return model.InsightsPurchases{}, model.ErrNotFound
 	}
@@ -449,25 +470,34 @@ func dominant(t *tally) string {
 	return t.cats[bestID]
 }
 
-func (in insights) sheet(r model.InsightsRange, kind, key string, wanted func(model.Purchase) bool) model.InsightsPurchases {
+// sheet is what the purchases that by puts under key took, its figures those of the row in the full list.
+func (in insights) sheet(r model.InsightsRange, kind, key string, by func(model.Purchase) (string, string)) model.InsightsPurchases {
 	out := model.InsightsPurchases{Range: r, Period: in.f.period, Kind: kind, Key: key, Currency: in.currency, Exact: in.exact, Rate: in.rate}
 	var mine []model.Purchase
-	weekly := make([]model.Cents, len(in.f.weeks))
+	inWeek := make([][]model.Purchase, len(in.f.weeks))
 	for _, p := range in.purchases {
-		if !wanted(p) {
+		if k, _ := by(p); k != key {
 			continue
 		}
 		for i, w := range in.f.weeks {
 			if inSpan(w, p.Date) {
-				weekly[i] += p.Amount
+				inWeek[i] = append(inWeek[i], p)
 			}
 		}
 		if inSpan(in.f.period, p.Date) {
 			mine = append(mine, p)
-			out.Total += p.Amount
 			if p.Amount > 0 {
 				out.Visits++
 			}
+		}
+	}
+	weekly := make([]model.Cents, len(in.f.weeks))
+	for i := range weekly {
+		weekly[i] = in.once(inWeek[i])
+	}
+	for _, t := range in.tallies(by) {
+		if t.key == key {
+			out.Total, weekly = t.cur, t.weekly
 		}
 	}
 	out.Days = group(mine)

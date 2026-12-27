@@ -45,17 +45,67 @@ func (s *sight) conversion(ctx context.Context, day model.Date) (conv, error) {
 	if err != nil {
 		return conv{}, err
 	}
-	rate, ok := new(big.Rat).SetString(strconv.FormatFloat(r.Value, 'f', -1, 64))
-	if !ok || rate.Sign() <= 0 {
-		line.Why = model.RateNone
+	line.Rate = r.Value
+	mul, ok := multiplier(*line)
+	if !ok {
+		line.Rate, line.Why = 0, model.RateNone
 		return conv{line: line}, nil
 	}
-	line.Rate = r.Value
 	if r.Day.DaysTo(day) > oldRate {
 		line.Day = r.Day
 	}
-	scale := new(big.Rat).SetFrac(pow10(shown.Decimals), pow10(from.Decimals))
-	return conv{line: line, mul: rate.Mul(rate, scale)}, nil
+	return conv{line: line, mul: mul}, nil
+}
+
+// multiplier is what a Cents of the line's From is multiplied by to give one of its To; false for no usable rate.
+func multiplier(line model.RateLine) (*big.Rat, bool) {
+	rate, ok := new(big.Rat).SetString(strconv.FormatFloat(line.Rate, 'f', -1, 64))
+	if !ok || rate.Sign() <= 0 {
+		return nil, false
+	}
+	return rate.Mul(rate, new(big.Rat).SetFrac(pow10(line.To.Decimals), pow10(line.From.Decimals))), true
+}
+
+// once is what purchases come to as the week page would say it: the account's amounts of one period and rate are
+// added up first and translated once. A purchase that was not translated counts as it stands.
+func (s *sight) once(ps []model.Purchase) (out model.Cents) {
+	type at struct {
+		ago  int
+		from model.Currency
+		rate float64
+	}
+	sums, lines := map[at]model.Cents{}, map[at]model.RateLine{}
+	for _, p := range ps {
+		if p.Rate == nil || p.Paid == nil {
+			out += p.Amount
+			continue
+		}
+		k := at{max(s.money.rules.Ago(p.Date), 0), p.Rate.From, p.Rate.Rate}
+		sums[k] += *p.Paid
+		lines[k] = *p.Rate
+	}
+	for k, sum := range sums {
+		line := lines[k]
+		mul, _ := multiplier(line) // a purchase has Paid only where its rate is usable
+		out += conv{line: &line, mul: mul}.cents(sum)
+	}
+	return out
+}
+
+// addUp puts what rounded rows are short of their total, or over it, into the largest, the first of equals, so
+// that they add up to it.
+func addUp(total model.Cents, rows []*model.Cents) {
+	if len(rows) == 0 {
+		return
+	}
+	largest := rows[0]
+	for _, r := range rows {
+		total -= *r
+		if abs(int64(*r)) > abs(int64(*largest)) {
+			largest = r
+		}
+	}
+	*largest += total
 }
 
 func pow10(n int) *big.Int { return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil) }

@@ -182,6 +182,7 @@ func (s *sight) basis(ctx context.Context, list model.PurchaseList, mine func(mo
 		if list.Purchases[0].Rate.Why != "" {
 			b.NoRate = list.Purchases[0].Rate
 		} else {
+			var shown []model.Purchase
 			for _, p := range list.Purchases {
 				if !mine(p.Date) {
 					continue
@@ -189,11 +190,12 @@ func (s *sight) basis(ctx context.Context, list model.PurchaseList, mine func(mo
 				if b.Rate == nil {
 					b.Rate = p.Rate
 				}
-				b.Shown += p.Amount
+				shown = append(shown, p)
 				if p.Paid != nil {
 					b.Account += *p.Paid
 				}
 			}
+			b.Shown = s.once(shown)
 			// With none in the first range, a comparison's purchases still say what the figures were translated at.
 			if b.Rate == nil {
 				b.Rate = list.Purchases[0].Rate
@@ -240,13 +242,20 @@ func (v *View) CategorySummary(ctx context.Context, p model.Person, from, to mod
 		at[c.ID] = len(out.Categories)
 		out.Categories = append(out.Categories, CategoryRow{Category: c})
 	}
+	of := map[*Slot][]model.Purchase{}
 	for _, pu := range list.Purchases {
+		slot := &out.Uncategorised.Slot
 		if i, ok := at[pu.CategoryID]; ok && pu.CategoryID != 0 {
-			out.Categories[i].add(pu)
-		} else {
-			out.Uncategorised.add(pu)
+			slot = &out.Categories[i].Slot
 		}
+		slot.add(pu)
+		of[slot] = append(of[slot], pu)
 	}
+	rows := []*Slot{&out.Uncategorised.Slot}
+	for i := range out.Categories {
+		rows = append(rows, &out.Categories[i].Slot)
+	}
+	s.addUpSlots(s.once(list.Purchases), rows, of)
 	return out, nil
 }
 
@@ -444,7 +453,7 @@ func (v *View) MerchantSummaryFrom(ctx context.Context, p model.Person, from, to
 		return MerchantSummary{}, err
 	}
 	out := MerchantSummary{Basis: basis, Merchants: []MerchantRow{}}
-	at := map[string]int{}
+	at, of := map[string]int{}, map[string][]model.Purchase{}
 	for _, pu := range list.Purchases {
 		key := model.MerchantKey(pu.Merchant)
 		i, ok := at[key]
@@ -459,7 +468,15 @@ func (v *View) MerchantSummaryFrom(ctx context.Context, p model.Person, from, to
 			out.Merchants = append(out.Merchants, row)
 		}
 		out.Merchants[i].add(pu)
+		of[key] = append(of[key], pu)
 	}
+	slices.SortFunc(out.Merchants, func(a, b MerchantRow) int { return cmp.Compare(a.Key, b.Key) })
+	rows, bought := make([]*Slot, len(out.Merchants)), map[*Slot][]model.Purchase{}
+	for i := range out.Merchants {
+		rows[i] = &out.Merchants[i].Slot
+		bought[rows[i]] = of[out.Merchants[i].Key]
+	}
+	s.addUpSlots(s.once(list.Purchases), rows, bought)
 	slices.SortStableFunc(out.Merchants, func(a, b MerchantRow) int {
 		return cmp.Or(cmp.Compare(b.Total, a.Total), cmp.Compare(a.Key, b.Key))
 	})
@@ -560,25 +577,16 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 		out.Other = &Slot{}
 	}
 	at := map[string]int{}
-	// A period's sum is translated once, as the page does, so each group of periods adds up account amounts.
-	type asked struct {
-		last        model.Date
-		ago         int
-		mine, other model.Cents
-	}
-	periods, ago := map[int]model.PeriodSum{}, map[string]*asked{}
+	periods := map[int]model.PeriodSum{}
 	period := func(n int) model.PeriodSum {
 		if _, ok := periods[n]; !ok {
 			periods[n] = s.money.rules.Period(n)
 		}
 		return periods[n]
 	}
-	account := func(p model.Purchase) model.Cents {
-		if p.Paid != nil {
-			return *p.Paid
-		}
-		return p.Amount
-	}
+	var mine, theirs []model.Purchase
+	of := map[*Slot][]model.Purchase{}
+	ofMine, ofTheirs := map[string][]model.Purchase{}, map[string][]model.Purchase{}
 	for _, pu := range list.Purchases {
 		key, label := s.groupOf(by, pu, period)
 		i, ok := at[key]
@@ -590,41 +598,35 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 				g.Other = &Slot{}
 			}
 			out.Groups = append(out.Groups, g)
-			n := max(s.money.rules.Ago(pu.Date), 0)
-			ago[key] = &asked{ago: n}
-			if by == ByPeriod {
-				ago[key].last = period(n).Last
-			}
 		}
 		if a.has(pu.Date) {
 			out.Groups[i].add(pu)
 			out.add(pu)
-			ago[key].mine += account(pu)
+			mine, ofMine[key] = append(mine, pu), append(ofMine[key], pu)
 		}
 		if b != nil && b.has(pu.Date) {
 			out.Groups[i].Other.add(pu)
 			out.Other.add(pu)
-			ago[key].other += account(pu)
+			theirs, ofTheirs[key] = append(theirs, pu), append(ofTheirs[key], pu)
 		}
 	}
-	if _, translated := s.wanted(); by == ByPeriod && translated && out.Currency != s.money.rules.Currency() {
-		out.Total = 0
-		if out.Other != nil {
-			out.Other.Total = 0
+	// In the order of the keys, so that equal largest rows are always settled the same way.
+	order := slices.Clone(out.Groups)
+	slices.SortFunc(order, func(x, y Group) int { return cmp.Compare(x.Key, y.Key) })
+	var rows, others []*Slot
+	for _, g := range order {
+		slot := &out.Groups[at[g.Key]].Slot
+		rows, of[slot] = append(rows, slot), ofMine[g.Key]
+		if b != nil {
+			other := out.Groups[at[g.Key]].Other
+			others, of[other] = append(others, other), ofTheirs[g.Key]
 		}
-		for i := range out.Groups {
-			g, w := &out.Groups[i], ago[out.Groups[i].Key]
-			c, err := s.conversion(ctx, s.stands(w.ago, w.last))
-			if err != nil {
-				return Totals{}, err
-			}
-			g.Total = c.cents(w.mine)
-			out.Total += g.Total
-			if g.Other != nil {
-				g.Other.Total = c.cents(w.other)
-				out.Other.Total += g.Other.Total
-			}
-		}
+	}
+	s.addUpSlots(s.once(mine), rows, of)
+	out.Total = s.once(mine)
+	if b != nil {
+		s.addUpSlots(s.once(theirs), others, of)
+		out.Other.Total = s.once(theirs)
 	}
 	for i := range out.Groups {
 		if g := &out.Groups[i]; g.Other != nil {
@@ -647,6 +649,18 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 		}
 	}
 	return out, nil
+}
+
+// addUpSlots gives each row with purchases what they come to, translated once, and makes the rows add up to total.
+func (s *sight) addUpSlots(total model.Cents, rows []*Slot, of map[*Slot][]model.Purchase) {
+	var figures []*model.Cents
+	for _, r := range rows {
+		if r.Count > 0 {
+			r.Total = s.once(of[r])
+			figures = append(figures, &r.Total)
+		}
+	}
+	addUp(total, figures)
 }
 
 func (s *Slot) total() model.Cents {
@@ -711,14 +725,20 @@ func (v *View) IncomeTotals(ctx context.Context, p model.Person, from, to model.
 		}
 	}
 	periods := map[string]int{}
+	var all []model.Purchase
+	of, ofPeriod := map[*Slot][]model.Purchase{}, map[string][]model.Purchase{}
 	for _, pu := range list.Purchases {
 		in := pu
 		in.Amount = -pu.Amount
-		if i, ok := at[pu.CategoryID]; ok {
-			out.Categories[i].add(in)
-		} else {
-			out.Uncategorised.add(in)
+		if pu.Paid != nil {
+			in.Paid = new(-*pu.Paid)
 		}
+		slot := &out.Uncategorised.Slot
+		if i, ok := at[pu.CategoryID]; ok {
+			slot = &out.Categories[i].Slot
+		}
+		slot.add(in)
+		all, of[slot] = append(all, in), append(of[slot], in)
 		per := s.money.rules.Period(max(s.money.rules.Ago(pu.Date), 0))
 		i, ok := periods[string(per.First)]
 		if !ok {
@@ -727,8 +747,20 @@ func (v *View) IncomeTotals(ctx context.Context, p model.Person, from, to model.
 			out.Periods = append(out.Periods, Group{Key: string(per.First), Label: string(per.First) + " to " + string(per.Last)})
 		}
 		out.Periods[i].add(in)
+		ofPeriod[string(per.First)] = append(ofPeriod[string(per.First)], in)
 		out.add(in)
 	}
 	slices.SortFunc(out.Periods, func(x, y Group) int { return cmp.Compare(x.Key, y.Key) })
+	categories, byPeriod := []*Slot{&out.Uncategorised.Slot}, []*Slot{}
+	for i := range out.Categories {
+		categories = append(categories, &out.Categories[i].Slot)
+	}
+	for i := range out.Periods {
+		byPeriod = append(byPeriod, &out.Periods[i].Slot)
+		of[&out.Periods[i].Slot] = ofPeriod[out.Periods[i].Key]
+	}
+	out.Total = s.once(all)
+	s.addUpSlots(out.Total, categories, of)
+	s.addUpSlots(out.Total, byPeriod, of)
 	return out, nil
 }
