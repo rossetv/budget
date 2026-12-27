@@ -159,9 +159,10 @@ func CheckNote(in *string) (string, error) {
 		return "", bad("note", "is required")
 	}
 	lines := strings.FieldsFunc(*in, func(r rune) bool { return strings.ContainsRune("\t\n\v\f\r\u0085\u2028\u2029", r) })
-	note := strings.TrimSpace(Unformatted(strings.Join(lines, " ")))
+	note := strings.TrimSpace(strings.Join(lines, " "))
+	// Counted as sent, so that what is dropped makes no room.
 	if utf8.RuneCountInString(note) > MaxNote {
 		return "", bad("note", "is too long")
 	}
-	return note, nil
+	return strings.TrimSpace(Unformatted(note)), nil
 }
