@@ -128,6 +128,8 @@
     const p = top();
     if (!p) return;
     const stay = () => (p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 260));
+    // What is being saved is no longer there to discard: the page goes by itself once the server has it.
+    if (p.isSaving) return stay();
     const ask = () => {
       budget.ask({
         heading: 'Discard your changes?',
@@ -1023,9 +1025,11 @@
       const focused = document.activeElement;
       button.disabled = true;
       p.el.firstElementChild.inert = true;
+      p.isSaving = true;
       try {
         await save();
       } catch (failure) {
+        p.isSaving = false;
         p.el.firstElementChild.inert = false;
         p.changed();
         focused?.focus({ preventScroll: true });
@@ -1041,6 +1045,7 @@
         }
         return;
       }
+      p.isSaving = false;
       form.removeAttribute('data-changed');
       button.classList.add('done');
       await Promise.all([readAgain(), wait(620)]);
@@ -2092,7 +2097,12 @@
 
   function add(p) {
     const form = kit.personForm(async (body) => {
-      await api('POST', '/api/people', body);
+      p.isSaving = true;
+      try {
+        await api('POST', '/api/people', body);
+      } finally {
+        p.isSaving = false;
+      }
       Promise.all([readAgain(), wait(700)]).then(() => top() === p && pop());
     }, length());
     return page('Add a person', form);

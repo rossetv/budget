@@ -374,15 +374,16 @@
       e.preventDefault();
       const body = current()?.body();
       if (!body || busy) return;
-      busy = true;
+      busy = p.isSaving = true;
       say();
       try {
         await kit.api('POST', '/api/assets', body);
       } catch (failure) {
-        busy = false;
+        busy = p.isSaving = false;
         say();
         return refused(failure, form);
       }
+      p.isSaving = false;
       delete form.dataset.changed;
       budget.reread();
       if (budget.stack.at(-1) === p) budget.leave();
