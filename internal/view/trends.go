@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"math/big"
 	"slices"
 	"time"
 
@@ -129,21 +130,28 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	byCat := make([]map[int64]model.Cents, len(spans))
 	size := map[int64]model.Cents{}
 	for i := range spans {
-		byCat[i] = map[int64]model.Cents{}
+		// A bar and each of its categories is translated once, over all the periods it takes in.
+		all, cat := new(big.Rat), map[int64]*big.Rat{}
 		for ago, t := range tallies[i] {
 			c, err := at(ago)
 			if err != nil {
 				return model.Trends{}, err
 			}
-			whole[i] += c.cents(t.all)
+			all.Add(all, c.exact(t.all))
 			for id, sum := range t.cat {
-				shown := c.cents(sum)
-				byCat[i][id] += shown
+				if cat[id] == nil {
+					cat[id] = new(big.Rat)
+				}
+				cat[id].Add(cat[id], c.exact(sum))
 			}
+		}
+		whole[i], byCat[i] = round(all), map[int64]model.Cents{}
+		for id, sum := range cat {
+			byCat[i][id] = round(sum)
 		}
 		// The categories add up to the bar, as the rows of the insights page do to its total.
 		ids := slices.SortedFunc(maps.Keys(byCat[i]), func(a, b int64) int {
-			return cmp.Or(cmp.Compare(byCat[i][b], byCat[i][a]), cmp.Compare(names[a], names[b]))
+			return cmp.Or(cmp.Compare(names[a], names[b]), cmp.Compare(a, b))
 		})
 		rows := make([]model.Cents, len(ids))
 		into := make([]*model.Cents, len(ids))
@@ -303,7 +311,7 @@ func topThree(bar map[int64]model.Cents, byCat []map[int64]model.Cents, names ma
 		}
 	}
 	slices.SortFunc(top, func(a, b model.TrendDiff) int {
-		return cmp.Or(cmp.Compare(b.Total, a.Total), cmp.Compare(a.Category, b.Category))
+		return cmp.Or(cmp.Compare(b.Total, a.Total), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Category, b.Category))
 	})
 	return top[:min(len(top), topCount)]
 }

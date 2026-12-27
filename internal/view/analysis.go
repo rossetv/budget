@@ -251,12 +251,23 @@ func (v *View) CategorySummary(ctx context.Context, p model.Person, from, to mod
 		slot.add(pu)
 		of[slot] = append(of[slot], pu)
 	}
-	rows := []*Slot{&out.Uncategorised.Slot}
-	for i := range out.Categories {
-		rows = append(rows, &out.Categories[i].Slot)
-	}
-	s.addUpSlots(s.once(list.Purchases), rows, of)
+	s.addUpSlots(s.once(list.Purchases), byName(&out.Uncategorised, out.Categories), of)
 	return out, nil
+}
+
+// byName gives the slots of the categories in the order of their names, the one equal rows are settled in.
+func byName(uncategorised *CategoryRow, categories []CategoryRow) []*Slot {
+	rows := []*CategoryRow{uncategorised}
+	for i := range categories {
+		rows = append(rows, &categories[i])
+	}
+	name := func(r *CategoryRow) string { return cmp.Or(r.Name, "Uncategorised") }
+	slices.SortFunc(rows, func(a, b *CategoryRow) int { return cmp.Or(cmp.Compare(name(a), name(b)), cmp.Compare(a.ID, b.ID)) })
+	slots := make([]*Slot, len(rows))
+	for i, r := range rows {
+		slots[i] = &r.Slot
+	}
+	return slots
 }
 
 // SourceOf says who set a purchase's category, as the page does.
@@ -470,7 +481,10 @@ func (v *View) MerchantSummaryFrom(ctx context.Context, p model.Person, from, to
 		out.Merchants[i].add(pu)
 		of[key] = append(of[key], pu)
 	}
-	slices.SortFunc(out.Merchants, func(a, b MerchantRow) int { return cmp.Compare(a.Key, b.Key) })
+	// The order equal rows are settled in: by the name the lists show, then by key.
+	slices.SortFunc(out.Merchants, func(a, b MerchantRow) int {
+		return cmp.Or(cmp.Compare(cmp.Or(a.Custom, a.Merchant), cmp.Or(b.Custom, b.Merchant)), cmp.Compare(a.Key, b.Key))
+	})
 	rows, bought := make([]*Slot, len(out.Merchants)), map[*Slot][]model.Purchase{}
 	for i := range out.Merchants {
 		rows[i] = &out.Merchants[i].Slot
@@ -576,7 +590,7 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 	if b != nil {
 		out.Other = &Slot{}
 	}
-	at := map[string]int{}
+	at, names := map[string]int{}, map[string]string{} // names are of categories and merchants, not of time
 	periods := map[int]model.PeriodSum{}
 	period := func(n int) model.PeriodSum {
 		if _, ok := periods[n]; !ok {
@@ -594,6 +608,12 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 			i = len(out.Groups)
 			at[key] = i
 			g := Group{Key: key, Label: label}
+			switch by {
+			case ByCategory:
+				names[key] = label
+			case ByMerchant:
+				names[key] = pu.Name // the newest purchase's, as the insights have it
+			}
 			if b != nil {
 				g.Other = &Slot{}
 			}
@@ -610,9 +630,12 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 			theirs, ofTheirs[key] = append(theirs, pu), append(ofTheirs[key], pu)
 		}
 	}
-	// In the order of the keys, so that equal largest rows are always settled the same way.
+	// Equal rows are settled by name, as in the other lists, and those of time oldest first.
+	alike := func(x, y Group) int {
+		return cmp.Or(cmp.Compare(names[x.Key], names[y.Key]), cmp.Compare(x.Key, y.Key))
+	}
 	order := slices.Clone(out.Groups)
-	slices.SortFunc(order, func(x, y Group) int { return cmp.Compare(x.Key, y.Key) })
+	slices.SortFunc(order, alike)
 	var rows, others []*Slot
 	for _, g := range order {
 		slot := &out.Groups[at[g.Key]].Slot
@@ -639,7 +662,7 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 	out.AllGroups = len(out.Groups)
 	if by == ByCategory || by == ByMerchant {
 		slices.SortStableFunc(out.Groups, func(x, y Group) int {
-			return cmp.Or(cmp.Compare(max(y.Total, y.Other.total()), max(x.Total, x.Other.total())), cmp.Compare(x.Key, y.Key))
+			return cmp.Or(cmp.Compare(max(y.Total, y.Other.total()), max(x.Total, x.Other.total())), alike(x, y))
 		})
 	} else {
 		slices.SortFunc(out.Groups, func(x, y Group) int { return cmp.Compare(x.Key, y.Key) })
@@ -751,10 +774,7 @@ func (v *View) IncomeTotals(ctx context.Context, p model.Person, from, to model.
 		out.add(in)
 	}
 	slices.SortFunc(out.Periods, func(x, y Group) int { return cmp.Compare(x.Key, y.Key) })
-	categories, byPeriod := []*Slot{&out.Uncategorised.Slot}, []*Slot{}
-	for i := range out.Categories {
-		categories = append(categories, &out.Categories[i].Slot)
-	}
+	categories, byPeriod := byName(&out.Uncategorised, out.Categories), []*Slot{}
 	for i := range out.Periods {
 		byPeriod = append(byPeriod, &out.Periods[i].Slot)
 		of[&out.Periods[i].Slot] = ofPeriod[out.Periods[i].Key]

@@ -1,6 +1,10 @@
 package view
 
 import (
+	"context"
+	"fmt"
+	"math"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -41,6 +45,18 @@ func TestTranslatedRowsAddUpToTheTotalTranslatedOnce(t *testing.T) {
 
 	cats, err := h.InsightsCategories(ctx, h.alex, model.InsightsWeek)
 	h.must(err)
+	// Equal rows are settled in one order, so a category reads the same wherever it is listed.
+	listed := map[string]model.Cents{}
+	for _, c := range cats.Categories {
+		listed[c.Name] = c.Amount
+	}
+	totalled, err := h.Totals(ctx, h.alex, ByCategory, week, nil)
+	h.must(err)
+	for _, g := range totalled.Groups {
+		if g.Total != listed[g.Label] {
+			t.Errorf("%s: %d in the list, %d in the totals", g.Label, listed[g.Label], g.Total)
+		}
+	}
 	var rows []model.Cents
 	for _, c := range cats.Categories {
 		rows = append(rows, c.Amount)
@@ -90,6 +106,9 @@ func TestTranslatedRowsAddUpToTheTotalTranslatedOnce(t *testing.T) {
 	rows = []model.Cents{summary.Uncategorised.Total}
 	for _, c := range summary.Categories {
 		rows = append(rows, c.Total)
+		if c.Total != listed[c.Name] {
+			t.Errorf("%s: %d in the list, %d in the summary", c.Name, listed[c.Name], c.Total)
+		}
 	}
 	adds("category summary", summary.Shown, rows...)
 
@@ -122,4 +141,102 @@ func TestTranslatedRowsAddUpToTheTotalTranslatedOnce(t *testing.T) {
 		rows = append(rows, d.Total)
 	}
 	adds("trends", bar.Total, rows...)
+}
+
+// oneRate is a rate of every currency for every day.
+type oneRate float64
+
+func (r oneRate) Wake() {}
+
+func (r oneRate) Rate(_ context.Context, _, _ string, day model.Date) (model.Rate, error) {
+	return model.Rate{Value: float64(r), Day: day}, nil
+}
+
+func TestNoTranslatedRowMovesByMoreThanOneUnitAndAMonthHasOneTotal(t *testing.T) {
+	t.Parallel()
+	categories := []int64{model.CategoryGroceries, model.CategoryEatingOut, model.CategoryTransport}
+	for _, to := range []struct {
+		code string
+		rate float64
+		unit float64 // the shown currency's smallest, per cent of the account's: tenge are shown whole
+	}{{"KZT", 581.37, 5.8137}, {"GBP", 0.8537, 0.8537}} {
+		for seed := range uint64(6) {
+			t.Run(fmt.Sprintf("%s %d", to.code, seed), func(t *testing.T) {
+				t.Parallel()
+				random := rand.New(rand.NewPCG(seed, 1))
+				shops := map[string]model.Cents{} // what each took in May, in the account's cents
+				entries := []model.Entry{purchaseAt("2027-04-20", "Shop 00", "", 100), purchaseAt("2027-05-03", "Landlord", "", 81426)}
+				shops["Landlord"] = 81426
+				for i := range 45 {
+					shop, amount := fmt.Sprintf("Shop %02d", i), model.Cents(1+random.IntN(4000))
+					shops[shop] = amount
+					entries = append(entries, purchaseAt(model.Date("2027-05-03").AddDays(random.IntN(24)), shop, "", amount))
+				}
+				h, _ := oneAccount(t, "2027-05-26T11:30:00Z", 100000, entries...)
+				h.weekly(40000)
+				of := map[string]model.Cents{} // by category
+				names := map[int64]string{model.CategoryGroceries: "Groceries", model.CategoryEatingOut: "Eating out", model.CategoryTransport: "Transport"}
+				var month model.Cents
+				i := 0
+				for _, p := range h.purchases(h.alex).Purchases {
+					if p.Date < "2027-05-01" {
+						continue
+					}
+					id := categories[i%len(categories)]
+					i++
+					h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, id))
+					of[names[id]] += shops[p.Merchant]
+					month += shops[p.Merchant]
+				}
+				h.currency(h.alex, to.code)
+				h.with(oneRate(to.rate))
+				own := func(a model.Cents) float64 { return math.Round(float64(a) * to.unit) }
+				total := model.Cents(own(month))
+				ctx, may := t.Context(), Range{From: "2027-05-01", To: "2027-05-31"}
+
+				check := func(what string, got model.Cents, rows map[string]model.Cents, from map[string]model.Cents) {
+					t.Helper()
+					var sum model.Cents
+					for name, r := range rows {
+						sum += r
+						if a, ok := from[name]; ok && math.Abs(float64(r)-own(a)) > 1 {
+							t.Errorf("%s: %s reads %d, its own amount is %.0f", what, name, r, own(a))
+						}
+					}
+					if got != total || sum != total {
+						t.Errorf("%s: total %d, its rows %d, want %d", what, got, sum, total)
+					}
+				}
+
+				places, err := h.InsightsPlaces(ctx, h.alex, model.InsightsMonth)
+				h.must(err)
+				listed := map[string]model.Cents{}
+				for _, p := range places.Places {
+					listed[p.Name] = p.Amount
+				}
+				check("places", places.Total, listed, shops)
+
+				for by, from := range map[Grouping]map[string]model.Cents{ByMerchant: shops, ByCategory: of, ByWeek: nil, ByPeriod: nil} {
+					sum, err := h.Totals(ctx, h.alex, by, may, nil)
+					h.must(err)
+					rows := map[string]model.Cents{}
+					for _, g := range sum.Groups {
+						rows[g.Label] = g.Total
+					}
+					check("totals by "+string(by), sum.Total, rows, from)
+				}
+
+				chart := h.trends(h.alex, model.TrendMonth, 0)
+				bar := chart.Bars[len(chart.Bars)-1]
+				if bar.Total != total {
+					t.Errorf("the chart's month is %d, want %d", bar.Total, total)
+				}
+				for _, d := range bar.Compare.Top {
+					if math.Abs(float64(d.Total)-own(of[d.Name])) > 1 {
+						t.Errorf("chart: %s reads %d, its own amount is %.0f", d.Name, d.Total, own(of[d.Name]))
+					}
+				}
+			})
+		}
+	}
 }

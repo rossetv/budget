@@ -1,9 +1,11 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math/big"
+	"slices"
 	"strconv"
 
 	"github.com/rossetv/budget/internal/model"
@@ -66,46 +68,39 @@ func multiplier(line model.RateLine) (*big.Rat, bool) {
 	return rate.Mul(rate, new(big.Rat).SetFrac(pow10(line.To.Decimals), pow10(line.From.Decimals))), true
 }
 
-// once is what purchases come to as the week page would say it: the account's amounts of one period and rate are
-// added up first and translated once. A purchase that was not translated counts as it stands.
-func (s *sight) once(ps []model.Purchase) (out model.Cents) {
-	type at struct {
-		ago  int
-		from model.Currency
-		rate float64
-	}
-	sums, lines := map[at]model.Cents{}, map[at]model.RateLine{}
+// once is what purchases come to, translated once: each at its own period's rate, rounded only at the end, as
+// the overview adds up its total. A purchase that was not translated counts as it stands.
+func (s *sight) once(ps []model.Purchase) model.Cents {
+	total, sums := new(big.Rat), map[model.RateLine]model.Cents{}
 	for _, p := range ps {
 		if p.Rate == nil || p.Paid == nil {
-			out += p.Amount
+			total.Add(total, conv{}.exact(p.Amount))
 			continue
 		}
-		k := at{max(s.money.rules.Ago(p.Date), 0), p.Rate.From, p.Rate.Rate}
-		sums[k] += *p.Paid
-		lines[k] = *p.Rate
+		sums[*p.Rate] += *p.Paid
 	}
-	for k, sum := range sums {
-		line := lines[k]
+	for line, sum := range sums {
 		mul, _ := multiplier(line) // a purchase has Paid only where its rate is usable
-		out += conv{line: &line, mul: mul}.cents(sum)
+		total.Add(total, conv{mul: mul}.exact(sum))
 	}
-	return out
+	return round(total)
 }
 
-// addUp puts what rounded rows are short of their total, or over it, into the largest, the first of equals, so
-// that they add up to it.
+// addUp hands out what rounded rows are short of their total, or over it, one unit each to the largest, so that
+// they add up to it. The first of equals goes first: rows given in the order of their names settle alike everywhere.
 func addUp(total model.Cents, rows []*model.Cents) {
 	if len(rows) == 0 {
 		return
 	}
-	largest := rows[0]
 	for _, r := range rows {
 		total -= *r
-		if abs(int64(*r)) > abs(int64(*largest)) {
-			largest = r
-		}
 	}
-	*largest += total
+	largest := slices.Clone(rows)
+	slices.SortStableFunc(largest, func(a, b *model.Cents) int { return cmp.Compare(abs(int64(*b)), abs(int64(*a))) })
+	unit := model.Cents(cmp.Compare(total, 0))
+	for i := 0; total != 0; i, total = i+1, total-unit {
+		*largest[i%len(largest)] += unit
+	}
 }
 
 func pow10(n int) *big.Int { return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil) }
@@ -125,7 +120,20 @@ func (c conv) cents(a model.Cents) model.Cents {
 	if !c.active() {
 		return a
 	}
-	x := new(big.Rat).Mul(new(big.Rat).SetInt64(int64(a)), c.mul)
+	return round(c.exact(a))
+}
+
+// exact translates one amount without rounding it, for one that is part of a total.
+func (c conv) exact(a model.Cents) *big.Rat {
+	x := new(big.Rat).SetInt64(int64(a))
+	if c.active() {
+		x.Mul(x, c.mul)
+	}
+	return x
+}
+
+// round rounds half away from zero.
+func round(x *big.Rat) model.Cents {
 	n, d := new(big.Int).Abs(x.Num()), x.Denom()
 	n.Lsh(n, 1).Add(n, d)
 	n.Div(n, new(big.Int).Lsh(d, 1))

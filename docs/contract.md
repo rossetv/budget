@@ -685,9 +685,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   in the account's currency). A person sets their own through `PATCH /api/people/{id}`; the admin sets anyone's.
   A member who asks for another person's, or for more than their `name` and `currency`, is refused with 403.
 - Everything is worked out in the account's currency; `internal/view` translates last, each shown amount on
-  its own, rounded half away from zero. A total is translated once. In rows that add up to it (categories, places,
-  persons, shops and Claude's groups) what rounding leaves over goes into the largest; a purchase's amount never
-  changes, so a day can differ from the sum of its purchases by a few units. The rate is one for a whole period: today's for the current one, the last day's for a finished one.
+  its own, rounded half away from zero. A total is translated once, over everything it covers, and rounded at the
+  end. In rows that add up to it (categories, places, persons, shops and Claude's groups, those by time included) what
+  rounding leaves over goes one unit each to the largest, equal ones by name, so that no row is more than a unit from
+  its own amount translated; a purchase's amount never changes, so a day can differ from the sum of its purchases by a few units. The rate is one for a whole period: today's for the current one, the last day's for a finished one.
   Each purchase is translated at the rate of the period it falls in, so a `PurchaseList` over several periods has
   no one rate and each of its purchases carries its own `rate`. In the page `rate` is the page's.
 - A `Cents` is a count of the smallest unit of its own `Currency`, 10^-`decimals` of the unit. A translated

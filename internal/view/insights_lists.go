@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -236,22 +237,15 @@ func (in insights) tallies(by func(model.Purchase) (key, name string)) []*tally 
 			t.weekly[w] = in.once(t.inWeek[w])
 		}
 	}
-	largest := func(a, b *tally) int {
-		switch {
-		case a.cur != b.cur:
-			return int(b.cur - a.cur)
-		case a.name != b.name:
-			return strings.Compare(a.name, b.name)
-		}
-		return strings.Compare(a.key, b.key)
-	}
-	slices.SortFunc(out, largest)
+	slices.SortFunc(out, func(a, b *tally) int {
+		return cmp.Or(strings.Compare(a.name, b.name), strings.Compare(a.key, b.key))
+	})
 	rows := make([]*model.Cents, len(out))
 	for i, t := range out {
 		rows[i] = &t.cur
 	}
 	addUp(in.spent, rows)
-	slices.SortFunc(out, largest)
+	slices.SortStableFunc(out, func(a, b *tally) int { return cmp.Compare(b.cur, a.cur) })
 	for _, t := range out {
 		if i := slices.Index(in.f.weeks, in.f.period); i >= 0 {
 			t.weekly[i] = t.cur
