@@ -790,7 +790,7 @@ input::placeholder {
   margin-top: 4px;
   font-weight: 500;
 }
-.found small {
+.found > small {
   display: block;
   margin-top: 10px;
   font-size: 14px;
