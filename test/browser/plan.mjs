@@ -110,7 +110,7 @@ export default async function plan(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
-    await check('plan ticks off no day still to come after the one that was late', async () => {
+    await check('plan ticks off this month’s time before its day once last month’s is, and none after it', async () => {
       const page = await open(dev.address, phone, false, answering((body) => {
         const gym = body.lines.find((l) => l.name === 'Gym');
         if (!gym || (gym.done_before || []).length) return;
@@ -122,7 +122,11 @@ export default async function plan(helpers) {
       await page.until(`!!top_().querySelector('[aria-label="Tick off Gym, 28 Jan"]')`, 'the box for 28 Jan');
       await page.run(`top_().querySelector('[aria-label="Tick off Gym, 28 Jan"]').click()`);
       await page.until(`!top_().querySelector('[aria-label="Tick off Gym, 28 Jan"]')`, 'the tick of 28 Jan');
-      expect(!(await page.run(`!!top_().querySelector('[aria-label^="Tick off Gym"]')`)), 'the day still to come can be ticked');
+      await page.until(`!!top_().querySelector('[aria-label="Tick off Gym, 28 Feb"]')`, 'the box for 28 Feb');
+      await page.run(`top_().querySelector('[aria-label="Tick off Gym, 28 Feb"]').click()`);
+      await page.until(`!top_().querySelector('[aria-label^="Tick off Gym"]')`, 'nothing more to tick');
+      const { times, done_before } = (await asJson(page, '/api/plan')).lines.find((l) => l.name === 'Gym');
+      expect(quoted([...done_before, ...times].map((t) => [t.due, t.state])) === quoted([['2027-01-28', 'paid'], ['2027-02-28', 'paid']]), 'the two are not what is paid');
       await finished(page);
     });
   });

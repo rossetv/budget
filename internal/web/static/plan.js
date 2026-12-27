@@ -173,8 +173,8 @@
     const byHand = line.by_hand || line.account_gone;
     const often = line.times.length + (line.late_before || []).length + (line.done_before || []).length > 1;
     const open = month.mine && (byHand || past(line, month)) ? [...(line.late_before || []), ...line.times].filter((t) => t.state !== 'paid') : [];
-    // Of several in a month only one that is due already: the next tap must not tick off a day still to come.
-    const toTick = open.find((t) => !often || t.due <= month.today);
+    // Of several in this month only one that is due already: the next tap must not tick off a day still to come.
+    const toTick = open.find((t) => line.times.length < 2 || t.due <= month.today);
     const ticked = !!line.ticked_before || (byHand && !open.length && line.times.length > 0 && line.times.every((t) => t.by === 'hand'));
     const tick =
       toTick &&
