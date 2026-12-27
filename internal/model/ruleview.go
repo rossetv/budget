@@ -6,11 +6,15 @@ type EntryKey struct {
 	Key     string
 }
 
-// RuleDraft is a rule as asked for, before it has an id or a place.
+// RuleDraft is a rule as asked for, before it has a place. Amount is in the person's currency, and Currency,
+// when given, is the code it was typed in: should it be read as another by now, it is ErrChanged.
 type RuleDraft struct {
+	// ID is the rule being changed, 0 for a new one.
+	ID       int64    `json:"id,omitempty"`
 	Contains string   `json:"contains"`
 	Band     RuleBand `json:"band"`
 	Amount   *Cents   `json:"amount"`
+	Currency string   `json:"currency,omitempty"`
 	Category int64    `json:"category"`
 	Past     bool     `json:"past"`
 }

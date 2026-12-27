@@ -232,8 +232,12 @@ type Store interface {
 
 	// Rules gives the category rules, lowest position first.
 	Rules(ctx context.Context) ([]CategoryRule, error)
-	// CreateRule puts the rule last and gives it with its id. ErrNoCategory, ErrWrongList for an income category.
+	// CreateRule puts the rule last and gives it with its id. ErrNoCategory, ErrWrongList for an income category,
+	// *RuleExistsError for one that Shadowing refuses.
 	CreateRule(ctx context.Context, r CategoryRule) (CategoryRule, error)
+	// UpdateRule changes the rule with r's id in place, keeping its position. ErrNotFound, and the errors of
+	// CreateRule.
+	UpdateRule(ctx context.Context, r CategoryRule) (CategoryRule, error)
 	// ReorderRules sets the order to ids, which must be every rule once.
 	ReorderRules(ctx context.Context, ids []int64) error
 	// DeleteRule removes a rule; the purchases it categorised keep their category.
@@ -551,6 +555,8 @@ type View interface {
 	PreviewRule(ctx context.Context, p Person, d RuleDraft) (RulePreview, error)
 	// CreateRule stores the rule and, when it says Past, applies it to the purchases the person may see.
 	CreateRule(ctx context.Context, p Person, d RuleDraft) (CategoryRule, RulePreview, error)
+	// UpdateRule changes the rule d names, in its place, and applies it as CreateRule does.
+	UpdateRule(ctx context.Context, p Person, d RuleDraft) (CategoryRule, RulePreview, error)
 	// CategoriseNew gives each new purchase without a category the one the first matching rule names.
 	CategoriseNew(ctx context.Context, keys []EntryKey) error
 }

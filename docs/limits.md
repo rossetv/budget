@@ -11,6 +11,7 @@ What budget cannot do, or does in a way that may surprise you.
 | Names | Disconnecting a bank removes its accounts' names and icons. Removing a member clears those of their private accounts. |
 | Card names | Two cards with the same last four digits share one. |
 | Currency | The accounts that count must share one. You can view amounts in euros, dollars, pounds or tenge. |
+| Limits and rules in another currency | They are kept in the account's, so their figures move with the rate. |
 | Cards and loans | They are in no total, if the bank marks them as such. |
 | Finding your budget | It needs the same transfer three times, so a monthly one takes about 3 months. Until then, set it by hand. |
 | Card repayments | They count as spending, as does any transfer to someone with your own name. Exclude them by hand. |

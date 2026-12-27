@@ -7,9 +7,9 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-// Rules gives the category rules in the order they are tried, the categories and the account's currency.
+// Rules gives the category rules in the order they are tried, the categories and the currency of the amounts.
 func (v *View) Rules(ctx context.Context, p model.Person) (model.RulesPage, error) {
-	s, err := v.look(ctx, p)
+	s, err := v.goalSight(ctx, p)
 	if err != nil {
 		return model.RulesPage{}, err
 	}
@@ -24,20 +24,27 @@ func (v *View) Rules(ctx context.Context, p model.Person) (model.RulesPage, erro
 	if rules == nil {
 		rules = []model.CategoryRule{}
 	}
-	return model.RulesPage{Rules: rules, Categories: cats, Currency: s.money.rules.Currency(), Limited: s.money.since != ""}, nil
+	if s.conv.active() {
+		for i, r := range rules {
+			if r.Amount != nil {
+				rules[i].Own, rules[i].Amount = r.Amount, s.conv.maybe(r.Amount)
+			}
+		}
+	}
+	return model.RulesPage{Rules: rules, Categories: cats, Currency: s.conv.currency(s.own), Rate: s.conv.line, Limited: s.money.since != ""}, nil
 }
 
-// PreviewRule says what a rule that came last would do to the purchases the person may see.
+// PreviewRule says what a new rule, or one changed, would do to the purchases the person may see.
 func (v *View) PreviewRule(ctx context.Context, p model.Person, d model.RuleDraft) (model.RulePreview, error) {
-	rule, existing, err := v.draft(ctx, d)
+	gs, err := v.goalSight(ctx, p)
 	if err != nil {
 		return model.RulePreview{}, err
 	}
-	s, err := v.look(ctx, p)
+	rule, existing, err := v.draft(ctx, gs, d)
 	if err != nil {
 		return model.RulePreview{}, err
 	}
-	cands, err := s.candidates(ctx, true)
+	cands, err := gs.candidates(ctx, true)
 	if err != nil {
 		return model.RulePreview{}, err
 	}
@@ -48,20 +55,34 @@ func (v *View) PreviewRule(ctx context.Context, p model.Person, d model.RuleDraf
 // CreateRule keeps the rule last. With Past set it also gives the purchases the person may see the rule's
 // category, except where a hand pick or an earlier rule stands; the preview is of what it changed.
 func (v *View) CreateRule(ctx context.Context, p model.Person, d model.RuleDraft) (model.CategoryRule, model.RulePreview, error) {
-	draft, existing, err := v.draft(ctx, d)
+	d.ID = 0
+	return v.saveRule(ctx, p, d, v.store.CreateRule)
+}
+
+// UpdateRule changes the rule d names, which keeps its place, and applies it to the past as CreateRule does.
+// What it categorised before and no longer takes keeps its category.
+func (v *View) UpdateRule(ctx context.Context, p model.Person, d model.RuleDraft) (model.CategoryRule, model.RulePreview, error) {
+	if d.ID <= 0 {
+		return model.CategoryRule{}, model.RulePreview{}, model.ErrNotFound
+	}
+	return v.saveRule(ctx, p, d, v.store.UpdateRule)
+}
+
+func (v *View) saveRule(ctx context.Context, p model.Person, d model.RuleDraft,
+	save func(context.Context, model.CategoryRule) (model.CategoryRule, error)) (model.CategoryRule, model.RulePreview, error) {
+	gs, err := v.goalSight(ctx, p)
 	if err != nil {
 		return model.CategoryRule{}, model.RulePreview{}, err
 	}
-	s, err := v.look(ctx, p)
+	draft, existing, err := v.draft(ctx, gs, d)
 	if err != nil {
 		return model.CategoryRule{}, model.RulePreview{}, err
 	}
-	cands, err := s.candidates(ctx, true)
+	cands, err := gs.candidates(ctx, true)
 	if err != nil {
 		return model.CategoryRule{}, model.RulePreview{}, err
 	}
-	draft.Position = 0
-	rule, err := v.store.CreateRule(ctx, draft)
+	rule, err := save(ctx, draft)
 	if err != nil {
 		return model.CategoryRule{}, model.RulePreview{}, err
 	}
@@ -119,37 +140,71 @@ func (v *View) CategoriseNew(ctx context.Context, keys []model.EntryKey) error {
 	return nil
 }
 
-// draft checks a draft and gives it as a rule that comes after the existing ones.
-func (v *View) draft(ctx context.Context, d model.RuleDraft) (model.CategoryRule, []model.CategoryRule, error) {
+// draft checks a draft and gives it as a rule in the account's currency, in the place of the one it changes or
+// after them all, with the other rules. A preview and a save both go by it, so they refuse the same.
+func (v *View) draft(ctx context.Context, gs goalSight, d model.RuleDraft) (model.CategoryRule, []model.CategoryRule, error) {
 	bad := func(field, message string) error { return &model.FieldError{Field: field, Message: message} }
+	none := func(err error) (model.CategoryRule, []model.CategoryRule, error) {
+		return model.CategoryRule{}, nil, err
+	}
 	key, ok := model.NewRuleKey(d.Contains)
 	switch {
 	case !ok:
-		return model.CategoryRule{}, nil, bad("contains", "Say which shop names the rule takes.")
+		return none(bad("contains", "Say which shop names the rule takes."))
 	case d.Band != model.BandAny && d.Band != model.BandUnder && d.Band != model.BandOver:
-		return model.CategoryRule{}, nil, bad("band", "Choose any amount, under an amount or an amount or more.")
+		return none(bad("band", "Choose any amount, under an amount or an amount or more."))
 	case d.Band == model.BandAny && d.Amount != nil:
-		return model.CategoryRule{}, nil, bad("amount", "Any amount takes no figure.")
+		return none(bad("amount", "Any amount takes no figure."))
 	case d.Band != model.BandAny && (d.Amount == nil || *d.Amount <= 0):
-		return model.CategoryRule{}, nil, bad("amount", "Give an amount above nothing.")
+		return none(bad("amount", "Give an amount above nothing."))
 	}
 	cats, err := v.store.Categories(ctx)
 	if err != nil {
-		return model.CategoryRule{}, nil, err
+		return none(err)
 	}
 	if !slices.ContainsFunc(cats, func(c model.Category) bool { return c.ID == d.Category && !c.Income }) {
-		return model.CategoryRule{}, nil, bad("category", "Choose one of the spending categories.")
+		return none(bad("category", "Choose one of the spending categories."))
 	}
 	existing, err := v.store.Rules(ctx)
 	if err != nil {
-		return model.CategoryRule{}, nil, err
+		return none(err)
 	}
-	last := 0
-	for _, r := range existing {
-		last = max(last, r.Position)
+	rule := model.CategoryRule{Contains: d.Contains, Key: key, Band: d.Band, Category: d.Category, Past: d.Past, Created: v.now().Unix()}
+	var was *model.Cents
+	if d.ID == 0 {
+		for _, r := range existing {
+			rule.Position = max(rule.Position, r.Position)
+		}
+		rule.Position++
+	} else {
+		i := slices.IndexFunc(existing, func(r model.CategoryRule) bool { return r.ID == d.ID })
+		if i < 0 {
+			return none(model.ErrNotFound)
+		}
+		old := existing[i]
+		rule.ID, rule.Position, rule.Created, was = old.ID, old.Position, old.Created, old.Amount
 	}
-	return model.CategoryRule{Position: last + 1, Contains: d.Contains, Key: key, Band: d.Band, Amount: d.Amount,
-		Category: d.Category, Past: d.Past, Created: v.now().Unix()}, existing, nil
+	if d.Amount != nil {
+		if err := gs.readsAs(d.Currency); err != nil {
+			return none(err)
+		}
+		own, err := gs.typed("amount", *d.Amount)
+		if err != nil {
+			return none(err)
+		}
+		if was != nil {
+			// The figure left as it was shown stays as it is stored.
+			own = gs.meant(*d.Amount, own, *was)
+		}
+		if own <= 0 {
+			return none(bad("amount", "Give an amount above nothing."))
+		}
+		rule.Amount = &own
+	}
+	if err := model.Shadowing(existing, rule); err != nil {
+		return none(err)
+	}
+	return rule, slices.DeleteFunc(existing, func(r model.CategoryRule) bool { return r.ID == rule.ID }), nil
 }
 
 // candidate is a purchase a rule may take: money out that is counted, never a move between own accounts.

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -110,9 +111,9 @@ func TestARuleOverwritesALowerOnesResultButNotAHigherOnes(t *testing.T) {
 	read(t, s, id, entry("a", model.StatusBooked, 100), entry("b", model.StatusBooked, 200), entry("c", model.StatusBooked, 300))
 	fromHigh, fromLow, fromGone := byAmount(t, s, 100), byAmount(t, s, 200), byAmount(t, s, 300)
 	high := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("bakery", model.CategoryGroceries)))
-	mid := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("bakery", model.CategoryEatingOut)))
-	low := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("bakery", model.CategoryShopping)))
-	gone := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("bakery", model.CategoryShopping)))
+	mid := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("corner", model.CategoryEatingOut)))
+	low := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("r b", model.CategoryShopping)))
+	gone := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("akery", model.CategoryShopping)))
 	put(t, s, fromHigh, model.CategoryGroceries, model.SourceRule, high.ID)
 	put(t, s, fromLow, model.CategoryShopping, model.SourceRule, low.ID)
 	put(t, s, fromGone, model.CategoryShopping, model.SourceRule, gone.ID)
@@ -182,4 +183,28 @@ func TestARuleIsNeverAppliedToAnAccountThatDoesNotCount(t *testing.T) {
 	equal(t, get[[]string](t)(s.ApplyRule(ctx, r.ID, []string{counted.ID(), private.ID()})), []string{counted.ID()})
 	_, src, _ := sourceOf(t, s, private)
 	equal(t, src, "")
+}
+
+func TestAnIdenticalRuleIsNotKeptAndAChangedOneKeepsItsPlace(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	ctx := t.Context()
+	a := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("cafe", model.CategoryEatingOut)))
+	b := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("bus", model.CategoryEatingOut)))
+
+	var twin *model.RuleExistsError
+	if _, err := s.CreateRule(ctx, ruleFor("  CAFE ", model.CategoryGroceries)); !errors.As(err, &twin) || twin.Rule != a.ID {
+		t.Errorf("a second rule for the same words: %v", err)
+	}
+	b.Contains = "cafe"
+	if _, err := s.UpdateRule(ctx, b); !errors.As(err, &twin) {
+		t.Errorf("changed into a twin: %v", err)
+	}
+	a.Contains, a.Category = "coffee", model.CategoryGroceries
+	get[model.CategoryRule](t)(s.UpdateRule(ctx, a))
+	got := get[[]model.CategoryRule](t)(s.Rules(ctx))
+	equal(t, [3]any{got[0].ID, got[0].Position, got[0].Key}, [3]any{a.ID, 1, "coffee"})
+	a.ID = 9999
+	_, err := s.UpdateRule(ctx, a)
+	wantErr(t, err, model.ErrNotFound)
 }

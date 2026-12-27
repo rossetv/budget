@@ -41,34 +41,86 @@ func (s *Store) Rules(ctx context.Context) ([]model.CategoryRule, error) {
 	return out, err
 }
 
-// CreateRule puts the rule last, whatever position it names, so that positions stay 1..n.
-func (s *Store) CreateRule(ctx context.Context, r model.CategoryRule) (model.CategoryRule, error) {
+// checkRule gives the rule with the key of its text.
+func checkRule(r model.CategoryRule) (model.CategoryRule, error) {
 	key, ok := model.NewRuleKey(r.Contains)
 	if !ok || (r.Band == model.BandAny) != (r.Amount == nil) || (r.Band != model.BandAny && r.Band != model.BandUnder && r.Band != model.BandOver) {
 		return model.CategoryRule{}, errBadRule
 	}
 	r.Key = key
+	return r, nil
+}
+
+func amountValue(c *model.Cents) any {
+	if c == nil {
+		return nil
+	}
+	return int64(*c)
+}
+
+// CreateRule puts the rule last, whatever position it names, so that positions stay 1..n.
+func (s *Store) CreateRule(ctx context.Context, r model.CategoryRule) (model.CategoryRule, error) {
+	r, err := checkRule(r)
+	if err != nil {
+		return model.CategoryRule{}, err
+	}
 	if r.Created == 0 {
 		r.Created = time.Now().Unix()
 	}
-	err := s.write(ctx, func(tx *sql.Tx) error {
+	err = s.write(ctx, func(tx *sql.Tx) error {
 		if err := categoryFor(ctx, tx, r.Category, model.FlowSpending); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) + 1 FROM category_rules`).Scan(&r.Position); err != nil {
 			return err
 		}
-		var amount any
-		if r.Amount != nil {
-			amount = int64(*r.Amount)
+		all, err := rules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		r.ID = 0
+		if err := model.Shadowing(all, r); err != nil {
+			return err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO category_rules (position, contains, key, band, amount_minor, category_id, past, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, r.Position, r.Contains, r.Key, r.Band, amount, r.Category, r.Past, r.Created)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, r.Position, r.Contains, r.Key, r.Band, amountValue(r.Amount), r.Category, r.Past, r.Created)
 		if err != nil {
 			return err
 		}
 		r.ID, err = res.LastInsertId()
 		return err
+	})
+	if err != nil {
+		return model.CategoryRule{}, err
+	}
+	return r, nil
+}
+
+// UpdateRule changes the words, amount, category and past of the rule with r's id, which keeps its place.
+func (s *Store) UpdateRule(ctx context.Context, r model.CategoryRule) (model.CategoryRule, error) {
+	r, err := checkRule(r)
+	if err != nil {
+		return model.CategoryRule{}, err
+	}
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		all, err := rules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(all, func(o model.CategoryRule) bool { return o.ID == r.ID })
+		if i < 0 {
+			return model.ErrNotFound
+		}
+		was := all[i]
+		r.Position, r.Created = was.Position, was.Created
+		if err := categoryFor(ctx, tx, r.Category, model.FlowSpending); err != nil {
+			return err
+		}
+		if err := model.Shadowing(all, r); err != nil {
+			return err
+		}
+		return changeOne(ctx, tx, `UPDATE category_rules SET contains = ?, key = ?, band = ?, amount_minor = ?, category_id = ?, past = ? WHERE id = ?`,
+			r.Contains, r.Key, r.Band, amountValue(r.Amount), r.Category, r.Past, r.ID)
 	})
 	if err != nil {
 		return model.CategoryRule{}, err

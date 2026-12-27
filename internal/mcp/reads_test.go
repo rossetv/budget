@@ -237,7 +237,7 @@ func TestCategoryRulesAreListedInOrderWithTheirCategory(t *testing.T) {
 	}
 }
 
-func TestARuleAmountIsInTheAccountCurrencyWhateverThePersonViews(t *testing.T) {
+func TestARuleAmountIsInThePersonsCurrencyWithTheAccountsBeside(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	ctx := t.Context()
@@ -251,7 +251,7 @@ func TestARuleAmountIsInTheAccountCurrencyWhateverThePersonViews(t *testing.T) {
 		Rules []ruleRow `json:"rules"`
 	}
 	call(t, h.claude("sam@example.com"), "list_category_rules", nil, &got)
-	if len(got.Rules) != 1 || got.Rules[0].Amount == nil || got.Rules[0].Amount.Currency != "EUR" || got.Rules[0].Amount.Amount != "50.00" ||
+	if len(got.Rules) != 1 || got.Rules[0].Amount == nil || got.Rules[0].Amount.Currency != "KZT" || got.Rules[0].Amount.InAccount == nil || got.Rules[0].Amount.InAccount.Amount != "50.00" ||
 		got.Rules[0].Untrusted.Category == "" {
 		t.Errorf("rules: %+v", got.Rules)
 	}

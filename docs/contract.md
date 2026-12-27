@@ -92,13 +92,14 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/regular/{stream}/out` | site | person | | `RegularPage` with that payment left out; 404 for a stream not listed |
 | `DELETE /api/regular/{stream}/out` | site | person | | `RegularPage` with it counted again; 404 |
 | `GET /api/limits` | site | person | | `Limits` |
-| `PUT /api/limits/{category}` | site | person | `{"amount": cents, "every": "week" or "month"}` | `Limits`; 400 with field `amount` or `every`; 404 |
+| `PUT /api/limits/{category}` | site | person | `{"amount": cents, "every": "week" or "month", "currency": code, optional}` | `Limits`; 400 with field `amount`, `every` or `categoryId`; 404; 409 `changed` |
 | `DELETE /api/limits/{category}` | site | person | | `Limits`; 404 |
 | `GET /api/trends?by=week&category=…` | site | person | | `Trends`; `by` is `week` (default) or `month`, `category` optional; 400 with field `category`; 404 for a category that does not exist or is of money in |
 | `GET /api/search?q=…&person=…&category=…&min=1&page=0` | site | person | | `SearchResult`, whose `older` says that some match, on this page or not, is from before tracking began; `person` and `category` repeat, `q` is at most 200 characters, `min=1` keeps only larger amounts; 400 with the field at fault |
 | `GET /api/rules` | site | person | | `RulesPage`, the rules in the order they are tried |
-| `POST /api/rules/preview` | site | person | `RuleDraft` | `RulePreview` of what the rule would change, without making it |
-| `POST /api/rules` | site | person | `RuleDraft` | `{rule, preview, rules}`; 400 with the field at fault |
+| `POST /api/rules/preview` | site | person | `RuleDraft`, with `id` for a change to that rule | `RulePreview` of what saving it would change, without saving; the refusals of saving; 404 for an unknown `id` |
+| `POST /api/rules` | site | person | `RuleDraft` | `{rule, preview, rules}`; 400 with the field at fault, or `rule-exists`; 409 `changed` |
+| `PUT /api/rules/{id}` | site | person | `RuleDraft` | as `POST /api/rules`, the rule changed in its place; 404 |
 | `PUT /api/rules/order` | site | person | `{"ids": [...]}`, every rule once | `RulesPage`; 400 with field `ids` |
 | `DELETE /api/rules/{id}` | site | person | | `RulesPage` as it now stands; 404 |
 | `GET /api/accounts` | site | person | | `AccountsPage`: the accounts and things kept by hand the person may see, and their total |
@@ -347,6 +348,37 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 | 400 `bad-request` | `field` is `moves.<row>.<kind, day, units, price or fee>`; `moves` alone for none or too many; the plain name when changing one move or the count. A wrong JSON type names no row |
 | 400 `too-large` | the figures would be too large to sum (413 `too-large` is a body over 64 KiB) |
 | 409 `short-sale` | a sale would be left without its units; `sale` is `{id, day, units}` (`id` empty for one being added), `held` what there was |
+
+## Limits and category rules
+
+- A week limit runs for the budget's period while the budget runs by the week, else Monday to Sunday. A month
+  limit runs for the calendar month.
+- `Limits` is `{currency, rate, rows, unset}`. Amounts are in the person's `currency`; `rate` is a `RateLine`,
+  null with nothing to translate. While it translates, each row has `own`, its amounts in the account's currency.
+- A row is `{category, name, icon, every, limit, spent, left, pace, forecast, over, early?, state?, since?,
+  first, last, usual, own?}`, and `own` is `{limit, spent, left, forecast}`. `first` and `last` are the window's
+  days. `since` is the day `spent` counts from when the tracking start or a look-back cuts the window.
+- Where the person's look-back cuts the window, `left` is null, `forecast` 0, `over` false and `state` absent,
+  unless what they see is already over, when it is `over`.
+- An unset category is `{id, name, icon, income, spent, since?, usual, own?}`, `spent` being this calendar
+  month's and `own` being `{spent}`.
+- `usual` is `{week, month}`: the average of up to the last three whole windows of that length that the person
+  may see and that begin no earlier than the first purchase, each null with no such window or an average of
+  nothing or less. It only offers a figure to type.
+- `RulesPage` is `{rules, categories, currency, rate, limited}`. A rule's `amount` is in `currency`, with `own`
+  beside it while translated. Every person sees every rule.
+- `RuleDraft` is `{contains, band, amount, currency?, category, past}`, and `id` in a preview.
+- A limit and a rule's amount are typed in the person's currency and kept in the account's, by the rules of a
+  goal's: `currency` is the code it was typed in, 409 `changed` if it would now be read in another, and a figure
+  sent back as it was shown stays as stored.
+- A rule is refused when another has the same words, as matching compares them, and the same amount band, or
+  when an earlier one's words are contained in its own and take the same amounts or wider. The answer is 400
+  `{code: "rule-exists", field: "contains", message, rule, category}`, the last two being the other rule's.
+- Claude has the same through `list_category_limits`, `set_category_limit`, `remove_category_limit`,
+  `list_category_rules`, `preview_category_rule`, `create_category_rule`, `update_category_rule`,
+  `reorder_category_rules` and `delete_category_rule`.
+- A changed rule keeps its position. With `past` it is applied as a new one is; what it categorised before and
+  no longer takes keeps its category.
 
 ## The plan
 
