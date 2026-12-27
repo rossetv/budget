@@ -318,10 +318,10 @@
       read: () => read('/api/plan'),
       of: (now) => whoSees(now, saved),
       lead: (ticked) =>
-        ticked.length ? `${names(ticked)} can look at your plan, and not change it.` : 'Private',
+        ticked.length ? `${names(ticked)} can look at your plan, and not change it.` : 'Only you see it',
       note: (one, on) => (one.id === month.owner ? 'It’s your plan' : on ? 'Can look at it' : 'Can’t see it'),
       below: () =>
-        h('p.hint', 'They see amounts and dates'),
+        h('p.hint', 'They see every line, amount and date, never a hidden account’s name'),
       save: async (people, was) => {
         await write('PUT', '/api/plan/viewers', { people, was }, () => saved(people));
         budget.reread();
@@ -366,7 +366,7 @@
       ? `From ${nameOf(month.owner)} · view only`
       : month.viewers.length
         ? `${both(['You', ...month.viewers.map(nameOf)])} see your plan`
-        : 'Private';
+        : 'Only you see it';
     const name = monthName(`${month.month}-01`);
     if (empty) {
       const fresh = (selector, label) =>
@@ -400,7 +400,7 @@
     if (month.rate_day) head.push(oldRate(month, 'caution'));
     if (month.left_out.length) head.push(h('small', `Not counted, with no exchange rate: ${month.left_out.join(', ')}`));
     // Each label keeps to its figure where the line breaks.
-    const sums = [['In', month.in], ['Out', month.out], month.to_arrive > 0 && ['To arrive', month.to_arrive]];
+    const sums = [['In', month.in], ['Out', month.out], month.to_arrive > 0 && ['To\u00a0arrive', month.to_arrive]];
     const left = money(Math.abs(month.left));
     const figure = [
       // A long figure is made smaller, so that it stays on one line.
@@ -508,7 +508,7 @@
       n > 0 &&
         h(
           '.acc-picked',
-          h('span.t', h('b', `${n} not in your plan`)),
+          h('span.t', h('b', `${n} repeating ${n === 1 ? 'payment' : 'payments'} not in your plan`)),
           h(
             'button.btn',
             { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') },

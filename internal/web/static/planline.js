@@ -265,7 +265,7 @@
       if (gone) options.unshift([GONE, 'The one it has, which you can’t see']);
       options.push(['', 'None: I tick it off myself']);
       const hint =
-        d.account === GONE && 'Account unavailable';
+        d.account === GONE && 'Pick another account';
       const pick = (e) => {
         const was = currency();
         // Only a typed figure takes its currency along; what is typed later is in the one the label names.
@@ -335,7 +335,7 @@
           'label.plan-line-varies',
           h(
             'span.t',
-            h('b', 'It varies'),
+            h('b', 'Amount varies'),
           ),
           varies,
         ),
