@@ -1289,6 +1289,27 @@ func TestPlanMoneyTakenOutOfOnesOwnSavingsLeavesWhatWasSaved(t *testing.T) {
 	}
 }
 
+func TestPlanMoneyTakenOutOfSavingsWithNoAccountNumbersLeavesWhatWasSaved(t *testing.T) {
+	t.Parallel()
+	const words = "Transfer sample pot"
+	row := func(account, reference string, day model.Date, in bool) model.Entry {
+		e := paidOut(account, reference, day, 50000, model.Party{}, words)
+		e.Credit = in
+		return e
+	}
+	// No line of the plan is in the pot, which only its owner may see.
+	h := planHome(t, row("main", "1", "2027-03-05", false), row("pot", "2", "2027-03-05", true),
+		row("main", "3", "2027-04-05", false), row("pot", "4", "2027-04-05", true),
+		row("main", "5", "2027-04-10", true), row("pot", "6", "2027-04-10", false))
+	h.planLines(h.alex, monthlyLine("Sample savings", "main", 5, 50000))
+	h.sharePlan()
+	for _, who := range []model.Person{h.alex, h.sam} {
+		if got := h.planOf(who, h.alex); got.Lines[0].Status != "paid" || got.Paid != 50000 || got.ToPay != 0 {
+			t.Errorf("%s sees %+v, to pay %d", who.Name, got.Lines[0].Times, got.ToPay)
+		}
+	}
+}
+
 func TestPlanMoneyBackFromAnotherPersonsAccountIsBack(t *testing.T) {
 	t.Parallel()
 	sams := model.Party{Name: "Sam Example", IBAN: "IE29AIBK93115212340000"}

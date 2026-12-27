@@ -42,7 +42,7 @@ type planFeed struct {
 	oldTicks map[planDue]model.Date
 	// known are the accounts the maker may see: only their numbers may change what a payment is called.
 	known []model.Account
-	owner map[string]int64 // of each of those accounts, by id
+	own   map[string]bool // by Purchase.ID, the payments that move money between two accounts of one person
 }
 
 type planDue struct {
@@ -79,18 +79,19 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 	if err != nil {
 		return planFeed{}, err
 	}
-	f := planFeed{s: s, stored: stored, accounts: map[string]seenAccount{}, hidden: map[string]bool{}, withheld: map[planDue]bool{}, names: map[string]string{}, pending: map[string]bool{}, ids: map[string]string{}, oldTicks: map[planDue]model.Date{}, owner: map[string]int64{},
+	f := planFeed{s: s, stored: stored, accounts: map[string]seenAccount{}, hidden: map[string]bool{}, withheld: map[planDue]bool{}, names: map[string]string{}, pending: map[string]bool{}, ids: map[string]string{}, oldTicks: map[planDue]model.Date{},
 		plan: planner.Plan{Accounts: map[string]planner.Account{}, Today: s.money.rules.Today()}}
+	owner := map[string]int64{} // of each of the known accounts, by id
 	for _, a := range seen {
 		f.accounts[a.Hash] = a
 		if of == s.me.ID {
 			f.known = append(f.known, a.Account)
-			f.owner[a.Hash] = a.Owner
+			owner[a.Hash] = a.Owner
 		}
 	}
 
 	// The maker's own accounts that the person looking does not see are used, and never named.
-	var maker model.Person
+	maker := s.me
 	makers := map[string]seenAccount{}
 	if i := slices.IndexFunc(s.people, func(one model.Person) bool { return one.ID == of }); of != s.me.ID && i >= 0 {
 		maker = s.people[i]
@@ -100,12 +101,23 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 		}
 		for _, a := range theirs {
 			f.known = append(f.known, a.Account)
-			f.owner[a.Hash] = a.Owner
+			owner[a.Hash] = a.Owner
 			if _, ok := f.accounts[a.Hash]; a.Mine && !ok {
 				makers[a.Hash] = seenAccount{SeenAccount: a, Since: s.money.since}
 			}
 		}
 	}
+
+	// A move is told by its two sides, whichever accounts the lines are in, and is one for whoever looks.
+	var all []model.AccountSpan
+	for _, a := range f.known {
+		all = append(all, model.AccountSpan{Account: a.Hash})
+	}
+	entries, err := v.store.SeenEntries(ctx, maker, all)
+	if err != nil {
+		return planFeed{}, err
+	}
+	f.own = movesOfOnesOwn(entries, f.known, owner)
 
 	var mine, others []model.AccountSpan
 	for _, l := range stored.Lines {
@@ -217,7 +229,6 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 	if err != nil {
 		return err
 	}
-	own := movesOfOnesOwn(entries, f.known, f.owner)
 	for _, e := range entries {
 		key := planAccount(e.Account, e.Currency)
 		account, wanted := f.plan.Accounts[key]
@@ -232,7 +243,7 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 		merchant := model.MerchantOf(e.Entry, f.known)
 		// One still pending cannot be picked yet.
 		account.Payments = append(account.Payments, planner.Payment{ID: e.Key, Day: e.Day(), Amount: amount, Words: model.MerchantKey(merchant),
-			NotOffered: unasked || e.Status == model.StatusPending, Own: own[e.ID()]})
+			NotOffered: unasked || e.Status == model.StatusPending, Own: f.own[e.ID()]})
 		f.plan.Accounts[key] = account
 		f.names[key+"\x00"+e.Key], f.pending[key+"\x00"+e.Key] = merchant, e.Status == model.StatusPending
 		f.ids[key+"\x00"+e.Key] = e.ID()
