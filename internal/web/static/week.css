@@ -1803,12 +1803,27 @@ button.row.add > svg {
   background: #1d3fd1;
   color: #fff;
 }
-.catword {
-  display: inline-block;
-  max-width: 100%;
-  min-height: 44px;
-  background: none;
-  cursor: text;
+.catpic .pen {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--mute);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.catpic .pen svg {
+  width: 11px;
+  height: 11px;
+}
+.catlist .way:has(input:checked) .catpic .pen,
+.catpic:focus-visible .pen {
+  opacity: 1;
 }
 .catlist .way .catrename {
   inset: auto;
@@ -1830,10 +1845,8 @@ button.row.add > svg {
   .catlist .way .catpic:not([aria-expanded='true']):hover {
     background: var(--lift);
   }
-  .catword:hover b {
-    text-decoration: underline;
-    text-decoration-color: var(--edge);
-    text-underline-offset: 4px;
+  .catpic:hover .pen {
+    opacity: 1;
   }
 }
 .catadd {

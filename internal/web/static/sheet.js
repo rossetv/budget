@@ -358,6 +358,14 @@
   }
   const categoryOf = (id) => categoriesOf().find((c) => c.id === id);
 
+  // Writes of one field go one after another, in the order they were made.
+  const turns = new Map();
+  function inTurn(key, write) {
+    const next = (turns.get(key) || Promise.resolve()).catch(() => {}).then(write);
+    turns.set(key, next);
+    return next;
+  }
+
   // Without a row it may take the place of an open sheet; a second tap on a row does nothing.
   function details(p, row, currency) {
     if (row && !sheet.hidden && !closing) return;
@@ -519,7 +527,7 @@
     list.addEventListener('keydown', (e) => {
       arrowed = e.target.name === 'cat' && e.key.startsWith('Arrow');
     });
-    // Only the row in use adds its picture and its name to the Tab order.
+    // Only the row in use adds its picture to the Tab order.
     list.addEventListener('focusin', (e) => {
       const row = e.target.closest('.catrow');
       $$('.catedits', list).forEach((button) => (button.tabIndex = row?.contains(button) ? 0 : -1));
@@ -542,8 +550,8 @@
     }
 
     // A pick is a click or tap, or Enter or Space; arrow keys only move through the list.
-    // edits holds what the picture and the letters of the name do, for a category that can be changed.
-    function option(value, icon, name, chosen, wanted, edits) {
+    // edit opens the form of a category that can be changed, from its picture.
+    function option(value, icon, name, chosen, wanted, edit) {
       const input = h('input', { type: 'radio', name: 'cat', checked: chosen, disabled: busy, 'aria-label': name });
       input.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -556,20 +564,18 @@
         if (arrowed) arrowed = false;
         else choose(value);
       });
-      const part = (tag, label, onclick, ...inside) =>
-        h(tag, { type: 'button', tabindex: '-1', 'aria-label': `${label} ${name}`, onclick }, ...inside);
       return h(
         'label.way.plain',
         input,
-        edits
-          ? part('button.caticon.catedits.catpic', 'Change the picture of', edits.picture, icon)
+        edit
+          ? h(
+              'button.caticon.catedits.catpic',
+              { type: 'button', tabindex: '-1', 'aria-label': `Edit ${name}`, onclick: edit },
+              icon,
+              h('i.pen', icons.pencil()),
+            )
           : h('span.caticon', icon),
-        h(
-          'span.t',
-          edits
-            ? part('button.catedits.catword', 'Rename', edits.name, h('b', marked(name, wanted)))
-            : h('b', marked(name, wanted)),
-        ),
+        h('span.t', h('b', marked(name, wanted))),
         h('span.tickbox', icons.tick()),
       );
     }
@@ -581,10 +587,7 @@
       function fill(found) {
         const { id, icon, name } = at.category;
         line.replaceChildren(
-          option(id, kit.catIcon(icon), name, state.categoryId === id, found, {
-            picture: () => editPicture(at),
-            name: () => editWord(at),
-          }),
+          option(id, kit.catIcon(icon), name, state.categoryId === id, found, () => editCategory(at)),
         );
       }
       fill(wanted);
@@ -648,26 +651,72 @@
     // What was stored shows in the row, if it is still there, and in the purchase when it is its category.
     async function changed(at, now) {
       at.category = { ...at.category, ...now };
+      Object.assign(categoryOf(at.category.id) || {}, now);
       await readCategories();
       if (state.categoryId === at.category.id) state.category = at.category.name;
       paintButton();
+      // An open form holds the line's field, which a redraw would take away.
+      if (editor?.at === at) {
+        $('input[name=cat]', at.line).setAttribute('aria-label', at.category.name);
+        $('.catpic', at.line).setAttribute('aria-label', `Edit ${at.category.name}`);
+        return;
+      }
       if (at.line.isConnected) at.fill();
       else if (open && !editor) draw();
     }
 
-    function editPicture(at) {
+    // The name in the row becomes a field, with the pictures and Delete under it.
+    function editCategory(at) {
       if (busy) return;
-      const mine = editor?.at === at && editor.picture;
+      const mine = editor?.at === at;
       editor?.close();
       if (mine) return;
       const { category, row, line } = at;
+      const { id } = category;
       const button = () => $('.catpic', line);
-      const show = (icon) => button().replaceChildren(kit.catIcon(icon));
+      const show = (icon) => button().firstChild.replaceWith(kit.catIcon(icon));
+      const stored = () => categoryOf(id) || at.category;
+      const field = h('input.catrename', {
+        type: 'text',
+        maxlength: 30,
+        autocomplete: 'off',
+        enterkeyhint: 'done',
+        'aria-label': 'Name',
+        value: category.name,
+      });
+      let sending = null;
+      let sent = category.name;
+      // Saved on Enter or on leaving the field; an empty name leaves it as it was.
+      const save = () => {
+        const name = field.value.trim();
+        if (!name) field.value = sent;
+        if (!name || name === sent) return sending || Promise.resolve(true);
+        const before = sent;
+        sent = name;
+        return (sending = inTurn(`category:${id}`, () =>
+          kit.api('PATCH', `/api/categories/${id}`, { name, icon: stored().icon }),
+        ).then(
+          async () => {
+            await changed(at, { name });
+            return true;
+          },
+          (failure) => {
+            // What was typed stays in the field, to try again or to leave with Escape.
+            sent = before;
+            refused(failure);
+            if (field.isConnected && failure.code === 'name-taken') kit.shake(field);
+            return false;
+          },
+        ));
+      };
       const { form, focus, back } = budget.pictureForm({
         category,
         refused,
         passed: show,
+        repicture: (icon) =>
+          inTurn(`category:${id}`, () => kit.api('PATCH', `/api/categories/${id}`, { name: stored().name, icon })),
         cancelled: () => {
+          field.value = sent;
           close();
           button().focus({ preventScroll: true });
         },
@@ -678,7 +727,7 @@
         },
         removed: async () => {
           await readCategories();
-          if (state.categoryId === category.id) Object.assign(state, { category: '', categoryId: 0 });
+          if (state.categoryId === id) Object.assign(state, { category: '', categoryId: 0 });
           paintButton();
           editor = null;
           catBtn.focus({ preventScroll: true });
@@ -686,69 +735,25 @@
           if (!editor) glide(draw);
         },
       });
+      $('.t b', line).replaceWith(field);
       const away = unfold(row, form);
       const close = () => {
         editor = null;
-        button()?.setAttribute('aria-expanded', 'false');
-        if (button()) show(at.category.icon);
+        save();
+        if (row.isConnected) at.fill();
         away();
-      };
-      button().setAttribute('aria-expanded', 'true');
-      editor = { at, picture: true, close, back };
-      focus();
-    }
-
-    // Saved on Enter or on leaving the field; an empty name leaves it as it was.
-    function editWord(at) {
-      if (busy) return;
-      editor?.close();
-      const { category, line } = at;
-      const field = h('input.catrename', {
-        type: 'text',
-        maxlength: 30,
-        autocomplete: 'off',
-        enterkeyhint: 'done',
-        'aria-label': 'Name',
-        value: category.name,
-      });
-      let done = false;
-      const close = () => {
-        done = true;
-        if (editor?.field === field) editor = null;
-        at.fill();
-      };
-      const back = () => {
-        close();
-        $('.catword', line).focus({ preventScroll: true });
-      };
-      const save = async () => {
-        if (done) return;
-        const name = field.value.trim();
-        if (!name || name === category.name) return close();
-        done = true;
-        try {
-          await kit.api('PATCH', `/api/categories/${category.id}`, { name, icon: category.icon });
-          if (editor?.field === field) editor = null;
-          await changed(at, { name });
-        } catch (failure) {
-          // What was typed stays in the field, to try again or to leave with Escape.
-          done = false;
-          refused(failure);
-          if (field.isConnected && failure.code === 'name-taken') kit.shake(field);
-        }
       };
       field.addEventListener('blur', save);
       field.addEventListener('keydown', async (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
-        await save();
-        if (done) $('.catword', line)?.focus({ preventScroll: true });
+        if (!(await save()) || editor?.at !== at) return;
+        close();
+        button()?.focus({ preventScroll: true });
       });
-      $('.catword', line).replaceWith(field);
-      editor = { field, close: save, back };
-      field.focus({ preventScroll: true });
-      field.select();
-      follow(at.row);
+      button().setAttribute('aria-expanded', 'true');
+      editor = { at, close, back, save };
+      focus();
     }
 
     // Keeps a row in view while its form grows, or a phone's keyboard comes up, and the list makes room.
@@ -973,7 +978,7 @@
     );
     shown = p;
     pending = () => {
-      if (editor?.field) editor.close();
+      editor?.save?.();
       saveName();
       saveNote();
     };

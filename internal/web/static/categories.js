@@ -1,5 +1,6 @@
 'use strict';
 // The forms inside the category list of a purchase: one adds a category, one changes a picture or removes.
+// The name of one that exists is edited in its row.
 {
   const { $, $$, h, api, fold, shake } = kit;
 
@@ -102,12 +103,12 @@
   }
 
   // A picture chosen is saved at once. passed is told of one an arrow key only moved over.
-  function pictureForm({ category, passed, saved, removed, cancelled, refused }) {
+  function pictureForm({ category, passed, repicture, saved, removed, cancelled, refused }) {
     const grid = catPictures(category.icon, (icon, chosen) => {
       if (!chosen) return passed(icon);
       if (icon === category.icon) return cancelled();
       return send(async () => {
-        await api('PATCH', `/api/categories/${category.id}`, { name: category.name, icon });
+        await repicture(icon);
         await saved({ icon });
       });
     });
@@ -135,7 +136,7 @@
       losses,
       h('.catacts', keep, gone),
     );
-    const form = h('.cateditor', { role: 'group', 'aria-label': `Picture of ${category.name}` }, fields, question);
+    const form = h('.cateditor', { role: 'group', 'aria-label': `Edit ${category.name}` }, fields, question);
     const send = oneAtATime(() => form, refused);
     let asking = false;
 

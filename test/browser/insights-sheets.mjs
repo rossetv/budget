@@ -203,7 +203,7 @@ export default async function insightsSheets(shared) {
     })()`);
 
     await pickerOfFirst();
-    await press('.catlist label:has(:checked) .catword');
+    await press('.catlist label:has(:checked) .catpic');
     await page.run(`(() => {
       const field = document.querySelector('#sheet .catrename');
       field.value = 'Renamed';

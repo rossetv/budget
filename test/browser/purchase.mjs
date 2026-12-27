@@ -58,6 +58,24 @@ export default async function purchase({
   };
 
   await withState('details', '', async (dev) => {
+    await check('purchase a tap on a category’s name chooses it', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await openList(page);
+      await press(page, '#sheet .catpick label.way b', 'Travel');
+      await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
+      expect((await named(page, 'Corner Grocer')).category === 'Travel', 'the name did not choose');
+      await finished(page);
+    });
+
+    await check('purchase the picture edits the category’s name, and Enter saves it', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await editCategory(page, 'Home');
+      await setField(page, '#sheet input.catrename', 'House');
+      await pressKey(page, 'Enter');
+      await page.until(`!!document.querySelector('#sheet button.catpic[aria-label="Edit House"]')`, 'the new name');
+      await finished(page);
+    });
+
     await check('purchase a reference that is only an id is not shown, and words are', async () => {
       const page = await up(dev, 'Corner Grocer');
       expect(!(await text(page, '#sheet p.id')).includes('-'), `the sheet shows ${await text(page, '#sheet p.id')}`);

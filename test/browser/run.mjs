@@ -1552,19 +1552,17 @@ try {
         expect(!(await focused(page)).body, 'Tab from the page body left focus on it');
         await page.run(`document.querySelector('#sheet .shut').focus()`);
 
-        // list open: Tab from the search field goes into the list; the row in use adds its picture and its name,
+        // list open: Tab from the search field goes into the list; the row in use adds its picture,
         // and no other row does
         await openList(page);
         await page.run(`document.querySelector('#sheet input.search').focus()`);
         await pressKey(page, 'Tab');
         const into = await focused(page);
         expect(into.inSheet && into.inPick && into.tag === 'INPUT' && !into.body, `Tab from the search field reached ${stamp(into)}`);
-        for (const part of ['catpic', 'catword']) {
-          await pressKey(page, 'Tab');
-          expect((await focused(page)).cls.includes(part), `Tab did not reach the ${part} of the row in use`);
-        }
         await pressKey(page, 'Tab');
-        expect(!(await focused(page)).inPick, 'Tab from the name went to another row');
+        expect((await focused(page)).cls.includes('catpic'), 'Tab did not reach the picture of the row in use');
+        await pressKey(page, 'Tab');
+        expect(!(await focused(page)).inPick, 'Tab from the picture went to another row');
         await finished(page);
       });
     });
@@ -1924,8 +1922,7 @@ try {
 
   // ---- adding, changing and removing a category in that list
 
-  const pictureOf = (name) => `document.querySelector('#sheet .catpic[aria-label="Change the picture of ${name}"]')`;
-  const wordOf = (name) => `document.querySelector('#sheet .catword[aria-label="Rename ${name}"]')`;
+  const pictureOf = (name) => `document.querySelector('#sheet .catpic[aria-label="Edit ${name}"]')`;
   // A real press in the middle of an element, so that what lies over what counts.
   const pressOn = async (page, element) => {
     const [x, y] = await page.run(`(() => {
@@ -1975,13 +1972,14 @@ try {
 
     await openList(page);
     await snap(page, 'category-list');
-    await pressOn(page, wordOf('Pets'));
-    expect(await page.run(`document.activeElement.matches('#sheet .catrename')`), 'the letters of the name are not a field');
-    await settleSheet(page);
+    await openPictures(page, 'Pets');
+    await pressOn(page, `document.querySelector('#sheet .catrename')`);
+    expect(await page.run(`document.activeElement.matches('#sheet .catrename')`), 'the name in the row is not a field');
     await snap(page, 'category-rename');
+    await page.run(`document.activeElement.select()`);
     await page.send('Input.insertText', { text: 'Animals' });
     await pressKey(page, 'Enter');
-    await page.until(`!!${wordOf('Animals')}`, 'the new name in the list');
+    await page.until(`!!${pictureOf('Animals')}`, 'the new name in the list');
     expect((await page.run(categoryShown)) === 'Animals', 'the purchase keeps the old name');
     expect((await serverCategory(page, 'Animals'))?.icon === 'paw', 'the rename lost the picture');
 
@@ -2037,21 +2035,21 @@ try {
       await openPurchaseSheet(page, 'Quickdish.example');
       await openList(page);
       const rename = async (from, to) => {
-        await pressOn(page, wordOf(from));
+        if (!(await page.run(`!!document.querySelector('#sheet .catrename')`))) await openPictures(page, from);
         await setField(page, '#sheet .catrename', to);
       };
       await rename('Transport', 'Buses');
       await page.run(`document.querySelector('#sheet input.search').focus()`);
-      await page.until(`!!${wordOf('Buses')}`, 'the name saved on leaving');
+      await page.until(`!!${pictureOf('Buses')}`, 'the name saved on leaving');
       expect(await serverCategory(page, 'Buses'), 'the server does not have the name');
 
       await rename('Buses', 'Trams');
       await pressKey(page, 'Escape');
-      expect(await page.run(`!!${wordOf('Buses')} && document.activeElement === ${wordOf('Buses')}`), 'Escape did not put the name back');
+      expect(await page.run(`!!${pictureOf('Buses')} && document.activeElement === ${pictureOf('Buses')}`), 'Escape did not put the name back');
       expect(!(await page.run(listShut)), 'Escape in the name also folded the list');
       await rename('Buses', '  ');
       await pressKey(page, 'Enter');
-      await page.until(`!!${wordOf('Buses')}`, 'the name back after an empty one');
+      await page.until(`!!${pictureOf('Buses')} && !document.querySelector('#sheet .catrename')`, 'the name back after an empty one');
       await rename('Buses', 'Groceries');
       await pressKey(page, 'Enter');
       await page.until(`document.querySelector('#sheet .catrename')?.classList.contains('bad')`, 'the taken name refused');
