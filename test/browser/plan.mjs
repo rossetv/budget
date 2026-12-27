@@ -608,6 +608,36 @@ export default async function plan(helpers) {
     });
   });
 
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan does not tick a payment, once unticked, that turns out to be a move between own accounts', async () => {
+      const page = await open(dev.address, phone, false, (p) =>
+        p.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const real = window.fetch;
+            window.fetch = async (...args) => {
+              const answer = await real(...args);
+              if (!window.name_ || String(args[0]) !== '/api/plan/repeats') return answer;
+              const body = await answer.json();
+              body.find((r) => r.name === name_).own = true;
+              return new Response(JSON.stringify(body), answer);
+            };
+          })()`,
+        }),
+      );
+      await openPlan(page);
+      await page.run(`(() => {
+        const box = top_().querySelector('.way input');
+        box.click();
+        window.old_ = box;
+        window.name_ = box.closest('.way').querySelector('b').textContent;
+      })()`);
+      await comeBack(page);
+      await page.until(`!window.old_.isConnected`, 'the plan to be drawn again');
+      expect(!(await page.run(`byText_('label.way', name_, top_()).querySelector('input').checked`)), 'the move is ticked');
+      await finished(page);
+    });
+  });
+
   await withState('several-accounts', '', async (dev) => {
     await check('plan shows every amount in the person’s currency, with the line’s own beside it', async () => {
       // A line paid over its plan, by an amount the server gives in the person's currency.

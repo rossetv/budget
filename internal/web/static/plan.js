@@ -444,7 +444,7 @@
   // starts unticked and is not counted. left holds the names of those the person ticked otherwise, so that the list
   // drawn again keeps them. added is called once they are in the plan.
   function finder(repeats, currency, left, added) {
-    const keyOf = (r) => [r.account.id, r.name, r.amount, r.every, r.weekday, r.monthday, r.incoming].join('|');
+    const keyOf = (r) => [r.account.id, r.name, r.amount, r.every, r.weekday, r.monthday, r.incoming, r.own].join('|');
     const ticked = (r) => left.has(keyOf(r)) === r.own;
     const picked = () => repeats.filter(ticked);
     const count = repeats.filter((r) => !r.own).length;
