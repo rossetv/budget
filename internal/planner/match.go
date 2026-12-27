@@ -166,36 +166,45 @@ var fillerWords = []string{"and", "bill", "bills", "com", "corp", "for", "from",
 
 // wording says how a payment's words speak for the line: by the words learned for it, else by its name.
 func (l Line) wording(payment string) (words int, how tie) {
-	have := fields(payment)
-	learned := telling(l.Words)
+	return l.listener().wording(fields(payment))
+}
+
+// listener is what a line listens for in a payment's words.
+type listener struct{ learned, name []string }
+
+func (l Line) listener() listener {
+	return listener{telling(fields(l.Words)), slices.DeleteFunc(fields(l.Name), func(w string) bool {
+		return slices.Contains(bankWords, w) || slices.Contains(fillerWords, w)
+	})}
+}
+
+func (l listener) wording(have []string) (words int, how tie) {
 	missing := func(from []string) func(string) bool {
 		return func(w string) bool { return !slices.Contains(from, w) }
 	}
-	// Short words are in too many payments, unless they are all this one says.
-	telltale := slices.ContainsFunc(learned, func(w string) bool { return len([]rune(w)) >= 4 }) ||
-		!slices.ContainsFunc(telling(payment), missing(learned))
-	if len(learned) > 0 && telltale && !slices.ContainsFunc(learned, missing(have)) {
-		return learnedWords, apart
+	if len(l.learned) > 0 && !slices.ContainsFunc(l.learned, missing(have)) {
+		// Short words are in too many payments, unless they are all this one says.
+		if slices.ContainsFunc(l.learned, func(w string) bool { return len([]rune(w)) >= 4 }) ||
+			!slices.ContainsFunc(telling(slices.Clone(have)), missing(l.learned)) {
+			return learnedWords, apart
+		}
 	}
-	return namedIn(fields(l.Name), have)
+	return namedIn(l.name, have)
 }
 
 // telling gives the words that can tell one payment from another: not a bank's own, and not a reference, which has
 // a digit in it and is not repeated by the next payment.
-func telling(text string) []string {
-	return slices.DeleteFunc(fields(text), func(w string) bool {
+func telling(words []string) []string {
+	return slices.DeleteFunc(words, func(w string) bool {
 		return strings.ContainsFunc(w, unicode.IsDigit) || slices.Contains(bankWords, w)
 	})
 }
 
 // namedIn says how a name's words speak for a payment. Those that tell it apart are its words of 4 letters or
-// more, and for a name with none that long all of them, since a short one is in too many payments. A bank's own and
-// filler words tell nothing apart, and a word with a digit, such as a year, is not needed where others are left,
-// though it scores, for less than another word, where the payment has it.
+// more, and for a name with none that long all of them, since a short one is in too many payments. A word with a
+// digit, such as a year, is not needed where others are left, though it scores, for less than another word, where
+// the payment has it.
 func namedIn(name, have []string) (words int, how tie) {
-	name = slices.DeleteFunc(name, func(w string) bool {
-		return slices.Contains(bankWords, w) || slices.Contains(fillerWords, w)
-	})
 	numbered := func(w string) bool { return strings.ContainsFunc(w, unicode.IsDigit) }
 	missing := func(w string) bool { return !slices.Contains(have, w) }
 	score := 0
@@ -318,11 +327,21 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		how   tie
 	}
 	readings := map[heard]reading{}
+	texts := map[string][]string{} // the words of each payment's text
+	listeners := make([]listener, len(p.Lines))
+	for i, l := range p.Lines {
+		listeners[i] = l.listener()
+	}
 	wordingOf := func(line int) func(string) (int, tie) {
 		return func(words string) (int, tie) {
 			how, ok := readings[heard{line, words}]
 			if !ok {
-				how.words, how.how = p.Lines[line].wording(words)
+				have, ok := texts[words]
+				if !ok {
+					have = fields(words)
+					texts[words] = have
+				}
+				how.words, how.how = listeners[line].wording(have)
 				readings[heard{line, words}] = how
 			}
 			return how.words, how.how
