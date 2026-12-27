@@ -258,7 +258,15 @@
     if (behind && !whole) {
       const back = behind;
       behind = null;
-      return back();
+      const panel = $('.panel', sheet);
+      const going = back();
+      // What it leads back to is still being read: until that is up, Close and Escape have nothing more to do.
+      if (going?.then && $('.panel', sheet) === panel) {
+        const wait = () => void (behind = wait);
+        behind = wait;
+        going.finally(() => behind === wait && (behind = null));
+      }
+      return;
     }
     behind = null;
     closes++;

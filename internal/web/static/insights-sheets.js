@@ -50,14 +50,14 @@
       const still = budget.latestTap();
       const read = saves;
       try {
-        const data = await level.load();
+        const data = await budget.busy(panelNow(), level.load());
         if (!still()) return;
         level.data = data;
         level.read = read;
       } catch (failure) {
         if (!still()) return;
         // What it listed is gone, so it leads back past it.
-        if (gone(failure)) return level.from ? backTo(level.from) : budget.shut();
+        if (gone(failure)) return level.from ? backTo(level.from) : budget.shut({ whole: true });
       }
     }
     show(level, -1);

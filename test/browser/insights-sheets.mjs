@@ -648,6 +648,11 @@ export default async function insightsSheets(shared) {
     await pressKey(page, 'Escape');
     await pause(500);
     expect(await page.run(PURCHASE), 'the list was drawn before it was read');
+    expect((await page.run(`${panel}.getAttribute('aria-busy')`)) === 'true', 'the sheet is not marked busy');
+    await pressKey(page, 'Escape');
+    await page.run(`${panel}.querySelector('button.shut').click()`);
+    await pause(500);
+    expect(await page.run(PURCHASE), 'a second Close or Escape closed the sheet while the list was being read');
     await release(1, 0);
     await page.until(`!${panel}.querySelector('#exclude-switch') && ${panel}.querySelectorAll('.sx-buy').length === ${before - 1}`, 'the list without the purchase');
   });
