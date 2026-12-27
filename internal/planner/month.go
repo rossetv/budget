@@ -90,15 +90,17 @@ func (p Plan) Month(convert Convert) Month {
 		}
 
 		paid, rest, made := counted(l, line.Times)
-		line.Counts = paid + rest
-		var paidNow, restNow model.Cents
 		ok := true
-		if line.Counts != 0 {
-			var restOK bool
-			paidNow, ok = convert(paid, l.Currency)
-			restNow, restOK = convert(rest, l.Currency)
-			ok = ok && restOK
+		// Each is converted by itself, so that they add up to what is shown of each.
+		each := func(amounts []model.Cents) (sum model.Cents) {
+			for _, a := range amounts {
+				line.Counts += a
+				worth, known := convert(a, l.Currency)
+				sum, ok = sum+worth, ok && known
+			}
+			return sum
 		}
+		paidNow, restNow := each(paid), each(rest)
 		// What was paid in another currency is converted from that one, not by way of the line's.
 		for _, t := range made {
 			worth, known := convert(*t.Made.Amount, t.Made.Made)
@@ -107,7 +109,8 @@ func (p Plan) Month(convert Convert) Month {
 				line.Counts += *t.Amount
 			}
 		}
-		if !ok {
+		// Each may fit a figure where their sum does not.
+		if !ok || paidNow+restNow > model.MaxFigure {
 			m.LeftOut = append(m.LeftOut, l.Name)
 			continue
 		}
@@ -137,24 +140,24 @@ func (l Line) share() model.Cents {
 	return 0
 }
 
-// counted splits what the line comes to this month into what is paid or has arrived and what is not. made are
-// the times paid in another currency than the line's, which are in neither.
-func counted(l Line, times []Time) (paid, rest model.Cents, made []Time) {
+// counted splits what the line comes to this month into what is paid or has arrived and what is not, an amount
+// for each time. made are the times paid in another currency than the line's, which are in neither.
+func counted(l Line, times []Time) (paid, rest []model.Cents, made []Time) {
 	if n := l.share(); n != 0 {
-		part := (l.Amount + n/2) / n
+		part := []model.Cents{(l.Amount + n/2) / n}
 		if len(times) > 0 && times[0].State == StatePaid {
-			return part, 0, nil
+			return part, nil, nil
 		}
-		return 0, part, nil
+		return nil, part, nil
 	}
 	for _, t := range times {
 		switch {
 		case t.State != StatePaid:
-			rest += l.Amount
+			rest = append(rest, l.Amount)
 		case t.Made != nil:
 			made = append(made, t)
 		default:
-			paid += *t.Amount
+			paid = append(paid, *t.Amount)
 		}
 	}
 	return paid, rest, made

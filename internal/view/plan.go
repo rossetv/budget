@@ -383,8 +383,10 @@ func (f planFeed) time(line model.PlanMonthLine, t planner.Time, convert planner
 	}
 	// The difference of the two figures shown, so that they add up.
 	if t.Over != nil && one.AmountNow != nil && line.AmountNow != nil {
-		over := *one.AmountNow - *line.AmountNow
-		one.OverNow = &over
+		// Too little to show in the person's currency is no difference there.
+		if over := *one.AmountNow - *line.AmountNow; over != 0 {
+			one.OverNow = &over
+		}
 	}
 	if t.Day != "" {
 		one.Day = &t.Day

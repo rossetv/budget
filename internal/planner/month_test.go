@@ -278,3 +278,18 @@ func TestAOneOffSaidPaidDoesNotStretchHowFarBackIsLooked(t *testing.T) {
 		t.Errorf("oldest %q", got)
 	}
 }
+
+func TestALinesTimesAddUpToWhatItCounts(t *testing.T) {
+	t.Parallel()
+	weekly := Line{ID: "w", Name: "Club", Amount: 1006, Currency: "USD", Every: model.EveryWeek, Weekday: 1, Account: "a"}
+	var payments []Payment
+	for _, day := range []model.Date{"2027-03-01", "2027-03-08", "2027-03-15", "2027-03-22"} {
+		payments = append(payments, out(string(day), day, 1006, ""))
+	}
+	// Each 10.06 is 9.05 when rounded down.
+	nineTenths := func(a model.Cents, _ string) (model.Cents, bool) { return a * 9 / 10, true }
+	m := Plan{Lines: []Line{weekly}, Accounts: readAccount(payments...), Today: "2027-03-23"}.Month(nineTenths)
+	if got := *m.Lines[0].CountsNow; got != 5*905 || m.Paid != 4*905 || m.ToPay != 905 {
+		t.Errorf("counts %d, paid %d, to pay %d", got, m.Paid, m.ToPay)
+	}
+}

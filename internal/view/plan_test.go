@@ -928,3 +928,18 @@ func TestPlanAViewersUnknownOneOffLeavesThreeMonthsAfterItsMonth(t *testing.T) {
 		t.Errorf("the maker's: %+v", got)
 	}
 }
+
+func TestPlanNoDifferenceIsGivenThatRoundsToNothing(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.with(dayRates{day: "2027-04-20"})
+	line := monthlyLine("Club", "", 5, 1005)
+	line.Currency, line.ByHand = "USD", true
+	id := h.planLines(h.alex, line)[0]
+	paid, amount := true, model.Cents(1006)
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-04-05", &paid, &amount, "", ""))
+	got := h.planOf(h.alex, h.alex).Lines[0].Times[0]
+	if got.Over == nil || *got.AmountNow != 905 || got.OverNow != nil {
+		t.Errorf("got %+v, over now %v", got, got.OverNow)
+	}
+}
