@@ -390,8 +390,8 @@
       if (!body || busy) return;
       busy = true;
       say();
-      // On its way, it is nothing to be asked about on leaving. The form stays marked as changed, or a sign-in that
-      // has run out would load the page again and lose it.
+      // On its way, it is nothing to be asked about on leaving. The form stays marked as changed, or a read refused
+      // once it has failed, with the sign-in run out, would load the page over what was typed.
       p.isSent = true;
       try {
         await kit.api('POST', '/api/assets', body);
