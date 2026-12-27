@@ -841,10 +841,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - `disconnected` with a null period shows the words for reconnecting and no figures. `access` names the banks to
   speak of, already cut to what this person may hear.
 - With `nextTry` set the age line always names that time, however fresh the figures are.
-- Details come with each purchase, so opening one asks the server for nothing. With several `accounts`, it
-  names the account. The sheet shows the merchant's custom name in its heading and the bank's own name under
-  `Merchant:` once renamed, and lets a person rename the merchant, choose the purchase's category (the list
-  of categories comes with the page). The list row shows the category under the name when it has one.
+- Details come with each purchase, so opening one from a list on the page asks the server for nothing. With several
+  `accounts`, it names the account. The sheet shows the merchant's custom name in its heading and the bank's own name
+  under it once renamed, and lets a person rename the merchant, unless the account is private, and choose the purchase's
+  category (the list of categories comes with the page). The list row shows the category under the name when it has one.
 - Categories are added, renamed, given a picture and removed in that list and nowhere else. A name that is not
   in it can be added, and is then the purchase's. What is added from money in is an income category, from any
   other purchase a spending one. In a row the picture turns the name into a field and opens the
