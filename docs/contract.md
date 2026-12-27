@@ -131,7 +131,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/plan/lines/{id}/payments?due=…` | site | the maker | | the `PlanPayment`s that can be picked for that due time; 400 with field `due` for a day the line does not fall due on; 404 |
 | `PUT /api/plan/lines/{id}/tick` | site | the maker | `{due, paid, amount, payment}` | 204; `paid` left out takes back what was said; `payment` is one of the list above, with no `amount`: with `paid` true the one that paid, with `paid` false one that did not, after whose day another still ticks the time off; 400 with field `due`, `paid` or `amount` (the last two only beside a `payment`); 409 with a sentence for an `amount` of 0 or less, one too large or one sent without `paid` true; 404 |
 | `PUT /api/plan/viewers` | site | the maker | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404 for an unknown person or oneself; 409 `changed` |
-| `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers |
+| `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers; `own` marks a move between accounts of one person |
 | `GET /api/goals` | site | person | | `GoalsPage` |
 | `POST /api/goals` | site | person | `NewGoal` | `GoalChange`; 400 with field `name`, `price`, `target`, `category`, `note`, `owners`, `saving`, `first` or `token`; 409, also `used` or `void` for its `token` |
 | `POST /api/goals/plan` | site | person | `GoalPlanAsk` | `GoalSuggestion`: the category the name says, and ways to save for it; nothing changes. 400 with field `name`, `price`, `target` or `amount` |
@@ -402,8 +402,15 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A line falls due: weekly on its weekday; every 2 or 4 weeks counted from `start`; monthly on `monthday` (31,
   or a day the month lacks, is its last); every 3 months, every year and once "in a month", whose due time is
   that month's last day.
-- A line covers at most one `Repeat`, so another like it is still offered. A payment on the last day of each
-  month is offered with `monthday` 31, whatever else that payee pays in the month.
+- A line covers the repeats of a payee that its name or taught words tell apart and that make its amount within 1%:
+  several together, none of them that amount alone, or on a monthly line a weekly one four or five times over. Else it
+  covers one `Repeat` at most, so another like it is still offered: one its words tell apart within 25% of its amount,
+  whatever the line's account, rhythm or ticking by hand; one in its account and at its rhythm that could tick it off;
+  or one of the payee it was taught. A payment on the last day of each month is offered with `monthday` 31, whatever
+  else that payee pays in the month.
+- A `Repeat` has `own` where most of its payments move money between two accounts of one person. It is never offered
+  as money in; on the page it starts unticked and is in no count. A person who cannot see the account the money came
+  from is offered such a move as money in, as saying otherwise would tell them the hidden account exists.
 - A payment counts for a due time from 3 days before it to 4 after it (weekly, whose windows share a day: a payment
   on it goes to the nearer due day), or from 4 days before it (2 or 4 weeks) or 10 (monthly; 14 for money in) until the
   day before the next one's window opens; for one due in a month, from 10 days before the month to 45 days after it.
@@ -419,16 +426,18 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A payment goes to the line with the most of its name's words in it, one with a digit counting half. It ticks off
   one time only: the one the person picked goes first, then the best fit. `ticks_off` on a `PlanPayment` names the other
   line it ticks off or is a part of now; only booked ones are offered, and picking one takes it from the time that kept it.
-- A time of a line of a fixed amount that is due on a day may be paid in parts: payments under 75% of the amount
-  whose words speak for the line and for no other as well, from its window, the oldest first, less those that would pass
-  the amount by more than 1%. It is `paid` once they add up to the amount within 1%. Until then it is `due` or `late`, and
-  alerted, as without them, and has what they come to in `part` (`amount`, `amount_now`, `payments` with `id` and `day`),
-  which counts as paid and the rest as still to pay. One payment that ticks the time off goes before parts, and one short of the amount takes as parts those of its window that
-  make it whole within 1%, else none. The same
-  amount back from the payee within 31 days takes a part out. A payment in the next window that completes a time is
-  that time's. A time gathers no part when more than one other payment to its payee was left over in the window
-  before, as at a shop. An incomplete part is not told where the time is `unknown`, where its window begins before what
-  can be seen, or where a viewer may not know what the maker said of the time. A viewer's has no `id`.
+- A time of a line of a fixed amount that is due on a day may be paid in parts: payments under 75% of the amount whose
+  words speak for the line and for no other as well, from its window, the oldest first, less those that would pass the
+  amount by more than 1% and, where that makes it whole, less one other. It is `paid` once they add up to the amount
+  within 1%. Until then it is `due` or `late`, and alerted, as without them, and has what they come to in `part`
+  (`amount`, `amount_now`, `payments` with `id` and `day`), which counts as paid and the rest as still to pay. One
+  payment that ticks the time off goes before parts, and one short of the amount takes as parts those of its window
+  that make it whole within 1%, else none. A payment whose amount came back from its payee within 31 days ticks
+  nothing off and is no part, nor are the latest ones that add up to what came back; one the person picked stays. A
+  payment in the next window that completes a time is that time's. A time gathers no part when more than one other
+  payment to its payee was left over in the window before, as at a shop. An incomplete part is not told where the time
+  is `unknown`, where its window begins before what can be seen, or where a viewer may not know what the maker said of
+  the time. A viewer's has no `id`.
 - `payment` on a paid time is the `id` of its `PlanPayment`, for the maker alone.
 - A line knows its payee once it was taught words, a payment was picked for it or one was found by its name. A time
   that would be `late` may be asked about, with a booked payment that is free in its window and account and speaks for no
@@ -466,7 +475,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   times add up to what it counts.
 - `rate_day`, on the month, on a line, a `PlanPayment` and a `Repeat`, is there when a figure stands on an old exchange rate: that rate's day.
 - A change to a line turns the booked payments the bank ticked off since the start of last month into ticks by
-  hand of them, so that they stay, but for parts; not a change of its section or group alone, nor one that has it look in another
+  hand of them, so that they stay, one paid in parts as one tick of their sum; not a change of its section or group alone, nor one that has it look in another
   account or for money the other way.
 - Ticks from last month on move with a line's changed day or rhythm, each to the day of its own week, else the
   nearest free one of its month, and return when the old day does. One with no day there counts for nothing until
@@ -607,6 +616,7 @@ No tool changes who sees anything or whose an account is, or reads or sets the p
 `set_counted_accounts` counts only an account everyone sees already.
 `list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `tickedBefore`, `doneBefore`,
 `amountNow`, `overNow` and a time's `part` and `maybe` (its id as `payment`), as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `done_before`, `amount_now` and `over_now` above.
+`list_repeating_payments_for_plan` gives `own` too, and leaves those out of the number it says.
 
 ## Time zones
 
@@ -906,7 +916,7 @@ ended before the first read, and `plain` a bank that gives no card numbers, time
 
 The program `go run ./cmd/dev` has made-up households too: `-state several-accounts` (Alex, the admin, and
 Sam and Jamie: private and shared accounts, an account that is Sam's, things kept by hand, an old price and a
-plan), `several-no-key`, `several-no-plan` (ten payments repeat) and `several-stale`. `-as sam` or `-as jamie`
+plan), `several-no-key`, `several-no-plan` (ten payments repeat, one a move between own accounts) and `several-stale`. `-as sam` or `-as jamie`
 shows a member's view; the day is 10 February 2027 unless `-day` says otherwise. The price source is pretend,
 and `cmd/dev/prices.go` has the one key it takes.
 
