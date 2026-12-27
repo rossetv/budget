@@ -1971,7 +1971,8 @@
       const group = (title, items) => {
         const picks = choices('purchase', items, chosen);
         picks.setAttribute('aria-label', title);
-        return [h('h3', title), picks];
+        // Alone it would only say the heading above it again.
+        return [like.length > 0 && h('h3', title), picks];
       };
       const picks = [
         ...(like.length ? group(`About ${money(G.even(goal.price))}`, like.map(item)) : []),

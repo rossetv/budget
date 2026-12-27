@@ -1305,6 +1305,8 @@ export default async function goals(helpers) {
         await sheetWith(page, '.gl-pick input');
       }
       await ask();
+      // Nothing is near the price, so the list has no groups to name under its heading.
+      expect((await count(page, '#sheet .gl-pick h3')) === 0, 'a group is named where there is only one');
       await says(older.id, washing.saved, 'an older purchase');
       await says(now.id, washing.saved - now.amount, 'one that cost less than was saved');
       await closeSheet(page);
