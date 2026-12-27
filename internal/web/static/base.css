@@ -1048,11 +1048,11 @@ input.switch:checked::after {
 }
 /* On a computer the blue screen's button stands in the middle of the window, so a message comes in from the top. */
 @container app (min-width:760px) and (min-height:560px) {
-  #app:has(> #home.new) > #toast {
+  #app:has(> #home.new):not(:has(> .over)) > #toast {
     top: 6px;
     bottom: auto;
   }
-  #app:has(> #home.new) > #toast:not(.on) {
+  #app:has(> #home.new):not(:has(> .over)) > #toast:not(.on) {
     transform: translate(-50%, -40px) scale(0.92);
   }
 }

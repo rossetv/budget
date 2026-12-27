@@ -1,5 +1,5 @@
 // First setup, step by step, at a phone's size.
-export default async function setup({ withState, check, open, finished, reload, phone, expect, quoted, tap, type, pressKey, failRequests, fits, backWord }) {
+export default async function setup({ withState, check, open, finished, reload, phone, expect, quoted, tap, type, pressKey, failRequests, fits, backWord, inSettings }) {
   const heading = (page, text) => page.until(`heading_() === ${quoted(text)}`, text);
   const has = (page, expression, what) => page.until(expression, what);
 
@@ -344,6 +344,15 @@ export default async function setup({ withState, check, open, finished, reload, 
       await finished(page);
     });
   }
+
+  await inState('new-admin', 'on a computer a message over a page above Home stands clear of the way back', async (dev) => {
+    const page = await open(dev.address, { width: 1280, height: 640 });
+    await inSettings(page);
+    await has(page, `!!top_().querySelector('.backto')`, 'Settings');
+    await page.run(`kit.toast('Not approved. Nothing has changed.')`);
+    await has(page, clear('.over .backto, .over h1'), 'the message clear of the way back and the title');
+    await finished(page);
+  });
 
   await inState('setup-people', 'the question about leaving keeps each answer on one line', async (dev) => {
     const page = await open(dev.address, short);
