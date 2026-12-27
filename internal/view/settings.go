@@ -3,6 +3,7 @@ package view
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -117,12 +118,28 @@ func (s *sight) settings() model.Settings {
 	return out
 }
 
-// nameSources says the owner's name for an account money came from, to who may see it. The rules compare the
-// bank's words alone, so it is put in here.
+// ending is the end of an IBAN or a card or account number, and empty for a bank's own id, which nobody
+// knows an account by.
+func ending(a model.Account) string {
+	if a.IBAN == "" && strings.Trim(a.OtherID, "0123456789Xx* ") != "" {
+		return ""
+	}
+	number := a.Number()
+	return number[max(0, len(number)-numberEnding):]
+}
+
+// nameSources says the owner's name for an account money came from, to who may see it, and else its own name
+// without what the pages show apart. The rules compare the bank's words alone, so it is put in here.
 func (s *sight) nameSources(out *model.Settings) {
 	name := func(hash string, from *string) {
 		if i := slices.IndexFunc(s.ledger.Accounts, func(a model.Account) bool { return a.Hash == hash }); i >= 0 {
-			*from, _ = s.called(s.ledger.Accounts[i], *from)
+			a := s.ledger.Accounts[i]
+			short := *from
+			if short != "" {
+				a.Name = short
+				short = shortName(a)
+			}
+			*from, _ = s.called(a, short)
 		}
 	}
 	for i := range out.Budget.Transfers {
@@ -166,10 +183,9 @@ func (s *sight) bank(c model.Connection) model.BankStatus {
 			}
 			continue
 		}
-		number := a.Number()
 		name, look := s.called(a, shortName(a))
 		out.Accounts = append(out.Accounts, model.AccountChoice{
-			ID: a.Hash, Name: name, AccountLook: look, Kind: a.Kind, Ending: number[max(0, len(number)-numberEnding):],
+			ID: a.Hash, Name: name, AccountLook: look, Kind: a.Kind, Ending: ending(a),
 			Currency: a.Currency, State: a.State, Counts: a.Counts,
 		})
 		// No balance was kept for an account that did not count, so it says when its entries were read.
