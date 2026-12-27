@@ -3834,13 +3834,22 @@ try {
       await tap(page, '.segment button', 'Month');
       await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
       await page.settled();
-      const labels = await page.run(`[...top_().querySelectorAll('.tr-lab')].map((l) => l.textContent)`);
+      const seen = await page.run(`({
+        spoken: [...top_().querySelectorAll('.tr-bar')].map((b) => b.getAttribute('aria-label').split(': ')[0]),
+        axis: [...top_().querySelectorAll('.tr-lab')].map((l) => l.textContent),
+      })`);
       const month = (back) => {
         const day = new Date(Date.parse(`${today}T00:00:00Z`));
         day.setUTCMonth(day.getUTCMonth() - back, 1);
-        return day.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
+        // As the server writes it, which en-GB does not for September.
+        return day.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
       };
-      expect(labels.join() === [2, 1, 0].map(month).join(), `the months read ${labels}, not the three after the one tracking began in`);
+      const months = [2, 1, 0].map(month);
+      // The running month's column says so in place of its name, which the bar still speaks.
+      expect(
+        seen.spoken.join() === months.join() && seen.axis.slice(0, -1).join() === months.slice(0, -1).join() && /^(This month|So far)$/.test(seen.axis.at(-1)),
+        `the months read ${JSON.stringify(seen)}, not the three after the one tracking began in`,
+      );
       await fits(page);
       await finished(page);
     });
