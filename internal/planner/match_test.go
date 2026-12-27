@@ -97,23 +97,23 @@ func TestMatching(t *testing.T) {
 			payments: []Payment{out("p", "2027-03-05", 116151, "Example Lettings")},
 			want:     []string{"03-05 late"},
 		},
-		"words allow half the amount": {
-			lines:    []Line{rent},
+		"words allow half the amount on a line that varies": {
+			lines:    []Line{varies(rent)},
 			payments: []Payment{out("p", "2027-03-05", 57500, "RENT, flat 2")},
 			want:     []string{"03-05 paid p 57500 over=-57500 bank"},
 		},
 		"words do not allow less than half": {
-			lines:    []Line{rent},
+			lines:    []Line{varies(rent)},
 			payments: []Payment{out("p", "2027-03-05", 57499, "rent")},
 			want:     []string{"03-05 late"},
 		},
 		"a name is found in whole words only, whatever their case and accents": {
-			lines:    []Line{monthly5("g", "Électricité", 5000), monthly5("r", "Car", 9000)},
+			lines:    []Line{varies(monthly5("g", "Électricité", 5000)), monthly5("r", "Car", 9000)},
 			payments: []Payment{out("p", "2027-03-05", 8000, "ELECTRICITE co"), out("q", "2027-03-05", 12000, "Card shop")},
 			want:     []string{"03-05 paid p 8000 over=3000 bank", "03-05 late"},
 		},
 		"an accent written after its letter is no break in the word": {
-			lines:    []Line{monthly5("g", "Électricité", 5000)},
+			lines:    []Line{varies(monthly5("g", "Électricité", 5000))},
 			payments: []Payment{out("p", "2027-03-05", 8000, "E\u0301lectricite\u0301")},
 			want:     []string{"03-05 paid p 8000 over=3000 bank"},
 		},
@@ -608,7 +608,7 @@ func TestTheNameWithMoreOfItsWordsInThePaymentWins(t *testing.T) {
 		"over a one word name":     {"Rent", "Dr Smith rent", [2]model.Cents{50000, 30000}, 30000, "example smith rent"},
 		"over one with a word off": {"Water", "Water cooler hire", [2]model.Cents{10000, 6000}, 6000, "example water cooler"},
 		"by a number":              {"Loan 1234", "Loan 5678", [2]model.Cents{20000, 20000}, 20000, "loan 5678"},
-		"a word over a number":     {"Rent 2027", "Flat rent", [2]model.Cents{50000, 30000}, 50000, "example flat rent 2027"},
+		"a word over a number":     {"Rent 2027", "Flat rent", [2]model.Cents{50000, 45000}, 50000, "example flat rent 2027"},
 	} {
 		p := Plan{
 			Lines:    []Line{monthly5("first", c.first, c.planned[0]), monthly5("second", c.second, c.planned[1])},

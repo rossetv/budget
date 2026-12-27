@@ -65,3 +65,92 @@ func TestWordsThatTellALineApartKeepItsPaymentsFromTheOthers(t *testing.T) {
 		},
 	})
 }
+
+func varies(l Line) Line {
+	l.Varies = true
+	return l
+}
+
+func TestAFixedLineIsTickedOnlyByAboutItsAmount(t *testing.T) {
+	t.Parallel()
+	stream := taughtLine("Stream", 1299, "paypal")
+	yearly := Line{ID: "prime", Name: "Prime", Amount: 8900, Every: model.EveryYear, Start: "2027-02-01", Account: "a", Words: "amazon", Created: "2026-01-01"}
+	february := func(c bill) bill {
+		c.want = []string{""}
+		return c
+	}
+	check(t, map[string]bill{
+		"another purchase at a payee it was taught, asked about once late": {
+			lines:    []Line{stream},
+			payments: []Payment{out("p", "2027-03-03", 2400, "paypal")},
+			want:     []string{"03-05 late maybe=p"},
+			sums:     "0 1299 -1299",
+		},
+		"a price that rose on a line whose name is in another's": {
+			lines:    []Line{monthly5("Insurance", "Insurance", 5000), monthly5("House insurance", "House insurance", 3000)},
+			payments: []Payment{out("p", "2027-03-05", 4500, "example house insurance")},
+			want:     []string{"03-05 late", "03-05 late maybe=p"},
+			sums:     "0 8000 -8000",
+		},
+		"its own name and amount, beside a line taught a shorter name": {
+			lines:    []Line{taughtLine("Prime", 8900, "amazon"), monthly5("Music", "Amazon Music", 1099)},
+			payments: []Payment{out("p", "2027-03-05", 1099, "amazon music")},
+			want:     []string{"03-05 late", "03-05 paid p 1099 bank"},
+		},
+		"not before it is late": {
+			lines:    []Line{stream},
+			payments: []Payment{out("p", "2027-03-03", 2400, "paypal")},
+			today:    "2027-03-04",
+			want:     []string{"03-05 due"},
+		},
+		"the real one after it": {
+			lines:    []Line{stream},
+			payments: []Payment{out("p", "2027-03-03", 2400, "paypal"), out("q", "2027-03-05", 1299, "paypal")},
+			want:     []string{"03-05 paid q 1299 bank"},
+			sums:     "1299 0 -1299",
+		},
+		"several at a payee many things are bought from, asked about none": {
+			lines:    []Line{stream},
+			payments: []Payment{out("p", "2027-03-03", 2400, "paypal"), out("q", "2027-03-09", 1900, "paypal")},
+			want:     []string{"03-05 late"},
+		},
+		"more than double, asked about nothing": {
+			lines:    []Line{stream},
+			payments: []Payment{out("p", "2027-03-03", 2599, "paypal")},
+			want:     []string{"03-05 late"},
+		},
+		"a price that rose by a quarter": {
+			lines:    []Line{stream},
+			payments: []Payment{out("p", "2027-03-05", 1623, "paypal")},
+			want:     []string{"03-05 paid p 1623 over=324 bank"},
+		},
+		"a price that fell by a quarter": {
+			lines:    []Line{monthly5("Gym", "Gym", 4000)},
+			payments: []Payment{out("p", "2027-03-05", 3000, "example gym")},
+			want:     []string{"03-05 paid p 3000 over=-1000 bank"},
+		},
+		"a bill that varies keeps half to double": {
+			lines:    []Line{varies(monthly5("Power", "Power", 6000))},
+			payments: []Payment{out("p", "2027-03-05", 11900, "example power")},
+			want:     []string{"03-05 paid p 11900 over=5900 bank"},
+		},
+		"a yearly one keeps its share, whatever was bought there": february(bill{
+			lines:    []Line{yearly},
+			payments: []Payment{out("p", "2027-02-10", 2000, "amazon"), out("q", "2027-02-12", 3000, "amazon"), out("r", "2027-02-14", 3000, "amazon")},
+			sums:     "0 742 -742",
+		}),
+	})
+	for name, c := range map[string]struct {
+		payments []Payment
+		want     string
+	}{
+		"several":           {[]Payment{out("p", "2027-02-10", 6000, "amazon"), out("q", "2027-02-12", 2900, "amazon")}, "02-28 late"},
+		"one, too small":    {[]Payment{out("p", "2027-02-10", 6000, "amazon")}, "02-28 late maybe=p"},
+		"one, much too big": {[]Payment{out("p", "2027-02-10", 12900, "amazon")}, "02-28 late maybe=p"},
+	} {
+		p := Plan{Lines: []Line{yearly}, Accounts: readAccount(c.payments...), Today: "2027-03-30"}
+		if got := told(p.Match("2027-02-01", "2027-02-28"))[0]; got != c.want {
+			t.Errorf("yearly, %s: got %q, want %q", name, got, c.want)
+		}
+	}
+}

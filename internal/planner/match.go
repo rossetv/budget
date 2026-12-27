@@ -84,6 +84,7 @@ type Time struct {
 	By      By
 	Over    *model.Cents // real less planned, only where the difference is worth saying
 	Maybe   *Payment     // may be the one that paid it: then the time is due, not late, until the person says
+	Doubt   bool         // Maybe is far from the planned amount: the time stays what it is without it
 }
 
 // Fits says whether a payment in the account could be one of the line's.
@@ -138,6 +139,16 @@ func (l Line) fit(account string, p Payment, wording func(string) (int, tie)) (w
 	}
 	return words, true
 }
+
+// tickedBy says whether a payment ticks the line off by itself, with how its words speak for it. A line that does not
+// vary is ticked by about its amount alone, as the payee may be one of whom other things are bought.
+func (l Line) tickedBy(account string, p Payment, wording func(string) (int, tie)) (words int, ok bool) {
+	words, ok = l.fit(account, p, wording)
+	return words, ok && (l.Varies || 100*abs(abs(p.Amount)-l.Amount) <= fixedOff*l.Amount)
+}
+
+// fixedOff is how far off a payment may be on a line that does not vary, in percent of its amount.
+const fixedOff = 25
 
 // takes says that the payment is in the line's account and goes its way.
 func (l Line) takes(account string, p Payment) bool {
@@ -279,6 +290,7 @@ type slot struct {
 	tick    *Tick
 	payment *Payment
 	maybe   *Payment // asked about, as share gave it none
+	doubt   bool     // maybe is far from the planned amount
 }
 
 type pair struct {
@@ -317,52 +329,72 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		byDay[id] = sorted
 	}
 	used := map[paymentKey]bool{}
-	// A line reads the same words the same way, and most payments repeat another's: each is read once.
-	type heard struct {
-		line  int
-		words string
-	}
+	// Most payments repeat another's words, so each text is read once, and only for the lines that share a word with it.
 	type reading struct {
-		words int
-		how   tie
+		line, words int
+		how         tie
 	}
-	readings := map[heard]reading{}
-	texts := map[string][]string{} // the words of each payment's text
-	listeners := make([]listener, len(p.Lines))
+	readings := map[string][]reading{}
+	listeners, hearing := make([]listener, len(p.Lines)), map[string][]int{}
 	for i, l := range p.Lines {
 		listeners[i] = l.listener()
+		for _, w := range slices.Concat(listeners[i].learned, listeners[i].name) {
+			hearing[w] = append(hearing[w], i)
+		}
+	}
+	read := func(text string) []reading {
+		out, ok := readings[text]
+		if ok {
+			return out
+		}
+		have := fields(text)
+		var lines []int
+		for _, w := range have {
+			lines = append(lines, hearing[w]...)
+		}
+		slices.Sort(lines)
+		for _, i := range slices.Compact(lines) {
+			if words, how := listeners[i].wording(have); how != noTie || words != noWords {
+				out = append(out, reading{i, words, how})
+			}
+		}
+		readings[text] = out
+		return out
 	}
 	wordingOf := func(line int) func(string) (int, tie) {
-		return func(words string) (int, tie) {
-			how, ok := readings[heard{line, words}]
-			if !ok {
-				have, ok := texts[words]
-				if !ok {
-					have = fields(words)
-					texts[words] = have
+		return func(text string) (int, tie) {
+			for _, one := range read(text) {
+				if one.line == line {
+					return one.words, one.how
 				}
-				how.words, how.how = listeners[line].wording(have)
-				readings[heard{line, words}] = how
 			}
-			return how.words, how.how
+			return noWords, noTie
 		}
 	}
 	// A payment that speaks for a line is not another's for its amount alone: whatever its amount where its words
 	// tell the line apart, else where the line could take it.
 	spokenFor := func(account string, pay Payment) bool {
-		for i, l := range p.Lines {
-			if !l.takes(account, pay) {
-				continue
+		return slices.ContainsFunc(read(pay.Words), func(one reading) bool {
+			l := p.Lines[one.line]
+			if one.words == noWords || !l.takes(account, pay) {
+				return false
 			}
-			words, how := wordingOf(i)(pay.Words)
-			if how == apart {
-				return true
-			}
-			if _, fits := l.fit(account, pay, wordingOf(i)); fits && words != noWords {
-				return true
-			}
-		}
-		return false
+			_, fits := l.fit(account, pay, wordingOf(one.line))
+			return fits || one.how == apart
+		})
+	}
+	// speaksBetter says that the words tell another line apart, better than they speak for this one.
+	speaksBetter := func(line, words int, account string, pay Payment) bool {
+		return slices.ContainsFunc(read(pay.Words), func(one reading) bool {
+			return one.line != line && one.how == apart && one.words < words && p.Lines[one.line].takes(account, pay)
+		})
+	}
+	// speaksBest says that a payment's words tell the line apart, and speak for no other as well.
+	speaksBest := func(line int, account string, pay Payment) bool {
+		words, how := wordingOf(line)(pay.Words)
+		return how == apart && !slices.ContainsFunc(read(pay.Words), func(one reading) bool {
+			return one.line != line && one.words <= words && p.Lines[one.line].takes(account, pay)
+		})
 	}
 	// What the person gave an amount for is shared out first: it takes a payment of exactly that amount or none.
 	p.share(slots, byDay, used, func(s *slot, account string, pay Payment) (int, bool) {
@@ -378,10 +410,17 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		if s.tick != nil && (s.tick.Amount != nil || !s.tick.Paid && !s.tick.refused(pay.Day)) || p.Lines[s.line].ByHand {
 			return noWords, false
 		}
-		words, ok := p.Lines[s.line].fit(account, pay, wordingOf(s.line))
-		return words, ok && (words != noWords || !spokenFor(account, pay))
+		words, ok := p.Lines[s.line].tickedBy(account, pay, wordingOf(s.line))
+		if !ok || words == noWords {
+			return words, ok && !spokenFor(account, pay)
+		}
+		l := p.Lines[s.line]
+		_, how := wordingOf(s.line)(pay.Words)
+		// All of a line's own words at its own amount are enough, whoever else they speak for.
+		exact := how == apart && 100*abs(abs(pay.Amount)-l.Amount) <= l.Amount
+		return words, exact || !speaksBetter(s.line, words, account, pay)
 	})
-	p.ask(slots, byDay, used, wordingOf, spokenFor)
+	p.ask(slots, byDay, used, wordingOf, spokenFor, speaksBest)
 
 	out := make([][]Time, len(p.Lines))
 	for _, s := range slots {
@@ -392,10 +431,11 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 	return out
 }
 
-// ask gives an unpaid time of a line whose payee is not known yet the nearest free payment of about its amount,
-// for the person to say whether it was that one, each payment once.
+// ask gives an unpaid time a free payment for the person to say whether it was that one, each payment once: of a
+// line whose payee is not known yet the nearest of about its amount, else one further off that may still be it. The
+// latter come one for a line at a time, and none of a payee who was paid several times.
 func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKey]bool, wordingOf func(int) func(string) (int, tie),
-	spokenFor func(string, Payment) bool) {
+	spokenFor func(string, Payment) bool, speaksBest func(int, string, Payment) bool) {
 	holder := map[paymentKey]int{} // the line each payment ticks off
 	for _, s := range slots {
 		if s.payment != nil {
@@ -423,13 +463,13 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 		known[i] = is
 		return is
 	}
-	var pairs []pair
+	var pairs, doubts []pair
 	for _, s := range slots {
 		l := p.Lines[s.line]
 		// A day from before its line was made is never late, so it must not take the question from one that is. A
 		// one-off is often added after its day, to find out.
 		if s.payment != nil || s.tick != nil && (s.tick.Paid || s.tick.Day == "") || l.ByHand || s.due < l.Created && l.Every != model.EveryOnce ||
-			p.unpaid(l, s) != StateLate || knows(s.line) {
+			p.unpaid(l, s) != StateLate {
 			continue
 		}
 		from, to, ok := l.Window(s.due)
@@ -440,13 +480,27 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 		if l.Varies {
 			percent = 25
 		}
-		for _, pay := range between(byDay[l.Account], from, to) {
-			off := abs(abs(pay.Amount) - l.Amount)
-			if s.tick != nil && !s.tick.refused(pay.Day) || pay.NotOffered || used[paymentKey{l.Account, pay.ID}] || !l.takes(l.Account, *pay) || 100*off > percent*l.Amount ||
-				spokenFor(l.Account, *pay) {
+		near := between(byDay[l.Account], from, to)
+		several := func(pay *Payment) bool {
+			return slices.ContainsFunc(near, func(o *Payment) bool { return o != pay && o.Words == pay.Words && l.takes(l.Account, *o) })
+		}
+		for _, pay := range near {
+			if s.tick != nil && !s.tick.refused(pay.Day) || pay.NotOffered || used[paymentKey{l.Account, pay.ID}] || !l.takes(l.Account, *pay) {
 				continue
 			}
-			pairs = append(pairs, pair{slot: s, payment: pay, off: float64(off) / float64(l.Amount), days: abs(s.due.DaysTo(pay.Day))})
+			off := abs(abs(pay.Amount) - l.Amount)
+			x := pair{slot: s, payment: pay, off: float64(off) / float64(l.Amount), days: abs(s.due.DaysTo(pay.Day))}
+			if !knows(s.line) {
+				if 100*off <= percent*l.Amount && !spokenFor(l.Account, *pay) {
+					pairs = append(pairs, x)
+				}
+				continue
+			}
+			// What a known payee was paid may still be a price that rose. Too little on a line due on a day is no question.
+			if _, fits := l.fit(l.Account, *pay, wordingOf(s.line)); fits && !l.Varies && (abs(pay.Amount) > l.Amount || l.InAMonth()) &&
+				speaksBest(s.line, l.Account, *pay) && !several(pay) {
+				doubts = append(doubts, x)
+			}
 		}
 	}
 	slices.SortFunc(pairs, func(a, b pair) int {
@@ -457,6 +511,25 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 	for _, x := range pairs {
 		if key := (paymentKey{p.Lines[x.slot.line].Account, x.payment.ID}); x.slot.maybe == nil && !asked[key] {
 			x.slot.maybe, asked[key] = x.payment, true
+		}
+	}
+	// The latest time first, which is the one on the page, and of its payments the earliest, as a no to one turns down
+	// those before it too.
+	slices.SortFunc(doubts, func(a, b pair) int {
+		return cmp.Or(cmp.Compare(b.slot.due, a.slot.due), cmp.Compare(a.payment.Day, b.payment.Day), cmp.Compare(a.off, b.off),
+			cmp.Compare(a.slot.line, b.slot.line), cmp.Compare(a.payment.ID, b.payment.ID))
+	})
+	done := map[int]bool{}
+	for _, s := range slots {
+		done[s.line] = done[s.line] || s.maybe != nil
+	}
+	for _, x := range doubts {
+		if done[x.slot.line] {
+			continue
+		}
+		done[x.slot.line] = true
+		if key := (paymentKey{p.Lines[x.slot.line].Account, x.payment.ID}); !asked[key] {
+			x.slot.maybe, x.slot.doubt, asked[key] = x.payment, true, true
 		}
 	}
 }
@@ -583,7 +656,10 @@ func (p Plan) time(s *slot) Time {
 			t.State = StateDue
 		}
 		if s.maybe != nil {
-			t.State, t.Maybe = StateDue, s.maybe
+			t.Maybe, t.Doubt = s.maybe, s.doubt
+			if !s.doubt {
+				t.State = StateDue
+			}
 		}
 		return t
 	}
