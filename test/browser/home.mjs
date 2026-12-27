@@ -352,7 +352,7 @@ export default async function home(helpers) {
         return lines;
       };
       const whole = await said(false);
-      expect(whole.includes('since') && whole.includes('/  2 transactions since'), `with nothing older it says ${whole}`);
+      expect(whole.includes('since') && whole.includes('/  spent · 2 transactions since'), `with nothing older it says ${whole}`);
       const older = await said(true);
       expect(!older.includes('since'), `with older private ones it says ${older}`);
     });
