@@ -420,3 +420,30 @@ func TestTheStoreAndNotTheCallerSaysWhatAPersonMaySee(t *testing.T) {
 		}
 	}
 }
+
+// The comparison of everything above leaves the pace out, as it draws on regular payments from the whole history.
+// Where there are none, it too must be the same with and without what is older than the limit.
+func TestThePaceShowsNothingOlderThanTheLimitWhereNothingIsRegular(t *testing.T) {
+	t.Parallel()
+	recent := []model.Entry{purchaseAt("2027-05-03", "Kestrel Market", "", 4200), purchaseAt("2027-05-04", "Ferryline", "", 1300)}
+	older := []model.Entry{
+		purchaseAt("2027-03-09", "Kestrel Market", "", 8100), purchaseAt("2027-04-14", "Ferryline", "", 950),
+		purchaseAt("2027-04-30", "Harbour Books", "", 2600),
+	}
+	pace := func(entries []model.Entry) model.Pace {
+		h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 100000, entries...)
+		h.weeklyBudget(20000)
+		h.limit(h.sam, model.LookBackPeriod) // from 3 May
+		if page := h.regular(h.alex); len(page.Coming)+len(page.Later)+len(page.Stopped) != 0 {
+			t.Fatalf("something here is regular: %+v", page)
+		}
+		got := h.period(h.sam, 0).Period.Now.Pace
+		if got == nil {
+			t.Fatal("no pace to compare")
+		}
+		return *got
+	}
+	if whole, cut := pace(append(older, recent...)), pace(recent); whole != cut {
+		t.Errorf("the pace gives away something older: %+v, without it %+v", whole, cut)
+	}
+}
