@@ -332,37 +332,42 @@ func MoveNamer(l model.Ledger) func(e model.Entry, matched string) string {
 	return s.namer(l)
 }
 
-// namer counts a match as a guess when a row on another account is as near in days as any on the matched one.
+// namer counts a match as a guess when a row that could be the other side is on a third account.
 func (s *sorter) namer(l model.Ledger) func(e model.Entry, matched string) string {
 	type sum struct {
 		amount   model.Cents
 		currency string
 		credit   bool
+		day      model.Date
 	}
-	type at struct {
-		account string
-		day     model.Date
+	var alike map[sum][]string // the accounts with such a row
+	add := func(k sum, account string) {
+		if !slices.Contains(alike[k], account) {
+			alike[k] = append(alike[k], account)
+		}
 	}
-	var alike map[sum][]at
 	// index holds the rows that could be the other side of a move.
 	index := func() {
-		alike = map[sum][]at{}
+		alike = map[sum][]string{}
 		for _, e := range l.Entries {
 			mine := !s.someoneElse(e) || s.private && s.otherSide(e).Number() == "" && s.holder(s.otherSide(e).Name)
 			if counted(e) && canPair(e) && mine {
-				k := sum{e.Amount, e.Currency, e.Credit}
-				alike[k] = append(alike[k], at{e.Account, e.Day()})
+				add(sum{e.Amount, e.Currency, e.Credit, e.Day()}, e.Account)
 			}
 		}
 		for _, t := range l.Traces {
 			if t.Named != model.NamedSomeone {
-				k := sum{t.Amount, t.Currency, t.Credit}
-				alike[k] = append(alike[k], at{t.Account, t.Day})
+				add(sum{t.Amount, t.Currency, t.Credit, t.Day}, t.Account)
 			}
 		}
 	}
 	return func(e model.Entry, matched string) string {
-		if hash, ok := s.accountNumbered(s.otherSide(e).Number()); ok {
+		number := s.otherSide(e).Number()
+		if hash, ok := s.accountNumbered(number); ok {
+			// An account connected twice has one number: the copy matched is the one to name.
+			if model.SameNumber(number, s.accounts[matched].Number()) {
+				return matched
+			}
 			return hash
 		}
 		if matched == "" {
@@ -371,19 +376,12 @@ func (s *sorter) namer(l model.Ledger) func(e model.Entry, matched string) strin
 		if alike == nil {
 			index()
 		}
-		near, sure := pairDays+1, true
-		for _, o := range alike[sum{e.Amount, e.Currency, !e.Credit}] {
-			days := abs(e.Day().DaysTo(o.day))
-			if o.account == e.Account || days > near {
-				continue
+		for days := -pairDays; days <= pairDays; days++ {
+			for _, account := range alike[sum{e.Amount, e.Currency, !e.Credit, e.Day().AddDays(days)}] {
+				if account != e.Account && account != matched {
+					return ""
+				}
 			}
-			if days < near {
-				near, sure = days, true
-			}
-			sure = sure && o.account == matched
-		}
-		if !sure {
-			return ""
 		}
 		return matched
 	}

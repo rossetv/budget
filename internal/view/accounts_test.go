@@ -865,3 +865,42 @@ func TestEqualGroupsOfMovesAreOrderedByTheShopAsInsightsNamesIt(t *testing.T) {
 		t.Errorf("groups %+v", totals.Groups)
 	}
 }
+
+func TestAMoveWithTwoPossibleOtherSidesDaysApartKeepsTheBanksWords(t *testing.T) {
+	t.Parallel()
+	h, main := oneAccount(t, "2027-04-20T12:00:00Z", 100000)
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90),
+		account("trips", "Trips", "IE29AIBK93115212340002"), account("spare", "Spare", "IE29AIBK93115212340003"))
+	out := func(text string) model.Entry {
+		e := sent("main", "2027-04-17", 5000, text, model.Party{})
+		e.Reference = text
+		return e
+	}
+	h.read(main, counted("main", 100000, out("first"), out("second")))
+	h.read(conn, counted("trips", 1, sent("trips", "2027-04-17", -5000, "in", model.Party{})),
+		counted("spare", 1, sent("spare", "2027-04-18", -5000, "in", model.Party{})))
+	statement, err := h.AccountEntries(t.Context(), h.alex, "main", "")
+	h.must(err)
+	for _, e := range statement.Entries {
+		if e.Name != e.Merchant {
+			t.Errorf("%q reads %q", e.Merchant, e.Name)
+		}
+	}
+}
+
+// A joint account connected by both its holders is two accounts of one number.
+func TestAMoveIsNamedByThePersonsOwnCopyOfAJointAccount(t *testing.T) {
+	t.Parallel()
+	h, main := oneAccount(t, "2027-04-20T12:00:00Z", 100000)
+	const iban = "IE29AIBK93115212340002"
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("first", "Theirs", iban), account("second", "Joint", iban))
+	h.must(h.store.GiveAccount(t.Context(), h.alex, "first", h.sam.ID))
+	h.read(main, counted("main", 100000,
+		sent("main", "2027-04-19", 500, "Put by", model.Party{Name: holder, IBAN: iban})))
+	h.read(conn, counted("second", 1, sent("second", "2027-04-19", -500, "in", model.Party{})))
+	statement, err := h.AccountEntries(t.Context(), h.alex, "main", "")
+	h.must(err)
+	if got := statement.Entries[0].Name; got != "To Joint" {
+		t.Errorf("reads %q", got)
+	}
+}
