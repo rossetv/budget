@@ -99,8 +99,30 @@ func TestAWayOfPayingHasOneOwner(t *testing.T) {
 	}, Move: true}))
 	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, card("3333"): sam.ID, debit: sam.ID, rest: robin.ID})
 
-	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{Pays: []model.WayOwner{{Way: card("3333"), Person: alex.ID}}}))
+	must(t, s.ChangePerson(t.Context(), sam.ID, model.PersonChange{Pays: []model.WayOwner{{Way: card("3333"), Person: alex.ID}}}))
 	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, debit: sam.ID, rest: robin.ID})
+}
+
+// A page drawn before the card moved says it is unticked from whoever had it then.
+func TestTheAdminTakesNothingFromAThirdMemberWithoutAskingForTheMove(t *testing.T) {
+	t.Parallel()
+	s, alex, sam := household(t)
+	jamie := add(t, s, "Jamie", "3333")
+	toAdmin := func(move bool, last4 string) model.PersonChange {
+		return model.PersonChange{Pays: []model.WayOwner{{Way: card(last4), Person: alex.ID}}, Move: move}
+	}
+
+	var taken *model.CardTakenError
+	if err := s.ChangePerson(t.Context(), sam.ID, toAdmin(false, "3333")); !errors.As(err, &taken) {
+		t.Fatalf("got %v, want a taken card", err)
+	}
+	equal(t, *taken, model.CardTakenError{Holder: "Jamie", Last4: "3333"})
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): sam.ID, card("3333"): jamie.ID})
+
+	// The card of the person being changed, and one asked for, go back with no more said.
+	must(t, s.ChangePerson(t.Context(), sam.ID, toAdmin(false, "2222")))
+	must(t, s.ChangePerson(t.Context(), sam.ID, toAdmin(true, "3333")))
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{})
 }
 
 func TestAChangeToAPersonIsMadeWholeOrNotAtAll(t *testing.T) {

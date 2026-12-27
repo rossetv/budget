@@ -679,7 +679,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A card a member holds goes to another member only with `move`, a field of `NewPerson` and of `PersonChange`
   (it covers every card in `pays`). Without it nothing of the request is saved and the answer is 409
   `CardTakenProblem`: `{"code": "card-taken", "field": "", "holder": "Sam", "last4": "2222"}`. It names the first
-  such card only. A card nobody holds, one the person already holds and one given to the admin need no `move`.
+  such card only. A card nobody holds and one the new owner already holds need no `move`, nor does one the person being changed gives up to the admin; one a third member holds does, also on its way to the admin.
 
 ## Each person's currency
 

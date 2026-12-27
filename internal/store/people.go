@@ -84,7 +84,7 @@ func (s *Store) AddPerson(ctx context.Context, n model.NewPerson) (p model.Perso
 		if err != nil || n.Last4 == "" {
 			return err
 		}
-		return giveWay(ctx, tx, model.Way{Kind: model.WayCard, Last4: n.Last4}, p.ID, n.Move)
+		return giveWay(ctx, tx, model.Way{Kind: model.WayCard, Last4: n.Last4}, p.ID, p.ID, n.Move)
 	})
 	return p, err
 }
@@ -100,26 +100,31 @@ func emailFree(ctx context.Context, tx *sql.Tx, email string, id int64) error {
 }
 
 // giveWay makes a way of paying the person's. A card says whose purchases are whose and who sees them, so it
-// leaves a member for another only when move says so.
-func giveWay(ctx context.Context, tx *sql.Tx, w model.Way, person int64, move bool) error {
+// leaves a member for another only when move says so. On its way to the admin, who holds what nobody else does,
+// it may leave the person being changed with no more said.
+func giveWay(ctx context.Context, tx *sql.Tx, w model.Way, person, changed int64, move bool) error {
 	var admin bool
 	if err := tx.QueryRowContext(ctx, `SELECT admin FROM people WHERE id = ?`, person).Scan(&admin); err != nil {
 		return missing(err)
 	}
-	if admin {
-		_, err := tx.ExecContext(ctx, `DELETE FROM ways WHERE kind = ? AND last4 = ?`, w.Kind, w.Last4)
-		return err
-	}
 	if w.Kind == model.WayCard && !move {
+		from := person
+		if admin {
+			from = changed
+		}
 		var holder string
 		err := tx.QueryRowContext(ctx, `SELECT people.name FROM ways JOIN people ON people.id = ways.person
-			WHERE ways.kind = ? AND ways.last4 = ? AND ways.person <> ?`, w.Kind, w.Last4, person).Scan(&holder)
+			WHERE ways.kind = ? AND ways.last4 = ? AND ways.person <> ?`, w.Kind, w.Last4, from).Scan(&holder)
 		switch {
 		case err == nil:
 			return &model.CardTakenError{Holder: holder, Last4: w.Last4}
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
+	}
+	if admin {
+		_, err := tx.ExecContext(ctx, `DELETE FROM ways WHERE kind = ? AND last4 = ?`, w.Kind, w.Last4)
+		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO ways (kind, last4, person) VALUES (?, ?, ?)
 		ON CONFLICT (kind, last4) DO UPDATE SET person = excluded.person`, w.Kind, w.Last4, person)
@@ -160,7 +165,7 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, c model.PersonChange
 			return err
 		}
 		for _, w := range c.Pays {
-			if err := giveWay(ctx, tx, w.Way, w.Person, c.Move); err != nil {
+			if err := giveWay(ctx, tx, w.Way, w.Person, id, c.Move); err != nil {
 				return err
 			}
 		}
