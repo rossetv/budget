@@ -374,6 +374,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A rule is refused when another has the same words, as matching compares them, and the same amount band, or
   when an earlier one's words are contained in its own and take the same amounts or wider. The answer is 400
   `{code: "rule-exists", field: "contains", message, rule, category}`, the last two being the other rule's.
+  Claude's refusal names the other rule by its number alone.
 - Claude has the same through `list_category_limits`, `set_category_limit`, `remove_category_limit`,
   `list_category_rules`, `preview_category_rule`, `create_category_rule`, `update_category_rule`,
   `reorder_category_rules` and `delete_category_rule`.

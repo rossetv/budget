@@ -302,7 +302,7 @@ func TestARulePreviewAndTheRuleMadeCountEveryChangeBeyondTheListedFew(t *testing
 	}
 }
 
-func TestARuleIsChangedInPlaceAndATwinIsRefusedInWords(t *testing.T) {
+func TestARuleIsChangedInPlaceAndATwinIsRefusedByTheOtherRulesNumber(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	alex := h.claude(h.alex.Email)
@@ -313,7 +313,7 @@ func TestARuleIsChangedInPlaceAndATwinIsRefusedInWords(t *testing.T) {
 
 	twin := map[string]any{"contains": "one", "band": "any", "category": cat}
 	for _, tool := range []string{"create_category_rule", "preview_category_rule"} {
-		if p := turnedDown(t, h, h.alex.Email, tool, twin); p.Code != model.ProblemRuleExists || p.Message != `Rule 1, "one", already takes these.` {
+		if p := turnedDown(t, h, h.alex.Email, tool, twin); p.Code != model.ProblemRuleExists || p.Message != `Rule 1 already takes these.` {
 			t.Errorf("%s: %+v", tool, p)
 		}
 	}
