@@ -255,8 +255,7 @@ func trimPreview(p model.RulePreview) model.RulePreview {
 	if len(p.Changes)+len(p.Stays) <= previewRows {
 		return p
 	}
-	var changes []model.RuleChange
-	var stays []model.RuleStay
+	changes, stays := []model.RuleChange{}, []model.RuleStay{}
 	for len(changes)+len(stays) < previewRows {
 		i, j := len(changes), len(stays)
 		// A change goes first when the two are booked the same day.

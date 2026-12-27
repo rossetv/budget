@@ -108,7 +108,7 @@
         summary.textContent = say();
         const rows =
           preview && ready(draft()) && !refused
-            ? [...(preview.changes || []).map((c) => ({ ...c, why: 'change' })), ...(preview.stays || [])].sort((a, b) =>
+            ? [...preview.changes.map((c) => ({ ...c, why: 'change' })), ...preview.stays].sort((a, b) =>
                 (b.purchase.date + (b.purchase.time || '')).localeCompare(a.purchase.date + (a.purchase.time || '')),
               )
             : [];
