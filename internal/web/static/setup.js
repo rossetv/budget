@@ -517,7 +517,7 @@
       leave.hidden = true;
       sure.replaceChildren(
         h('b', `Remove ${person.name}?`),
-        ' They can no longer open the budget, and the cards given to them become yours. Their plan and the things they kept by hand are deleted. Any account of theirs comes back to you: one that counts stays as it is, and the others lose the notes, receipts and categories on their transactions.',
+        ' They can’t open the app any more, and the cards given to them become yours. Their plan and the things they kept by hand are deleted. Any account of theirs comes back to you: one that counts stays as it is, and the others lose the notes, receipts and categories on their transactions.',
         h(
           '.pair',
           h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep')),
