@@ -559,7 +559,7 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 				add(pay)
 			}
 		}
-		if single == nil && len(parts) > 0 && !l.isWhole(sum) && n+1 < len(times) {
+		if !before && single == nil && len(parts) > 0 && !l.isWhole(sum) && n+1 < len(times) {
 			for _, pay := range own(times[n+1]) {
 				if fits(pay) && l.isWhole(sum+abs(pay.Amount)) {
 					add(pay)
