@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -222,5 +223,93 @@ func TestTheSplitPutsWhatIsExpectedByTheEndFirst(t *testing.T) {
 	c := SplitRegular(got, "2026-12-27")
 	if len(c.Soon) != 1 || c.Soon[0].Key != "gym" || c.SoonSum != 1500 || len(c.Later) != 1 || c.Later[0].Key != "tv" || c.LaterSum != 1199 {
 		t.Fatalf("got %+v", c)
+	}
+}
+
+func TestANewPriceWithinItsAllowanceKeepsTheStream(t *testing.T) {
+	usual := buy("gym", 2500, "2026-09-07", "2026-10-07", "2026-11-07")
+	for _, day := range []model.Date{"2026-12-03", "2026-12-08", "2026-12-11"} {
+		g := only(t, FindRegular(join(usual, buy("gym", 2900, day)), monday, secret))
+		if g.Flag != model.RegularUp || g.Amount != 2900 || g.LastSeen != day || g.Next != "2027-01-07" {
+			t.Errorf("taken %s: got %+v", day, g)
+		}
+	}
+	g := only(t, FindRegular(join(usual, buy("gym", 2900, "2026-12-12")), monday, secret))
+	if g.Amount != 2500 {
+		t.Errorf("past the allowance: got %+v", g)
+	}
+}
+
+func TestAnOrdinaryPurchaseNearTheDayIsNotTakenForANewPrice(t *testing.T) {
+	usual := buy("shop", 1199, "2026-09-15", "2026-10-15", "2026-11-15")
+	// The usual one has not come yet this month.
+	cases := map[string][]Purchase{
+		"at a shop bought from since":       join(buy("shop", 700, "2026-12-02"), buy("shop", 2500, "2026-12-13")),
+		"two of them":                       join(buy("shop", 700, "2026-12-13"), buy("shop", 2500, "2026-12-14")),
+		"one before and one on a day after": join(buy("shop", 2500, "2026-12-16"), buy("shop", 700, "2026-12-17")),
+		"two alike on one day":              buy("shop", 2500, "2026-12-14", "2026-12-14"),
+	}
+	for name, extra := range cases {
+		g := only(t, FindRegular(join(usual, extra), monday, secret))
+		if g.Amount != 1199 || g.Previous != nil {
+			t.Errorf("%s: got %+v", name, g)
+		}
+	}
+}
+
+func TestAnotherSubscriptionNearTheDayIsNotTakenForANewPrice(t *testing.T) {
+	first := buy("cloud", 300, "2026-09-15", "2026-10-15", "2026-11-15")
+	second := buy("cloud", 900, "2026-09-17", "2026-10-17", "2026-11-17", "2026-12-17")
+	for _, g := range FindRegular(join(first, second), monday, secret) {
+		if g.Previous != nil || g.Amount != 300 && g.Amount != 900 {
+			t.Errorf("got %+v", g)
+		}
+	}
+}
+
+func TestExcludedRowsPayAPaymentButDoNotMakeOne(t *testing.T) {
+	rows := buy("tv", 1199, "2026-09-15", "2026-10-15", "2026-11-15")
+	for i := range rows {
+		rows[i].Excluded = true
+	}
+	if got := FindRegular(rows, monday, secret); len(got) != 0 {
+		t.Errorf("found %+v", got)
+	}
+}
+
+func TestAnOffDayPurchaseIsNoNewPriceWhileTheUsualOneMayStillCome(t *testing.T) {
+	rows := join(buy("shop", 899, "2026-09-08", "2026-10-08", "2026-11-08"), buy("shop", 6000, "2026-12-05"))
+	// Due 8 Dec, with four days' allowance.
+	for _, today := range []model.Date{"2026-12-06", "2026-12-12"} {
+		g := only(t, FindRegular(rows, today, secret))
+		if g.Amount != 899 || g.Previous != nil || g.Next != "2026-12-08" {
+			t.Errorf("on %s: got %+v", today, g)
+		}
+	}
+	if g := only(t, FindRegular(rows, "2026-12-13", secret)); g.Amount != 6000 || g.Flag != model.RegularUp {
+		t.Errorf("once the allowance is over: got %+v", g)
+	}
+}
+
+func TestAPriceWithinAQuarterOfTheUsualOneIsTakenAtOnceOffItsDay(t *testing.T) {
+	usual := buy("rent", 100000, "2026-09-03", "2026-10-03", "2026-11-03")
+	cases := map[string]Purchase{
+		"a day late and dearer":   buy("rent", 105000, "2026-12-04")[0],
+		"a day early and cheaper": buy("rent", 95000, "2026-12-02")[0],
+	}
+	for name, p := range cases {
+		g := only(t, FindRegular(append(slices.Clone(usual), p), p.Day, secret))
+		if g.Amount != p.Amount || g.Previous == nil || g.Next != "2027-01-03" {
+			t.Errorf("%s: got %+v", name, g)
+		}
+	}
+}
+
+func TestAnExcludedPurchaseIsNoNewPrice(t *testing.T) {
+	once := buy("shop", 60000, "2026-12-15")
+	once[0].Excluded = true
+	g := only(t, FindRegular(join(buy("shop", 1199, "2026-09-15", "2026-10-15", "2026-11-15"), once), "2026-12-15", secret))
+	if g.Amount != 1199 || g.Flag != model.RegularNone || g.Next != "2026-12-15" {
+		t.Fatalf("got %+v", g)
 	}
 }

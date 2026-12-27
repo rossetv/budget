@@ -2,14 +2,50 @@ package rules
 
 import "github.com/rossetv/budget/internal/model"
 
-// pace carries the period's spending so far, today included, forward to the next period.
-// What is still to be spent is rounded to the nearest unit, half up, once: every figure follows from it.
+// Bills is what the pace knows of the current period's regular payments.
+type Bills struct {
+	Paid model.Cents // of what the period spent, what was regular payments
+	Due  []Bill      // those still to come in it
+}
+
+// Bill is one regular payment still to come. One already past its day is still to come.
+type Bill struct {
+	On     model.Date
+	Amount model.Cents
+}
+
+// by adds up what is due up to day.
+func (b Bills) by(day model.Date) model.Cents {
+	var sum model.Cents
+	for _, d := range b.Due {
+		if d.On <= day {
+			sum += d.Amount
+		}
+	}
+	return sum
+}
+
+// PaceWith is the current period's pace once its regular payments are known, from the figures Now and Period give.
+func PaceWith(today model.Date, p model.PeriodSum, now model.Now, bills Bills) *model.Pace {
+	now.Balance -= now.Saved // what goals hold is not to spend
+	return paceOf(today, p, now, bills)
+}
+
+// pace is the pace as Now gives it, which knows of no regular payment. now holds what can be spent of the balance.
 func (r *Rules) pace(p model.PeriodSum, now model.Now) *model.Pace {
-	passed := model.Cents(p.First.DaysTo(r.today) + 1)
-	ahead := model.Cents(r.today.DaysTo(p.Last))
+	return paceOf(r.today, p, now, Bills{})
+}
+
+// paceOf carries the spending that is not a regular payment, today included, forward to the next period, and adds
+// the regular payments still due. That part is rounded to the nearest unit, half up, once: every figure follows
+// from it. Where the period ends over its budget, or runs out of money, Amount is how much more than the budget
+// left is still to be spent.
+func paceOf(today model.Date, p model.PeriodSum, now model.Now, bills Bills) *model.Pace {
+	passed := model.Cents(p.First.DaysTo(today) + 1)
+	ahead := model.Cents(today.DaysTo(p.Last))
 	// More refunds than spent does not mean that money keeps coming.
-	spent := max(0, p.Spent)
-	coming := (2*spent*ahead + passed) / (2 * passed)
+	daily := max(0, p.Spent-bills.Paid)
+	coming := (2*daily*ahead+passed)/(2*passed) + bills.by(p.Last)
 	switch {
 	case now.Balance <= 0:
 		return &model.Pace{Kind: model.PaceSpent}
@@ -19,23 +55,21 @@ func (r *Rules) pace(p model.PeriodSum, now model.Now) *model.Pace {
 			return &model.Pace{Kind: model.PaceBudgetGone}
 		}
 		return nil
-	case passed == 1 || !r.bought(p):
+	case passed == 1:
 		return &model.Pace{Kind: model.PaceNewPeriod}
 	case coming > now.Balance:
-		lasts := (now.Balance*passed + spent - 1) / spent // whole days, the one it runs out on included
-		on := r.today.AddDays(int(lasts))
-		return &model.Pace{Kind: model.PaceRunsOut, RunsOut: on, DaysBefore: on.DaysTo(p.Next)}
+		lasts := 0 // whole days, the one it runs out on included
+		for daily*model.Cents(lasts) < (now.Balance-bills.by(today.AddDays(lasts)))*passed {
+			lasts++
+		}
+		on := today.AddDays(lasts)
+		out := &model.Pace{Kind: model.PaceRunsOut, RunsOut: on, DaysBefore: on.DaysTo(p.Next)}
+		if p.Budget != nil {
+			out.Amount = coming - now.BudgetLeft
+		}
+		return out
 	case p.Budget != nil && coming > now.BudgetLeft:
 		return &model.Pace{Kind: model.PaceUseExtra, Amount: coming - now.BudgetLeft}
 	}
 	return &model.Pace{Kind: model.PaceLeft, Amount: now.Balance - coming}
-}
-
-func (r *Rules) bought(p model.PeriodSum) bool {
-	for _, s := range r.spending {
-		if s.Spent() > 0 && s.Day() >= p.First && s.Day() <= p.Last {
-			return true
-		}
-	}
-	return false
 }
