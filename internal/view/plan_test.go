@@ -1037,7 +1037,7 @@ func TestPlanAPaymentToPickSaysItsRateIsOld(t *testing.T) {
 	}
 }
 
-func TestPlanAPaymentOfAPayeeNotYetKnownIsAskedOnlyOfWhoMaySeeIt(t *testing.T) {
+func TestPlanAPaymentOfAPayeeNotYetKnownIsAskedOnlyOfTheMaker(t *testing.T) {
 	t.Parallel()
 	h := planHome(t, paidOut("main", "1", "2027-04-06", 5800, model.Party{Name: "Northwind"}),
 		paidOut("pot", "2", "2027-04-06", 3900, model.Party{Name: "Bluebell Society"}))
@@ -1059,18 +1059,28 @@ func TestPlanAPaymentOfAPayeeNotYetKnownIsAskedOnlyOfWhoMaySeeIt(t *testing.T) {
 	if lines[1].Times[0].Maybe == nil {
 		t.Errorf("on the maker's own account: %+v", lines[1].Times[0])
 	}
-	// Sam sees the household's account and not Alex's own.
-	seen := h.planOf(h.sam, h.alex).Lines
-	if got := seen[0].Times[0]; got.Maybe == nil {
-		t.Errorf("on an account Sam sees: %+v", got)
-	}
-	if got := seen[1].Times[0]; got.Maybe != nil || got.State == "due" {
-		t.Errorf("on an account Sam does not see: %+v %+v", got, got.Maybe)
+	// A viewer cannot answer, and a name could tell them of an account of the maker's own.
+	for _, line := range h.planOf(h.sam, h.alex).Lines {
+		if got := line.Times[0]; got.Maybe != nil || got.State != "late" {
+			t.Errorf("the viewer's: %+v %+v", got, got.Maybe)
+		}
 	}
 	late, err := h.LatePlanLines(t.Context(), h.alex)
 	h.must(err)
 	if len(late) != 0 {
 		t.Errorf("alerts: %+v", late)
+	}
+
+	// The page's No.
+	no := false
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-04-05", &no, nil, "", ""))
+	if got := h.planOf(h.alex, h.alex).Lines[0].Times[0]; got.State != "late" || got.Maybe != nil {
+		t.Errorf("after no: %+v", got)
+	}
+	late, err = h.LatePlanLines(t.Context(), h.alex)
+	h.must(err)
+	if len(late) != 1 || late[0].Line != id {
+		t.Errorf("alerts after no: %+v", late)
 	}
 
 	// Picking it is what the page's Yes does, after which the payee is known.

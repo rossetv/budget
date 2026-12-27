@@ -396,7 +396,10 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 	var pairs []pair
 	for _, s := range slots {
 		l := p.Lines[s.line]
-		if s.payment != nil || s.tick != nil || l.ByHand || p.unpaid(l, s) != StateLate || knows(s.line) {
+		// A day from before its line was made is never late, so it must not take the question from one that is. A
+		// one-off is often added after its day, to find out.
+		if s.payment != nil || s.tick != nil || l.ByHand || s.due < l.Created && l.Every != model.EveryOnce ||
+			p.unpaid(l, s) != StateLate || knows(s.line) {
 			continue
 		}
 		from, to, ok := l.Window(s.due)

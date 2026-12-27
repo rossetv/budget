@@ -733,3 +733,20 @@ func TestAPayeeNotYetKnownIsAskedAboutInsteadOfCalledLate(t *testing.T) {
 		t.Errorf("alerts: %+v", got)
 	}
 }
+
+func TestADayFromBeforeItsLineWasMadeTakesNoQuestionFromAnother(t *testing.T) {
+	t.Parallel()
+	added, older := monthly5("broadband", "Broadband", 5800), monthly5("allotment", "Allotment", 5200)
+	added.Varies, older.Varies, added.Created = true, true, "2027-03-10"
+	accounts := readAccount(out("p", "2027-03-06", 5700, "northwind"))
+	p := Plan{Lines: []Line{added, older}, Accounts: accounts, Today: "2027-03-30"}
+	if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, []string{"03-05 due", "03-05 due maybe=p"}) {
+		t.Errorf("got %q", got)
+	}
+	// A one-off is often added after its month, to find out whether it was paid.
+	once := Line{ID: "lamp", Name: "Lamp", Amount: 5800, Varies: true, Every: model.EveryOnce, Start: "2027-02-01", Account: "a", Created: "2027-03-10"}
+	p = Plan{Lines: []Line{once}, Accounts: accounts, Today: "2027-03-30"}
+	if got := told(p.Match("2027-02-01", "2027-02-28")); !slices.Equal(got, []string{"02-28 due maybe=p"}) {
+		t.Errorf("a one-off: got %q", got)
+	}
+}

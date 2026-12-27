@@ -197,14 +197,14 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 		}
 	}
 
-	if err := v.feedPayments(ctx, &f, s.me, mine, false); err != nil {
+	if err := v.feedPayments(ctx, &f, s.me, mine, of != s.me.ID); err != nil {
 		return planFeed{}, err
 	}
 	return f, v.feedPayments(ctx, &f, maker, others, true)
 }
 
-// feedPayments reads the accounts' payments as reader; unseen says that the person looking may not see them.
-func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Person, spans []model.AccountSpan, unseen bool) error {
+// feedPayments reads the accounts' payments as reader; unasked says that the person looking is asked about none.
+func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Person, spans []model.AccountSpan, unasked bool) error {
 	if len(spans) == 0 {
 		return nil
 	}
@@ -226,7 +226,7 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 		merchant := model.MerchantOf(e.Entry, f.known)
 		// One still pending cannot be picked yet.
 		account.Payments = append(account.Payments, planner.Payment{ID: e.Key, Day: e.Day(), Amount: amount, Words: model.MerchantKey(merchant),
-			NotOffered: unseen || e.Status == model.StatusPending})
+			NotOffered: unasked || e.Status == model.StatusPending})
 		f.plan.Accounts[key] = account
 		f.names[key+"\x00"+e.Key], f.pending[key+"\x00"+e.Key] = merchant, e.Status == model.StatusPending
 	}

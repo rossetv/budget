@@ -370,7 +370,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   then a time that would be `late` is asked about, where a booked payment of about the amount (within 25% on a line
   that varies, else 1%) is free in its window and account and speaks for no other line: it is `due`, counts as still
   to come, sends no alert and has that payment as `maybe` (`id`, `day`, `name`, `amount`, `amount_now`), each payment
-  on one time only. Only who may see the payment is given it; to another the time is as without it.
+  on one time only. A day from before the line was made (other than a one-off's) is not asked about. Only the plan's
+  maker is given it; to a viewer the time is as without it.
 - A time is `paid`, `due`, `late` (from the day after, or after the month) or `unknown`, when the account was not
   read since, it lies before what can be seen or the account can no longer be seen; it is then never `late`. A time
   that fell due before the line was made, and of which nothing was said, is not `late` but `due` (unless a payment

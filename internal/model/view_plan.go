@@ -92,7 +92,7 @@ type PlanTime struct {
 	AmountNow *Cents `json:"amount_now"`
 	OverNow   *Cents `json:"over_now"`
 	// Maybe is a payment that may be the one, of a payee the line does not know yet: the time is then due, not
-	// late, until the person says. Only for a person who may see it.
+	// late, until the person says. Only for the plan's maker: the name could tell a viewer of an account of the maker's.
 	Maybe *PlanMaybe `json:"maybe,omitempty"`
 }
 
