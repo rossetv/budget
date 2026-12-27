@@ -296,6 +296,29 @@
     );
   }
 
+  // fold for what opens under a row of a list. The row stays where it was pressed while another closes above it,
+  // and the page scrolls no more than what opens needs to be seen.
+  function unfold(el, open, row) {
+    const done = fold(el, open);
+    const scroller = open && row.closest('.screen');
+    if (!scroller) return done;
+    const top = row.getBoundingClientRect().top;
+    const lead = $('.lead', scroller);
+    let going = true;
+    const keep = () => {
+      const now = row.getBoundingClientRect();
+      const room = scroller.getBoundingClientRect().bottom - 16 - now.height;
+      scroller.scrollTop += now.top - Math.max(lead.getBoundingClientRect().bottom + 4, Math.min(top, room));
+      if (going) requestAnimationFrame(keep);
+    };
+    keep();
+    return done.then((whole) => {
+      going = false;
+      if (whole) keep();
+      return whole;
+    });
+  }
+
   // Lets change redraw parts of a page: what stays glides from where it stood, and what is new fades in. parts()
   // gives them before and after; one drawn again is known by its data-key. A box that holds some of what changes,
   // such as a card, has its lower edge travel to where it ends up, and what follows it goes along.
@@ -389,6 +412,14 @@
   function wholeCash(amount, currency) {
     if (!currency.code) return (amount / 10 ** currency.decimals).toLocaleString('en-IE');
     return cash(amount, currency, amount % 10 ** currency.decimals === 0);
+  }
+  // An amount typed in the person's currency is kept in the bank's cents. Where a cent is worth more than the
+  // smallest unit shown, as in tenge, 120,000 would come back as 120,002: it is told to the nearest ten. rate is
+  // the page's RateLine, or null where nothing is translated.
+  function even(amount, rate) {
+    const cent = rate ? (rate.rate * 10 ** rate.to.decimals) / 10 ** rate.from.decimals : 1;
+    const grain = cent > 1 ? 10 ** Math.ceil(Math.log10(cent)) : 1;
+    return Math.round(amount / grain) * grain;
   }
   const currencySymbol = (code) =>
     code
@@ -1014,15 +1045,23 @@
   // It is there from the start, as a screen reader only announces what changes in a box it knows.
   const box = $('#app').appendChild(h('div', { id: 'toast', role: 'status' }));
   let toastTimer;
-  function toast(message, good) {
+  // next is a button beside the message, { label, act }, such as Undo; the message then stays longer.
+  function toast(message, good, next) {
     box.classList.remove('on');
     box.offsetWidth;
     box.replaceChildren(...(good ? [icons.tick()] : []), h('span', message));
+    if (next) {
+      const press = () => {
+        box.classList.remove('on');
+        next.act();
+      };
+      box.append(h('button', { type: 'button', onclick: press }, next.label));
+    }
     box.classList.toggle('bare', !good);
     box.classList.toggle('up', !!$('.now.on'));
     box.classList.add('on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => box.classList.remove('on'), Math.max(2300, message.length * 75));
+    toastTimer = setTimeout(() => box.classList.remove('on'), Math.max(next ? 6000 : 2300, message.length * 75));
   }
 
   // ---- a key held down
@@ -1057,6 +1096,7 @@
     pictures,
     editInPlace,
     released,
+    unfold,
     saveNames,
     dropNames,
     calm,
@@ -1069,6 +1109,7 @@
     EASE,
     cash,
     wholeCash,
+    even,
     currencySymbol,
     decimalsOf,
     currencyName,
