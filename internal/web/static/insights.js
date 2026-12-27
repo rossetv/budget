@@ -105,7 +105,7 @@
     redraw();
     if (!held || (held.isConnected && held.offsetParent)) return;
     const { go } = held.dataset;
-    const next = go && parts.map((part) => part.querySelector(`[data-go="${go}"]`)).find((el) => el?.offsetParent);
+    const next = go && parts.map((part) => part.querySelector(`[data-go="${go}"]`)).find((el) => el?.offsetParent && !el.disabled);
     (next || fallback()).focus({ preventScroll: true });
   };
 

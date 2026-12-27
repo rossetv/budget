@@ -187,6 +187,25 @@ export default async function rulesChecks({ withState, check, open, finished, ex
   });
 
   await withState('rules', 'alex', async (dev) => {
+    await check('rules keep the focus on a rule moved by keyboard to an end', async () => {
+      const page = await onRules(dev);
+      for (const [from, by, then] of [[1, -1, '“fuel”,“cafe”,“deli”'], [1, 1, '“fuel”,“deli”,“cafe”']]) {
+        const go = await page.run(`(() => {
+          const row = top_().querySelectorAll('.rl-rule')[${from}];
+          const button = row.querySelector('[data-go^="rules-move"][data-go$="/${by}"]');
+          button.focus();
+          button.click();
+          return row.querySelector('.rl-open').dataset.go;
+        })()`);
+        await page.until(`${shown} === ${quoted(then)}`, 'the rule moved');
+        const has = await page.run(`document.activeElement.dataset.go || document.activeElement.tagName`);
+        expect(has === go, `the focus is on ${has}, not on ${go}`);
+      }
+      await finished(page);
+    });
+  });
+
+  await withState('rules', 'alex', async (dev) => {
     await check('rules do not let an older answer draw over a newer one', async () => {
       const page = await onRules(dev);
       await hold(page, 'PUT', '/api/rules/order');

@@ -552,7 +552,7 @@
           drawRules();
           // The rule pressed passes over the one it changes places with.
           list.querySelector(`[data-go="rules-row/${id}"]`)?.closest('li').classList.add('moved');
-        }, `rules-move/${id}/${by}`);
+        }, `rules-row/${id}`);
       } catch (failure) {
         toast(words(failure));
         await reload();
