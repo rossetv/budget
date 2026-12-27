@@ -389,7 +389,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   other amounts are not rounded.
 - A translated `spent` is added up as Trends adds it up, each purchase at its period's rate, or at today's where
   a day of the window has no rate. `left` is `limit` less `spent` as both are told, and `state`, `forecast` and
-  `over` follow from those two.
+  `over` follow from those two. Where the account's spending is within its limit and the rounding alone would
+  tell it as past, `spent` is told as `limit`.
 - A rule is refused when another has the same words, as matching compares them, and the same amount band, or
   when an earlier one's words are contained in its own and take the same amounts or wider. A changed rule is also
   refused when it would come to do that to a later one, which could be reached until then. The answer is 400

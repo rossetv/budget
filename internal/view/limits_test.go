@@ -552,3 +552,35 @@ func TestASpendingWindowIsTranslatedAsTrendsTranslatesIt(t *testing.T) {
 		}
 	}
 }
+
+// The limit and the spending are rounded apart, and the spending can take a unit left over from the rounding of
+// the others: neither makes a limit that is exactly taken read as passed.
+func TestALimitExactlyTakenIsNotOverInAnotherCurrency(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		currency     string
+		rates        model.Rates
+		limit, spent model.Cents
+		state        model.LimitState
+	}{
+		// 230.81 euros at 520 is 120,021 tenge spent, and the limit is told as 120,020.
+		"in tenge": {"KZT", fakeRates{"2027-05-01": 520}, 23081, 23081, model.LimitCaution},
+		// At 10/9 the two purchases add up to a unit more than they come to apart.
+		"in dollars":            {"USD", dayRates{day: "2027-05-04"}, 4621, 4621, model.LimitCaution},
+		"a cent over, in tenge": {"KZT", fakeRates{"2027-05-01": 520}, 23081, 23082, model.LimitOver},
+		"a cent over, dollars":  {"USD", dayRates{day: "2027-05-04"}, 4621, 4622, model.LimitOver},
+	} {
+		h, _ := oneAccount(t, tuesday, 100000, cafe("2027-05-03", c.spent), purchaseAt("2027-05-03", "Harbour Grocer", "5411", 103))
+		h.with(c.rates)
+		h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+		h.spendIn("Harbour Grocer", model.CategoryGroceries)
+		h.setLimit(model.CategoryEatingOut, c.limit, model.LimitMonth)
+		h.currency(h.sam, c.currency)
+
+		row := eatingOut(t, h.limits(h.sam))
+		left := deref(row.Left)
+		if row.State != c.state || left != row.Limit-row.Spent || (c.state == model.LimitOver) != (left < 0) {
+			t.Errorf("%s: %s, %d of %d, left %d", name, row.State, row.Spent, row.Limit, left)
+		}
+	}
+}

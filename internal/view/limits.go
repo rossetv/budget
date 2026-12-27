@@ -116,7 +116,12 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 			if err != nil {
 				return model.Limits{}, err
 			}
-			row = rules.LimitFigures(c.told(l.Amount), told, first, last, today)
+			limit := c.told(l.Amount)
+			// The two are rounded apart, so a limit that holds the spending can be told as passed by it.
+			if spent <= l.Amount && told > limit && told-limit <= c.cents(1)+1 {
+				told = limit
+			}
+			row = rules.LimitFigures(limit, told, first, last, today)
 		}
 		// A forecast from the first day or two of a window swings wildly, so none is given until a few days are in.
 		early := first.DaysTo(today)+1 < minForecastDays[l.Every]
