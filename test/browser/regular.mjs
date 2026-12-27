@@ -28,7 +28,7 @@ export default async function regular({ withState, check, open, finished, fits, 
       return row && { group: row.closest('section').querySelector('h2').textContent, out: row.classList.contains('out'), text: row.innerText.replace(/\\s+/g, ' ').trim() };
     })()`);
   // The figures of a case put in place of Home's own, and of what the payments page says is left of the budget.
-  const changing = (address, change, left, size = phone) =>
+  const changing = (address, change, left, extra, size = phone) =>
     open(address, size, false, (page) =>
       page.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `(() => {
@@ -36,7 +36,10 @@ export default async function regular({ withState, check, open, finished, fits, 
           window.fetch = async (...args) => {
             const answer = await ask(...args);
             const address = String(args[0]?.url || args[0]);
-            if (address.endsWith('/api/regular')) return new Response(JSON.stringify({ ...(await answer.json()), left: ${left} }), answer);
+            if (address.endsWith('/api/regular') && ${left !== undefined}) {
+              const sum = await answer.json();
+              return new Response(JSON.stringify({ ...sum, left: ${left}, free: ${left} + ${extra} - sum.comingSum }), answer);
+            }
             if (!address.includes('/api/period?ago=0')) return answer;
             const body = await answer.json();
             const period = body.period;
@@ -114,14 +117,83 @@ export default async function regular({ withState, check, open, finished, fits, 
       await finished(page);
     });
 
+  }, DAY);
+
+  // Nothing here saves anything, so the state is as it was made: two payments still to come.
+  await withState('regular', '', async (dev) => {
+    await check('regular payments shows the server’s own free figure, whatever Extra the main page last read', async () => {
+      const page = await changing(dev.address, 'period.now.extra += 85000; period.now.balance += 85000');
+      await intoRegular(page);
+      const { free } = await asJson(page, '/api/regular');
+      const shown = await card(page);
+      expect(cents(shown.big) === free, `the card reads ${quoted(shown)} where the server says ${free}`);
+      const sum = shown.lines.reduce((total, line) => total + amountOf(line), 0);
+      expect(sum === free, `the lines add up to ${sum}, not ${free}`);
+      await finished(page);
+    });
+
+  }, DAY);
+
+  await withState('regular', '', async (dev) => {
+    await check('regular payments drops an older read that is answered after a newer one', async () => {
+      const page = await open(dev.address, phone);
+      await intoRegular(page);
+      const count = await ticked(page);
+      // The first read asked for from now on is answered last.
+      await page.run(`(() => {
+        const f = window.fetch;
+        let first = true;
+        const gate = new Promise((go) => (window.release_ = go));
+        window.fetch = async (u, o) => {
+          const late = String(u).endsWith('/api/regular') && (!o || o.method === 'GET') && first;
+          if (late) first = false;
+          const answer = await f(u, o);
+          if (late) { await gate; window.answered_ = true; }
+          return answer;
+        };
+      })()`);
+      const tick = `top_().querySelector('.reg-tick[aria-checked=true]')`;
+      await page.run(`${tick}.click()`);
+      await page.until(`${idle}`, 'the first tick saved');
+      await page.run(`${tick}.click()`);
+      await page.until(`top_().querySelectorAll('.reg-tick[aria-checked=true]').length === ${count - 2} && ${idle}`, 'both left out');
+      // The reads that are not held answer and draw.
+      await page.run(`new Promise((done) => setTimeout(done, 1500))`);
+      await page.run(`window.release_()`);
+      await page.until(`window.answered_`, 'the late answer');
+      await page.run(`new Promise((done) => setTimeout(done, 300))`);
+      expect((await ticked(page)) === count - 2, `an older answer put ${await ticked(page)} ticks back of ${count - 2}`);
+      await finished(page);
+    });
+
+  }, DAY);
+
+  await withState('regular', '', async (dev) => {
+    await check('regular payments reads again when the app is come back to', async () => {
+      const page = await open(dev.address, phone);
+      await intoRegular(page);
+      const count = await ticked(page);
+      const stream = await page.run(`top_().querySelector('.reg-tick[aria-checked=true]').dataset.stream`);
+      const [status] = await ask(page, 'PUT', `/api/regular/${encodeURIComponent(stream)}/out`);
+      expect(status === 200, `leaving it out answered ${status}`);
+      await page.run(`new Promise((done) => setTimeout(done, 1100))`);
+      await page.run(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
+      await page.until(`top_().querySelectorAll('.reg-tick[aria-checked=true]').length === ${count - 1}`, 'the change made elsewhere');
+      await finished(page);
+    });
+
+  }, DAY);
+
+  await withState('regular', '', async (dev) => {
     // What Home holds decides the card: Extra is there to spend once the budget is gone, and short is only
     // what neither covers.
     for (const [name, left, extra, title] of [
       ['never reads nothing left while Extra has money', 0, 100000, 'Free to spend'],
       ['reads short by what the budget and Extra do not cover', 100, 100, 'Short by'],
+      ['reads short by an Extra below nothing', 0, -2500, 'Short by'],
     ]) {
       await check(`regular payments ${name}`, async () => {
-        const page = await changing(dev.address, figures(left, extra, left ? 0 : 5200), left);
+        const page = await changing(dev.address, figures(left, extra, left ? 0 : 5200), left, extra);
         await intoRegular(page);
         const shown = await card(page);
         expect(shown.lines.some((line) => line.startsWith('Still to come')), `the card reads ${quoted(shown)}`);

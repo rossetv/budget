@@ -91,8 +91,11 @@
     const budgetLine = h('i.ip-budget', { hidden: true });
     const columns = h('.ip-cols');
     const labels = h('.ip-labels');
+    // Said where a person's own currency gives way to the bank's, as on the main page.
+    const norate = h('p.norate', { hidden: true });
     const barsSection = h(
       'section.ip-each',
+      norate,
       h('.ip-hd', eachName, eachNote),
       h('.ip-bars', budgetLine, columns),
       labels,
@@ -158,6 +161,8 @@
       const { hero, currency } = d;
       const month = d.range === 'month' && day(d.period.first, { month: 'long' });
       const { period } = page;
+      norate.hidden = !d.rate?.why;
+      if (d.rate?.why) norate.textContent = `No ${d.rate.to.code} rate for this ${month ? 'month' : 'week'}`;
       const own = !month && period?.every === 'week' && period.budget !== null && !period.now.expected && !hero.hidden;
       title.textContent = month ? `Spent in ${month}` : 'Spent this week';
       sub.textContent = '';
@@ -360,6 +365,7 @@
       arm();
       eachName.textContent = range === 'week' ? 'Each day' : 'Each week';
       budgetLine.hidden = true;
+      norate.hidden = true;
       for (const part of [eachNote, columns, labels, total]) part.replaceChildren();
       // The lists keep the room they had, so that nothing below them moves.
       for (const list of [catList, placeList]) {

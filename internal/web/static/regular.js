@@ -25,7 +25,7 @@
     return null;
   }
 
-  budget.register('regular', () => {
+  budget.register('regular', (p) => {
     let page = null;
     const figure = h('.deck-fig.regular-fig');
     const heading = h('b');
@@ -47,15 +47,15 @@
 
     // What is free after the bills, and the sum it comes from: Home's own rows, less what is still to come. A sum
     // of one part is no sum, and is not written out.
-    function paintCard(period, s) {
+    function paintCard(period, s, any) {
       // The sum needs no "of the whole", only that the budget is gone or gone over.
       const line = ({ name, label, amount, of }) =>
         h('div', { 'data-key': name }, h(`i.${name}`), h('span', label), h('b', amount, name === 'budget.drained' && h('span.reg-of', ` ${of}`)));
       const by = budget.byDay(page.last);
-      const rows = budget.partsOf(period, s).filter(({ name, label }) => name !== 'saved' && label !== 'Outside goals');
+      const rows = budget.partsOf(period, s).filter(({ name, label }) => name !== 'saved' && name !== 'pending' && label !== 'Outside goals');
       heading.textContent = s.short > 0 ? 'Short by' : 'Free to spend';
       figure.closest('.deck-card').dataset.tone = s.short > 0 ? 'fast' : 'ok';
-      figure.replaceChildren(h('span.fig', money(s.short || s.free)), s.coming > 0 ? '' : h('p', `Nothing else is due ${by}`));
+      figure.replaceChildren(h('span.fig', money(s.short || s.free)), s.coming > 0 || !any ? '' : h('p', `Nothing else is due ${by}`));
       if (s.coming > 0) rows.push({ name: 'due', label: `Still to come ${by}`, amount: `−${money(s.coming)}` });
       legend.replaceChildren(...rows.map(line));
       legend.classList.toggle('tight', budget.isTight(rows, 32));
@@ -118,16 +118,19 @@
       page = next;
       const { period } = budget.view.page;
       const said = kit.periodOf(period?.every);
+      const any = page.coming.length || page.later.length || page.stopped.length;
       const fill = () => {
-        if (period?.now) paintCard(period, budget.spending(period, page.comingSum, page.left ?? 0));
-        else {
+        if (period?.now) {
+          // The Extra is the one this answer was worked out with: the main page's may be older.
+          const extra = page.free == null ? period.now.extra : page.free - (page.left ?? 0) + page.comingSum;
+          paintCard(period, budget.spending(period, page.comingSum, page.left ?? 0, extra), any);
+        } else {
           // No balance yet, so nothing to take it from.
           heading.textContent = said.coming;
           figure.replaceChildren(h('span.fig', money(page.comingSum)));
           fit();
           wide.hidden = true;
         }
-        const any = page.coming.length || page.later.length || page.stopped.length;
         body.replaceChildren(
           ...(any
             ? [
@@ -146,23 +149,31 @@
     }
 
     let inflight = 0;
+    let asked = 0;
+
+    // Draws a fresh read, unless a later one has been asked for meanwhile or a tick is still being saved.
+    async function read(focus) {
+      const mine = ++asked;
+      const answer = await api('GET', '/api/regular');
+      if (mine === asked && !inflight) draw(answer, focus);
+    }
 
     // Each tap keeps its own button busy until its own answer; the page is redrawn from a fresh read only once
     // none is in flight, so no answer is dropped and none can leave an older change out.
-    async function toggle(p, button) {
+    async function toggle(payment, button) {
       if (button.ariaBusy === 'true') return;
       button.ariaBusy = 'true';
       const tick = (on) => {
         button.setAttribute('aria-checked', String(on));
         button.parentElement.classList.toggle('out', !on);
       };
-      tick(p.leftOut);
+      tick(payment.leftOut);
       inflight++;
       try {
-        await api(p.leftOut ? 'DELETE' : 'PUT', `/api/regular/${encodeURIComponent(p.stream)}/out`);
+        await api(payment.leftOut ? 'DELETE' : 'PUT', `/api/regular/${encodeURIComponent(payment.stream)}/out`);
         budget.reread();
       } catch (failure) {
-        tick(!p.leftOut);
+        tick(!payment.leftOut);
         toast(words(failure));
       } finally {
         button.ariaBusy = 'false';
@@ -170,7 +181,7 @@
       }
       if (inflight) return;
       try {
-        draw(await api('GET', '/api/regular'), p.stream);
+        await read(payment.stream);
       } catch (failure) {
         toast(words(failure));
       }
@@ -184,7 +195,7 @@
         ),
       );
       try {
-        draw(await api('GET', '/api/regular'));
+        await read();
       } catch (failure) {
         body.replaceChildren(
           h('.none', h('h3', 'This didn’t load'), words(failure), h('button.btn', { onclick: load }, h('span', 'Try again'))),
@@ -192,6 +203,8 @@
       }
     }
     load();
+    // What changes elsewhere, or while the app was away, is read again.
+    p.again = () => page && !inflight && read(body.querySelector(':focus')?.dataset.stream).catch(() => {});
 
     return budget.screen({
       title: 'Regular payments',

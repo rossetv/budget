@@ -559,12 +559,54 @@ export default async function home(helpers) {
 
     await check('home what Extra and the budget do not cover is short, in the warning colour, and its row opens Regular payments', async () => {
       const page = await at({ spent: 19900, left: 100, extra: 100, coming: 340 });
-      expect((await page.run(said)) === '€1.40 short for what is still to come', `the sentence is ${await page.run(said)}`);
+      expect((await page.run(said)) === 'Short by €1.40', `the sentence is ${await page.run(said)}`);
+      // What is to come is cut from the budget left and then from Extra, so nothing is drawn as free.
+      const widths = await page.run(`[...document.querySelectorAll('.week .bar > i')].map((i) => Math.round(parseFloat(i.style.getPropertyValue('--v')) * 10) / 10)`);
+      expect(quoted(widths) === quoted([0, 0, 1]), `free, Extra and what is to come fill ${widths}%`);
       expect((await page.run(toneOf)) === 'fast', 'the page is not orange');
       const rows = await page.run(split);
       expect(/^Still to come by \S+.* €3\.40$/.test(rows.at(-1)), `the rows are ${quoted(rows)}`);
       await page.run(`document.querySelector('.split .coming button').click()`);
       await page.until(`heading_() === 'Regular payments'`, 'Regular payments');
+      await finished(page);
+    });
+
+    await check('home a bank that gives only the booked balance says so, and what is pending is a row of its own', async () => {
+      const page = await changing(dev.address, `${week({ spent: 5000, left: 15000, extra: 2000 })}; period.now.booked = true; period.now.pending = 1840; period.now.balance += 1840`, { from: 'true' });
+      await page.settled();
+      expect((await page.run(`document.querySelector('.cap h1').textContent`)) === 'Booked balance', 'the figure does not say it is booked');
+      const rows = await page.run(split);
+      const wanted = ['This week’s budget €150.00 of €200', 'Extra, on top of the budget €20.00', 'Pending €18.40'];
+      expect(quoted(rows) === quoted(wanted), `the rows are ${quoted(rows)}`);
+      await finished(page);
+    });
+
+    await check('home says nothing of a budget used up, or one that has not come, that its row already says', async () => {
+      const page = await at({ spent: 20000, left: 0, extra: 100, pace: { kind: 'budget-gone', runsOut: '', daysBefore: 0, amount: 0 } });
+      expect((await page.run(said)) === '', `the sentence is ${await page.run(said)}`);
+      await finished(page);
+    });
+
+    await check('home the shape of the page is as tall as what comes, so the list does not jump', async () => {
+      const page = await open(dev.address, phone, false, (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const ask = window.fetch;
+            const held = new Promise((go) => (window.release_ = go));
+            window.fetch = async (...args) => {
+              if (String(args[0]?.url || args[0]).includes('/api/period?ago=0')) await held;
+              return ask(...args);
+            };
+          })()`,
+        }));
+      await page.until(`!document.querySelector('.week.blank')`, 'the shape of the page');
+      const top = `Math.round(document.querySelector('.paper').getBoundingClientRect().top)`;
+      const waiting = await page.run(top);
+      await page.run(`window.release_()`);
+      await page.settled();
+      await page.run(`new Promise((done) => setTimeout(done, 900))`);
+      const loaded = await page.run(top);
+      expect(Math.abs(loaded - waiting) <= 8, `the list stood at ${waiting} and stands at ${loaded}`);
       await finished(page);
     });
 

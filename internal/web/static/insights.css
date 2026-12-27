@@ -87,6 +87,7 @@
 .ip-lines > div {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-height: 24px;
 }
 .ip-lines.tight dt {
@@ -94,6 +95,12 @@
 }
 .ip-lines.tight dd {
   font-size: 15px;
+}
+/* On a narrow phone the label says enough of the budget's line: what it is out of is left off. */
+@media (max-width: 380px) {
+  .ip-lines.tight > div:first-child .ip-of {
+    display: none;
+  }
 }
 .ip-lines small {
   display: block;

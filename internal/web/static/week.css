@@ -403,7 +403,8 @@
 /* what is not in the bar: a budget that is gone or has not come, and what goals hold */
 .split .drained dt:before,
 .split .saved dt:before,
-.split .awaited dt:before {
+.split .awaited dt:before,
+.split .pending dt:before {
   background: none;
   box-shadow: inset 0 0 0 1.5px #fff;
 }
@@ -475,8 +476,12 @@
 /* where the admin sets a budget when there is none */
 .setit {
   display: flex;
+  align-self: flex-start;
   align-items: center;
   gap: 6px;
+  width: fit-content;
+  /* under the sentence also where the card is tall and spreads what it holds */
+  margin-bottom: auto;
   min-height: 44px;
   margin-top: 6px;
   padding: 8px 12px 8px 18px;
@@ -1657,6 +1662,14 @@ button.row.add > svg {
 }
 .split.tight dd {
   font-size: 15px;
+}
+@media (max-width: 374px) {
+  .split.tight dt {
+    font-size: 13px;
+  }
+  .split.tight dd {
+    font-size: 14px;
+  }
 }
 /* a day has no pace to tell */
 .say.empty {

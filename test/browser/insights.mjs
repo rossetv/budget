@@ -277,6 +277,19 @@ export default async function insights({ everyLook, withState, check, open, fini
     });
   }
 
+  await withState('no-rate', '', async (dev) => {
+    await check('insights says why its figures stay in the bank’s currency, as the main page does', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const home = await page.run(`document.querySelector('.week .norate').textContent`);
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`!!top_().querySelector('.ip-lines dd')`, 'the card');
+      const said = await page.run(`top_().querySelector('.norate').offsetParent && top_().querySelector('.norate').textContent`);
+      expect(home && said === home, `Trends says ${said} where the main page says ${home}`);
+      await finished(page);
+    });
+  });
+
   await everyLook('insights card says Over budget and by how much', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await reshape(page, (path, range, answer) => {

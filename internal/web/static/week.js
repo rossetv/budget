@@ -429,8 +429,7 @@
   // Where the household's money stands, for every page that says it. All of the balance but what goals hold can
   // be spent: what is left of the budget, and Extra. free is that, once what is still to come is taken off it, and
   // short what is missing for it. over is what was spent beyond the budget.
-  function spending(period = view.page.period, coming = period.stillToCome?.amount || 0, left = period.now.budgetLeft) {
-    const { extra } = period.now;
+  function spending(period = view.page.period, coming = period.stillToCome?.amount || 0, left = period.now.budgetLeft, extra = period.now.extra) {
     const after = left + extra - coming;
     const over = hasBudget(period) ? Math.max(0, period.spent - period.budget) : 0;
     return { left, extra, coming, over, paidFromExtra: over > 0 && extra > 0, free: Math.max(0, after), short: Math.max(0, -after) };
@@ -452,6 +451,8 @@
       if (s.extra) rows.push({ name: 'extra', label: s.extra > 0 ? 'Extra, on top of the budget' : 'Extra', amount: money(s.extra) });
     } else if (now.saved > 0) rows.push({ name: 'extra', label: 'Outside goals', amount: money(s.extra) });
     if (now.saved > 0) rows.push({ name: 'saved', label: 'In goals', amount: money(now.saved), press: () => window.budget.push('goals') });
+    // A bank that gives only its booked balance has yet to take off what is pending.
+    if (now.pending) rows.push({ name: 'pending', label: 'Pending', amount: money(now.pending) });
     return rows;
   }
 
@@ -461,14 +462,6 @@
     if (gap === 0) return 'today';
     if (gap <= 6) return weekday(date);
     return day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
-  }
-
-  function dueWords(period) {
-    const { expected } = period.now;
-    const said = named(period);
-    if (!expected.late) return `${said.budget} hasn’t arrived yet. It’s due ${dueDay(expected)}.`;
-    const late = daysBetween(expected.on, view.page.today);
-    return `${said.budget} is ${late === 1 ? 'a day' : `${late} days`} late. It was due ${dueDay(expected)}.`;
   }
 
   // Only a budget matched with a transfer speaks of a top-up.
@@ -481,20 +474,15 @@
     const after = period.nextEvery || unit;
     const next = dayCalled(period.next, after);
     const topUp = period.nextEvery ? period.nextTopUp : period.topUp;
-    // That the budget is gone comes first, and with it what pays for the rest.
-    const gone =
-      s.over > 0
-        ? [bold(cash(s.over)), said.over, ...(s.paidFromExtra ? [', paid from Extra'] : [])]
-        : s.left <= 0 && period.spent >= period.budget
-          ? [`${said.budget} is used up`]
-          : null;
+    // Going over the budget comes first, and with it what pays for it. One just used up is said by its row.
+    const gone = s.over > 0 ? [bold(cash(s.over)), said.over, ...(s.paidFromExtra ? [', paid from Extra'] : [])] : null;
     if (kind === 'spent') {
       // What goals hold is still in the bank, so it has not been spent.
       const spent = s.over > 0 ? gone : [period.now.saved > 0 ? 'Everything but what is saved is spent' : 'Everything is spent'];
       if (topUp) return [...spent, `. The next top-up is ${on(period.next, after)}`];
       return after === 'day' ? spent : [...spent, `. The new ${after} starts ${on(period.next, after)}`];
     }
-    if (s.short > 0) return [bold(cash(s.short)), ' short for what is still to come'];
+    if (s.short > 0) return ['Short by ', bold(cash(s.short))];
     if (kind === 'runs-out') {
       const { runsOut, daysBefore } = period.now.pace;
       if (gone) return [...gone, '. The money runs out ', bold(on(runsOut)), ' at this pace'];
@@ -650,7 +638,7 @@
     week.classList.remove('unread');
     text(
       title,
-      past ? spentIn(w) : isOld() ? 'Last known amount' : 'Balance',
+      past ? spentIn(w) : isOld() ? 'Last known amount' : w.now.booked ? 'Booked balance' : 'Balance',
       dir * -14,
       dir ? 0 : 6,
       still,
@@ -669,7 +657,7 @@
         : isOld()
           ? `Not updated since ${when(page.updated)}. The real amount may be lower.`
           : w.now.expected
-            ? dueWords(w)
+            ? ''
             : has
               ? paceWords(w)
               : 'No budget yet';
@@ -989,7 +977,12 @@
   function amounts(p, listed) {
     // An amount with no rate to the answer's currency stays in its own, which it names.
     const own = p.currency || listed;
-    if (own) return { big: kit.cash(Math.abs(p.amount), own), small: p.original && paidAs(p.original) };
+    // Naming only the currency already on show would say nothing.
+    const under = (shown) => {
+      const o = p.original;
+      return o && !(o.currency === shown && (o.approximate || !o.amount)) ? paidAs(o) : '';
+    };
+    if (own) return { big: kit.cash(Math.abs(p.amount), own), small: under(own.code) };
     const ago = agoOf.get(p);
     const { rate, currency } = answerAt(ago);
     const asPaid =
@@ -997,7 +990,7 @@
     if (asPaid) {
       return { big: paidAs(p.original), small: kit.cash(Math.abs(p.paid), rate.from) };
     }
-    return { big: cash(Math.abs(p.amount), false, ago), small: p.original && paidAs(p.original) };
+    return { big: cash(Math.abs(p.amount), false, ago), small: under(currency.code) };
   }
 
   const categoryOf = (p) => (view.page.categories || []).find((c) => c.id === p.categoryId);
@@ -1297,7 +1290,8 @@
     norate.hidden = true;
     foot.hidden = stuck;
     for (const part of bar.children) vars(part, { '--l': '0%', '--v': '0%' });
-    rowsOfSplit([{ name: 'budget', label: named(view.page?.period).budget }], true);
+    // As tall as the two rows there usually are, so that the list below does not move when they come.
+    rowsOfSplit([{ name: 'budget', label: named(view.page?.period).budget }, { name: 'extra', label: 'Extra, on top of the budget' }], true);
     pill.classList.remove('on');
     if (view.page) {
       warn(true);
