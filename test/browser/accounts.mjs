@@ -1034,6 +1034,25 @@ export default async function accounts({
       await page.until(`heading_() === 'Settings'`, 'Settings');
       await finished(page);
     });
+
+    await check('accounts a bank named with quotes keeps the focus on Reconnect through a redraw', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ const real = fetch; window.fetch = async (...a) => {
+        const answer = await real(...a);
+        if (!String(a[0]).startsWith('/api/') || answer.status !== 200) return answer;
+        return new Response((await answer.text()).replace(/"bank":"([^"]*)"/g, '"bank":"$1 \\\\"two\\\\""'), answer);
+      }; }`);
+      await page.run('budget.reread().then(() => {})');
+      await openAccount(page, 'Current account');
+      await page.until(`!!top_().querySelector('.acc-bank button')`, 'the box');
+      await page.run(`window.was_ = top_().querySelector('.acc-bank button'); was_.focus()`);
+      await page.run('budget.reread().then(() => {})');
+      await page.until(`!was_.isConnected`, 'the page drawn again');
+      await page.settled();
+      expect(await page.run(`document.activeElement?.textContent === 'Reconnect'`), 'the focus was lost');
+      await finished(page);
+    });
   });
 
 
