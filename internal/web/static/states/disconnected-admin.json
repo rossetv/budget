@@ -1,5 +1,6 @@
 {
   "state": "disconnected",
+  "unticked": false,
   "banks": [
     "Example Bank"
   ],

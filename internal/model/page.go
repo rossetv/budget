@@ -17,6 +17,7 @@ const (
 // PeriodPage answers GET /api/period and POST /api/refresh.
 type PeriodPage struct {
 	State    PageState `json:"state"`
+	Unticked bool      `json:"unticked"` // new only because no account is ticked yet: a bank is connected
 	Banks    []string  `json:"banks"`    // of the accounts that count; while new, the connected banks
 	Accounts []string  `json:"accounts"` // the names of those that count
 	Missing  []string  `json:"missing"`  // those of them not in the figures: not read since they were ticked, or read without a balance

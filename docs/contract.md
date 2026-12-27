@@ -734,6 +734,8 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   its accounts keeps the others, with their balances, in the figures. The state is `loading` while none is in
   the figures and one has not been read yet, and `live` with a null period when every one was read and none
   gave a balance.
+- `unticked` is true when the state is `new` and a connected bank only lacks ticked accounts. The admin and members
+  get the same, and the page then speaks of choosing accounts, not of connecting a bank.
 - The age is that of the one read longest ago, and `nextTry` that of its bank. The page calls
   `POST /api/refresh` itself when it opens and `due` is set or the state is `loading`, unless `nextTry` is set. When the answer is still `loading` without `nextTry`, it asks again after
   2 seconds, at most 5 times, and then waits for the person to pull or open the page again.
