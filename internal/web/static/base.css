@@ -1002,7 +1002,7 @@ input.switch:checked::after {
   position: absolute;
   z-index: 30;
   left: 50%;
-  bottom: 26px;
+  bottom: calc(26px + env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1033,7 +1033,7 @@ input.switch:checked::after {
   padding-left: 20px;
 }
 #toast.up {
-  bottom: 80px;
+  bottom: calc(80px + env(safe-area-inset-bottom));
 }
 #toast svg {
   flex: none;
