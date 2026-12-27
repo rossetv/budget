@@ -1,326 +1,436 @@
 'use strict';
-// Category rules: a form with a live preview of past purchases, and the ordered list of rules.
+// Category rules: a form that shows the past purchases it matches as it is filled in, and the rules in the
+// order they are tried, each changed where it stands.
 {
-  const { h, icons, api, words, cash, wholeCash, parseAmount, day, yearOf, toast, Failure } = kit;
+  const { h, vars, icons, api, words, wholeCash, parseAmount, writeNumber, currencySymbol, day, yearOf, toast, swap, unfold, Failure } = kit;
 
   const MESSAGES = {
     contains: 'Type part of a shop’s name.',
-    band: 'Choose any amount, under an amount or an amount or more.',
+    band: 'Choose any amount, under an amount, or an amount or more.',
     amount: 'Enter an amount above zero.',
     category: 'Choose a category.',
   };
+  const SHOWN = 5; // matches shown before "Show all"
 
   budget.register('rules', () => {
     let page = null;
-    const formHost = h('.rl-form', h('p.fine', 'Loading…'));
-    const body = h('.rl', h('p.hint', 'Loading…'));
+    let open = null; // the rule being edited: { id, li, row, box }
+    const formHost = h('.rl-host', h('p.fine', 'Loading…'));
+    const body = h('.rl');
+    const hits = h('section.rl-hits', { 'data-key': 'hits', hidden: true });
+    const list = h('ul.rl-list');
+    const rulesHead = h('h2.sec', 'Rules, first match wins');
+    const rules = h('section.rl-rules', { 'data-key': 'rules' }, rulesHead, list);
+
+    // Escape closes what is open under a row, and not the page.
+    list.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !open) return;
+      e.preventDefault();
+      e.stopPropagation();
+      open.box.querySelector('.cancel').click();
+    });
 
     const money = (amount) => wholeCash(amount, page.currency);
-    const categoryName = (id) => page.categories.find((c) => c.id === id)?.name || 'Another category';
+    const evenly = (amount) => money(kit.even(amount, page.rate));
+    const nameOf = (id) => page.categories.find((c) => c.id === id)?.name || 'Another category';
     const bandWords = (rule) =>
-      rule.band === 'under'
-        ? `under ${money(rule.amount)}`
-        : rule.band === 'over'
-          ? `${money(rule.amount)} or more`
-          : '';
-
-    // ---- the new rule
-
-    const state = { contains: '', band: 'any', amount: '', category: 0, past: true };
-    let preview = null;
-    let drafted = 0;
-    let timer;
-    const previewHost = h('section.rl-preview', { hidden: true });
-    let summary;
-    let list;
-
-    const draft = () => {
-      const out = { contains: state.contains.trim(), band: state.band, amount: null, category: state.category, past: state.past };
-      if (state.band !== 'any') {
-        const amount = parseAmount(state.amount, page.currency.decimals);
-        out.amount = amount > 0 ? amount : null;
-      }
-      return out;
-    };
-    const ready = (d) => d.contains && (d.band === 'any' || d.amount) && d.category;
-
-    function tell(failure, form) {
-      const name = failure.field;
-      const holder = name && form.querySelector(`[data-field="${name}"]`);
-      if (!holder) return toast(`Not saved. ${words(failure)}`);
-      holder.querySelector('.wrong')?.remove();
-      const note = h('small.wrong', { role: 'alert' }, MESSAGES[name] || words(failure));
-      holder.append(note);
-      // On a computer the form scrolls inside the card, so the message can sit out of view.
-      note.scrollIntoView({ block: 'nearest' });
-      const input = holder.querySelector('input');
-      if (input) kit.shake(input);
-    }
-
+      rule.band === 'under' ? `under ${evenly(rule.amount)}` : rule.band === 'over' ? `${evenly(rule.amount)} or more` : '';
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     // A member's rule reaches only the past purchases they can see.
-    const seen = () => (page.limited ? ' within what you can see' : '');
-    function describe() {
-      const d = draft();
-      if (!d.contains) return 'Type part of a shop’s name.';
-      if (state.band !== 'any' && !d.amount) return 'Enter an amount to see what it matches.';
-      if (!preview) return 'Looking at past purchases…';
-      if (!preview.matches) return 'Nothing so far matches. It will still apply to new purchases.';
-      if (!state.past) {
-        const one = preview.matches === 1;
-        return `${plural(preview.matches, 'past purchase', 'past purchases')} ${one ? 'matches' : 'match'}${seen()}. ${one ? 'It stays' : 'They stay'} as ${one ? 'it is' : 'they are'}; new ones will follow this rule.`;
+    const seen = () => (page.limited ? ' you can see' : '');
+
+    // ---- the form, for a new rule on the card and for one being changed in its row
+
+    // shown is where the matches go. saved(answer) is told of a good save. kept is what had been typed, when the
+    // fields are drawn again after the page changed under them.
+    function ruleForm({ rule, shown, saved, extra, kept }) {
+      const id = (part) => `rule-${rule?.id || 'new'}-${part}`;
+      const state = { contains: '', band: 'any', amount: '', category: 0, past: !rule };
+      if (rule) {
+        const { contains, band, category } = rule;
+        const amount = rule.amount ? writeNumber(kit.even(rule.amount, page.rate) / 10 ** page.currency.decimals, page.currency.decimals, { grouped: true }) : '';
+        Object.assign(state, { contains, band, category, amount });
       }
-      let text = `Matches ${plural(preview.matches, 'past purchase', 'past purchases')}${seen()}; ${preview.change} would change.`;
-      if (preview.kept) text += ` ${plural(preview.kept, 'keeps', 'keep')} its category.`;
-      if (preview.same) text += ` ${preview.same} already ${preview.same === 1 ? 'has' : 'have'} it.`;
-      return text;
-    }
-
-    function drawPreview() {
-      summary.textContent = describe();
-      const shown = preview && ready(draft()) ? preview : null;
-      const rows = shown
-        ? [...shown.changes.map((c) => ({ ...c, why: 'change' })), ...(shown.stays || [])].sort(
-            (a, b) => (b.purchase.date + (b.purchase.time || '')).localeCompare(a.purchase.date + (a.purchase.time || '')),
-          )
-        : [];
-      const outcome = (c) => {
-        const now = c.from ? categoryName(c.from) : 'No category';
-        if (c.why === 'change' && !state.past) return now;
-        if (c.why === 'same') return `already ${now}`;
-        if (c.why === 'hand') return `${now}, picked for this purchase: kept`;
-        if (c.why === 'rule') return `${now}, set by an earlier rule: kept`;
-        return [now, ' → ', h('b', categoryName(state.category))];
-      };
-      previewHost.hidden = !rows.length;
-      previewHost.replaceChildren(
-        h('h2.sec', state.past ? 'Would change' : 'Would match, left as they are'),
-        h(
-          'ul.rl-list',
-          rows.map((c) => {
-            const p = c.purchase;
-            const when = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(p.date, new Date().toISOString().slice(0, 10)) });
-            const charged = p.paid != null ? p.paid : p.amount;
-            return h(
-              'li.rl-hit',
-              h(
-                '.t',
-                h('b', p.name || p.merchant),
-                h('small', `${when}${p.time ? ` ${p.time}` : ''} · ${cash(charged, page.currency)}`),
-              ),
-              h('span.go', outcome(c)),
-            );
-          }),
-        ),
-        ...(shown && shown.matches > rows.length ? [h('p.hint', `and ${shown.matches - rows.length} more`)] : []),
-      );
-    }
-
-    function ask() {
-      clearTimeout(timer);
-      const d = draft();
-      preview = null;
-      drawPreview();
-      if (!ready(d)) return;
-      timer = setTimeout(async () => {
-        const mine = ++drafted;
-        try {
-          const answer = await api('POST', '/api/rules/preview', d);
-          if (mine !== drafted) return;
-          preview = answer;
-        } catch (failure) {
-          if (mine !== drafted) return;
-          summary.textContent = words(failure);
-          previewHost.hidden = true;
-          return;
-        }
-        drawPreview();
-      }, 250);
-    }
-
-    function buildForm() {
+      if (kept) Object.assign(state, kept);
       const spending = page.categories.filter((c) => !c.income);
-      state.category = spending[0]?.id || 0;
-      const symbol = kit.currencySymbol(page.currency.code);
+      let preview = null;
+      let refused = ''; // why the rule as it stands would not be taken
+      let asked = 0;
+      let timer;
+      let all = false;
 
+      const draft = () => {
+        const amount = state.band === 'any' ? null : parseAmount(state.amount, page.currency.decimals);
+        // Told as it was shown, it is still the amount it was.
+        const same = rule?.amount && amount === kit.even(rule.amount, page.rate);
+        return {
+          ...(rule && { id: rule.id }),
+          contains: state.contains.trim(),
+          band: state.band,
+          amount: same ? rule.amount : amount > 0 ? amount : null,
+          currency: page.currency.code,
+          category: state.category,
+          past: state.past,
+        };
+      };
+      const ready = (d) => d.contains && (d.band === 'any' || d.amount);
+
+      function say() {
+        if (!ready(draft()) || !preview || refused) return '';
+        const n = preview.matches;
+        if (!n) return 'No past purchase matches yet.';
+        if (!state.category || !state.past)
+          return `${plural(n, 'past purchase', 'past purchases')}${seen()} ${n === 1 ? 'matches' : 'match'}${state.category ? `, left as ${n === 1 ? 'it is' : 'they are'}` : ''}.`;
+        return `${preview.change} of ${plural(n, 'past purchase', 'past purchases')}${seen()} will change.`;
+      }
+      function outcome(c) {
+        const now = c.from ? nameOf(c.from) : 'No category';
+        if (c.why === 'hand') return `${now}, picked by hand`;
+        if (c.why === 'rule') return `${now}, earlier rule`;
+        if (c.why === 'same' || !state.category || !state.past) return now;
+        return [`${now} → `, h('b', nameOf(state.category))];
+      }
+      function draw() {
+        summary.textContent = say();
+        const rows =
+          preview && ready(draft()) && !refused
+            ? [...preview.changes.map((c) => ({ ...c, why: 'change' })), ...(preview.stays || [])].sort((a, b) =>
+                (b.purchase.date + (b.purchase.time || '')).localeCompare(a.purchase.date + (a.purchase.time || '')),
+              )
+            : [];
+        const fill = () => {
+          shown.hidden = !rows.length;
+          const more = preview && preview.matches - rows.length;
+          shown.replaceChildren(
+            h('h2.sec', 'Past purchases that match'),
+            h(
+              'ul.rl-list',
+              rows.slice(0, all ? rows.length : SHOWN).map((c) => {
+                const p = c.purchase;
+                // With no rate for them, the amounts come in the account's own currency and say so.
+                const shownIn = p.paid == null && p.rate ? p.rate.from : page.currency;
+                const when = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(p.date, new Date().toISOString().slice(0, 10)) });
+                return h(
+                  'li.rl-hit',
+                  h('span.t', h('b', p.name || p.merchant), h('small.go', `${when}${p.time ? ` ${p.time}` : ''} · `, outcome(c))),
+                  h('span.sum', h('b', wholeCash(p.amount, shownIn)), p.paid != null && h('small', wholeCash(p.paid, p.rate?.from || page.currency))),
+                );
+              }),
+            ),
+            ...(rows.length > SHOWN && !all
+              ? [h('button.rl-all', { type: 'button', onclick: () => ((all = true), fill()) }, more ? `Show ${rows.length - SHOWN} more` : `Show all ${rows.length}`)]
+              : more > 0 && rows.length
+                ? [h('p.hint', `and ${more} more`)]
+                : []),
+          );
+        };
+        // Only their coming and going moves the rules under them; while someone types they change in place.
+        if (!rule && shown.hidden === !!rows.length) swap(() => [shown, rules].filter((el) => !el.hidden), fill);
+        else fill();
+      }
+
+      // What was found stays on show until the next answer is here.
+      function ask() {
+        clearTimeout(timer);
+        const mine = ++asked;
+        const d = draft();
+        if (!ready(d)) {
+          preview = null;
+          refuse('');
+          return draw();
+        }
+        draw();
+        timer = setTimeout(async () => {
+          try {
+            // The purchases a name matches are the same whatever the category, which may not be chosen yet.
+            const answer = await api('POST', '/api/rules/preview', { ...d, category: d.category || spending[0]?.id });
+            if (mine !== asked) return;
+            preview = answer;
+            refuse('');
+            draw();
+          } catch (failure) {
+            if (mine !== asked) return;
+            preview = null;
+            refuse(failure.code === 'rule-exists' || (d.category && failure.field === 'contains') ? words(failure) : '');
+            draw();
+            if (!refused && d.category) summary.textContent = words(failure);
+          }
+        }, 250);
+      }
+      function refuse(why) {
+        refused = why;
+        note('contains', why);
+      }
+      function note(name, message) {
+        const holder = form.querySelector(`[data-field="${name}"]`);
+        const was = holder.querySelector('.wrong');
+        if (was?.textContent === message) return;
+        was?.remove();
+        if (message) holder.append(h('small.wrong', { role: 'alert' }, message));
+      }
+      function tell(failure) {
+        const holder = failure.field && form.querySelector(`[data-field="${failure.field}"]`);
+        if (!holder) return toast(`Not saved. ${words(failure)}`);
+        note(failure.field, failure.message_ || MESSAGES[failure.field] || words(failure));
+        holder.scrollIntoView({ block: 'nearest' });
+        const control = holder.querySelector('input, select');
+        if (control) kit.shake(control);
+      }
+
+      const symbol = currencySymbol(page.currency.code) || page.currency.code;
       const contains = h('input', {
         type: 'text',
-        id: 'rule-contains',
+        id: id('contains'),
         autocomplete: 'off',
         autocapitalize: 'off',
         spellcheck: 'false',
+        enterkeyhint: 'done',
         placeholder: 'e.g. cafe',
-        'aria-label': 'The name contains',
         oninput: (e) => {
           state.contains = e.target.value;
           ask();
         },
       });
+      contains.value = state.contains;
+      const category = kit.select(
+        {
+          id: id('category'),
+          onchange: (e) => {
+            state.category = Number(e.target.value);
+            note('category', '');
+            ask();
+          },
+        },
+        [['', 'Choose'], ...spending.map((c) => [String(c.id), c.name])],
+        state.category ? String(state.category) : '',
+      );
+      if (!state.category) category.querySelector('option').disabled = true;
       const amount = h('input', {
         type: 'text',
-        id: 'rule-amount',
-        inputmode: 'decimal',
+        inputmode: page.currency.decimals ? 'decimal' : 'numeric',
         autocomplete: 'off',
+        enterkeyhint: 'done',
         placeholder: '0',
+        'aria-label': `Amount in ${kit.currencyName(page.currency.code)}`,
         oninput: (e) => {
           state.amount = e.target.value;
-          drawBands();
+          note('amount', '');
           ask();
         },
       });
-      const amountField = h('.rl-field', { 'data-field': 'amount', hidden: true }, h('label', { for: 'rule-amount' }, `Amount in ${symbol || page.currency.code}`), amount);
-
-      const bandButtons = ['any', 'under', 'over'].map((band) =>
-        h('button.rl-pill', {
-          type: 'button',
-          onclick: () => {
-            state.band = band;
-            drawBands();
-            amountField.hidden = band === 'any';
-            if (band !== 'any') amount.focus();
+      amount.value = state.amount;
+      const amountBox = vars(h('span.money', { hidden: state.band === 'any' }, h('span.unit', symbol), amount), { '--unit': symbol.length });
+      const band = kit.select(
+        {
+          id: id('band'),
+          onchange: (e) => {
+            state.band = e.target.value;
+            amountBox.hidden = state.band === 'any';
+            note('amount', '');
+            if (state.band !== 'any') amount.focus();
             ask();
           },
-        }),
+        },
+        [['any', 'Any'], ['under', 'Under'], ['over', 'From']],
+        state.band,
       );
-      function drawBands() {
-        const typed = parseAmount(state.amount, page.currency.decimals);
-        const figure = typed > 0 ? money(typed) : '';
-        const labels = { any: 'Any amount', under: figure ? `Under ${figure}` : 'Under…', over: figure ? `${figure} or more` : '…or more' };
-        bandButtons.forEach((button, i) => {
-          const band = ['any', 'under', 'over'][i];
-          button.textContent = labels[band];
-          button.setAttribute('aria-pressed', String(state.band === band));
-        });
-      }
-      drawBands();
-
-      const categoryButtons = spending.map((c) =>
-        h('button.rl-pill', {
-          type: 'button',
-          onclick: () => {
-            state.category = c.id;
-            categoryButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(spending[i].id === c.id)));
-            form.querySelector('[data-field="category"] .wrong')?.remove();
-            ask();
-          },
-        }, c.name),
-      );
-      categoryButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(spending[i].id === state.category)));
-
       const past = h('input.switch', {
         type: 'checkbox',
         role: 'switch',
-        checked: true,
+        checked: state.past,
         onchange: (e) => {
           state.past = e.target.checked;
-          drawPreview();
+          draw();
         },
       });
-      summary = h('p.rl-sum', { role: 'status', 'aria-live': 'polite' });
-      const save = h('button.btn.white.wide', { type: 'submit' }, h('span', 'Save rule'), icons.tick());
+      const summary = h('p.rl-sum', { role: 'status' });
+      const label = h('span', rule ? 'Save' : 'Save rule');
+      const save = h(rule ? 'button.btn.main' : 'button.btn.white.wide', { type: 'submit' }, label, icons.tick());
 
       const form = h(
-        'form.rl-new',
+        'form.rl-form',
         { novalidate: true },
-        h('.rl-field', { 'data-field': 'contains' }, h('label', { for: 'rule-contains' }, 'When the name contains'), contains),
-        h('.rl-field', { 'data-field': 'band', role: 'group', 'aria-label': 'and the amount is' }, h('p', 'and the amount is'), h('.rl-pills', bandButtons)),
-        amountField,
-        h('.rl-field', { 'data-field': 'category', role: 'group', 'aria-label': 'put it in' }, h('p', 'put it in'), h('.rl-pills', categoryButtons)),
-        h('label.rl-past', h('span.t', h('b', 'Past purchases too'), h('small', 'Never one someone picked by hand')), past),
-        h('.rl-foot', summary, save),
+        h('.rl-field', { 'data-field': 'contains' }, h('label', { for: id('contains') }, 'Name contains'), contains),
+        h('.rl-line', { 'data-field': 'category' }, h('label', { for: id('category') }, 'Category'), category),
+        h('.rl-line', { 'data-field': 'amount' }, h('label', { for: id('band') }, 'Amount'), h('span.rl-band', band, amountBox)),
+        h('label.rl-line', 'Past purchases too', past),
+        h('.rl-foot', summary, extra ? h('.catacts', extra, save) : save),
       );
       form.addEventListener('input', () => (form.dataset.changed = ''));
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (save.disabled) return;
-        form.querySelectorAll('.wrong').forEach((w) => w.remove());
         const d = draft();
         const missing = !d.contains ? 'contains' : !d.category ? 'category' : state.band !== 'any' && !d.amount ? 'amount' : '';
-        if (missing) return tell(new Failure('bad-request', missing), form);
+        if (missing) return tell(new Failure('bad-request', missing));
+        if (refused) return kit.shake(contains);
         save.disabled = true;
+        // A preview still waiting would be asked after the save, and judge the rule against itself.
+        clearTimeout(timer);
         try {
-          const made = await api('POST', '/api/rules', d);
+          const { id: _, ...sent } = d;
+          const made = await (rule ? api('PUT', `/api/rules/${rule.id}`, sent) : api('POST', '/api/rules', sent));
           delete form.dataset.changed;
-          page.rules = made.rules;
-          clearTimeout(timer);
-          drafted++;
-          state.contains = '';
-          state.amount = '';
-          contains.value = '';
-          amount.value = '';
-          preview = null;
-          drawBands();
-          drawPreview();
-          drawRules();
-          toast(made.rule.past && made.preview.change
-            ? `Rule saved. ${plural(made.preview.change, 'past purchase', 'past purchases')}${seen()} changed.`
-            : 'Rule saved.', true);
+          asked++;
+          document.activeElement?.blur();
+          saved(made);
+          toast(
+            d.past && made.preview.change
+              ? `Rule saved. ${plural(made.preview.change, 'past purchase', 'past purchases')} changed.`
+              : 'Rule saved.',
+            true,
+          );
         } catch (failure) {
-          tell(failure, form);
-          // The rule may have been saved before applying it failed: show the list as it is.
-          await reload();
+          tell(failure);
+          if (failure.code === 'changed') {
+            await reload();
+            redo(rule, { ...state });
+          } else if (!rule) {
+            // The rule may have been saved before applying it failed: show the list as it is.
+            await reload();
+          }
+          if (failure.code !== 'changed') ask();
         } finally {
           save.disabled = false;
         }
       });
-      formHost.replaceChildren(form);
-      drawPreview();
+      if (kept) form.dataset.changed = '';
+      if (rule || kept) ask();
+      return form;
+    }
+
+    // Draws the fields again with what was typed, once the figures around them have changed.
+    function redo(rule, kept) {
+      if (!rule) return newForm(kept);
+      const now = page.rules.find((r) => r.id === rule.id);
+      if (!now) return;
+      if (open?.id === rule.id) toggle(now, open.li);
+      toggle(now, list.querySelector(`[data-go="rules-row/${rule.id}"]`).closest('li'), kept);
+    }
+
+    // The form for a new rule, empty again after each save.
+    function newForm(kept) {
+      formHost.replaceChildren(
+        ruleForm({
+          kept,
+          shown: hits,
+          saved: ({ rules: now }) =>
+            glide(() => {
+              page.rules = now;
+              hits.hidden = true;
+              newForm();
+              drawRules();
+            }),
+        }),
+      );
     }
 
     // ---- the rules, in the order they are tried
 
-    function drawRules(focus) {
-      const rules = page.rules;
+    function drawRules() {
+      const was = open;
+      open = null;
+      const all = page.rules;
       list.replaceChildren(
-        ...rules.map((rule, i) => {
+        ...all.map((rule, i) => {
           const band = bandWords(rule);
           const mover = (by, label, shape) =>
             h('button.rl-btn', {
               type: 'button',
               'aria-label': `${label}: ${rule.contains}`,
-              'data-move': `${rule.id}/${by}`,
-              disabled: i + by < 0 || i + by >= rules.length,
-              onclick: () => move(i, i + by, rule.id, by),
+              'data-go': `rules-move/${rule.id}/${by}`,
+              disabled: i + by < 0 || i + by >= all.length,
+              onclick: () => move(i, i + by, rule.id),
             }, shape);
-          return h(
+          const li = h(
             'li.rl-rule',
-            h('span.n', i + 1),
+            { 'data-key': `rule-${rule.id}` },
             h(
-              '.t',
-              h('p', 'Name contains ', h('b', `“${rule.contains}”`), band && `, ${band}`),
-              h('small.rl-tags', h('span.rl-cat', categoryName(rule.category)), rule.past && h('span', 'Past purchases too')),
-            ),
-            h(
-              '.rl-acts',
-              mover(-1, 'Move up', up()),
-              mover(1, 'Move down', icons.down()),
-              h('button.rl-btn.rm', {
-                type: 'button',
-                'aria-label': `Delete the rule for ${rule.contains}`,
-                onclick: () => remove(rule),
-              }, icons.cross()),
+              '.rl-row',
+              h(
+                'button.rl-open',
+                { type: 'button', 'data-go': `rules-row/${rule.id}`, 'aria-expanded': 'false', onclick: () => toggle(rule, li) },
+                h('span.n', i + 1),
+                h('span.t', h('b', `“${rule.contains}”`), h('small', h('span.to', nameOf(rule.category)), [band, rule.past && 'past too'].filter(Boolean).map((said) => ` · ${said}`))),
+              ),
+              all.length > 1 && h('.rl-acts', mover(-1, 'Move up', up()), mover(1, 'Move down', icons.down())),
             ),
           );
+          return li;
         }),
       );
-      empty.hidden = rules.length > 0;
-      listHead.hidden = !rules.length;
-      if (focus) list.querySelector(`[data-move="${focus}"]`)?.focus({ preventScroll: true });
+      rules.hidden = !all.length;
+      // A rule being changed stays open, with what was typed, while the others move about it.
+      const row = was && list.querySelector(`[data-go="rules-row/${was.id}"]`);
+      if (row) {
+        const li = row.closest('li');
+        li.append(was.box);
+        li.classList.add('open');
+        row.setAttribute('aria-expanded', 'true');
+        open = { id: was.id, li, row, box: was.box };
+      }
     }
     const up = () => {
       const arrow = icons.down();
       arrow.style.transform = 'rotate(180deg)';
       return arrow;
     };
+    // Redraws what is under the card: what stays glides to its place and what is new fades in.
+    function glide(change, focus) {
+      budget.keepFocus([list], () => list.querySelector(`[data-go="${focus}"]:enabled`) || list.querySelector('.rl-open') || formHost.querySelector('input'), () =>
+        swap(() => [hits, rules, ...list.children].filter((el) => !el.hidden), change, formHost.closest('.deck-card')),
+      );
+    }
 
-    async function move(from, to, id, by) {
+    function toggle(rule, li, kept) {
+      const was = open;
+      if (was) {
+        open = null;
+        was.row.setAttribute('aria-expanded', 'false');
+        was.li.classList.remove('open');
+        unfold(was.box, false).then((shut) => shut && was.box.remove());
+        if (was.id === rule.id) return;
+      }
+      const row = li.querySelector('.rl-open');
+      li.querySelector('.rl-fold')?.remove();
+      const found = h('.rl-hits', { hidden: true });
+      const close = () => {
+        const { li: at, row: button } = open;
+        toggle(rule, at);
+        button.focus({ preventScroll: true });
+      };
+      const form = ruleForm({
+        rule,
+        kept,
+        shown: found,
+        saved: ({ rules: now }) =>
+          glide(() => {
+            open = null;
+            page.rules = now;
+            drawRules();
+          }, `rules-row/${rule.id}`),
+        extra: [
+          h('button.quiet.catdel', { type: 'button', onclick: () => remove(rule) }, 'Delete'),
+          h('button.quiet.cancel', { type: 'button', onclick: close }, 'Cancel'),
+        ],
+      });
+      const box = h('.rl-fold', { hidden: true }, form, found);
+      li.append(box);
+      li.classList.add('open');
+      row.setAttribute('aria-expanded', 'true');
+      open = { id: rule.id, li, row, box };
+      unfold(box, true, li);
+    }
+
+    async function move(from, to, id) {
       const ids = page.rules.map((r) => r.id);
       [ids[from], ids[to]] = [ids[to], ids[from]];
       try {
-        page = { ...page, ...(await api('PUT', '/api/rules/order', { ids })) };
-        const place = page.rules.findIndex((r) => r.id === id) + 1;
-        drawRules(`${id}/${by}`);
-        toast(`Now number ${place} of ${page.rules.length}.`, true);
+        const answer = await api('PUT', '/api/rules/order', { ids });
+        glide(() => {
+          page = { ...page, ...answer };
+          drawRules();
+        }, `rules-move/${id}/${from - to}`);
       } catch (failure) {
         toast(words(failure));
         await reload();
@@ -330,9 +440,11 @@
     // reload redraws the rules from the server, for when the list on screen may be out of date.
     async function reload() {
       try {
-        page = { ...page, ...(await api('GET', '/api/rules')) };
-        drawRules();
-        ask();
+        const answer = await api('GET', '/api/rules');
+        glide(() => {
+          page = { ...page, ...answer };
+          drawRules();
+        });
       } catch {
         // The failure already shown stands.
       }
@@ -345,43 +457,32 @@
         yes: 'Delete rule',
         no: 'Keep it',
         act: async () => {
-          page = { ...page, ...(await api('DELETE', `/api/rules/${rule.id}`)) };
-          drawRules();
-          ask();
+          const answer = await api('DELETE', `/api/rules/${rule.id}`);
+          glide(() => {
+            page = { ...page, ...answer };
+            drawRules();
+          });
         },
       });
     }
-
-    const listHead = h('h2.sec', { hidden: true }, 'Rules, first match wins');
-    list = h('ul.rl-list');
-    const empty = h('p.hint', 'No rules yet. The first one you save will show here.');
 
     async function load() {
       try {
         page = await api('GET', '/api/rules');
       } catch (failure) {
         formHost.replaceChildren();
-        body.replaceChildren(
-          h('.none', h('h3', 'This didn’t load'), words(failure), h('button.btn', { onclick: load }, h('span', 'Try again'))),
-        );
+        body.replaceChildren(kit.didNotLoad(failure, load));
         return;
       }
       // Only what takes the place of the waiting words comes in moving; the card's heading stays as it was.
-      kit.swap(() => [body.parentElement, ...body.children, ...formHost.children], () => {
-        buildForm();
-        body.replaceChildren(previewHost, h('section.rl-rules', listHead, list, empty));
+      swap(() => [...body.children, ...formHost.children], () => {
+        newForm();
+        body.replaceChildren(hits, rules);
         drawRules();
       }, formHost.closest('.deck-card'));
     }
     load();
 
-    return budget.screen({
-      title: 'Category rules',
-      card: [
-        h('.deck-head', h('b', 'New rule'), h('small', 'Picks a category for you, before anyone has to')),
-        formHost,
-      ],
-      body,
-    });
+    return budget.screen({ title: 'Category rules', card: [h('.deck-head', h('b', 'New rule')), formHost], body });
   });
 }
