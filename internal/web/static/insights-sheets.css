@@ -18,10 +18,6 @@
   letter-spacing: -1px;
   overflow-wrap: anywhere;
 }
-.sx-big.sx-long {
-  font-size: 34px;
-  line-height: 1.25;
-}
 .sx-sub {
   margin: 0;
   color: var(--mute);
@@ -43,9 +39,37 @@
   font: inherit;
 }
 
+.sheet-head.sx-backed {
+  position: relative;
+  padding-left: 32px;
+}
+.sx-back {
+  position: absolute;
+  left: -12px;
+  top: -10px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  display: grid;
+  place-items: center;
+}
+.sx .sx-back {
+  color: var(--blue);
+}
+.sx :is(.sx-row, .sx-buy) {
+  transition: opacity 0.2s;
+}
+.sx :is(.sx-row, .sx-buy)[aria-busy='true'] {
+  opacity: 0.55;
+}
+
 .sx-cols {
   display: flex;
   justify-content: flex-end;
+  align-items: flex-start;
   margin-top: 18px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--line);
@@ -58,7 +82,14 @@
 }
 .sx-cols span:last-child {
   width: 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   text-align: right;
+}
+.sx-cols small {
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .sx-list,
@@ -184,7 +215,8 @@
 }
 
 .sx-spark,
-.sx-strip {
+.sx-strip,
+.sx-col {
   display: flex;
   align-items: flex-end;
 }
@@ -197,8 +229,35 @@
 }
 .sx-strip {
   gap: 6px;
-  height: 54px;
-  margin-top: 18px;
+  margin-top: 14px;
+}
+.sx-col {
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sx-col b {
+  min-height: 16px;
+  font-weight: 500;
+}
+.sx-col small {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--mute);
+}
+/* An amount wider than its column stays inside the sheet at either end. */
+.sx-some .sx-col:first-child b,
+.sx-col b.sx-start {
+  align-self: flex-start;
+}
+.sx-some .sx-col:last-child b,
+.sx-col b.sx-end {
+  align-self: flex-end;
 }
 .sx-spark span,
 .sx-strip span {
@@ -213,8 +272,17 @@
   border-radius: 2px;
 }
 .sx-strip span {
-  flex: 1;
+  width: 100%;
   border-radius: 4px 4px 2px 2px;
+}
+.sx-spark span.sx-part {
+  width: 2px;
+}
+.sx-strip span.sx-part {
+  width: 44%;
+}
+.sx-still :is(.sx-spark, .sx-strip) span {
+  animation: none;
 }
 .sx-spark .sx-now,
 .sx-strip .sx-now {

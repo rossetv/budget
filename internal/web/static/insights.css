@@ -188,6 +188,21 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+/* The bar of a week seen only in part is narrow, so that it does not pass for a whole one. */
+.ip-bar.ip-part i {
+  width: 44%;
+  align-self: center;
+}
+.ip-rings[hidden],
+.ip-lines > div[hidden] {
+  display: none;
+}
+.trends :is(.ip-row, .ip-all, .ip-bar) {
+  transition: opacity 0.2s;
+}
+.trends :is(.ip-row, .ip-all, .ip-bar)[aria-busy='true'] {
+  opacity: 0.55;
+}
 .ip-two {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -195,10 +210,17 @@
   margin-top: 8px;
 }
 .ip-sort {
+  min-height: 39px;
   padding: 4px 0 2px;
   font-size: 13px;
   font-weight: 600;
   color: var(--mute);
+}
+.ip-vs {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
 }
 .ip-list {
   min-height: var(--keep, 232px);

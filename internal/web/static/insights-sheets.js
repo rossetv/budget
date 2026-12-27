@@ -2,21 +2,10 @@
 // The sheets of Trends: every category, every place, the purchases of one of them or of one day,
 // and the card of the week that has just ended.
 {
-  const { h, vars, drawing, catIcon, cash, wholeCash, day, daysBetween, yearOf } = kit;
+  const { h, vars, icons, drawing, catIcon, cash, wholeCash, day, daysBetween, yearOf } = kit;
   const { view, placeName } = budget;
 
   const get = (path, query) => kit.api('GET', `/api/insights/${path}?${new URLSearchParams(query)}`);
-
-  // Nothing opens until its data is here and its parts are built, so a sheet never shows half-made.
-  async function open(load, build, options) {
-    const still = budget.latestTap();
-    try {
-      const data = await load();
-      if (still()) budget.raise(build(data).flat().filter(Boolean), options);
-    } catch (failure) {
-      if (still()) kit.toast(kit.words(failure));
-    }
-  }
 
   // An exact amount reads as on the week page; one that was translated or pro-rated is in whole units, behind a grey tilde.
   const amount = (cents, currency, exact = true) =>
@@ -27,87 +16,228 @@
     h('.sx-hero', h(`p.sx-big${long ? '.sx-long' : ''}`, figure), sub && h('p.sx-sub', sub));
   const periodName = (range, period) => (range === 'month' ? day(period.first, { month: 'long' }) : 'This week');
 
-  // Bars scaled to the tallest; a missing value is a short pale bar, and the week that holds today is blue.
-  function bars(values, spans, tall, className) {
+  // ---- the levels
+  // A list, as { load, build, name, from }: from is the list it was opened from, which closing leads back to.
+
+  let listed = null; // the list on show, and the panel it is on
+  let reading = 0; // only the newest read of the list redraws it
+
+  // The back arrow at the left of the head of a step.
+  function arrow(panel, name) {
+    const head = panel.querySelector('.sheet-head');
+    head.classList.add('sx-backed');
+    head.prepend(h('button.sx-back', { type: 'button', 'aria-label': `Back to ${name}`, onclick: () => budget.shut() }, icons.arrow()));
+  }
+  const panelNow = () => budget.sheet.querySelector('.panel:not([data-leaving])');
+  const gone = (failure) => failure.code === 'not-found' || failure.code === 'out-of-reach';
+
+  function parts(level) {
+    return level.build(level.data, level).flat().filter(Boolean);
+  }
+
+  function show(level, step = 0) {
+    budget.raise(parts(level), { cls: 'sx', step, back: level.from && (() => backTo(level.from)) });
+    const panel = panelNow();
+    listed = { level, panel };
+    if (level.from) arrow(panel, level.from.name);
+  }
+
+  // The list as it was left, drawn at once, and read again for what changed meanwhile.
+  function backTo(level) {
+    show(level, -1);
+    const { panel } = listed;
+    panel.querySelector('.sheet-body').scrollTop = level.left.top;
+    panel.querySelector(`[data-key="${CSS.escape(level.left.key)}"]`)?.focus({ preventScroll: true });
+    reread();
+  }
+
+  async function reread() {
+    const { level, panel } = listed || {};
+    const up = () => listed?.panel === panel && panel.isConnected && panel.dataset.leaving === undefined;
+    if (!level || !up()) return;
+    const mine = ++reading;
+    try {
+      const data = await level.load();
+      if (mine !== reading || !up() || JSON.stringify(data) === JSON.stringify(level.data)) return;
+      level.data = data;
+      repaint(panel, level);
+    } catch (failure) {
+      // What it listed is gone, so it is closed as its Close would.
+      if (mine === reading && up() && gone(failure)) budget.shut();
+    }
+  }
+
+  // New figures in the sheet that is up, which stays where it was scrolled to and keeps the focus.
+  function repaint(panel, level) {
+    const body = panel.querySelector('.sheet-body');
+    const [heading, ...rest] = parts(level);
+    const key = body.contains(document.activeElement) && document.activeElement.dataset.key;
+    const top = body.scrollTop;
+    body.classList.add('sx-still');
+    panel.querySelector('#sheet-title').replaceWith(heading);
+    body.replaceChildren(...rest);
+    body.scrollTop = top;
+    if (key) (body.querySelector(`[data-key="${CSS.escape(key)}"]`) || panel).focus({ preventScroll: true });
+  }
+
+  const reloadPage = budget.reread;
+  budget.reread = (...args) => {
+    reread();
+    return reloadPage(...args);
+  };
+
+  // Nothing opens until its data is here and its parts are built, so a sheet never shows half-made.
+  async function open(level, step) {
+    const still = budget.latestTap();
+    try {
+      const data = await level.load();
+      if (!still()) return;
+      level.data = data;
+      show(level, step);
+    } catch (failure) {
+      if (still()) kit.toast(kit.words(failure));
+    }
+  }
+
+  // A row of the list that is up leads on, and remembers where it was for the way back.
+  const leave = (level, row) => (level.left = { top: row.closest('.sheet-body').scrollTop, key: row.dataset.key });
+
+  function into(level, row, next) {
+    leave(level, row);
+    next.from = level;
+    budget.busy(row, open(next, 1));
+  }
+
+  async function buy(level, row, id) {
+    leave(level, row);
+    const panel = listed?.panel;
+    await budget.busy(row, budget.openPurchase(id, { step: 1, back: () => backTo(level) }));
+    const now = panelNow();
+    if (now && now !== panel && !now.classList.contains('sx')) arrow(now, level.name);
+  }
+
+  // ---- what they hold
+
+  // Bars scaled to the tallest; a missing value is a short pale bar, the week that holds today is blue, and a week
+  // seen only in part is narrow.
+  function measure(values, spans, tall) {
     const top = Math.max(1, ...values.filter((v) => v != null));
     const today = view.page.today;
+    return values.map((v, i) => {
+      const here = spans[i].first <= today && today <= spans[i].last;
+      const bar = h(`span${here ? '.sx-now' : ''}${v == null ? '.sx-gap' : ''}${budget.isPart(spans[i]) ? '.sx-part' : ''}`);
+      return vars(bar, { '--h': `${Math.max(v == null ? 3 : 4, Math.round((Math.max(0, v ?? 0) / top) * tall))}px`, '--i': i });
+    });
+  }
+  const spark = (values, spans) => h('.sx-spark', { 'aria-hidden': 'true' }, measure(values, spans, 26));
+
+  // The strip of one category or place, with the day each week starts on and, where they fit at 360 wide, every
+  // week's amount, else the current one's and the tallest one's.
+  function strip(weeks, currency) {
+    if (!weeks.length) return null;
+    const today = view.page.today;
+    const values = weeks.map((w) => w.amount);
+    const said = values.map((v) => (v == null ? '' : cash(v, currency, true)));
+    const tallest = values.indexOf(Math.max(...values.filter((v) => v != null)));
+    const current = weeks.findIndex((w) => w.first <= today && today <= w.last);
+    const room = (312 - 6 * (weeks.length - 1)) / weeks.length;
+    const all = Math.max(...said.map((text) => text.length)) * 6.2 <= room;
+    const short = (w) => (budget.isPart(w) ? budget.dayNumbers(w) : day(w.first, { day: 'numeric', month: 'short' }));
+    const long = (w) => {
+      const from = day(w.first, { day: 'numeric', month: 'short' });
+      return budget.isPart(w) ? `${w.first === w.last ? from : `${from} to ${day(w.last, { day: 'numeric', month: 'short' })}`}, ${budget.daysIn(w)}` : `Week of ${from}`;
+    };
+    // Two amounts side by side grow away from one another.
+    const beside = !all && current >= 0 && Math.abs(current - tallest) === 1;
+    const lean = (i) => (beside && i === Math.min(current, tallest) ? '.sx-end' : beside && i === Math.max(current, tallest) ? '.sx-start' : '');
     return h(
-      `.${className}`,
-      { 'aria-hidden': 'true' },
-      values.map((v, i) => {
-        const here = spans[i].first <= today && today <= spans[i].last;
-        const bar = h(`span${here ? '.sx-now' : ''}${v == null ? '.sx-gap' : ''}`);
-        return vars(bar, { '--h': `${Math.max(v == null ? 3 : 4, Math.round((Math.max(0, v ?? 0) / top) * tall))}px`, '--i': i });
-      }),
+      `.sx-strip${all ? '' : '.sx-some'}`,
+      { role: 'img', 'aria-label': weeks.map((w, i) => `${long(w)}: ${said[i] || 'not known'}`).join('; ') },
+      measure(values, weeks, 54).map((bar, i) =>
+        h(
+          '.sx-col',
+          h(`b${lean(i)}`, all || i === current || i === tallest ? said[i] : ''),
+          bar,
+          h('small', short(weeks[i])),
+        ),
+      ),
     );
   }
 
-  const change = (percent) =>
-    percent != null &&
-    h(`small.sx-chg${percent >= 10 ? '.hot' : ''}`, `${percent > 0 ? '↑' : percent < 0 ? '↓' : ''}${Math.abs(percent)}%`);
+  const change = (c) =>
+    c.new
+      ? h('small.sx-chg', 'new')
+      : c.change != null && h(`small.sx-chg${c.change >= 10 ? '.hot' : ''}`, `${c.change > 0 ? '↑' : c.change < 0 ? '↓' : ''}${Math.abs(c.change)}%`);
 
   const rule = (list) => h('ul.sx-list', list.map((row) => h('li', row)));
 
   // ---- the full lists
 
   function categories(range) {
-    return open(
-      () => get('categories', { range }),
-      (d) => [
-        title('Where it went'),
-        hero(amount(d.total, d.currency, d.exact), d.categories.length ? periodName(range, d.period) : 'Nothing spent'),
-        !!d.categories.length &&
-          h(
-          'div',
-          h('.sx-cols', h('span', 'Each week'), h('span', 'Total')),
-          rule(
-            d.categories.map((c) =>
-              h(
-                'button.sx-row',
-                { type: 'button', onclick: () => purchases({ range, category: c.id }) },
-                h('span.sx-tile', catIcon(c.icon)),
-                h('span.sx-name', h('b', c.name), h('small', `${Math.round(c.share * 100)}% of spending`)),
-                bars(c.trend, d.weeks, 26, 'sx-spark'),
-                h('span.sx-fig', amount(c.amount, d.currency, d.exact), change(c.change)),
+    return open({
+      name: 'categories',
+      load: () => get('categories', { range }),
+      build: (d, level) => {
+        const weeks = d.weeks.length > 0;
+        const compares = d.compared && d.categories.some((c) => c.change != null || c.new);
+        return [
+          title('Categories'),
+          hero(amount(d.total, d.currency, d.exact), d.categories.length ? periodName(range, d.period) : 'Nothing spent'),
+          !!d.categories.length &&
+            h(
+              'div',
+              h('.sx-cols', weeks && h('span', 'Each week'), h('span', 'Total', compares && h('small', budget.versus(range, d.compared)))),
+              rule(
+                d.categories.map((c) =>
+                  h(
+                    'button.sx-row',
+                    { type: 'button', 'data-key': `c${c.id}`, onclick: (e) => into(level, e.currentTarget, listOf({ range, category: c.id })) },
+                    h('span.sx-tile', catIcon(c.icon)),
+                    h('span.sx-name', h('b', c.name), h('small', c.share == null ? 'refunded' : `${Math.round(c.share * 100)}% of spending`)),
+                    weeks && spark(c.trend, d.weeks),
+                    h('span.sx-fig', amount(c.amount, d.currency, d.exact), change(c)),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ],
-      { cls: 'sx' },
-    );
+        ];
+      },
+    });
   }
 
   const visits = (n) => `${n} ${n === 1 ? 'visit' : 'visits'}`;
+  // A place or a category that only refunds came to has no visit and no share of the spending.
+  const visited = (n, total) => (total < 0 ? 'refunded' : visits(n));
 
   function places(range) {
-    return open(
-      () => get('places', { range }),
-      (d) => {
-        const lead = d.places[0];
-        const widest = lead ? lead.share || 1 : 1;
+    return open({
+      name: 'places',
+      load: () => get('places', { range }),
+      build: (d, level) => {
+        const widest = d.places[0]?.share || 1;
         return [
-          title('Top places'),
-          lead
-            ? hero(placeName(lead.name), [visits(lead.visits), ' · ', amount(lead.amount, d.currency, d.exact)], placeName(lead.name).length > 12)
-            : hero(amount(0, d.currency), 'Nothing spent'),
+          title('Places'),
+          hero(amount(d.total, d.currency, d.exact), d.places.length ? periodName(range, d.period) : 'Nothing spent'),
           rule(
             d.places.map((p) => {
               const fill = h('span.sx-fill');
-              vars(fill, { '--w': `${Math.round((p.share / widest) * 100)}%` });
+              vars(fill, { '--w': `${Math.round(((p.share ?? 0) / widest) * 100)}%` });
               return h(
                 'button.sx-row.sx-place',
-                { type: 'button', onclick: () => purchases({ range, place: p.key }) },
+                { type: 'button', 'data-key': `p${p.key}`, onclick: (e) => into(level, e.currentTarget, listOf({ range, place: p.key })) },
                 h('span.sx-tile.init', p.initial || '?'),
-                h('span.sx-name', h('span.sx-twin', h('b', placeName(p.name)), h('small', visits(p.visits))), h('span.sx-share', fill)),
+                h(
+                  'span.sx-name',
+                  h('span.sx-twin', h('b', placeName(p.name)), h('small', visited(p.visits, p.amount))),
+                  p.share != null && h('span.sx-share', fill),
+                ),
                 h('span.sx-fig', amount(p.amount, d.currency, d.exact)),
               );
             }),
           ),
         ];
       },
-      { cls: 'sx' },
-    );
+    });
   }
 
   // ---- purchases
@@ -120,7 +250,7 @@
     return day(date, long);
   }
 
-  function group(label, g, currency, exact) {
+  function group(level, label, g, currency, exact) {
     return h(
       'section.sx-day',
       h('.sx-dayhead', h('h3', label), h('span', amount(g.total, currency, exact))),
@@ -131,7 +261,7 @@
             'li',
             h(
               'button.sx-buy',
-              { type: 'button', onclick: () => budget.openPurchase(p.id) },
+              { type: 'button', 'data-key': `b${p.id}`, onclick: (e) => buy(level, e.currentTarget, p.id) },
               h('span.sx-tile.init', { 'aria-hidden': 'true' }, p.initial || '?'),
               h('span.sx-name', h('b', placeName(p.name)), h('small', [p.time, p.category].filter(Boolean).join(' · '))),
               h('span.sx-fig', amount(p.amount, currency, exact)),
@@ -143,12 +273,14 @@
   }
 
   // arg is { range, category: id }, { range, place: key } or { day: 'YYYY-MM-DD' }.
-  function purchases(arg) {
+  function listOf(arg) {
     if (arg.day) {
-      return open(
-        () => get('day', { date: arg.day }),
-        (d) => {
+      return {
+        name: 'the day',
+        load: () => get('day', { date: arg.day }),
+        build: (d, level) => {
           const name = day(d.date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(d.date, view.page.today) });
+          level.name = name;
           const empty = !d.purchases?.length;
           const under = d.left != null && d.left >= 0;
           const sub = empty
@@ -157,32 +289,30 @@
           return [
             title(name),
             hero(amount(d.total, d.currency, d.exact), sub),
-            !empty && group('Purchases', d, d.currency, d.exact),
+            !empty && group(level, 'Purchases', d, d.currency, d.exact),
           ];
         },
-        { cls: 'sx' },
-      );
+      };
     }
     const query = arg.category != null ? { range: arg.range, category: arg.category } : { range: arg.range, place: arg.place };
-    return open(
-      () => get('purchases', query),
-      (d) => [
-        title(placeName(d.name)),
-        hero(
-          amount(d.total, d.currency, d.exact),
-          d.kind === 'place' ? [visits(d.visits), d.category && ` · ${d.category}`] : periodName(d.range, d.period),
-        ),
-        bars(
-          d.weeks.map((w) => w.amount),
-          d.weeks,
-          54,
-          'sx-strip',
-        ),
-        (d.days || []).map((g) => group(dayName(g.date), g, d.currency, d.exact)),
-      ],
-      { cls: 'sx' },
-    );
+    return {
+      load: () => get('purchases', query),
+      build: (d, level) => {
+        level.name = placeName(d.name);
+        return [
+          title(placeName(d.name)),
+          hero(
+            amount(d.total, d.currency, d.exact),
+            d.kind === 'place' ? [visited(d.visits, d.total), d.category && ` · ${d.category}`] : periodName(d.range, d.period),
+          ),
+          strip(d.weeks, d.currency),
+          (d.days || []).map((g) => group(level, dayName(g.date), g, d.currency, d.exact)),
+        ];
+      },
+    };
   }
+
+  const purchases = (arg) => open(listOf(arg));
 
   // ---- the weekly recap
 

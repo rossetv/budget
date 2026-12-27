@@ -9,6 +9,41 @@
   const ABOVE = 36;
 
   const sheet = (name, ...args) => budget.insightsSheets?.[name]?.(...args);
+
+  // A tap that is not answered at once shows that it registered.
+  budget.busy = async (el, work) => {
+    const slow = setTimeout(() => el.setAttribute('aria-busy', 'true'), 150);
+    try {
+      await work;
+    } finally {
+      clearTimeout(slow);
+      el.removeAttribute('aria-busy');
+    }
+  };
+
+  // Weeks that the month, the tracking start or a look-back cuts.
+  const isPart = (w) => !!w.part || kit.daysBetween(w.first, w.last) < 6;
+  const dayNumbers = (w) => {
+    const first = Number(w.first.slice(8));
+    return w.first === w.last ? String(first) : `${first}–${Number(w.last.slice(8))}`;
+  };
+  const daysIn = (w) => {
+    const n = kit.daysBetween(w.first, w.last) + 1;
+    return n === 1 ? '1 day' : `${n} days`;
+  };
+  // The earlier days that changes are against, in as few words as say it.
+  budget.versus = (range, { first, last }) => {
+    if (range === 'week') {
+      const days = kit.daysBetween(first, last) + 1;
+      if (days >= 7) return 'vs last week';
+      const to = day(last, { weekday: 'long' });
+      return days === 1 ? `vs last ${to}` : `vs last week by ${to}`;
+    }
+    const short = (date) => day(date, { day: 'numeric', month: 'short' });
+    if (first === last) return `vs ${short(first)}`;
+    return `vs ${first.slice(0, 7) === last.slice(0, 7) ? Number(first.slice(8)) : short(first)}–${short(last)}`;
+  };
+  Object.assign(budget, { isPart, dayNumbers, daysIn });
   // Not a button until the page says there is something to open. A button's content is presentational, so
   // its name carries the content too.
   const pressable = (el, press) => {
@@ -100,17 +135,20 @@
 
     const total = h('span');
     const catList = h('.ip-list.ip-cats');
+    const versus = h('small.ip-vs');
     const placeList = h('.ip-list');
     // The range of the figures on show, which is what their rows open.
     let shown = null;
-    const allCats = h('button.ip-all', { 'data-go': 'trends-categories/', onclick: () => shown && sheet('categories', shown) }, 'All categories');
-    const allPlaces = h('button.ip-all', { 'data-go': 'trends-places/', onclick: () => shown && sheet('places', shown) }, 'All places');
+    const all = (kind, words) =>
+      h('button.ip-all', { 'data-go': `trends-${kind}/`, onclick: (e) => shown && budget.busy(e.currentTarget, sheet(kind, shown)) }, words);
+    const allCats = all('categories', 'All categories');
+    const allPlaces = all('places', 'All places');
     const where = h(
       'section.ip-where',
       h('.ip-hd', h('h3', 'Where it went'), total),
       h(
         '.ip-two',
-        h('div', h('.ip-sort', 'Categories'), catList, allCats),
+        h('div', h('.ip-sort', 'Categories', versus), catList, allCats),
         h('div', h('.ip-sort', 'Places'), placeList, allPlaces),
       ),
     );
@@ -128,16 +166,18 @@
     sizes.observe(big);
 
     let recap = null;
-    for (const el of [rings, lines]) pressable(el, () => recap && sheet('recap', recap));
+    for (const el of [rings, lines]) pressable(el, () => el.classList.contains('open') && sheet('recap', recap));
     // The rings say what the bars below say too; the lines are said nowhere else, and a button's content is not read.
     const name = (el) =>
       el === rings
         ? 'Weekly recap'
         : ['Recap', ...[...lines.children].map((r) => [...r.children].map((c) => c.textContent).join(' '))].join('. ');
     const arm = () => {
+      // The recap is of a week, so the month's rings and lines lead nowhere.
+      const leads = !!recap && shown === 'week';
       for (const el of [rings, lines]) {
-        el.classList.toggle('open', !!recap);
-        if (recap) {
+        el.classList.toggle('open', leads);
+        if (leads) {
           el.setAttribute('role', 'button');
           el.tabIndex = 0;
           el.setAttribute('aria-label', name(el));
@@ -228,18 +268,20 @@
           const opens = d.range === 'week' && b.state !== 'hidden' && (b.state !== 'future' || dated);
           const bar = h(opens ? 'button.ip-bar' : '.ip-bar', h('i.top'), h('i.base'));
           bar.classList.add('ip-' + (dated ? 'done' : b.state));
+          const part = d.unit === 'week' && isPart(b);
+          if (part) bar.classList.add('ip-part');
           if (over) bar.classList.add('capped');
           if (opens) {
             bar.classList.add('open');
             bar.type = 'button';
             bar.dataset.go = `trends-day/${b.first}`;
-            bar.addEventListener('click', () => sheet('purchases', { day: b.first }));
+            bar.addEventListener('click', () => budget.busy(bar, sheet('purchases', { day: b.first })));
             const spent = text(b.spent ?? cents(0, true), currency);
             bar.setAttribute('aria-label', `${whichOf(b, d.unit)}, ${spent}${b.over ? ', over budget' : ''}`);
           } else {
             const said = dated ? text(b.spent, currency) : stateOf(b, currency);
             bar.setAttribute('role', 'img');
-            bar.setAttribute('aria-label', `${whichOf(b, d.unit)}: ${said}${b.over && dated ? ', over budget' : ''}`);
+            bar.setAttribute('aria-label', `${whichOf(b, d.unit)}${part ? `, ${daysIn(b)}` : ''}: ${said}${b.over && dated ? ', over budget' : ''}`);
           }
           vars(bar, { '--b': base + 'px', '--o': over + 'px' });
           if (rise && !calm()) move(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], { duration: 800, delay: i * 50 });
@@ -248,7 +290,7 @@
       );
       labels.replaceChildren(
         ...buckets.map((b) =>
-          h('span', d.range === 'week' ? day(b.first, { weekday: 'narrow' }) : String(Number(b.first.slice(8)))),
+          h('span', d.range === 'week' ? day(b.first, { weekday: 'narrow' }) : isPart(b) ? dayNumbers(b) : String(Number(b.first.slice(8)))),
         ),
       );
     }
@@ -262,16 +304,21 @@
       const row = (go, arg, tile, name, ...sum) =>
         h(
           'button.ip-row',
-          { type: 'button', 'data-go': go, onclick: () => sheet('purchases', { range, ...arg }) },
+          { type: 'button', 'data-go': go, onclick: (e) => budget.busy(e.currentTarget, sheet('purchases', { range, ...arg })) },
           tile,
           h('span.ip-what', h('span.ip-name', name), h('span.ip-sum', sum)),
         );
+      const compares = d.categories.some((c) => c.change != null || c.new);
+      versus.textContent = d.compared && compares ? budget.versus(range, d.compared) : '';
       catList.replaceChildren(
         ...(d.categories.length
           ? d.categories.map((c) => {
               const hot = c.change != null && c.change >= 10;
-              const change =
-                c.change == null ? null : h(hot ? 'b.hot' : 'b', `${c.change > 0 ? '↑' : c.change < 0 ? '↓' : ''}${Math.abs(c.change)}%`);
+              const change = c.new
+                ? h('b', 'new')
+                : c.change == null
+                  ? null
+                  : h(hot ? 'b.hot' : 'b', `${c.change > 0 ? '↑' : c.change < 0 ? '↓' : ''}${Math.abs(c.change)}%`);
               return row(`trends-category/${c.id}`, { category: c.id }, h('span.ip-tile', catIcon(c.icon)), c.name, amount(c.amount), ' ', change);
             })
           : [quiet()]),
@@ -280,7 +327,7 @@
         ...(d.places.length
           ? d.places.map((p) =>
               // A key is free text, and data-go is read back inside a quoted selector.
-              row(`trends-place/${encodeURIComponent(p.key)}`, { place: p.key }, h('span.ip-tile.initial', p.initial), budget.placeName(p.name), amount(p.amount), ` ${p.visits}×`),
+              row(`trends-place/${encodeURIComponent(p.key)}`, { place: p.key }, h('span.ip-tile.initial', p.initial), budget.placeName(p.name), amount(p.amount), p.amount < 0 ? ' refunded' : ` ${p.visits}×`),
             )
           : [quiet()]),
       );
@@ -296,6 +343,11 @@
       figures.hidden = barsSection.hidden = where.hidden = false;
       drawCard(d);
       drawRings(d);
+      // With no budget the card's figure is all that was spent, which its first line and empty rings only repeat.
+      const bare = !d.line && !d.hero.budget;
+      rings.hidden = bare;
+      const repeat = [...lines.children].find((row) => row.firstElementChild?.textContent === 'Spent so far');
+      if (repeat) repeat.hidden = bare;
       if (first) drop();
       drawBars(d, fresh);
       drawWhere(d);
@@ -326,12 +378,13 @@
       big.removeAttribute('aria-label');
       big.textContent = '…';
       rings.replaceChildren();
+      rings.hidden = false;
       lines.replaceChildren();
       recap = null;
       arm();
       eachName.textContent = range === 'week' ? 'Each day' : 'Each week';
       budgetLine.hidden = true;
-      for (const part of [eachNote, columns, labels, total]) part.replaceChildren();
+      for (const part of [eachNote, columns, labels, total, versus]) part.replaceChildren();
       // The lists keep the room they had, so that nothing below them moves.
       for (const list of [catList, placeList]) {
         vars(list, { '--keep': list.offsetHeight ? list.offsetHeight + 'px' : '' });

@@ -4,8 +4,15 @@ export default async function insightsSheets(shared) {
   const { everyLook, withState, check, open, finished, fits, expect, pause, quoted, fromMenu, snap, toastText, pressKey, phone } = shared;
   const sheetOpen = (page, what) => page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel')`, what);
   const sheetText = (page) => page.run(`document.querySelector('#sheet .panel').textContent`);
+  // Close leads back a level at a time, so it is pressed until the sheet has gone.
   const sheetShut = async (page) => {
-    await page.run(`document.querySelector('#sheet button.shut').click()`);
+    await page.run(`(async () => {
+      const sheet = document.getElementById('sheet');
+      for (let level = 0; level < 4 && !sheet.hidden && sheet.querySelector('.panel:not([data-leaving])'); level++) {
+        sheet.querySelector('.panel:not([data-leaving]) button.shut').click();
+        await new Promise((done) => setTimeout(done, 100));
+      }
+    })()`);
     await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
   };
   const ready = async (page) => {
@@ -91,12 +98,12 @@ export default async function insightsSheets(shared) {
     return page;
   }
   // Each of these changes what is stored, or holds requests back, so each has a program of its own.
-  const inTrends = (name, work) =>
+  const inTrends = (name, work, expected = []) =>
     withState('insights', '', (dev) =>
       check(`insights-sheets ${name}`, async () => {
         const page = await intoTrends(dev);
         await work(page);
-        await finished(page, ['404 (Not Found)']);
+        await finished(page, ['404 (Not Found)', ...expected]);
       }),
     );
 
@@ -451,5 +458,161 @@ export default async function insightsSheets(shared) {
     await sheetOpen(page, 'the recap');
     const text = await sheetText(page);
     expect(text.includes('$'), `the recap reads ${text}`);
+  });
+
+  // ---- levels, titles and figures
+
+  // What the page's requests that match are answered with, the real answer after change has had its way with it.
+  const reshape = (page, pattern, change) =>
+    page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = async (url, options) => {
+        const answer = await send(url, options);
+        if (!${pattern}.test(url) || !answer.ok) return answer;
+        const body = await answer.json();
+        (${change})(body);
+        return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+      };
+    })()`);
+  const panel = `document.querySelector('#sheet .panel:not([data-leaving])')`;
+  const titleOf = (page) => page.run(`document.getElementById('sheet-title').textContent`);
+  const backName = (page) => page.run(`${panel}.querySelector('.sx-back')?.getAttribute('aria-label') ?? ''`);
+  const bodyTop = (page) => page.run(`${panel}.querySelector('.sheet-body').scrollTop`);
+  const focusedKey = (page) => page.run(`document.activeElement.dataset.key || document.activeElement.tagName`);
+
+  // Opens a row of the sheet that is up, having scrolled it into view, and gives the key and the scroll to come back to.
+  async function openRow(page, selector, ready) {
+    const left = await page.run(`(() => {
+      const rows = ${panel}.querySelectorAll('${selector}');
+      const row = rows[rows.length - 1];
+      row.scrollIntoView({ block: 'end' });
+      const left = { key: row.dataset.key, top: ${panel}.querySelector('.sheet-body').scrollTop };
+      row.click();
+      return left;
+    })()`);
+    await page.until(ready, `what ${selector} leads to`);
+    return left;
+  }
+  async function cameBack(page, left, title) {
+    await page.until(`document.getElementById('sheet-title')?.textContent === ${quoted(title)}`, `back to ${title}`);
+    await page.settled();
+    expect((await focusedKey(page)) === left.key, `the focus is on ${await focusedKey(page)}, not on ${left.key}`);
+    const top = await bodyTop(page);
+    expect(Math.abs(top - left.top) <= 2, `${title} stood at ${left.top} and stands at ${top}`);
+  }
+
+  for (const [list, title] of [['categories', 'Categories'], ['places', 'Places']]) {
+    await inTrends(`a purchase in a list of ${list} leads back a level at a time, to where it was left`, async (page) => {
+      await page.run(`top_().querySelector('[data-go="trends-${list}/"]').click()`);
+      await sheetOpen(page, title);
+      expect((await titleOf(page)) === title && (await backName(page)) === '', `the first level is ${await titleOf(page)}, with ${await backName(page)}`);
+      const first = await openRow(page, '.sx-row', `!!${panel}.querySelector('.sx-buy')`);
+      const name = await titleOf(page);
+      expect((await backName(page)) === `Back to ${list}`, `the arrow says ${await backName(page)}`);
+      const second = await openRow(page, '.sx-buy', PURCHASE);
+      expect((await backName(page)) === `Back to ${name}`, `the arrow of the purchase says ${await backName(page)}`);
+      await pressKey(page, 'Escape');
+      await cameBack(page, second, name);
+      await page.run(`${panel}.querySelector('.sx-back').click()`);
+      await cameBack(page, first, title);
+      await pressKey(page, 'Escape');
+      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+    });
+  }
+
+  await inTrends('a list opened from the page, by category or by day, closes at once, and a purchase leads back to it', async (page) => {
+    for (const go of [await firstRow(page, 'category'), await page.run(`[...top_().querySelectorAll('button.ip-bar')].find((b) => !/, 0\\.00$/.test(b.getAttribute('aria-label'))).dataset.go`)]) {
+      await openList(page, go);
+      expect((await backName(page)) === '', `${go} has a way back: ${await backName(page)}`);
+      const name = await titleOf(page);
+      const left = await openRow(page, '.sx-buy', PURCHASE);
+      await page.run(`${panel}.querySelector('button.shut').click()`);
+      await cameBack(page, left, name);
+      await pressKey(page, 'Escape');
+      await page.until(`document.getElementById('sheet').hidden`, `${go} to close`);
+    }
+  });
+
+  await inTrends('the list behind a purchase that was changed is read again', async (page) => {
+    await openList(page, await firstRow(page, 'category'));
+    const rows = () => page.run(`${panel}.querySelectorAll('.sx-buy').length`);
+    const before = await rows();
+    await tapPurchase(page);
+    await page.run(`${panel}.querySelector('.catbtn').click()`);
+    await page.run(`${panel}.querySelector('.catlist input:not(:checked)').click()`);
+    await page.settled();
+    await pressKey(page, 'Escape');
+    await page.until(`${panel}.querySelectorAll('.sx-buy').length === ${before - 1}`, 'the list without the purchase');
+  });
+
+  await inTrends('a slow list marks the row that was tapped until it is up or has failed', async (page) => {
+    const release = await hold(page, '*/api/insights/categories*');
+    const busy = () => page.run(`top_().querySelector('[data-go="trends-categories/"]').getAttribute('aria-busy')`);
+    for (const fail of [false, true]) {
+      await page.run(`top_().querySelector('[data-go="trends-categories/"]').click()`);
+      expect((await busy()) === null, 'the button is busy at once');
+      await page.until(`top_().querySelector('[data-go="trends-categories/"]').getAttribute('aria-busy') === 'true'`, 'the busy look');
+      if (fail) await release.fail(2, 1);
+      else await release(1, 0);
+      await page.until(`!top_().querySelector('[aria-busy="true"]')`, 'the busy look to go');
+      if (!fail) await sheetShut(page);
+    }
+  }, ['ERR_FAILED']);
+
+  await inTrends('the full lists are titled as their buttons, with the range’s total over its period', async (page) => {
+    const total = await page.run(`top_().querySelector('.ip-where .ip-hd span').textContent`);
+    for (const [list, title] of [['categories', 'Categories'], ['places', 'Places']]) {
+      await page.run(`top_().querySelector('[data-go="trends-${list}/"]').click()`);
+      await sheetOpen(page, title);
+      const hero = await page.run(`[...${panel}.querySelectorAll('.sx-hero p')].map((p) => p.textContent)`);
+      expect((await titleOf(page)) === title && hero[0] === total && hero[1] === 'This week', `the list reads ${await titleOf(page)}, ${hero.join(', ')}`);
+      await sheetShut(page);
+    }
+  });
+
+  await inTrends('changes say once what they are against, and new spending says so', async (page) => {
+    const change = `(b) => {
+      b.compared = { first: '2026-11-01', last: '2026-11-27' };
+      delete b.categories[0].change;
+      b.categories[0].new = true;
+      delete b.categories[1].change;
+    }`;
+    await reshape(page, '/insights(\\/categories)?\\?/', change);
+    await page.run(`byText_('.segment button', 'Month', top_()).click()`);
+    await page.until(`top_().querySelector('.ip-each h3').textContent === 'Each week' && !!top_().querySelector('.ip-row')`, 'the month');
+    const seen = await page.run(`[top_().querySelector('.ip-vs').textContent, ...[...top_().querySelectorAll('.ip-cats .ip-sum')].slice(0, 2).map((s) => s.textContent.replace(/^\\S+ /, ''))]`);
+    expect(seen[0] === 'vs 1–27 Nov' && seen[1] === 'new' && !/%|new/.test(seen[2]), `the page reads ${quoted(seen)}`);
+    await page.run(`top_().querySelector('[data-go="trends-categories/"]').click()`);
+    await sheetOpen(page, 'the categories');
+    const text = await sheetText(page);
+    expect(text.split('vs 1–27 Nov').length === 2, `the list does not say once what it is against: ${text}`);
+    const marks = await page.run(`[...${panel}.querySelectorAll('.sx-row')].slice(0, 2).map((r) => r.querySelector('.sx-chg')?.textContent ?? '')`);
+    expect(marks[0] === 'new' && marks[1] === '', `the rows say ${quoted(marks)}`);
+  });
+
+  await inTrends('what only refunds came to says refunded, with no share', async (page) => {
+    await reshape(page, '/insights(\\/(categories|places))?\\?/', `(b) => {
+      const last = (b.places || b.categories).at(-1);
+      Object.assign(last, { amount: -500, share: null, visits: 0 });
+    }`);
+    for (const list of ['categories', 'places']) {
+      await page.run(`top_().querySelector('[data-go="trends-${list}/"]').click()`);
+      await sheetOpen(page, list);
+      const [said, bars] = await page.run(`(() => { const row = [...${panel}.querySelectorAll('.sx-row')].at(-1); return [row.querySelector('.sx-name small').textContent, row.querySelectorAll('.sx-share').length]; })()`);
+      expect(said === 'refunded' && bars === 0, `the refunded row of ${list} says ${said}, with ${bars} bars`);
+      await sheetShut(page);
+    }
+  });
+
+  await inTrends('with no weeks to draw there is no strip and no head for one', async (page) => {
+    await reshape(page, '/insights\\/(categories|purchases)\\?/', `(b) => {
+      b.weeks = [];
+      for (const c of b.categories || []) c.trend = [];
+    }`);
+    await page.run(`top_().querySelector('[data-go="trends-categories/"]').click()`);
+    await sheetOpen(page, 'the categories');
+    expect(await page.run(`!${panel}.querySelector('.sx-spark') && !${panel}.textContent.includes('Each week')`), 'the categories keep their strips or their head');
+    await openRow(page, '.sx-row', `!!${panel}.querySelector('.sx-buy')`);
+    expect(await page.run(`!${panel}.querySelector('.sx-strip')`), 'the category keeps its strip');
   });
 }

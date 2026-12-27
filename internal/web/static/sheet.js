@@ -369,7 +369,8 @@
   const categoryOf = (id) => categoriesOf().find((c) => c.id === id);
 
   // Without a row it may take the place of an open sheet; a second tap on a row does nothing.
-  function details(p, row, currency) {
+  // at is raise's own step and back, for a purchase that a list leads on to.
+  function details(p, row, currency, at) {
     if (row && !sheet.hidden && !closing) return;
     const person = buyer(p.by);
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
@@ -979,7 +980,7 @@
         h('.edits', h('.catbox', catBtn, picker), !p.private && excludeRow, noteRow, receiptBox),
         idBlock,
       ],
-      { row },
+      { row, ...at },
     );
     shown = p;
     pending = () => {
@@ -1001,11 +1002,11 @@
   }
 
   // For a list that knows only the purchase's id.
-  async function openPurchase(id) {
+  async function openPurchase(id, at) {
     const still = latestTap();
     try {
       const { purchases, currency } = await kit.api('GET', `/api/purchases/${encodeURIComponent(id)}`);
-      if (still()) details(purchases[0], null, currency);
+      if (still()) details(purchases[0], null, currency, at);
     } catch (failure) {
       if (!still()) return;
       refused(failure, 'Not opened.');
