@@ -1815,7 +1815,7 @@ try {
       const eating = await categoryId(page, 'Eating out');
       expect(JSON.stringify(await savesSoFar(page)) === JSON.stringify([{ categoryId: eating }]), `the page saved ${JSON.stringify(await savesSoFar(page))}`);
       expect(await page.run(`document.activeElement === document.querySelector('#sheet .catbtn')`), 'focus is not on the Category row');
-      expect((await page.run(`document.querySelector('#sheet .catbtn small').textContent`)) === 'Eating out', 'the row does not name the new category');
+      expect((await page.run(`document.querySelector('#sheet .catbtn small').textContent`)).startsWith('Eating out'), 'the row does not name the new category');
       const [newest] = await purchasesOf(page, 'Quickdish.example');
       expect(newest.categoryId === eating, `the server has category ${newest.categoryId}`);
       await finished(page);
@@ -1857,7 +1857,7 @@ try {
       await pickRow(page, 'Uncategorised');
       await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
       expect(JSON.stringify(await savesSoFar(page)) === JSON.stringify([{ categoryId: 0 }]), `the page saved ${JSON.stringify(await savesSoFar(page))}`);
-      expect((await page.run(`document.querySelector('#sheet .catbtn small').textContent`)) === 'Uncategorised', 'the row still names a category');
+      expect((await page.run(`document.querySelector('#sheet .catbtn small').textContent`)).startsWith('Uncategorised'), 'the row still names a category');
       const [newest] = await purchasesOf(page, 'Quickdish.example');
       expect(newest.categoryId === 0, `the server has category ${newest.categoryId}`);
       await finished(page);
@@ -1965,7 +1965,7 @@ try {
     await page.run(`document.querySelector('#sheet .cateditor input[value=paw]').click()`);
     await page.run(`document.querySelector('#sheet .catsave').click()`);
     await page.until(listShut, 'the list to fold after adding');
-    await page.until(`${categoryShown} === 'Pets'`, 'Pets to be picked');
+    await page.until(`${categoryShown}.startsWith('Pets')`, 'Pets to be picked');
     const pets = await serverCategory(page, 'Pets');
     expect(pets?.icon === 'paw' && !pets.income, `the server has ${JSON.stringify(pets)}`);
     const saves = (await savesSoFar(page)).length;
@@ -1980,7 +1980,7 @@ try {
     await page.send('Input.insertText', { text: 'Animals' });
     await pressKey(page, 'Enter');
     await page.until(`!!${pictureOf('Animals')}`, 'the new name in the list');
-    expect((await page.run(categoryShown)) === 'Animals', 'the purchase keeps the old name');
+    expect((await page.run(categoryShown)).startsWith('Animals'), 'the purchase keeps the old name');
     expect((await serverCategory(page, 'Animals'))?.icon === 'paw', 'the rename lost the picture');
 
     await openPictures(page, 'Animals');
@@ -2009,7 +2009,7 @@ try {
     await page.run(`document.querySelector('#sheet .catgone').click()`);
     await page.until(`!${pictureOf('Animals')}`, 'Animals to leave the list');
     expect(!(await serverCategory(page, 'Animals')), 'the server still has it');
-    expect((await page.run(categoryShown)) === 'Uncategorised', 'the purchase still names it');
+    expect((await page.run(categoryShown)).startsWith('Uncategorised'), 'the purchase still names it');
     await finished(page);
   });
 
@@ -2456,7 +2456,7 @@ try {
       await page.run(`document.querySelector('#sheet .catadd').click()`);
       await settleSheet(page);
       await page.run(`document.querySelector('#sheet .catsave').click()`);
-      await page.until(`document.querySelector('#sheet .catbtn small').textContent === 'Side work'`, 'Side work to be picked');
+      await page.until(`document.querySelector('#sheet .catbtn small').textContent.startsWith('Side work')`, 'Side work to be picked');
       const saved = (await asJson(page, '/api/period?ago=0')).categories.find((c) => c.name === 'Side work');
       expect(saved?.income === true, `the server has ${JSON.stringify(saved)}`);
       await finished(page);

@@ -358,6 +358,15 @@
   }
   const categoryOf = (id) => categoriesOf().find((c) => c.id === id);
 
+  // A line that comes, goes or wraps takes its room by degrees.
+  function grow(el, change) {
+    const from = el.offsetHeight;
+    change();
+    const to = el.offsetHeight;
+    if (!el.isConnected || from === to) return;
+    move(el, [{ height: `${from}px`, overflow: 'hidden' }, { height: `${to}px`, overflow: 'hidden' }], { duration: 280, easing: EASE });
+  }
+
   // Writes of one field go one after another, in the order they were made.
   const turns = new Map();
   function inTurn(key, write) {
@@ -403,7 +412,22 @@
 
     // ---- the merchant's own name: tap the title to change it, the bank's name shown under it
 
-    const bankName = h('small.bankname');
+    // What the sheet's own changes reach beyond this purchase, said until it closes.
+    let renamed = '';
+    let shopToo = false;
+    // A transfer's or a payer's name stands on money both ways.
+    const bothWays = p.way.kind === 'transfer' || p.kind === 'move' || p.as === 'income' || p.topUp;
+    function reach(custom) {
+      const { merchant } = state;
+      if (bothWays) {
+        return custom
+          ? `Everything under “${merchant}”, in and out, is now “${custom}”`
+          : `Everything under “${merchant}” shows the bank’s name again`;
+      }
+      return custom ? `All ${merchant} payments are now ${custom}` : `All ${merchant} payments show the bank’s name again`;
+    }
+
+    const bankName = h('small.bankname', { role: 'status' });
     function paintName() {
       nameText.textContent = state.name;
       // Editing moved the text out of the button; put it back before the button is shown again.
@@ -411,8 +435,10 @@
       titleBtn.replaceChildren(nameText);
       // A shop's name is everyone's, so it is not changed from an account the others may not see.
       title.replaceChildren(state.merchant && !p.private ? titleBtn : nameText);
-      bankName.textContent = state.name !== state.merchant ? state.merchant : '';
-      bankName.hidden = !bankName.textContent;
+      grow(bankName, () => {
+        bankName.textContent = renamed || (state.name !== state.merchant ? state.merchant : '');
+        bankName.hidden = !bankName.textContent;
+      });
     }
     const titleBtn = h('button.titlebtn', {
       type: 'button',
@@ -458,6 +484,8 @@
       try {
         await kit.api('PATCH', '/api/merchants', { merchant: state.merchant, name: send });
         state.name = next;
+        renamed = reach(send);
+        paintButton();
         budget.reread();
       } catch (failure) {
         // What was typed stays in the field, to try again or to leave with Escape.
@@ -803,7 +831,8 @@
       const chosen = categoryOf(state.categoryId);
       catIconBox.replaceChildren(state.categoryId && chosen ? kit.catIcon(chosen.icon) : icons.uncat());
       catIconBox.classList.toggle('unset', !state.categoryId);
-      catName.textContent = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
+      const name = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
+      grow(catName, () => (catName.textContent = shopToo ? `${name}, also for ${state.name} from now on` : name));
     }
 
     async function choose(categoryId) {
@@ -817,6 +846,8 @@
         const updated = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/category`, { categoryId });
         state.category = updated.category || '';
         state.categoryId = updated.categoryId || 0;
+        // A private purchase changes alone, and a top-up takes the allowance's category whatever was picked.
+        shopToo = !p.private && !p.topUp && !!state.merchant;
         budget.reread();
         // The tick shows for a moment before the list folds away.
         clearTimeout(settle);

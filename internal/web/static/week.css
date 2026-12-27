@@ -1642,6 +1642,7 @@ button.row.add > svg {
   font-weight: 500;
 }
 .catbtn small {
+  display: block;
   font-size: 14px;
   color: var(--mute);
 }

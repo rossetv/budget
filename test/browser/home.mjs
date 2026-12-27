@@ -302,7 +302,7 @@ export default async function home(helpers) {
     await tap(page, 'button.catbtn', 'Category', `document.getElementById('sheet')`);
     await snap(page, 'private-category');
     await tap(page, 'label.way', 'Groceries', `document.getElementById('sheet')`);
-    await page.until(`document.querySelector('#sheet .catbtn small').textContent === 'Groceries'`, 'the new category');
+    await page.until(`document.querySelector('#sheet .catbtn small').textContent.startsWith('Groceries')`, 'the new category');
     await page.until(`${rows}[0].textContent.includes('Groceries')`, 'the row to say it');
     await shut(page);
 

@@ -90,4 +90,46 @@ export default async function purchase({
     });
   });
 
+  await withState('details', '', async (dev) => {
+    await check('purchase a rename says every payment of the shop has the name', async () => {
+      const page = await up(dev, 'Quickdish.example');
+      await press(page, '#sheet .titlebtn');
+      await setField(page, '#sheet input.titleedit', 'Takeaway');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .bankname', 'All Quickdish.example payments are now Takeaway');
+      await finished(page);
+    });
+
+    await check('purchase a rename of a transfer says money in carries the name too', async () => {
+      const page = await up(dev, 'To EUR');
+      await press(page, '#sheet .titlebtn');
+      await setField(page, '#sheet input.titleedit', 'Pocket money');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .bankname', 'Everything under “To EUR”, in and out, is now “Pocket money”');
+      await finished(page);
+    });
+
+    await check('purchase a category pick says the shop’s later ones take it', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await openList(page);
+      await press(page, '#sheet .catpick label.way', 'Travel');
+      await says(page, '#sheet .catbox small', 'Travel, also for Corner Grocer from now on');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', 'alex', async (dev) => {
+    await check('purchase a private purchase’s pick claims nothing about the shop', async () => {
+      const page = await up(dev);
+      await page.run(`
+        budget.details({ id: 'x', date: budget.view.page.today, name: 'Corner Shop', merchant: 'Corner Shop', amount: 100, iban: '', way: { kind: 'card' }, private: true, account: 'Own', receipts: [] }, null, 'EUR')
+      `);
+      await answer(page, 'PUT', '/category$', 200, { id: 'x', categoryId: 1, category: 'Groceries' });
+      await openList(page);
+      await press(page, '#sheet .catpick label.way', 'Groceries');
+      await says(page, '#sheet .catbox small', 'Groceries');
+      expect(!(await text(page, '#sheet .catbox small')).includes('from now on'), 'it speaks of the shop');
+      await finished(page);
+    });
+  });
 }
