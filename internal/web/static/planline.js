@@ -385,6 +385,19 @@
         ];
       }
       if (t.by === 'hand') return [line.incoming ? 'Not arrived, as you said' : 'Not paid, as you said'];
+      if (t.maybe) {
+        const yes = h(
+          'button.btn',
+          {
+            type: 'button',
+            'data-k': `yes ${t.due}`,
+            'aria-label': `Yes, it was ${t.maybe.name}: ${dueName(t)}`,
+            onclick: () => tick(t, { paid: true, payment: t.maybe.id }),
+          },
+          h('span', 'Yes'),
+        );
+        return [h('span.plan-ask', h('small', `Was it ${t.maybe.name}, ${theirs(t.maybe.amount_now) || money(t.maybe.amount)}?`), yes)];
+      }
       if (t.state === 'late') return ['Late'];
       if (t.state === 'unknown') {
         const since = line.not_read_since;
@@ -534,7 +547,7 @@
       return h(
         '.plan-line-time',
         { 'data-key': `time ${t.due}` },
-        h('.row', h('span.t', h('b', dueName(t)), said(t).map((one) => one && h('span.hint', one))), button),
+        h('.row', h('span.t', h('b', dueName(t)), said(t).map((one) => (typeof one === 'string' ? one && h('span.hint', one) : one))), button),
         which,
         picking?.due === t.due && picker(t),
       );

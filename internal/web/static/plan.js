@@ -44,7 +44,7 @@
 
   // What is late from before this month.
   function lateFlag(line, month) {
-    const late = line.late_before || [];
+    const late = (line.late_before || []).filter((t) => !t.maybe);
     if (!late.length) return null;
     const [{ due, state }] = late;
     if (past(line, month)) {
@@ -59,7 +59,9 @@
   // A late one from before comes first, and this month's is left out while it is only still to come.
   function flags(line, month) {
     const late = lateFlag(line, month);
-    if (!late) return [status(line, month), oldRate(line)];
+    // The question under them stands for what would be said of the one time it is about.
+    const asked = line.times.length === 1 && line.times[0].maybe;
+    if (!late) return [!asked && status(line, month), oldRate(line)];
     const waits = !line.times.length || (line.times.length === 1 && line.times[0].state === 'due');
     return [late, !waits && status(line, month), oldRate(line)];
   }
@@ -139,6 +141,20 @@
     budget.reread();
   }
 
+  // Says that the payment a time was asked about is the one, through the same call as picking it.
+  async function itWas(button, line, t) {
+    if (button.classList.contains('on')) return;
+    button.classList.add('on');
+    try {
+      await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, paid: true, payment: t.maybe.id });
+    } catch (failure) {
+      button.classList.remove('on');
+      toast(`Not kept. ${words(failure)}`);
+      return;
+    }
+    budget.reread();
+  }
+
   // One line: a row of its own, or one of a group. Only the maker can open it or tick it off.
   function lineRow(line, month, grouped) {
     const byHand = line.by_hand || line.account_gone;
@@ -160,14 +176,32 @@
       );
     // Where a line is ticked off by hand, its box stands in the place of the drawing.
     const mark = tick || (ticked && h('span.plan-tick.on', { 'aria-hidden': 'true' }, h('span.tickbox', icons.tick())));
+    const asked = [...(line.late_before || []), ...line.times].find((t) => t.maybe);
+    const yes =
+      asked &&
+      month.mine &&
+      h(
+        'button.btn',
+        {
+          type: 'button',
+          'data-key': `yes/${line.id}`,
+          'aria-label': `Yes, ${line.name} was paid to ${asked.maybe.name}`,
+          onclick: (e) => itWas(e.currentTarget, line, asked),
+        },
+        h('span', 'Yes'),
+      );
+    const question =
+      asked &&
+      h('span.plan-ask', h('small', `Was it ${asked.maybe.name}, ${inTheirs(line, month, asked.maybe.amount_now, asked.maybe.amount)}?`), yes);
     const reason = why(line, month);
     const go = { type: 'button', 'data-go': `plan-line/${line.id}`, 'data-key': `plan-line/${line.id}`, onclick: () => budget.push('plan-line', line.id) };
     // A row that holds a button of its own cannot be one, so its name is the button, stretched over the row.
-    const name = (tag) => (tick ? h('button.plan-open', go, line.name) : h(tag, line.name));
+    const holds = tick || yes;
+    const name = (tag) => (holds ? h('button.plan-open', go, line.name) : h(tag, line.name));
     const box = (selector, ...parts) =>
-      month.mine && !tick ? h(`button${selector}`, go, parts) : h(`div${selector}`, parts);
+      month.mine && !holds ? h(`button${selector}`, go, parts) : h(`div${selector}`, parts);
     if (grouped) {
-      return box('.plan-sub', mark, h('span.plan-what', name('span.plan-name'), flags(line, month), reason && h('small', reason)), amounts(line, month));
+      return box('.plan-sub', mark, h('span.plan-what', name('span.plan-name'), flags(line, month), question, reason && h('small', reason)), amounts(line, month));
     }
     // A flag names the month of a one-off, and the drawing in front says what is ticked off by hand.
     const often = line.every === 'once' ? 'Once' : rhythm(line);
@@ -181,6 +215,7 @@
         'span.reg-text',
         name('span.reg-name'),
         h('span.plan-meta', h('small', share || said), flags(line, month)),
+        question,
         reason && h('small', reason),
       ),
       amounts(line, month, share && (line.every === 'year' ? 'a year' : 'a quarter')),

@@ -98,6 +98,32 @@
 .plan-meta .flag {
   padding-inline: 7px;
 }
+/* A payment that may have paid the line, asked about. The button stands over the row's own press. */
+.plan-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+}
+.plan .plan-ask > small {
+  width: auto;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.plan-ask .btn {
+  position: relative;
+  z-index: 1;
+  min-height: 34px;
+  padding: 0 16px;
+  border-radius: 11px;
+  font-size: 14px;
+}
+.plan-ask .btn::after {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
 /* The person's currency, with the line's own under it. */
 .plan-sum {
   flex: none;

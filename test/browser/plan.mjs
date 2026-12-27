@@ -92,6 +92,48 @@ export default async function plan(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
+    await check('plan asks whether a payment paid a line, and Yes keeps it', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      const line = { name: 'Broadband', amount: 100, currency: 'EUR', varies: true, every: 'month', monthday: 2, section: 'Home' };
+      await added(page, [line]);
+      const mine = async () => (await asJson(page, '/api/plan')).lines.find((l) => l.name === line.name);
+      const { id } = await mine();
+      // The first account with a payment nothing else has: the line is then about that much, and shares no word with it.
+      let found;
+      for (const { id: account } of (await asJson(page, '/api/accounts')).accounts) {
+        const [status, answer] = await ask(page, 'PUT', `/api/plan/lines/${id}`, { ...line, account });
+        expect(status === 204, `the line was refused: ${answer}`);
+        const [, payments] = await ask(page, 'GET', `/api/plan/lines/${id}/payments?due=2027-02-02`);
+        const free = JSON.parse(payments).find((p) => !p.ticks_off);
+        if (!free) continue;
+        await ask(page, 'PUT', `/api/plan/lines/${id}`, { ...line, account, amount: Math.round(free.amount * 1.1) });
+        found = (await mine()).times[0].maybe;
+        if (found) break;
+      }
+      expect(found, 'no account has a payment to ask about');
+      await openPlan(page);
+      await says(page, `Was it ${found.name}, `);
+      const row = `top_().querySelector('[data-key="yes/${id}"]').closest('.reg')`;
+      const said = await page.run(`${row}.innerText`);
+      expect(!said.includes('Late') && !said.includes('Due '), `the row reads ${quoted(said)}`);
+      await fits(page);
+      await page.run(`${row}.scrollIntoView({ block: 'center' })`);
+      await snap(page, 'plan-asks');
+      await page.run(`top_().querySelector('[data-go="plan-line/${id}"]').click()`);
+      await page.until(`!!top_().querySelector('.plan-line-time .plan-ask .btn')`, 'the line asks too');
+      await page.settled();
+      await snap(page, 'plan-line-asks');
+      await back(page, 'Plan');
+      await page.run(`top_().querySelector('[data-key="yes/${id}"]').click()`);
+      await page.until(`!top_().querySelector('[data-key="yes/${id}"]')`, 'the answer to be kept');
+      const [time] = (await mine()).times;
+      expect(time.state === 'paid' && time.by === 'hand' && time.day === found.day, `the time is ${JSON.stringify(time)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
     await check('plan is shared by ticking a person, who can look and not change it', async () => {
       const page = await open(dev.address, phone);
       await page.until(`!!document.querySelector('button.me')`, 'the page');
