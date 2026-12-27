@@ -641,4 +641,15 @@ export default async function purchase({
     expect((await text(page, '#sheet .excluderow')) === 'Exclude from analytics', `the row says ${await text(page, '#sheet .excluderow')}`);
     await finished(page);
   });
+
+  await alone('a category deleted elsewhere leaves the list as it is picked, and says so', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    const { id } = await categoryCalled(page, 'Travel');
+    await openList(page);
+    expect((await ask(page, 'DELETE', `/api/categories/${id}`))[0] < 300, 'the category was not deleted');
+    await press(page, '#sheet .catpick label.way', 'Travel');
+    await toasts(page, 'That category is gone');
+    await page.until(`![...document.querySelectorAll('#sheet .catpick label.way')].some((l) => l.textContent.includes('Travel'))`, 'the list without it');
+    await finished(page, ['400']);
+  });
 }

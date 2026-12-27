@@ -1287,6 +1287,11 @@
         clearTimeout(settle);
         settle = setTimeout(() => showPicker(false), 380);
       } catch (failure) {
+        // Deleted since the list was read: reading it again takes it off.
+        if (failure.code === 'bad-request' && failure.field === 'categoryId') {
+          const gone = await readCategories().then(() => !categoryOf(categoryId), () => false);
+          if (gone) return kit.toast('Not saved. That category is gone.');
+        }
         if (failure.code !== 'changed') return refused(failure);
         const now = failure.answer.categoryId || 0;
         if (now && !categoryOf(now)) await readCategories().catch(() => {});
