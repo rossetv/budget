@@ -276,6 +276,10 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 			c.Diff = c.Total - *c.Against
 			c.Same = same(c.Diff)
 		}
+		// A week of another rhythm is of another length than what it would be held against.
+		if sp.every != spans[len(spans)-1].every {
+			c.Against, c.Diff, c.Same, c.Top = nil, 0, false, []model.TrendDiff{}
+		}
 		bar.Compare = c
 		out.Bars = append(out.Bars, bar)
 	}

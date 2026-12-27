@@ -362,4 +362,41 @@ func TestTrendAveragesOnlyWholePeriodsOfTheCurrentRhythm(t *testing.T) {
 	if top := all[len(all)-2].Compare.Top; len(top) != 1 || top[0].Before != 20000 {
 		t.Errorf("the category against its average: %+v", top)
 	}
+	onlyItsOwnRhythm(t, one, all)
+}
+
+func TestTrendABarOfAnEarlierWeeklyRhythmIsNotHeldAgainstMonths(t *testing.T) {
+	t.Parallel()
+	// 200 every week in February, then 800 a month from March.
+	var entries []model.Entry
+	for d := model.Date("2027-02-01"); d <= "2027-02-22"; d = d.AddDays(7) {
+		entries = append(entries, bought(d, "1111", 20000))
+	}
+	entries = append(entries, bought("2027-03-01", "1111", 80000), bought("2027-04-01", "1111", 80000), bought("2027-05-03", "1111", 100))
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	h.budgets(weeklyFrom("", 40000), monthlyFrom("2027-03-01", 90000))
+	h.spendIn("Corner Grocer", model.CategoryGroceries)
+	onlyItsOwnRhythm(t, h.trends(h.alex, model.TrendWeek, model.CategoryGroceries).Bars, h.trends(h.alex, model.TrendWeek, 0).Bars)
+}
+
+// onlyItsOwnRhythm wants a comparison for no bar of another rhythm than the newest's, and for some of its own.
+func onlyItsOwnRhythm(t *testing.T, views ...[]model.TrendBar) {
+	t.Helper()
+	for _, bars := range views {
+		now, other, compared := bars[len(bars)-1].Every, 0, 0
+		for _, b := range bars {
+			switch {
+			case b.Every != now:
+				other++
+				if b.Compare.Against != nil || len(b.Compare.Top) != 0 {
+					t.Errorf("%s by the %s is compared: %+v", b.First, b.Every, b.Compare)
+				}
+			case b.Compare.Against != nil:
+				compared++
+			}
+		}
+		if other == 0 || compared == 0 {
+			t.Errorf("%d bars of another rhythm, %d compared", other, compared)
+		}
+	}
 }
