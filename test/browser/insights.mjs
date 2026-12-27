@@ -606,6 +606,72 @@ export default async function insights({ everyLook, withState, check, open, fini
     await finished(page);
   });
 
+  await once('search rows add up to the total where part of it is nobody’s, in both currencies', 'tenge', async (dev) => {
+    const set = await open(dev.address, phone);
+    // An exchange of money has no payer, and can be counted by hand.
+    await set.run(`(async () => {
+      const { rows } = await kit.api('GET', '/api/search?q=exchanged+to+kzt');
+      const exchange = rows.find((one) => one.kind === 'exchange' && one.as === 'spending' && !one.private);
+      await kit.api('PUT', '/api/purchases/' + encodeURIComponent(exchange.id) + '/excluded', { excluded: false });
+    })()`);
+    // Every row's figure and the total above them, as numbers, from the card on a computer and the line on a phone.
+    const figures = (page, wide) =>
+      page.run(`(() => {
+        const number = (text) => (text.includes('−') || text.includes('-') ? -1 : 1) * Number(text.replace(/[^0-9.]/g, ''));
+        const rows = [...top_().querySelectorAll('${wide ? '.srch-share' : '.srch-each span'}')].map((row) => {
+          const said = row.textContent.match(/^(.*?) ?([−-]?[€₸].*)$/) ?? ['', row.querySelector('span:not(.av, .srch-card)')?.textContent, row.querySelector('b')?.textContent];
+          return [(row.querySelector('span:not(.av, .srch-card)')?.textContent ?? said[1]), number(row.querySelector('b')?.textContent ?? said[2])];
+        });
+        return { total: number(top_().querySelector('${wide ? '.srch-fig' : '.srch-line b'}').textContent), rows };
+      })()`);
+    const addUp = async (page, wide, what) => {
+      const { total, rows } = await figures(page, wide);
+      const sum = rows.reduce((all, [, n]) => all + Math.round(n * 100), 0);
+      expect(sum === Math.round(total * 100), `${what}: ${quoted(rows)} against ${total}`);
+      return rows.map(([name]) => name);
+    };
+    for (const currency of ['', 'KZT']) {
+      await set.run(`(async () => {
+        const { me } = await kit.api('GET', '/api/period?ago=0');
+        await kit.api('PATCH', '/api/people/' + me, { currency: '${currency}' });
+      })()`);
+      for (const [size, wide] of [[phone, false], [{ width: 1280, height: 800 }, true]]) {
+        const page = await open(dev.address, size);
+        await page.until(`!!document.querySelector('.week:not(.blank, .wait) .lookup')`, 'the week page');
+        await page.settled();
+        await page.run(`document.querySelector('.lookup').click()`);
+        await page.until(found.replace(" && !top_().querySelector('.srch-line').hidden", wide ? '' : " && !top_().querySelector('.srch-line').hidden"), 'purchases');
+        const names = await addUp(page, wide, `${currency} at ${size.width}`);
+        expect(names.join() === 'Alex,Sam,Nobody’s card', `the rows are ${names}`);
+        if (wide) expect(await page.run(`!!top_().querySelector('.srch-share:last-child svg')`), 'nobody’s card has no card drawing');
+        const before = await page.run(`top_().querySelector('.srch-line').textContent`);
+        await type(page, 'exchanged to kzt');
+        await page.until(`top_().querySelector('.srch-line').textContent !== ${quoted(before)}`, 'the filtered total');
+        expect((await addUp(page, wide, `the exchange in ${currency}`)).join() === 'Nobody’s card', 'the filter lost nobody’s card');
+        await type(page, '');
+        await page.until(`top_().querySelector('.srch-line').textContent === ${quoted(before)}`, 'every purchase again');
+                await tap(page, '.chips button', 'Alex');
+        await page.until(`top_().querySelector('.srch-line').textContent !== ${quoted(before)}`, 'the total of one person');
+        expect((await addUp(page, wide, `Alex in ${currency}`)).join() === 'Alex', 'a person’s chip leaves nobody’s card');
+        // A person whose refunds come to more than they spent still has a row.
+        await page.run(`(() => {
+          const send = window.fetch;
+          window.fetch = async (url, options) => {
+            const answer = await send(url, options);
+            if (!String(url).startsWith('/api/search')) return answer;
+            const found = await answer.json();
+            found.persons.find((one) => one.total).total = -500;
+            return new Response(JSON.stringify(found), answer);
+          };
+        })()`);
+        await tap(page, '.chips button', 'Alex');
+        await page.until(`top_().querySelector('.srch-line').textContent.includes('Nobody')`, 'the answer with less than nothing');
+        expect((await addUp(page, wide, `a minus in ${currency}`)).includes('Alex'), 'a sum below nothing has no row');
+        await finished(page);
+      }
+    }
+  });
+
   function type(page, text) {
     return page.run(`(() => {
       const input = top_().querySelector('#search-q');

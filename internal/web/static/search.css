@@ -59,6 +59,13 @@
   height: 30px;
   font-size: 14px;
 }
+.srch-share .srch-card {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
 /* A total of seven digits stays on one line in the narrow card beside the list. */
 .deck-fig .srch-fig {
   overflow-wrap: normal;
