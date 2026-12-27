@@ -113,8 +113,10 @@
     const times = line.ticked_before ? [line.ticked_before] : line.times;
     const other = line.currency !== month.currency.code && line.amount_now != null;
     if (times.length > 1) {
-      const all = line.counts_now === null ? own(line.amount * times.length, line.currency) : wholeCash(line.counts_now, month.currency);
-      return pair(all, `${times.length} × ${own(line.amount, line.currency)}`);
+      // A time paid with another amount is counted as it was paid, so no multiplication makes the sum.
+      const each = times.map((t) => (t.state === 'paid' && t.amount !== null ? t.amount : line.amount));
+      const all = line.counts_now === null ? own(each.reduce((sum, n) => sum + n, 0), line.currency) : wholeCash(line.counts_now, month.currency);
+      return pair(all, each.every((n) => n === line.amount) && `${times.length} × ${own(line.amount, line.currency)}`);
     }
     const paid = times[0]?.state === 'paid' && times[0].amount;
     if (paid) return pair(inTheirs(line, month, times[0].amount_now, paid), [other && own(paid, line.currency), often].filter(Boolean).join(' '));

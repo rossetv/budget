@@ -562,6 +562,18 @@ export default async function plan(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
+    await check('plan multiplies no amount under a sum that another payment made', async () => {
+      const page = await open(dev.address, phone, false, answering((body) => {
+        body.lines.find((l) => l.name === 'Main account').times[0].amount = 34000;
+      }));
+      await openPlan(page);
+      const shown = await page.run(`byText_('.reg', 'Main account', top_()).querySelector('.plan-sum').innerText`);
+      expect(!shown.includes('×'), `the line reads ${quoted(shown)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
     await check('plan reads again who sees it on coming back, and keeps the focus', async () => {
       const page = await open(dev.address, phone);
       const id = async (name) => (await asJson(page, '/api/period?ago=0')).people.find((one) => one.name === name).id;
