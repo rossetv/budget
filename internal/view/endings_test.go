@@ -133,3 +133,29 @@ func TestSearchNamesTheBankOfTwoAccountsNothingElseTellsApart(t *testing.T) {
 		t.Errorf("found in %v", got)
 	}
 }
+
+func TestAnAccountCountedAmongAlikeOnesKeepsItsNameWhereverItIsSaid(t *testing.T) {
+	t.Parallel()
+	var entries []model.Entry
+	for _, day := range []model.Date{"2027-04-14", "2027-04-21", "2027-04-28"} {
+		e := bought(day, "", 5000)
+		e.Credit, e.Kind, e.Creditor, e.Card = true, model.EntryTransfer, model.Party{}, model.Card{}
+		e.Debtor = model.Party{Name: "Statement Words", OtherID: "77b2c1a0-d488"}
+		entries = append(entries, e)
+	}
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 1000, entries...)
+	// Two logins at one bank.
+	for hash, id := range map[string]string{"one": "3ad9b48e-d377", "two": "77b2c1a0-d488"} {
+		a := account(hash, "Savings, EUR", "")
+		a.OtherID = id
+		_, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Sample Bank"},
+			model.Session{ID: hash, ValidUntil: h.now.AddDate(0, 0, 90), Accounts: []model.Account{a}})
+		h.must(err)
+	}
+
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	if len(s.Budget.Transfers) != 1 || s.Budget.Transfers[0].From != "Savings (2)" {
+		t.Errorf("the transfers are %+v, want one from Savings (2)", s.Budget.Transfers)
+	}
+}

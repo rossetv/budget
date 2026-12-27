@@ -123,7 +123,12 @@ func (s *sight) nameSources(out *model.Settings) {
 		if i := slices.IndexFunc(s.ledger.Accounts, func(a model.Account) bool { return a.Hash == hash }); i >= 0 {
 			a := s.ledger.Accounts[i]
 			short := *from
-			if short != "" {
+			switch {
+			case short == "":
+			case s.visible[hash]:
+				short = s.short(a)
+			default:
+				// The statement's words, as the account's own name is not for this person.
 				a.Name = short
 				short = shortName(a)
 			}
