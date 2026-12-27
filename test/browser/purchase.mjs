@@ -695,4 +695,33 @@ export default async function purchase({
     expect(!!(await categoryCalled(page, 'Gardening')), 'the category was not added');
     await finished(page);
   });
+
+  await alone('a note stored whose answer was lost is typed over without a question', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = async (url, options) => {
+        const answer = await send(url, options);
+        if (window.lose_ && options?.method === 'PUT' && String(url).endsWith('/note')) throw new TypeError('lost');
+        return answer;
+      };
+    })()`);
+    const type = async (words, lost) => {
+      await page.run(`window.lose_ = ${lost}`);
+      await setField(page, NOTE, words);
+      await pressKey(page, 'Enter');
+      await pause(800);
+    };
+    const stored = async () => (await named(page, 'Corner Grocer')).note || '';
+    await type('Milk', true);
+    await says(page, '#sheet .unsaved', 'Not saved');
+    await type('Milk and eggs', false);
+    expect(!(await text(page, '#sheet .unsaved')), `it asks: ${await text(page, '#sheet .unsaved')}`);
+    expect((await stored()) === 'Milk and eggs', `stored: ${await stored()}`);
+    // Typed back to what it was before the lost one, it is still sent.
+    await type('Bread', true);
+    await type('Milk and eggs', false);
+    expect((await stored()) === 'Milk and eggs', `the note taken back is stored as ${await stored()}`);
+    await finished(page);
+  });
 }

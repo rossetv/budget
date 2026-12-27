@@ -449,24 +449,34 @@
     return next;
   }
 
+  // A text sent whose answer never came may be what is stored: it is the person's own, to be typed over.
+  function own(d, stored) {
+    if (!d.unanswered?.delete(stored)) return false;
+    d.was = stored;
+    return true;
+  }
+
   // Stores a draft, with whatever is typed while it goes. Says whether it is stored.
   function send(d) {
     d.problem = '';
     d.sending ||= (async () => {
       // Started a turn late, so that what shows the draft sees it on its way.
       await null;
+      let text;
       try {
-        while (d.text !== d.was) {
-          const text = d.text;
+        // After a lost answer even the text there was is sent: what is stored is not known.
+        while (d.text !== d.was || d.unanswered?.size) {
+          text = d.text;
           await inTurn(d.key, () => d.put(text, d.was));
+          d.unanswered = null;
           d.was = text;
           d.wrote = true;
           d.stored(text);
         }
       } catch (failure) {
         d.sending = null;
-        await unstored(d, failure);
-        return false;
+        if (failure.code !== 'changed') (d.unanswered ||= new Set()).add(text);
+        return (await unstored(d, failure)) === true;
       }
       d.sending = null;
       forget(d);
@@ -488,6 +498,7 @@
     }
     // Taken back meanwhile.
     if (drafts.get(d.key) !== d) return;
+    if (d.problem === 'changed' && own(d, d.theirs)) return send(d);
     // A category since deleted has no field left to show its name in.
     if (failure.code === 'not-found' && d.key.startsWith('category:')) {
       forget(d);
@@ -1180,7 +1191,7 @@
       if (d) {
         if (!d.sending && d.text === stored().name) forget(d);
         else {
-          if (!d.sending && d.was !== stored().name) Object.assign(d, { problem: 'changed', theirs: stored().name });
+          if (!d.sending && d.was !== stored().name && !own(d, stored().name)) Object.assign(d, { problem: 'changed', theirs: stored().name });
           field.value = d.text;
           watch(d).show();
         }
@@ -1433,7 +1444,7 @@
       const d = drafts.get(noteKey());
       if (!d) return;
       if (!d.sending && d.text === savedNote) return forget(d);
-      if (!d.sending && d.problem !== 'moved' && d.was !== savedNote) {
+      if (!d.sending && d.problem !== 'moved' && d.was !== savedNote && !own(d, savedNote)) {
         Object.assign(d, { problem: 'changed', theirs: savedNote });
       }
       note.value = d.text;
@@ -1518,7 +1529,7 @@
     if (shop && !p.private) {
       if (!shop.sending && shop.text === customName()) forget(shop);
       else {
-        if (!shop.sending && shop.was !== customName()) Object.assign(shop, { problem: 'changed', theirs: customName() });
+        if (!shop.sending && shop.was !== customName() && !own(shop, customName())) Object.assign(shop, { problem: 'changed', theirs: customName() });
         editing = true;
         nameInput.value = nameOf(shop.text);
         watchName(shop);
