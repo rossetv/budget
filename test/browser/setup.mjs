@@ -202,6 +202,11 @@ export default async function setup({ withState, check, open, finished, reload, 
       await has(page, `!!top_().querySelector('input[name=bank]')`, 'the banks');
       await page.run(`top_().querySelector('input[name=bank]').click()`);
       await has(page, inSight(GO), 'the button in sight');
+      await has(
+        page,
+        `${GO}.closest('.foot').getBoundingClientRect().bottom >= innerHeight - 1`,
+        'no rows under the button',
+      );
       await fits(page);
       await finished(page);
     }),
