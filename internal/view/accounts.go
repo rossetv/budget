@@ -327,7 +327,8 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 		if row.Currency != nil {
 			from = *row.Currency
 		}
-		if from.Code != "" && worthIn.Code != "" && from.Code != worthIn.Code {
+		// A payment in a currency other than the account's moves nothing the bank names, so there is nothing to convert.
+		if row.Kind != model.KindForeign && from.Code != "" && worthIn.Code != "" && from.Code != worthIn.Code {
 			worth, _, err := s.worthIn(ctx, row.Amount, from, worthIn, s.rateDay(row.Date))
 			switch {
 			case err == nil:

@@ -652,7 +652,9 @@ func TestAnAccountsRowsHaveNoWorthWithoutARateOrInItsOwnCurrency(t *testing.T) {
 	francs.Currency = "CHF"
 	euros := on("card", "2027-04-19", 500)
 	euros.Currency = "EUR"
-	h.read(conn, counted("saved", 5000, on("saved", "2027-04-19", 500)), counted("francs", 100, francs), counted("card", -500, euros))
+	abroad := on("saved", "2027-04-18", 300)
+	abroad.Currency = "GBP"
+	h.read(conn, counted("saved", 5000, on("saved", "2027-04-19", 500), abroad), counted("francs", 100, francs), counted("card", -500, euros))
 	for id, want := range map[string]model.Cents{"saved": 450, "francs": 0, "card": 0} {
 		got, err := h.AccountEntries(t.Context(), h.alex, id, "")
 		h.must(err)
@@ -662,6 +664,11 @@ func TestAnAccountsRowsHaveNoWorthWithoutARateOrInItsOwnCurrency(t *testing.T) {
 		}
 		if worth != want || (want == 0) != (got.Entries[0].Worth == nil) {
 			t.Errorf("%s: worth %v, want %d", id, got.Entries[0].Worth, want)
+		}
+		for _, e := range got.Entries {
+			if e.Kind == model.KindForeign && e.Worth != nil {
+				t.Errorf("%s: a payment in another currency is worth %d", id, *e.Worth)
+			}
 		}
 	}
 }
