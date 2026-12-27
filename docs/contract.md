@@ -431,6 +431,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A `Repeat` has `own` where most of its payments move money between two accounts of one person. It is never offered
   as money in; on the page it starts unticked and is in no count. A person who cannot see the account the money came
   from is offered such a move as money in, as saying otherwise would tell them the hidden account exists.
+- Where the other account of such a move is known and seen, a `Repeat` and a `PlanPayment` are named `To <account>`
+  (`From <account>` for money in), as the account's list has it, and a `maybe` by the account alone. A name the person
+  gave the payee stays.
 - A `Repeat` that no line covers has `like`, the name of a line that may already be that payment: one of its
   direction and currency which is in its account and tells its payee apart by name or taught words though the amount
   is another, or else one of its amount and rhythm on another account, on its day or within 3 days. A line is named

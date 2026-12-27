@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -42,7 +43,10 @@ type planFeed struct {
 	oldTicks map[planDue]model.Date
 	// known are the accounts the maker may see: only their numbers may change what a payment is called.
 	known []model.Account
-	own   map[string]bool // by Purchase.ID, the payments that move money between two accounts of one person
+	own   map[string]string // by Purchase.ID, the moves between two accounts of one person, as movesOfOnesOwn gives them
+	// moveTo names the accounts of known that the person looking sees, by Account.Hash, and moved is, as names, the one
+	// a move goes to or comes from.
+	moveTo, moved map[string]string
 }
 
 type planDue struct {
@@ -79,7 +83,7 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 	if err != nil {
 		return planFeed{}, err
 	}
-	f := planFeed{s: s, stored: stored, accounts: map[string]seenAccount{}, hidden: map[string]bool{}, withheld: map[planDue]bool{}, names: map[string]string{}, pending: map[string]bool{}, ids: map[string]string{}, oldTicks: map[planDue]model.Date{},
+	f := planFeed{s: s, stored: stored, accounts: map[string]seenAccount{}, hidden: map[string]bool{}, withheld: map[planDue]bool{}, names: map[string]string{}, moved: map[string]string{}, pending: map[string]bool{}, ids: map[string]string{}, oldTicks: map[planDue]model.Date{},
 		plan: planner.Plan{Accounts: map[string]planner.Account{}, Today: s.money.rules.Today()}}
 	owner := map[string]int64{} // of each of the known accounts, by id
 	for _, a := range seen {
@@ -118,6 +122,7 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 		return planFeed{}, err
 	}
 	f.own = movesOfOnesOwn(entries, f.known, owner)
+	f.moveTo = s.toldApart(slices.DeleteFunc(slices.Clone(f.known), func(a model.Account) bool { return !s.visible[a.Hash] }), s.short)
 
 	var mine, others []model.AccountSpan
 	for _, l := range stored.Lines {
@@ -241,11 +246,24 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 			amount = -amount
 		}
 		merchant := model.MerchantOf(e.Entry, f.known)
+		words := model.MerchantKey(merchant)
+		other, own := f.own[e.ID()]
 		// One still pending cannot be picked yet.
-		account.Payments = append(account.Payments, planner.Payment{ID: e.Key, Day: e.Day(), Amount: amount, Words: model.MerchantKey(merchant),
-			NotOffered: unasked || e.Status == model.StatusPending, Own: f.own[e.ID()]})
+		account.Payments = append(account.Payments, planner.Payment{ID: e.Key, Day: e.Day(), Amount: amount, Words: words,
+			NotOffered: unasked || e.Status == model.StatusPending, Own: own})
 		f.plan.Accounts[key] = account
-		f.names[key+"\x00"+e.Key], f.pending[key+"\x00"+e.Key] = merchant, e.Status == model.StatusPending
+		// A move is named as on the account's page, never by the bank's words for it.
+		name := merchant
+		if custom := f.s.merchants[words].Custom; own && custom != "" {
+			name = custom
+		} else if to := f.moveTo[other]; own && to != "" {
+			f.moved[key+"\x00"+e.Key] = to
+			name = transferWords + to
+			if e.Credit {
+				name = "From " + to
+			}
+		}
+		f.names[key+"\x00"+e.Key], f.pending[key+"\x00"+e.Key] = name, e.Status == model.StatusPending
 		f.ids[key+"\x00"+e.Key] = e.ID()
 	}
 	return nil
@@ -434,7 +452,9 @@ func (f planFeed) time(line model.PlanMonthLine, t planner.Time, convert planner
 	}
 	if t.Maybe != nil {
 		amount := max(t.Maybe.Amount, -t.Maybe.Amount)
-		one.Maybe = &model.PlanMaybe{ID: t.Maybe.ID, Day: t.Maybe.Day, Name: f.names[account+"\x00"+t.Maybe.ID],
+		one.Maybe = &model.PlanMaybe{ID: t.Maybe.ID, Day: t.Maybe.Day,
+			// The page asks "Paid to …", so a move is the account alone here.
+			Name:   cmp.Or(f.moved[account+"\x00"+t.Maybe.ID], f.names[account+"\x00"+t.Maybe.ID]),
 			Amount: amount, AmountNow: worthNow(convert, amount, line.Currency)}
 	}
 	switch {

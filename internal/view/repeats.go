@@ -81,14 +81,18 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		}
 		r := found[g.Key]
 		// One payment paired by chance does not make a payee an account of one's own.
-		moves := 0
+		moves, to := 0, ""
 		for _, paid := range g.Taken {
-			if own[paid.ID] {
+			if other, is := own[paid.ID]; is {
 				moves++
+				to = cmp.Or(names[other], to)
 			}
 		}
 		if r.Own = 2*moves > len(g.Taken); r.Own && r.Incoming {
 			continue
+		}
+		if r.Own && to != "" && s.merchants[r.Words].Custom == "" {
+			g.Name = transferWords + to
 		}
 		name := []rune(g.Name)
 		r.Name = strings.TrimSpace(string(name[:min(len(name), maxRepeatName)]))
@@ -177,19 +181,19 @@ func daysApart(l model.PlanLine, r model.Repeat) int {
 	return min(d, round-d)
 }
 
-// movesOfOnesOwn gives, by id, the entries that move money between two accounts of one person. owner has whose each of the
-// accounts is.
-func movesOfOnesOwn(entries []model.SeenEntry, accounts []model.Account, owner map[string]int64) map[string]bool {
+// movesOfOnesOwn gives, by id, the entries that move money between two accounts of one person, each with the account
+// to name it by, as Account.Hash, or "" where that is not known. owner has whose each of the accounts is.
+func movesOfOnesOwn(entries []model.SeenEntry, accounts []model.Account, owner map[string]int64) map[string]string {
 	all := model.Ledger{Accounts: accounts}
 	for _, e := range entries {
 		all.Entries = append(all.Entries, e.Entry)
 	}
-	moved := rules.Moves(all)
-	own := map[string]bool{}
+	moved, named := rules.Moves(all), rules.MoveNamer(all)
+	own := map[string]string{}
 	for _, e := range entries {
 		// With no other side told, only the bank's own words for a move say it is one.
 		if other, is := moved[[2]string{e.Account, e.Key}]; is && (other == "" || owner[other] == owner[e.Account]) {
-			own[e.ID()] = true
+			own[e.ID()] = named(e.Entry, other)
 		}
 	}
 	return own

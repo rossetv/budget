@@ -86,3 +86,54 @@ func TestRepeatsCountAnOwnMoveByThePaymentsOfItsOffer(t *testing.T) {
 		t.Errorf("offered %q, want %q", got, want)
 	}
 }
+
+func TestAMoveBetweenOwnAccountsIsNamedByItsOtherAccount(t *testing.T) {
+	t.Parallel()
+	main, own := ownMoves()
+	h := twoAccounts(t, main, own)
+
+	var names []string
+	for _, r := range h.repeats(h.alex) {
+		names = append(names, r.Name)
+	}
+	if want := []string{"To Own account"}; !slices.Equal(names, want) {
+		t.Errorf("offered %q, want %q", names, want)
+	}
+
+	line := model.PlanLine{Name: "Put by", Amount: 170000, Currency: "EUR", Every: model.EveryMonth, Monthday: 25, Account: "main"}
+	added, err := h.store.AddPlanLines(t.Context(), h.alex, []model.PlanLine{line})
+	h.must(err)
+	picks, err := h.PlanPayments(t.Context(), h.alex, added[0], "2026-11-25")
+	h.must(err)
+	if len(picks) != 1 || picks[0].Name != "To Own account" {
+		t.Errorf("to pick from: %+v", picks)
+	}
+	// A name the person gave the payee stays theirs.
+	h.must(h.store.RenameMerchant(t.Context(), "To savings", "Nest egg"))
+	if got := h.repeats(h.alex); len(got) != 1 || got[0].Name != "Nest egg" {
+		t.Errorf("renamed, offered %+v", got)
+	}
+}
+
+func TestAPlanAsksAboutAMoveByTheAccountItWentTo(t *testing.T) {
+	t.Parallel()
+	move := repeating("main", holder, 176000, false, "2026-12-05")
+	move[0].Creditor.IBAN, move[0].Text = "IE29AIBK93115212340000", []string{"To savings"}
+	h := twoAccounts(t, move, nil)
+	_, err := h.store.AddPlanLines(t.Context(), h.alex, []model.PlanLine{
+		{Name: "Put by", Amount: 180000, Currency: "EUR", Every: model.EveryOnce, Start: "2026-11-01", Account: "main"}})
+	h.must(err)
+
+	var asked []string
+	for _, l := range h.planOf(h.alex, h.alex).Lines {
+		for _, at := range append(l.LateBefore, l.Times...) {
+			if at.Maybe != nil {
+				asked = append(asked, at.Maybe.Name)
+			}
+		}
+	}
+	// The question is worded "Paid to …", so it names the account alone.
+	if want := []string{"Own account"}; !slices.Equal(asked, want) {
+		t.Errorf("asked whether paid to %q, want %q", asked, want)
+	}
+}
