@@ -420,6 +420,35 @@ func TestABillPaidInPartsIsPaidOnceTheyAddUp(t *testing.T) {
 			payments: []Payment{out("p", "2027-03-05", 50000, "sam lee"), {ID: "b", Day: "2027-03-10", Amount: 50000, Words: "sam lee"}},
 			want:     []string{"03-05 paid p 50000 bank", "03-10 paid b 50000 bank"}, sums: "50000 0 0",
 		},
+		"nor money that a line finds by its amount alone": {
+			lines:    []Line{taughtLine("Allowance", 50000, "sam lee"), {ID: "in", Name: "Rent share", Incoming: true, Amount: 50000, Every: model.EveryMonth, Monthday: 10, Account: "a"}},
+			payments: []Payment{out("p", "2027-03-05", 50000, "sam lee"), {ID: "b", Day: "2027-03-10", Amount: 50000, Words: "sam lee"}},
+			want:     []string{"03-05 paid p 50000 bank", "03-10 paid b 50000 bank"}, sums: "50000 0 0",
+		},
+		"nor what is paid to one who paid as much before": {
+			lines:    []Line{{ID: "in", Name: "Rent share", Incoming: true, Amount: 50000, Every: model.EveryMonth, Monthday: 5, Account: "a", Words: "sam lee"}, monthly5("Childcare", "Childcare", 50000)},
+			payments: []Payment{{ID: "b", Day: "2027-03-05", Amount: 50000, Words: "sam lee"}, out("p", "2027-03-10", 50000, "sam lee")},
+			want:     []string{"03-05 paid b 50000 bank", "03-05 paid p 50000 bank"}, sums: "50000 0 0",
+		},
+		"a sum of payments for two things is none back": {
+			lines:    []Line{taughtLine("Pocket money", 20000, "sam lee")},
+			payments: []Payment{out("p", "2027-03-05", 20000, "sam lee"), out("q", "2027-03-07", 30000, "sam lee"), {ID: "b", Day: "2027-03-10", Amount: 50000, Words: "sam lee"}},
+			want:     []string{"03-05 paid p 20000 bank"}, sums: "20000 0 -20000",
+		},
+		"a sum of two months is none back": {
+			lines:    []Line{rent},
+			payments: []Payment{out("a", "2027-02-20", 100000, "rent"), march("p", 5, 100000), back("b", 10, 200000)},
+			want:     []string{"03-05 paid p 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"the most of it and the rest came back in one": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 80000), march("q", 3, 20000), back("b", 10, 100000)},
+			want: []string{"03-05 late"}, sums: "0 100000 -100000",
+		},
+		"money moved back between one's own accounts is none back": {
+			lines:    []Line{monthly5("Savings", "Savings", 50000)},
+			payments: []Payment{{ID: "p", Day: "2027-03-05", Amount: -50000, Words: "to savings", Own: true}, {ID: "b", Day: "2027-03-10", Amount: 50000, Words: "from savings", Own: true}},
+			want:     []string{"03-05 paid p 50000 bank"}, sums: "50000 0 -50000",
+		},
 		"words any payment has name no payee": {
 			lines: []Line{monthly5("Flat", "Flat", 100000)}, payments: []Payment{out("p", "2027-03-05", 100000, "bank transfer"), {ID: "b", Day: "2027-03-10", Amount: 100000, Words: "bank transfer"}},
 			want: []string{"03-05 paid p 100000 bank"}, sums: "100000 0 -100000",

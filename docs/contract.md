@@ -433,7 +433,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   (`amount`, `amount_now`, `payments` with `id` and `day`), which counts as paid and the rest as still to pay. One
   payment that ticks the time off goes before parts, and one short of the amount takes as parts those of its window
   that make it whole within 1%, else none. A payment whose amount came back from its payee within 31 days ticks
-  nothing off and is no part, nor are the latest ones that add up to what came back; one the person picked stays. A
+  nothing off and is no part, nor are the parts of one time whose sum came back in one payment; one the person picked
+  stays. Money that ticks off a line of its own, or moves between two accounts of one person, is not money back. A
   payment in the next window that completes a time is that time's. A time gathers no part when more than one other
   payment to its payee was left over in the window before, as at a shop. An incomplete part is not told where the time
   is `unknown`, where its window begins before what can be seen, or where a viewer may not know what the maker said of
