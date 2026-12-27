@@ -24,11 +24,25 @@
   };
 
   // Why there is no worth, or why it is not in the total, where a row has no room for more.
-  const WHY = { 'no-price': 'No price yet', 'no-rate': 'No exchange rate', currencies: 'Not added up', 'too-large': 'Too large to add' };
+  const WHY = { 'no-price': 'No price yet', 'no-rate': 'No exchange rate', currencies: 'Not in the total', 'too-large': 'Too large to add up' };
+
+  // What it comes to in its own currency, or nothing without a price.
+  function ownWorth(asset) {
+    if (asset.kind !== 'shares') return amountOf(asset.amount, asset.currency);
+    if (asset.price === null) return '';
+    return amountOf(budget.moves.inAll({ kind: 'buy', units: asset.units, price: asset.price, fee: 0 }, asset.currency), asset.currency);
+  }
+  // The two amounts of a thing, as for an account: the person's own currency first, then the thing's where it is another.
+  function pairOf(asset, currency) {
+    const own = ownWorth(asset);
+    if (asset.worth === null) return [own, ''];
+    return [kit.cash(asset.worth, currency), asset.currency === currency.code ? '' : own];
+  }
 
   function about(asset) {
-    if (asset.kind === 'cash') return amountOf(asset.amount, asset.currency);
-    if (asset.kind === 'other') return `Set ${asset.mine ? 'by you ' : ''}on ${shortDay(asset.set_on)}`;
+    // Its amount stands on the right.
+    if (asset.kind === 'cash') return '';
+    if (asset.kind === 'other') return `Set on ${shortDay(asset.set_on)}`;
     const count = unitsOf(asset.units);
     if (asset.price === null) return `${count}, no price yet`;
     const at = `${count} at ${priceOf(asset.price, asset.currency)}`;
@@ -36,14 +50,19 @@
     return asset.old ? `${at} on ${shortDay(asset.price_day)}` : at;
   }
 
-  function sharedWith(asset) {
-    if (!asset.mine) return `${nameOf(asset.owner)} shares it`;
-    const ticked = asset.viewers || [];
-    if (!ticked.length) return '';
-    return ticked.length === 1 ? `${nameOf(ticked[0])} sees it` : `${ticked.length} people see it`;
-  }
+  const sharedWith = (asset) => (asset.mine ? budget.seenWords(asset.viewers || []) : `${nameOf(asset.owner)} shares it`);
 
-  budget.assetWords = { amountOf, priceOf, unitsOf };
+  // What is said of a field that does not read as a number: one of figures alone may only be too large to keep.
+  const notNumber = (typed, decimals) => {
+    const figures = typed.replace(/[\s'’\p{Sc}]/gu, '');
+    // A mark that stands once, last and before no more digits than are kept, begins the decimals.
+    const [end = '', mark] = figures.match(new RegExp(`([.,])\\d{0,${decimals}}$`)) || [];
+    const whole = mark && figures.indexOf(mark) === figures.length - end.length ? figures.slice(0, -end.length) : figures;
+    return /^[\d.,]+$/.test(whole) && Number(whole.replace(/\D/g, '')) * 10 ** decimals > Number.MAX_SAFE_INTEGER
+      ? 'That is too large.'
+      : null;
+  };
+  budget.assetWords = { amountOf, priceOf, unitsOf, notNumber };
 
   // How much the dated units of shares have grown, which only their owner is told.
   function grown(asset) {
@@ -54,21 +73,16 @@
 
   // currency is the one the list adds up in, which asset.worth is in.
   function assetRow(asset, currency) {
-    const shared = sharedWith(asset);
+    const [figure, own] = pairOf(asset, currency);
+    const words = about(asset);
+    const marks = [sharedWith(asset), figure && WHY[asset.why]].filter(Boolean);
+    const warnings = [asset.old && 'Old price', asset.rate_day && 'Old rate'].filter(Boolean);
     return h(
       'button.reg',
       { type: 'button', 'data-go': `asset/${asset.id}`, onclick: () => budget.push('asset', asset.id) },
       h('span.acc-tile', { 'aria-hidden': 'true' }, drawings[asset.kind]()),
-      h('span.reg-text', h('span.reg-name', asset.name), h('small', about(asset))),
-      h(
-        'span.reg-end',
-        asset.worth === null ? h('small', WHY[asset.why] || 'No figure') : h('b', kit.cash(asset.worth, currency)),
-        asset.old && h('span.flag.down', 'Old price'),
-        asset.rate_day && h('span.flag.down', 'Old rate'),
-        asset.worth !== null && asset.why && h('span.flag.down', 'Not in the total'),
-        shared && h('span.flag', shared),
-        grown(asset),
-      ),
+      h('span.reg-text', h('span.reg-name', asset.name), words && h('small', words), budget.marks(marks, warnings, grown(asset))),
+      h('span.reg-end', figure ? h('b', figure) : h('small', WHY[asset.why] || 'No figure'), own && h('small', own)),
     );
   }
 
@@ -95,7 +109,7 @@
     const el = kit.field(label, input, hint);
     const read = () => kit.parseAmount(input.value, digits);
     input.addEventListener('change', () => {
-      if (input.value.trim() && read() === null) wrong(input, `Enter a number, such as ${writeNumber(1234.5, 2)}.`);
+      if (input.value.trim() && read() === null) wrong(input, notNumber(input.value, digits) || `Enter a number, such as ${writeNumber(1234.5, 2)}.`);
     });
     return { el, input, value: read };
   }
@@ -375,18 +389,18 @@
       const body = current()?.body();
       if (!body || busy) return;
       busy = true;
-      p.isSaving = Date.now();
       say();
+      // On its way, it is nothing to be asked about on leaving. The form stays marked as changed, or a sign-in that
+      // has run out would load the page again and lose it.
+      p.isSent = true;
       try {
         await kit.api('POST', '/api/assets', body);
       } catch (failure) {
-        busy = p.isSaving = false;
-        budget.saveFailed();
+        busy = p.isSent = false;
         say();
+        if (budget.stack.at(-1) !== p) return kit.toast(`${body.name} was not added. ${kit.words(failure)}`);
         return refused(failure, form);
       }
-      p.isSaving = false;
-      delete form.dataset.changed;
       budget.reread();
       if (budget.stack.at(-1) === p) budget.leave();
     });
@@ -440,18 +454,20 @@
       parts.push(`${count} at ${priceOf(asset.price, asset.currency)}, ${when}`);
       if (asset.old) parts.push('That price is old');
       if (!asset.typed && !on) parts.push('It isn’t looked up without a price key');
-    } else if (asset.kind === 'cash') parts.push(amountOf(asset.amount, asset.currency));
-    else parts.push(`The figure ${asset.mine ? 'you ' : ''}set on ${shortDay(asset.set_on)}`);
+    } else if (asset.kind === 'other') parts.push(`Set on ${shortDay(asset.set_on)}`);
     if (asset.rate_day) parts.push(`Worked out at the rate of ${shortDay(asset.rate_day)}, which is old`);
     if (asset.why === 'no-rate') parts.push('There’s no exchange rate for it yet, so it isn’t in the total');
     if (asset.why === 'too-large') parts.push('It’s too large to add to the total');
-    return parts.length > 1 ? `${parts.join('. ')}.` : parts[0];
+    return parts.length > 1 ? `${parts.join('. ')}.` : parts[0] || '';
   }
 
   budget.register('asset', (p) => {
-    const title = h('span');
+    const word = h('span');
+    const title = h('span.acc-name', word);
+    const nameButton = h('button.titlebtn', { type: 'button', onclick: () => rename() });
     const what = h('small', ' ');
     const figure = h('span.fig', ' ');
+    const own = h('p.what', { hidden: true });
     const line = h('p', ' ');
     const body = h('div', bones());
     const holding = budget.holding(p);
@@ -463,14 +479,56 @@
     let saving = Promise.resolve();
 
     function card() {
-      title.textContent = asset.name;
-      what.textContent = asset.symbol
-        ? `${asset.symbol.split('.')[0]} · ${asset.exchange || 'listed'}, in ${inWords(asset.currency)}`
-        : 'Kept by hand';
-      const worth = asset.worth === null ? WHY[asset.why] || 'No figure' : kit.cash(asset.worth, currency);
+      naming();
+      what.textContent = asset.symbol ? `${asset.symbol.split('.')[0]} · ${asset.exchange || 'listed'}` : 'Kept by hand';
+      const [first, second] = pairOf(asset, currency);
+      const worth = first || WHY[asset.why] || 'No figure';
+      own.textContent = second;
+      own.hidden = !second;
       figure.textContent = worth;
-      figure.className = `fig${worth.length > 11 ? ' acc-longer' : worth.length > 8 ? ' acc-long' : ''}`;
+      figure.className = `fig${first ? ' acc-fit' : ' acc-none'}${worth.length > 11 ? ' acc-longer' : worth.length > 8 ? ' acc-long' : ''}`;
+      // Once it has a box: the first figures are set before the page is in place, and are fitted then.
+      budget.fitFigure(figure);
       line.textContent = cardLine(asset, on);
+      line.hidden = !line.textContent;
+    }
+
+    // The owner changes the name where it stands. The button is kept, so that a read that answers late leaves an
+    // open field alone and takes no focus.
+    function naming() {
+      word.textContent = nameButton.textContent = asset.name;
+      nameButton.setAttribute('aria-label', `Rename ${asset.name}`);
+      const heading = title.closest('h1');
+      heading.title = asset.name;
+      heading.setAttribute('aria-label', asset.name);
+      const named = asset.mine ? nameButton : word;
+      if (!title.querySelector('.titleedit') && title.firstChild !== named) title.replaceChildren(named);
+    }
+    function rename() {
+      kit.editInPlace({
+        holder: title,
+        value: asset.name,
+        own: asset.name,
+        label: 'Name',
+        save: async (name) => {
+          // Each save sends the whole thing, so this one waits its turn behind a figure's.
+          const sent = saving.then(async () => kit.api('PUT', `/api/assets/${p.id}`, { ...input(await fresh()), name }));
+          saving = sent.catch(() => {});
+          await sent;
+          await kit.released();
+          if (asset) asset.name = name;
+          naming();
+          budget.reread();
+        },
+        back: () => nameButton,
+      });
+      title.querySelector('.titleedit').maxLength = 60;
+    }
+    // The thing as it is now, as another device may have changed it since the page was drawn.
+    async function fresh() {
+      const now = (await kit.api('GET', '/api/accounts')).assets.find((one) => one.id === p.id);
+      if (!now?.mine) throw new kit.Failure('not-found');
+      return now;
     }
 
     const moved = () => asset?.kind === 'shares' && !!holding.own()?.moves.length;
@@ -492,10 +550,8 @@
     function changing(label, key, digits, hint, least, instead) {
       const typedIn = asset.currency;
       const field = numberField(label, { name: key, digits, value: instead ? null : asset[key], hint });
-      // Built on the thing as it is now, as another device may have changed it since the page was drawn.
       async function send(value) {
-        const now = (await kit.api('GET', '/api/accounts')).assets.find((one) => one.id === p.id);
-        if (!now?.mine) throw new kit.Failure('not-found');
+        const now = await fresh();
         // Money typed for another currency, or over a price that is now looked up, is not what was meant.
         if (now.currency !== typedIn || (key === 'price' && now.symbol && !instead)) throw new kit.Failure('changed');
         await kit.api('PUT', `/api/assets/${p.id}`, { ...input(now), ...instead, [key]: value });
@@ -503,7 +559,7 @@
       let failed = false;
       function save() {
         const value = field.value();
-        if (value === null) return wrong(field.input, `Enter a number, such as ${writeNumber(1234.5, 2)}.`);
+        if (value === null) return wrong(field.input, notNumber(field.input.value, digits) || `Enter a number, such as ${writeNumber(1234.5, 2)}.`);
         if (value < least) return wrong(field.input, FIELDS[key]);
         const again = failed;
         // Cleared before the send, so the blur that follows a change does not send it twice.
@@ -515,6 +571,8 @@
           } catch (failure) {
             if (failure.code !== 'changed') {
               failed = true;
+              // Said where the person is by now, and of which thing.
+              if (budget.stack.at(-1) !== p) kit.toast(`${asset?.name || 'It'} was not saved. ${kit.words(failure)}`);
               return refused(failure, body, field.input, again);
             }
             // The page is drawn again, so nothing under the field would stay.
@@ -551,13 +609,8 @@
         ticked: thing.viewers,
         read: async () => (await kit.api('GET', '/api/accounts')).assets.find((one) => one.id === thing.id),
         of: whoSees,
-        lead: (ticked) =>
-          ticked.length
-            ? 'They see what it is and what it’s worth.'
-            : people.length > 1
-              ? 'Only you. Nobody else can tell it exists.'
-              : 'Only you see it.',
-        note: (person, ticked) => (person.id === me ? 'It’s yours' : ticked ? 'Sees what it’s worth' : 'Doesn’t see it'),
+        note: (person, ticked) =>
+          person.id === me ? 'It’s yours' : ticked ? 'Sees what it’s worth' : 'Can’t tell it exists',
         below: () => null,
         save: async (ticked, was) => {
           await kit.api('PUT', `/api/assets/${thing.id}/viewers`, { people: ticked, was });
@@ -592,11 +645,10 @@
       if (!asset.mine) {
         const owner = nameOf(asset.owner);
         controls = { shape: shape(), refresh: () => {} };
-        body.replaceChildren(...[history, h('p.hint', `${owner} shares it with you. Only ${owner} can change it.`)].filter(Boolean));
+        body.replaceChildren(...[history, h('p.hint', `${owner} shares it with you.`)].filter(Boolean));
         return;
       }
       const fields = [];
-      const spend = 'Change it when you buy, sell or spend.';
       let byHand = null;
       if (asset.kind === 'shares') {
         const price = (instead) =>
@@ -610,36 +662,32 @@
           };
           const ask = () =>
             budget.ask({
-              heading: 'Price it by hand?',
-              body: 'Its price chart goes, and it can’t go back to its ticker.',
+              heading: `Price ${asset.name} by hand?`,
+              body: `It drops ${asset.symbol.split('.')[0]} once you save a price, and can’t go back. Its price chart goes too.`,
               yes: 'Price it by hand',
               no: 'Keep the ticker',
               // The sheet puts the focus back as it shuts, so the field takes it afterwards.
               act: async () => void setTimeout(take, 420),
             });
-          const onclick = () => (moved() ? ask() : take());
-          byHand = h('button.quiet.acc-link', { type: 'button', onclick }, 'Type its price yourself');
+          byHand = h('button.quiet.acc-link', { type: 'button', onclick: ask }, 'Type its price yourself');
         }
       } else {
         const label = asset.kind === 'cash' ? `How much, in ${inWords(asset.currency)}` : `What it’s worth, in ${inWords(asset.currency)}`;
-        fields.push(changing(label, 'amount', decimalsOf(asset.currency), spend, 0));
+        fields.push(changing(label, 'amount', decimalsOf(asset.currency), '', 0));
       }
-      const kept = h('p.hint');
       const faces = h('span.acc-faces', { 'aria-hidden': 'true' });
       const hint = h('span.hint');
       const who = h(
         'button.row',
         { type: 'button', 'data-go': 'sees/', onclick: () => budget.whoSees(whoSees(asset)) },
-        faces,
         h('span.t', h('b', 'Who sees it'), hint),
+        faces,
         kit.icons.arrow(),
       );
       controls = {
         shape: shape(),
         refresh() {
           for (const field of fields) field.refresh();
-          kept.hidden = !moved();
-          kept.textContent = `As it has purchases or sales, its ${asset.symbol ? 'ticker and currency' : 'currency'} can’t be changed.`;
           const people = budget.view.page.people;
           faces.replaceChildren(...[asset.owner, ...asset.viewers].map((id) => kit.face(people.find((one) => one.id === id) || { name: '?', colour: 0 })));
           hint.textContent = seenBy();
@@ -649,7 +697,6 @@
       body.replaceChildren(
         // A price typed by hand is what its owner comes to change, so it stays on top.
         ...(history && !asset.typed ? [history, ...typing] : [...typing, history].filter(Boolean)),
-        ...(history ? [kept] : []),
         h('div', who),
         h('button.acc-remove', { type: 'button', onclick: remove }, 'Remove it'),
       );
@@ -688,7 +735,8 @@
         if (asset) budget.shut();
         asset = controls = null;
         holding.foot.hidden = true;
-        title.textContent = 'Kept by hand';
+        title.replaceChildren(word);
+        word.textContent = 'Kept by hand';
         figure.textContent = line.textContent = what.textContent = ' ';
         body.replaceChildren(h('.none', h('h3', 'This is no longer here'), 'It was removed, or isn’t shared with you any more.'));
         return;
@@ -706,14 +754,14 @@
       };
       if (!first) return fill();
       // The card's figures stand empty until now: left out of the first count, they fade in.
-      const parts = () => [body.parentElement, ...body.children, ...holding.foot.children, ...(asset ? [what, figure, line] : [])];
+      const parts = () => [body.parentElement, ...body.children, ...holding.foot.children, ...(asset ? [what, figure, own, line] : [])];
       kit.swap(parts, fill, screen.querySelector('.deck-card'));
     }
     p.again = load;
     load();
     const screen = budget.screen({
       title,
-      card: [h('.deck-head', h('b', 'Worth'), what), h('.deck-fig', figure, line), holding.foot],
+      card: [h('.deck-head', h('b', 'Worth'), what), h('.deck-fig', figure, own, line), holding.foot],
       body,
     });
     // A long name is cut short in the heading, not let out of it.

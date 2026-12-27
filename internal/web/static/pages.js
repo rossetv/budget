@@ -164,7 +164,7 @@
         if (failed) ask();
       });
     }
-    if (!$('form[data-changed]', p.el)) return pop(v, atOnce);
+    if (p.isSent || !$('form[data-changed]', p.el)) return pop(v, atOnce);
     stay();
     ask();
   }

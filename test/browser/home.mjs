@@ -174,10 +174,10 @@ export default async function home(helpers) {
       const wanted = [true, 'Your menu, goals waiting', true, 'Goals, waiting'];
       expect(quoted(marked) === quoted(wanted), `with something waiting the marks are ${quoted(marked)}`);
       const rows = await page.run(split);
-      const three = ['This week’s budget €122.60 of €135', 'Extra €112.40', 'Next week’s budget €102.85'];
+      const three = ['This week’s budget €122.60 of €135', 'Extra, on top of the budget €112.40', 'In goals €465.00', 'Next week’s budget €102.85'];
       expect(quoted(rows) === quoted(three), `the figures read ${quoted(rows)}`);
       await page.run(`window.changed_ = true; document.dispatchEvent(new Event('visibilitychange'))`);
-      await page.until(`!document.querySelector('.acct.waiting') && document.querySelectorAll('.split > div').length === 2`, 'the marks and the line to go');
+      await page.until(`!document.querySelector('.acct.waiting') && document.querySelectorAll('.split > div').length === 3`, 'the marks and the line to go');
       const gone = await page.run(dots);
       expect(quoted(gone) === quoted([false, 'Your menu', false, null]), `with nothing waiting the marks are ${quoted(gone)}`);
       await finished(page);
@@ -189,11 +189,11 @@ export default async function home(helpers) {
       const page = await open(dev.address, phone);
       await page.settled();
       const rows = await page.run(split);
-      const wanted = ['This week’s budget €0.00 of €135', 'Extra -€25.00'];
+      const wanted = ['This week’s budget €27.00 over €135', 'Extra -€25.00', 'In goals €465.00'];
       expect(quoted(rows) === quoted(wanted), `the figures read ${quoted(rows)}`);
       const sentence = `document.querySelector('.say').textContent.trim()`;
       const now = await page.run(sentence);
-      expect(now.startsWith('Everything but what is saved is spent. The new week starts'), `the week is told as ${now}`);
+      expect(now.startsWith('€27.00 over this week’s budget. The new week starts'), `the week is told as ${now}`);
       await finished(page);
 
       const before = await changing(dev.address, 'period.saving = 1500; period.leftOver = 0', { from: true, ago: 1 });
@@ -218,23 +218,25 @@ export default async function home(helpers) {
       expect(Math.round(extra) === 67, `extra fills ${extra}% of the bar`);
       await finished(page);
 
-      const before = await changing(dev.address, none, { from: true, ago: 1 });
+      const before = await changing(dev.address, `${none}; period.leftOver = -5000`, { from: true, ago: 1 });
       await before.settled();
       await before.run(`document.querySelector('.week .step button').click()`);
       await before.until(`document.querySelector('.week').dataset.tone === 'past' && !document.querySelector('.week.wait')`, 'last week');
-      const spent = await before.run(share(0));
-      expect(spent === 100, `what was spent fills ${spent}% of the bar`);
+      const shares = [await before.run(share(0)), await before.run(share(1))];
+      expect(quoted(shares) === quoted([0, 100]), `what was left and what went over fill ${shares}% of the bar`);
       await before.run(`document.querySelector('#home').scrollTop = 999`);
       await before.until(`!document.querySelector('.cap h1').getAnimations().length && document.querySelector('.cap.tight h1').getBoundingClientRect().bottom < 35`, 'the title clear of the amount');
       await finished(before);
     });
 
-    await check('home a budget removed after goals saved from it leaves the bar to the extra', async () => {
+    await check('home a budget removed after goals saved from it leaves no bar to share out, and names what is outside goals', async () => {
       const removed = 'period.budget = null; period.saving = 13500; period.spent = 5000';
       const page = await changing(dev.address, `${removed}; period.now.budgetLeft = 0; period.now.extra = 10000`, { from: true });
       await page.settled();
       const extra = await page.run(share(1));
-      expect(extra === 100, `extra fills ${extra}% of the bar`);
+      expect(extra === 0 && (await page.run(`!!document.querySelector('.week .bar.ground')`)), `extra fills ${extra}% of the bar`);
+      const rows = await page.run(split);
+      expect(rows[0] === 'Outside goals €100.00', `the rows are ${quoted(rows)}`);
       await finished(page);
     });
   });
@@ -593,4 +595,173 @@ export default async function home(helpers) {
       await finished(page);
     });
   });
+
+  // ---- what may still be spent
+
+  // The week of the made-up household with the figures set by hand, so that each case reads exactly.
+  const week = ({ budget = 20000, spent = 33767, left = 0, extra = 18733, saved = 0, pace = null, coming = 0 } = {}) =>
+    `Object.assign(period, { budget: ${budget}, spent: ${spent}, leftOver: null, stillToCome: ${coming ? `{ amount: ${coming}, by: period.last, count: 1 }` : 'undefined'} });
+     period.now = { balance: ${left + extra + saved}, booked: false, budgetLeft: ${left}, extra: ${extra}, pace: ${JSON.stringify(pace)}, saved: ${saved || 'undefined'} }`;
+  const said = `document.querySelector('.say').textContent.trim()`;
+  const toneOf = `document.querySelector('.week').dataset.tone`;
+  const usePace = { kind: 'use-extra', runsOut: '', daysBefore: 0, amount: 13533 };
+
+  await withState('usual', '', async (dev) => {
+    const at = async (figures) => {
+      const page = await changing(dev.address, week(figures), { from: 'true' });
+      await page.settled();
+      return page;
+    };
+
+    await check('home a week that is over says by how much, that Extra pays, and what it will come to', async () => {
+      const page = await at({ pace: usePace });
+      const line = await page.run(said);
+      expect(/^€137\.67 over this week’s budget, paid from Extra\. At this pace, about €273 over by \S+/.test(line), `the sentence is ${line}`);
+      const rows = await page.run(split);
+      expect(quoted(rows) === quoted(['This week’s budget €137.67 over €200', 'Extra, on top of the budget €187.33']), `the rows are ${quoted(rows)}`);
+      expect(await page.run(`!!document.querySelector('.split > .drained')`), 'the spent budget keeps a filled mark');
+      await fits(page);
+      await finished(page);
+    });
+
+    await check('home a week that is over with no Extra says nothing of it, and lists what goals hold', async () => {
+      const page = await at({ extra: 0, saved: 5000, pace: { kind: 'spent', runsOut: '', daysBefore: 0, amount: 0 } });
+      const line = await page.run(said);
+      expect(line.startsWith('€137.67 over this week’s budget.') && !line.includes('Extra'), `the sentence is ${line}`);
+      const rows = await page.run(split);
+      expect(quoted(rows) === quoted(['This week’s budget €137.67 over €200', 'In goals €50.00']), `the rows are ${quoted(rows)}`);
+      await page.run(`document.querySelector('.split .saved button').click()`);
+      await page.until(`heading_() === 'Goals'`, 'Goals');
+      await finished(page);
+    });
+
+    await check('home what Extra and the budget do not cover is short, in the warning colour, and its row opens Regular payments', async () => {
+      const page = await at({ spent: 19900, left: 100, extra: 100, coming: 340 });
+      expect((await page.run(said)) === 'Short by €1.40', `the sentence is ${await page.run(said)}`);
+      // What is to come is cut from the budget left and then from Extra, so nothing is drawn as free.
+      const widths = await page.run(`[...document.querySelectorAll('.week .bar > i')].map((i) => Math.round(parseFloat(i.style.getPropertyValue('--v')) * 10) / 10)`);
+      expect(quoted(widths) === quoted([0, 0, 1]), `free, Extra and what is to come fill ${widths}%`);
+      expect((await page.run(toneOf)) === 'fast', 'the page is not orange');
+      const rows = await page.run(split);
+      expect(/^Still to come by \S+.* €3\.40$/.test(rows.at(-1)), `the rows are ${quoted(rows)}`);
+      await page.run(`document.querySelector('.split .coming button').click()`);
+      await page.until(`heading_() === 'Regular payments'`, 'Regular payments');
+      await finished(page);
+    });
+
+    await check('home a bank that gives only the booked balance says so, and what is pending is a row of its own', async () => {
+      const page = await changing(dev.address, `${week({ spent: 5000, left: 15000, extra: 2000 })}; period.now.booked = true; period.now.pending = 1840; period.now.balance += 1840`, { from: 'true' });
+      await page.settled();
+      expect((await page.run(`document.querySelector('.cap h1').textContent`)) === 'Booked balance', 'the figure does not say it is booked');
+      const rows = await page.run(split);
+      const wanted = ['This week’s budget €150.00 of €200', 'Extra, on top of the budget €20.00', 'Pending €18.40'];
+      expect(quoted(rows) === quoted(wanted), `the rows are ${quoted(rows)}`);
+      await finished(page);
+    });
+
+    await check('home says nothing of a budget used up, or one that has not come, that its row already says', async () => {
+      const page = await at({ spent: 20000, left: 0, extra: 100, pace: { kind: 'budget-gone', runsOut: '', daysBefore: 0, amount: 0 } });
+      expect((await page.run(said)) === '', `the sentence is ${await page.run(said)}`);
+      await finished(page);
+    });
+
+    await check('home the shape of the page is as tall as what comes, so the list does not jump', async () => {
+      const page = await open(dev.address, phone, false, (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const ask = window.fetch;
+            const held = new Promise((go) => (window.release_ = go));
+            window.fetch = async (...args) => {
+              if (String(args[0]?.url || args[0]).includes('/api/period?ago=0')) await held;
+              return ask(...args);
+            };
+          })()`,
+        }));
+      await page.until(`!document.querySelector('.week.blank')`, 'the shape of the page');
+      const top = `Math.round(document.querySelector('.paper').getBoundingClientRect().top)`;
+      const waiting = await page.run(top);
+      // Every frame from the answer on, as a list that leaps and glides back rests where it was.
+      const frames = await page.run(`new Promise((done) => {
+        const seen = [];
+        const look = () => {
+          seen.push(${top});
+          if (seen.length < 90) requestAnimationFrame(look);
+          else done(seen);
+        };
+        window.release_();
+        requestAnimationFrame(look);
+      })`);
+      await page.settled();
+      const loaded = await page.run(top);
+      expect(Math.abs(loaded - waiting) <= 8, `the list stood at ${waiting} and stands at ${loaded}`);
+      const strayed = frames.filter((at) => at < Math.min(waiting, loaded) - 8 || at > Math.max(waiting, loaded) + 8);
+      expect(!strayed.length, `on its way from ${waiting} to ${loaded} the list was at ${strayed.slice(0, 5)}`);
+      await finished(page);
+    });
+
+    await check('home with no budget says so, shows no Extra, and takes the admin to set one', async () => {
+      const page = await at({ budget: null, spent: 4200, extra: 56313 });
+      expect((await page.run(said)) === 'No budget yet', `the sentence is ${await page.run(said)}`);
+      const rows = await page.run(split);
+      expect(quoted(rows) === quoted(['Spent this week €42.00']), `the rows are ${quoted(rows)}`);
+      await page.run(`document.querySelector('.setit').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'Budgets');
+      await finished(page);
+    });
+
+    await check('home the figures stand at their values from the first frame, never at nothing', async () => {
+      const page = await open(dev.address, phone, false, (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            window.seen_ = [];
+            new MutationObserver((records) => {
+              for (const { target, oldValue } of records) {
+                if (target.matches('.week .big, .split .n')) window.seen_.push(oldValue, target.getAttribute('aria-label'));
+              }
+            }).observe(document, { subtree: true, attributeFilter: ['aria-label'], attributeOldValue: true });
+          })()`,
+        }));
+      await page.settled();
+      const seen = await page.run(`window.seen_.filter((value) => value !== null)`);
+      expect(seen.length && seen.every((value) => /[1-9]/.test(value)), `the figures read ${quoted(seen)}`);
+      await finished(page);
+    });
+
+    await check('home a week that did not load says so, shows no amount, and loads on Try again', async () => {
+      const page = await open(dev.address, phone, false, (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const ask = window.fetch;
+            window.down_ = true;
+            window.fetch = async (...args) =>
+              window.down_ && String(args[0]?.url || args[0]).includes('/api/period?ago=1') ? new Response('{}', { status: 500 }) : ask(...args);
+          })()`,
+        }));
+      await page.settled();
+      await page.run(`document.querySelector('.week .step button').click()`);
+      await page.until(`!!document.querySelector('.week.broke .none h3')`, 'the failure');
+      const [heading, amount] = await page.run(`[document.querySelector('.week.broke .none h3').textContent, getComputedStyle(document.querySelector('.big')).visibility]`);
+      expect(heading === 'That week didn’t load' && amount === 'hidden', `it says ${heading}, the amount is ${amount}`);
+      await page.run(`window.down_ = false; byText_('.none button', 'Try again').click()`);
+      await page.until(`!document.querySelector('.week.broke, .week.wait') && !!document.querySelector('.list')`, 'the week');
+      await finished(page, ['500']);
+    });
+  }, '2027-05-04');
+
+  // Connected, with no account ticked yet, is not the same as no bank.
+  for (const [state, heading, body, button] of [
+    ['new-admin', 'Choose the accounts you spend from', 'Example Bank is connected.', 'Choose accounts'],
+    ['new-member', 'Nearly ready', 'Alex still has to choose the accounts you spend from.', ''],
+  ]) {
+    await withState(state, '', async (dev) => {
+      await check(`home a bank with nothing ticked asks for the choice of accounts, ${state}`, async () => {
+        const page = await changing(dev.address, `body.unticked = true; body.banks = ${state === 'new-admin' ? "['Example Bank']" : '[]'}`, { from: 'true' });
+        await page.until(`document.querySelector('.first h2')?.textContent === ${quoted(heading)}`, heading);
+        const text = await page.run(`document.querySelector('.first').innerText`);
+        expect(text.includes(body) && !text.includes('Connect '), `it reads ${text}`);
+        expect((await page.run(`[...document.querySelectorAll('.first .btn')].map((b) => b.textContent).join()`)) === button, 'the buttons differ');
+        await finished(page);
+      });
+    });
+  }
 }

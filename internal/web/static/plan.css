@@ -33,19 +33,20 @@
 }
 .plan-group {
   margin-bottom: 2px;
-  padding: 0 0 8px 56px;
+  padding: 2px 0 8px 56px;
   border-bottom: 1px solid var(--line);
 }
 .plan-group:last-child {
   border-bottom: 0;
 }
 .plan-sub {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 4px 0;
   border: 0;
   background: none;
@@ -54,19 +55,110 @@
   font-size: 15px;
   text-align: left;
 }
+/* The flag stands beside the amount, and goes under a name that leaves it no room. */
 .plan-what {
   flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+.plan-what > .plan-name,
+.plan-what > .plan-open {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 .plan-what small {
-  display: block;
+  width: 100%;
   font-size: 13px;
   color: var(--mute);
 }
-.plan-sub b {
-  font-weight: 500;
+/* The narrowest phones: the room goes to the words. */
+@container app (max-width: 374px) {
+  .plan .reg {
+    gap: 10px;
+  }
+  .plan-group {
+    padding-left: 52px;
+  }
+  .plan-sub {
+    gap: 8px;
+  }
+  .plan .row.add {
+    gap: 10px;
+  }
+}
+/* What a line says of itself: its rhythm, then what became of it. */
+.plan-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+}
+.plan-meta .flag {
+  padding-inline: 7px;
+}
+/* A payment that may have paid the line, asked about. The buttons stand over the row's own press. */
+.plan-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+}
+.plan .plan-ask > small {
+  width: auto;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.plan-answers {
+  display: flex;
+  gap: 8px;
+}
+.plan-ask .btn {
+  position: relative;
+  z-index: 1;
+  min-height: 34px;
+  padding: 0 16px;
+  border-radius: 11px;
+  font-size: 14px;
+}
+.plan-ask .btn::after {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+/* The person's currency, with the line's own under it. */
+.plan-sum {
+  flex: none;
+  text-align: right;
   font-variant-numeric: tabular-nums;
+}
+.plan-sum b {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.plan-sum small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--mute);
+}
+.plan-sub .plan-sum b {
+  font-size: 15px;
+  font-weight: 500;
+}
+.plan-sub .plan-sum small {
+  font-size: 12px;
+}
+/* A long name is told whole, on as many lines as it needs. */
+.plan :is(.reg-name, .plan-name, .plan-open) {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.3;
 }
 .plan .reg-text small {
   max-width: 100%;
@@ -89,11 +181,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-div.reg,
-div.plan-sub {
+div.reg {
   position: relative;
 }
 .plan-open {
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: none;
@@ -106,36 +198,82 @@ div.plan-sub {
   position: absolute;
   inset: 0;
 }
-.btn.plan-tick {
+/* The box a line ticked off by hand is ticked in, where another line has its drawing. */
+.plan-tick {
   position: relative;
-  min-height: 32px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 13px;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
 }
-.plan-empty {
-  padding: 18px 6px 4px;
-  text-align: center;
+button.plan-tick::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
-.plan-empty h3 {
-  margin: 0 0 6px;
-  font: 600 20px var(--head);
+.plan-sub > .plan-tick {
+  position: absolute;
+  left: -56px;
 }
-.plan-empty p {
-  color: var(--mute);
-  text-wrap: pretty;
+@container app (max-width: 374px) {
+  .plan-sub > .plan-tick {
+    left: -52px;
+  }
+}
+button.plan-tick .tickbox {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+button.plan-tick:active .tickbox {
+  background: var(--tint);
+}
+@media (hover: hover) {
+  button.plan-tick:hover .tickbox {
+    background: var(--tint);
+    color: var(--blue);
+  }
+}
+.plan .plan-tick.on .tickbox {
+  background: #1d3fd1;
+  color: #fff;
+  box-shadow: none;
+}
+button.plan-tick.on path {
+  animation: ink 0.35s 0.05s var(--ease) both;
+}
+.deck-fig.plan-figure:empty {
+  margin: 9px 0;
+}
+/* A plan with nothing in it: the card says what was found, and starts from it. */
+.deck-fig .plan-say {
+  margin: 0;
+  color: #fff;
+  font: 600 28px/1.2 var(--head);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 .plan-starts {
   display: grid;
   gap: 10px;
-  margin-top: 18px;
 }
 .plan-starts .btn.wide {
   margin: 0;
 }
-.way .plan-sum {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+.plan .ways {
+  margin-top: 0;
+}
+@container app (min-width: 760px) and (min-height: 560px) {
+  .deck-fig .plan-say {
+    font-size: 38px;
+  }
+  .plan-add {
+    display: none;
+  }
 }
 
 /* One line of the plan. */
@@ -167,12 +305,36 @@ div.plan-sub {
   border: 0;
   padding-bottom: 0;
 }
+/* How much it is worth in the person's own currency, at the end of its label. */
+.field b:has(> .plan-worth) {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.plan-worth {
+  color: var(--mute);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.plan-line-times {
+  margin-bottom: 22px;
+}
+.plan-line-times:empty {
+  margin: 0;
+}
+.plan-line-times .sec:first-child {
+  margin-top: 6px;
+}
 .plan-line-time + .plan-line-time {
   border-top: 1px solid var(--line);
+}
+.plan-line-time > .row {
+  border: 0;
 }
 .plan-line-which {
   display: block;
   min-height: 44px;
+  margin-top: -8px;
   border: 0;
   padding: 0;
   background: none;
@@ -182,9 +344,16 @@ div.plan-sub {
 .plan-line-picks {
   padding-bottom: 10px;
 }
-.plan-line-picks button.row {
-  width: 100%;
-}
 .plan-line-picks .row + .row::before {
-  left: 0;
+  left: 10px;
+}
+.plan-line-picks .plan-line-others {
+  margin-top: 0;
+}
+.plan-line-now {
+  flex: none;
+  color: var(--good);
+}
+.plan-line-now svg {
+  display: block;
 }

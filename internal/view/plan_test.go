@@ -173,14 +173,14 @@ func TestPlanAViewerLearnsNothingOfAnAccountThatIsNotTheirsToSee(t *testing.T) {
 	got := h.planOf(h.sam, h.alex)
 	day, byBank, counts, three := model.Date("2027-04-03"), "bank", model.Cents(650), model.Cents(300)
 	line := func(id, name string, amount model.Cents) model.PlanMonthLine {
-		return model.PlanMonthLine{ID: id, Name: name, Amount: amount, Currency: "EUR", Every: model.EveryMonth, Monthday: 1}
+		return model.PlanMonthLine{ID: id, Name: name, Amount: amount, AmountNow: &amount, Currency: "EUR", Every: model.EveryMonth, Monthday: 1}
 	}
 	gym := line(ids[0], "Gym", 650)
 	gym.CountsNow, gym.Status, gym.Times = &counts, "unknown", []model.PlanTime{{Due: "2027-04-01", State: "unknown"}}
 	// The maker's own pot: its payment is used, its name is not given.
 	paper := line(ids[1], "Paper", 300)
 	paper.CountsNow, paper.Status = &three, "paid"
-	paper.Times = []model.PlanTime{{Due: "2027-04-01", State: "paid", Day: &day, Amount: &three, By: &byBank}}
+	paper.Times = []model.PlanTime{{Due: "2027-04-01", State: "paid", Day: &day, Amount: &three, AmountNow: &three, By: &byBank}}
 	want := model.PlanMonth{Month: "2027-04", Today: "2027-04-20", Currency: mine.Currency, Owner: h.alex.ID,
 		Left: -950, Out: 950, Paid: 300, ToPay: 650, LeftOut: []string{}, Lines: []model.PlanMonthLine{gym, paper}}
 	if !reflect.DeepEqual(got, want) {
@@ -372,11 +372,11 @@ func TestPlanNoAlertForADayBeforeTheLineWasMade(t *testing.T) {
 	t.Parallel()
 	h := planHome(t)
 	h.store.SetClock(func() time.Time { return h.now })
-	// The 13th is late on the 20th, and recent enough to be worth an alert had the line been there.
+	// The 13th is past on the 20th, and recent enough to be worth an alert had the line been there.
 	h.planLines(h.alex, monthlyLine("Rent", "main", 13, 500))
 	late, err := h.LatePlanLines(t.Context(), h.alex)
 	h.must(err)
-	if state := h.planOf(h.alex, h.alex).Lines[0].Status; state != "late" || len(late) != 0 {
+	if state := h.planOf(h.alex, h.alex).Lines[0].Status; state != "due" || len(late) != 0 {
 		t.Errorf("the line is %s, alerted: %+v", state, late)
 	}
 }
@@ -726,5 +726,437 @@ func TestPlanAKeptPaymentTellsAViewerNoMoreThanTheBanksMatch(t *testing.T) {
 	after = h.planOf(h.sam, h.alex)
 	if x := after.Lines[0].Times[0]; x.State != "unknown" || x.Day != nil || x.Amount != nil || after.Paid != 0 {
 		t.Errorf("then Sam sees %+v", after)
+	}
+}
+
+// Payments and ticks of a one-off are read however old it is, so that a paid one is not shown as owed.
+func TestPlanAOneOffPaidLongAgoIsNotShownAsOwed(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2026-08-10", 700, model.Party{Name: "Sofa Shop"}))
+	h.store.SetClock(func() time.Time { return h.now })
+	once := func(name, account string, amount model.Cents) model.PlanLine {
+		return model.PlanLine{Name: name, Account: account, Amount: amount, Currency: "EUR", Every: model.EveryOnce, Start: "2026-08-01"}
+	}
+	ids := h.planLines(h.alex, once("Sofa", "main", 700), once("Lamp", "", 300), once("Desk", "main", 900))
+	paid := true
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[1], "2026-08-31", &paid, nil, "", ""))
+	lines := h.planOf(h.alex, h.alex).Lines
+	for i, want := range []int{0, 0, 1} {
+		if got := lines[i].LateBefore; len(got) != want {
+			t.Errorf("%s: late before %+v", lines[i].Name, got)
+		}
+	}
+	got, err := h.PlanPayments(t.Context(), h.alex, ids[2], "2026-08-31")
+	h.must(err)
+	if len(got) != 1 || got[0].TicksOff != "Sofa" {
+		t.Errorf("the payments of that month: %+v", got)
+	}
+	// What paid it is kept through a change that the bank's match would not survive.
+	dearer := once("Sofa", "main", 5000)
+	h.change(ids[0], dearer)
+	if got := h.planOf(h.alex, h.alex).Lines[0].LateBefore; len(got) != 0 {
+		t.Errorf("after a change: %+v", got)
+	}
+}
+
+// The page shows every amount in the looking person's currency, so each comes converted beside the bank's.
+func TestPlanAmountsComeInThePersonsCurrencyToo(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.with(dayRates{day: "2027-04-10"})
+	many := account("many", "Travel account", "IE29AIBK93115212342222")
+	many.Currency = "XXX"
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), many)
+	dollars := paidOut("many", "1", "2027-04-01", 1301, model.Party{Name: "Corner Gym"})
+	dollars.Currency = "USD"
+	h.read(conn, leftOut("many", dollars))
+	line := func(name, account, currency string, amount model.Cents) model.PlanLine {
+		l := monthlyLine(name, account, 1, amount)
+		l.Currency = currency
+		return l
+	}
+	later := line("Later", "", "USD", 1000)
+	later.Every, later.Monthday, later.Start = model.EveryOnce, 0, "2027-09-01"
+	ids := h.planLines(h.alex, line("Gym", "many", "USD", 1000), line("Choir", "", "USD", 1000), line("Francs", "", "CHF", 100), later)
+	paid, amount := true, model.Cents(1250)
+	// Said of the choir while its line was in euros, so these are euros.
+	euros := line("Choir", "", "EUR", 1000)
+	euros.ID = ids[1]
+	h.must(h.store.ChangePlanLine(t.Context(), h.alex, euros))
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[1], "2027-04-01", &paid, &amount, "", ""))
+	back := line("Choir", "", "USD", 1000)
+	back.ID = ids[1]
+	h.must(h.store.ChangePlanLine(t.Context(), h.alex, back))
+
+	got := h.planOf(h.alex, h.alex)
+	is := func(c *model.Cents, want model.Cents) bool { return c != nil && *c == want }
+	// Dollars are 450/500 euros: 10.00 are 9.00 and 13.01 are 11.71.
+	gym := got.Lines[0]
+	if !is(gym.AmountNow, 900) || !is(gym.Times[0].AmountNow, 1171) || !is(gym.Times[0].OverNow, 271) || !is(gym.CountsNow, 1171) {
+		t.Errorf("gym: %+v %+v", gym, gym.Times[0])
+	}
+	// What was paid in euros is those euros, not by way of the line's dollars.
+	if choir := got.Lines[1]; !is(choir.Times[0].AmountNow, 1250) || !is(choir.Times[0].OverNow, 350) {
+		t.Errorf("choir: %+v", choir.Times[0])
+	}
+	if francs := got.Lines[2]; francs.AmountNow != nil {
+		t.Errorf("francs: %d", *francs.AmountNow)
+	}
+	// A line that counts nothing this month still stands on the rate.
+	if l := got.Lines[3]; !is(l.AmountNow, 900) || l.RateDay != "2027-04-10" {
+		t.Errorf("later: %+v", l)
+	}
+	payments, err := h.PlanPayments(t.Context(), h.alex, ids[0], "2027-04-01")
+	h.must(err)
+	if len(payments) != 1 || !is(payments[0].AmountNow, 1171) {
+		t.Errorf("payments: %+v", payments)
+	}
+}
+
+// A viewer is told a past one-off is not paid, or cannot tell, so that it never looks paid to them.
+func TestPlanAViewerIsGivenAPastOneOffThatIsNotKnownPaidAndNoOtherLateBefore(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	h.jamiesAccount()
+	once := func(name, account string) model.PlanLine {
+		return model.PlanLine{Name: name, Account: account, Amount: 700, Currency: "EUR", Every: model.EveryOnce, Start: "2027-02-01", ByHand: account == ""}
+	}
+	rent := monthlyLine("Rent", "", 28, 500)
+	ids := h.planLines(h.alex, once("Lamp", ""), once("Sofa", ""), once("Desk", "theirs"), rent)
+	paid, amount := true, model.Cents(700)
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[1], "2027-02-28", &paid, nil, "", ""))
+	// Paid from an account that is not Sam's to know of, and the line taken off it since.
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[2], "2027-02-28", &paid, &amount, "theirs", "2027-02-10"))
+	moved := once("Desk", "")
+	moved.ID = ids[2]
+	h.must(h.store.ChangePlanLine(t.Context(), h.alex, moved))
+	h.must(h.store.SetViewers(t.Context(), h.personNamed("Jamie"), "theirs", []int64{h.alex.ID}))
+	h.sharePlan()
+
+	h.now = moment(t, "2027-05-03T12:00:00Z")
+	if mine := h.planOf(h.alex, h.alex).Lines; len(mine[3].LateBefore) != 1 {
+		t.Fatalf("the maker's rent is not late before: %+v", mine[3])
+	}
+	lines := h.planOf(h.sam, h.alex).Lines
+	for i, want := range []string{"late", "", "unknown", ""} {
+		var got string
+		if before := lines[i].LateBefore; len(before) == 1 {
+			got = before[0].State
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", lines[i].Name, got, want)
+		}
+	}
+}
+
+func (h *home) personNamed(name string) model.Person {
+	h.t.Helper()
+	people, err := h.store.People(h.t.Context())
+	h.must(err)
+	return people[slices.IndexFunc(people, func(p model.Person) bool { return p.Name == name })]
+}
+
+// Another line's time two months before a one-off has its own payment, which has to be read for it not to take
+// the one-off's.
+func TestPlanAOneOffPaidByItsAmountStaysPaid(t *testing.T) {
+	t.Parallel()
+	bank := model.Party{Name: "Example Saver"}
+	h := planHome(t, paidOut("main", "1", "2026-07-20", 10000, bank), paidOut("main", "2", "2026-08-10", 10000, bank),
+		paidOut("main", "3", "2026-08-28", 10000, bank))
+	once := model.PlanLine{Name: "Sofa", Account: "main", Amount: 10000, Currency: "EUR", Every: model.EveryOnce, Start: "2026-08-01"}
+	h.planLines(h.alex, monthlyLine("Savings", "main", 28, 10000), once)
+	if got := h.planOf(h.alex, h.alex).Lines[1].LateBefore; len(got) != 0 {
+		t.Errorf("late before: %+v", got)
+	}
+}
+
+func TestPlanAPaymentPickedLongAgoIsStillNotAOneOffs(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2026-08-02", 90000, model.Party{Name: "Example Lettings"}))
+	once := model.PlanLine{Name: "Sofa", Account: "main", Amount: 90000, Currency: "EUR", Every: model.EveryOnce, Start: "2026-08-01"}
+	ids := h.planLines(h.alex, monthlyLine("Rent", "main", 1, 30000), once)
+	paid, amount := true, model.Cents(90000)
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[0], "2026-08-01", &paid, &amount, "main", "2026-08-02"))
+	if got := h.planOf(h.alex, h.alex).Lines[1].LateBefore; len(got) != 1 || got[0].State != "late" {
+		t.Errorf("late before: %+v", got)
+	}
+}
+
+// What can no longer be told of a one-off would otherwise stay on the plan for good.
+func TestPlanAOneOffFromBeforeWhatOnesOwnLookBackShowsLeavesThePlan(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	jamie, err := h.store.AddPerson(t.Context(), model.NewPerson{Name: "Jamie", Email: "jamie@example.com", LookBack: model.LookBackMonth})
+	h.must(err)
+	once := model.PlanLine{Name: "Lamp", Account: "main", Amount: 700, Currency: "EUR", Every: model.EveryOnce, Start: "2027-01-01"}
+	said := once
+	said.Name = "Sofa"
+	ids := h.planLines(jamie, once, said)
+	paid := false
+	h.must(h.store.TickPlanLine(t.Context(), jamie, ids[1], "2027-01-31", &paid, nil, "", ""))
+	lines := h.planOf(jamie, jamie).Lines
+	if got := lines[0].LateBefore; len(got) != 0 {
+		t.Errorf("beyond the look-back: %+v", got)
+	}
+	// What the person said of it needs no account.
+	if got := lines[1].LateBefore; len(got) != 1 || got[0].State != "late" {
+		t.Errorf("said not paid: %+v", got)
+	}
+}
+
+func TestPlanAnUnpaidOneOffStaysWhileItsMonthsEndIsStillSeen(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	h.planLines(h.sam, model.PlanLine{Name: "Lamp", Account: "main", Amount: 700, Currency: "EUR", Every: model.EveryOnce, Start: "2027-04-01"})
+	for _, c := range []struct {
+		now  string
+		kept int
+	}{{"2027-05-03T12:00:00Z", 1}, {"2027-05-31T12:00:00Z", 1}, {"2027-06-30T12:00:00Z", 0}} {
+		h.now = moment(t, c.now)
+		h.read(1, counted("main", 100000))
+		got := h.planOf(h.sam, h.sam).Lines[0].LateBefore
+		if len(got) != c.kept || c.kept > 0 && got[0].State != "unknown" {
+			t.Errorf("on %s: %+v", c.now[:10], got)
+		}
+	}
+}
+
+// Both payments are in the window of the August one-off and tick off a time that fell due before its month.
+func TestPlanAPaymentToPickNamesAnEarlierTimeItTicksOff(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2026-07-25", 50000, model.Party{Name: "Example Lettings"}),
+		paidOut("main", "2", "2026-08-05", 10000, model.Party{Name: "Example Store"}))
+	once := func(name string, start model.Date) model.PlanLine {
+		return model.PlanLine{Name: name, Account: "main", Amount: 90000, Currency: "EUR", Every: model.EveryOnce, Start: start}
+	}
+	ids := h.planLines(h.alex, monthlyLine("Rent", "main", 25, 50000), once("Lamp", "2026-07-01"), once("Sofa", "2026-08-01"))
+	paid, amount := true, model.Cents(10000)
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[1], "2026-07-31", &paid, &amount, "main", "2026-08-05"))
+	got, err := h.PlanPayments(t.Context(), h.alex, ids[2], "2026-08-31")
+	h.must(err)
+	named := map[model.Date]string{}
+	for _, p := range got {
+		named[p.Day] = p.TicksOff
+		if p.Day == "2026-08-05" && (p.Holder == nil || p.Holder.Line != ids[1] || p.Holder.Due != "2026-07-31") {
+			t.Errorf("holder: %+v", p.Holder)
+		}
+	}
+	if len(got) != 2 || named["2026-07-25"] != "Rent" || named["2026-08-05"] != "Lamp" {
+		t.Errorf("named: %v", named)
+	}
+}
+
+func TestPlanAOneOffTickedByHandCanBeUntickedForTheRestOfTheMonth(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	id := h.planLines(h.alex, model.PlanLine{Name: "Lamp", Amount: 700, Currency: "EUR", Every: model.EveryOnce, Start: "2027-01-01"})[0]
+	h.sharePlan()
+	tick := func(paid *bool) {
+		h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-01-31", paid, nil, "", ""))
+	}
+	paid := true
+	tick(&paid)
+	month := h.planOf(h.alex, h.alex)
+	if got := month.Lines[0]; len(got.LateBefore) != 0 || got.TickedBefore == nil || got.TickedBefore.Due != "2027-01-31" || got.TickedBefore.State != "paid" ||
+		got.TickedBefore.By == nil || *got.TickedBefore.By != "hand" || month.Out != 0 || month.Paid != 0 {
+		t.Errorf("ticked: %+v, out %d", got, month.Out)
+	}
+	if got := h.planOf(h.sam, h.alex).Lines[0]; len(got.LateBefore) != 0 || got.TickedBefore != nil {
+		t.Errorf("the viewer's: %+v", got)
+	}
+	tick(nil)
+	if got := h.planOf(h.alex, h.alex).Lines[0]; len(got.LateBefore) != 1 || got.LateBefore[0].State != "late" || got.TickedBefore != nil {
+		t.Errorf("unticked: %+v", got)
+	}
+	tick(&paid)
+	h.now = moment(t, "2027-05-02T12:00:00Z")
+	if got := h.planOf(h.alex, h.alex).Lines[0]; len(got.LateBefore) != 0 || got.TickedBefore != nil {
+		t.Errorf("the next month: %+v", got)
+	}
+}
+
+func TestPlanAViewersUnknownOneOffLeavesThreeMonthsAfterItsMonth(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.jamiesAccount()
+	once := func(name string, start model.Date) model.PlanLine {
+		return model.PlanLine{Name: name, Account: "theirs", Amount: 700, Currency: "EUR", Every: model.EveryOnce, Start: start}
+	}
+	h.planLines(h.alex, once("Lamp", "2027-01-01"), once("Sofa", "2026-12-01"))
+	h.must(h.store.SetViewers(t.Context(), h.personNamed("Jamie"), "theirs", []int64{h.alex.ID}))
+	h.sharePlan()
+	lines := h.planOf(h.sam, h.alex).Lines
+	if got := lines[0].LateBefore; len(got) != 1 || got[0].State != "unknown" {
+		t.Errorf("three months back: %+v", got)
+	}
+	if got := lines[1].LateBefore; len(got) != 0 {
+		t.Errorf("four months back: %+v", got)
+	}
+	// The maker, who sees the account, still has it.
+	if got := h.planOf(h.alex, h.alex).Lines[1].LateBefore; len(got) != 1 {
+		t.Errorf("the maker's: %+v", got)
+	}
+}
+
+func TestPlanNoDifferenceIsGivenThatRoundsToNothing(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.with(dayRates{day: "2027-04-20"})
+	line := monthlyLine("Club", "", 5, 1005)
+	line.Currency, line.ByHand = "USD", true
+	id := h.planLines(h.alex, line)[0]
+	paid, amount := true, model.Cents(1006)
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-04-05", &paid, &amount, "", ""))
+	got := h.planOf(h.alex, h.alex).Lines[0].Times[0]
+	if got.Over == nil || *got.AmountNow != 905 || got.OverNow != nil {
+		t.Errorf("got %+v, over now %v", got, got.OverNow)
+	}
+}
+
+func TestPlanAPaymentToPickSaysItsRateIsOld(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.with(dayRates{day: "2027-04-10"})
+	many := account("many", "Travel account", "IE29AIBK93115212342222")
+	many.Currency = "XXX"
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), many)
+	dollars := paidOut("many", "1", "2027-04-01", 1000, model.Party{Name: "Corner Gym"})
+	dollars.Currency = "USD"
+	h.read(conn, leftOut("many", dollars))
+	l := monthlyLine("Gym", "many", 1, 1000)
+	l.Currency = "USD"
+	id := h.planLines(h.alex, l)[0]
+	got, err := h.PlanPayments(t.Context(), h.alex, id, "2027-04-01")
+	h.must(err)
+	if len(got) != 1 || got[0].RateDay != "2027-04-10" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPlanAPaymentOfAPayeeNotYetKnownIsAskedOnlyOfTheMaker(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2027-04-06", 5800, model.Party{Name: "Northwind"}),
+		paidOut("pot", "2", "2027-04-06", 3900, model.Party{Name: "Bluebell Society"}))
+	line := monthlyLine("Broadband", "main", 5, 5200)
+	line.Varies = true
+	id := h.planLines(h.alex, line)[0]
+	private := monthlyLine("Allotment", "pot", 5, 3700)
+	private.Varies = true
+	h.planLines(h.alex, private)
+	h.sharePlan()
+	// Long enough past for an alert.
+	h.now = moment(t, "2027-04-15T12:00:00Z")
+
+	lines := h.planOf(h.alex, h.alex).Lines
+	got := lines[0].Times[0]
+	if got.State != "due" || got.Maybe == nil || got.Maybe.Name != "Northwind" || got.Maybe.Amount != 5800 || got.Maybe.Day != "2027-04-06" || got.Maybe.ID == "" {
+		t.Errorf("the maker's: %+v %+v", got, got.Maybe)
+	}
+	if lines[1].Times[0].Maybe == nil {
+		t.Errorf("on the maker's own account: %+v", lines[1].Times[0])
+	}
+	// A viewer cannot answer, and a name could tell them of an account of the maker's own.
+	for _, line := range h.planOf(h.sam, h.alex).Lines {
+		if got := line.Times[0]; got.Maybe != nil || got.State != "late" {
+			t.Errorf("the viewer's: %+v %+v", got, got.Maybe)
+		}
+	}
+	late, err := h.LatePlanLines(t.Context(), h.alex)
+	h.must(err)
+	if len(late) != 0 {
+		t.Errorf("alerts: %+v", late)
+	}
+
+	// The page's No.
+	no := false
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-04-05", &no, nil, "", ""))
+	if got := h.planOf(h.alex, h.alex).Lines[0].Times[0]; got.State != "late" || got.Maybe != nil {
+		t.Errorf("after no: %+v", got)
+	}
+	late, err = h.LatePlanLines(t.Context(), h.alex)
+	h.must(err)
+	if len(late) != 1 || late[0].Line != id {
+		t.Errorf("alerts after no: %+v", late)
+	}
+
+	// Picking it is what the page's Yes does, after which the payee is known.
+	amount, paid := model.Cents(5800), true
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-04-05", &paid, &amount, "main", "2027-04-06"))
+	if got := h.planOf(h.alex, h.alex).Lines[0].Times[0]; got.State != "paid" || got.Maybe != nil {
+		t.Errorf("after yes: %+v", got)
+	}
+}
+
+func TestPlanARepeatingTimeOfLastMonthTickedByHandCanStillBeUnticked(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	h.now = moment(t, "2027-03-01T12:00:00Z")
+	line := monthlyLine("Lessons", "", 28, 3000)
+	line.ByHand = true
+	id := h.planLines(h.alex, line)[0]
+	h.sharePlan()
+	h.now = moment(t, "2027-04-05T12:00:00Z")
+	paid := true
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-03-28", &paid, nil, "", ""))
+	month := h.planOf(h.alex, h.alex)
+	if got := month.Lines[0]; len(got.LateBefore) != 0 || len(got.DoneBefore) != 1 || got.DoneBefore[0].Due != "2027-03-28" || got.DoneBefore[0].State != "paid" || month.Paid != 0 {
+		t.Errorf("ticked: %+v, paid %d", got, month.Paid)
+	}
+	if got := h.planOf(h.sam, h.alex).Lines[0]; len(got.DoneBefore) != 0 {
+		t.Errorf("the viewer's: %+v", got.DoneBefore)
+	}
+	// As long as a late one would have stayed.
+	h.now = moment(t, "2027-04-12T12:00:00Z")
+	if got := h.planOf(h.alex, h.alex).Lines[0].DoneBefore; len(got) != 0 {
+		t.Errorf("15 days on: %+v", got)
+	}
+}
+
+func TestPlanAfterNoTheBillIsStillPaidByTheRightPayment(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2027-04-06", 5800, model.Party{Name: "Northwind"}),
+		paidOut("main", "2", "2027-04-04", 4100, model.Party{Name: "Bluebell Society"}),
+		paidOut("main", "3", "2027-04-12", 5200, model.Party{Name: "Example Broadband"}))
+	line := monthlyLine("Broadband", "main", 5, 5200)
+	line.Varies = true
+	id := h.planLines(h.alex, line)[0]
+	// The page's No keeps the day of the payment it refused.
+	no := false
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-04-05", &no, nil, "", "2027-04-06"))
+	month := h.planOf(h.alex, h.alex)
+	got := month.Lines[0].Times[0]
+	if got.State != "paid" || got.Amount == nil || *got.Amount != 5200 || got.By == nil || *got.By != "bank" || month.ToPay != 0 {
+		t.Errorf("got %+v, to pay %d", got, month.ToPay)
+	}
+	late, err := h.LatePlanLines(t.Context(), h.alex)
+	h.must(err)
+	if len(late) != 0 {
+		t.Errorf("alerts: %+v", late)
+	}
+	// One dated before the refused one can still be picked.
+	payments, err := h.PlanPayments(t.Context(), h.alex, id, "2027-04-05")
+	h.must(err)
+	if !slices.ContainsFunc(payments, func(p model.PlanPayment) bool { return p.Day == "2027-04-04" }) {
+		t.Errorf("to pick: %+v", payments)
+	}
+}
+
+func TestPlanASecondPaymentAfterNoIsAskedAboutAsTheFirstWas(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2027-04-06", 5800, model.Party{Name: "Northwind"}),
+		paidOut("main", "2", "2027-04-12", 5600, model.Party{Name: "Bluebell Society"}))
+	line := monthlyLine("Broadband", "main", 5, 5200)
+	line.Varies = true
+	id := h.planLines(h.alex, line)[0]
+	no := false
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-04-05", &no, nil, "", "2027-04-06"))
+	// Marked as by hand, the page would say it was not paid and ask nothing.
+	if got := h.planOf(h.alex, h.alex).Lines[0].Times[0]; got.State != "due" || got.By != nil || got.Maybe == nil || got.Maybe.Day != "2027-04-12" {
+		t.Errorf("got %+v %+v", got, got.Maybe)
 	}
 }

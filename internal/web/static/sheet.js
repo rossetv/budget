@@ -338,8 +338,11 @@
     const from = isSent ? `sent from ${p.account}` : !back && !isIn && several && `from ${p.account}`;
     const kind = budget.rowKind(p);
     const line = capital([kind || back || isIn, from, !kind && p.pending && 'pending'].filter(Boolean).join(', '));
-    return p.excluded ? capital([line, 'excluded'].filter(Boolean).join(' · ')) : line;
+    return struck(p) ? capital([line, 'excluded'].filter(Boolean).join(' · ')) : line;
   }
+  // An account outside the budget is in no total to be excluded from: money that left it is crossed out only
+  // where a person left it out, or where none moved.
+  const struck = (p) => p.excluded && (!p.private || p.excludedBy === 'person' || ['cancelled', 'declined', 'scheduled', 'check', 'other'].includes(p.kind));
 
   const categoriesOf = () => view.page.categories || [];
   const SEARCH = kit.drawing(
@@ -364,6 +367,10 @@
     let { big, small } = budget.amounts(p, currency);
     // A row in another currency has no figure of its own in the account's, only its original.
     if (p.kind === 'foreign' && p.amount === 0 && small) [big, small] = [small, null];
+    // Led by its worth, a statement's row shows neither figure in the currency a third one was paid in.
+    const paidIn = p.original?.currency;
+    const third = p.into && p.worth != null && paidIn && paidIn !== p.into.code && paidIn !== (p.currency || currency).code;
+    const also = third && budget.amounts({ ...p, into: null }, currency).small;
     // What the sheet shows of the merchant name and the category, changed as the server takes each change.
     const state = {
       name: p.name,
@@ -946,8 +953,9 @@
     raise(
       [
         h('.titlebox', title, bankName),
-        h(`.paid${back && !p.excluded ? '.back' : ''}${p.excluded ? '.off' : ''}`, back && p.amount !== 0 && '+', big),
+        h(`.paid${back && !struck(p) ? '.back' : ''}${struck(p) ? '.off' : ''}`, back && p.amount !== 0 && '+', big),
         small && h('p.orig', small),
+        also && h('p.orig', also),
         h('p.orig.kindline', aboutPayment(p)),
         h(
           '.who',
@@ -1027,20 +1035,28 @@
 
   // ---- a question, before something that cannot be taken back
 
-  // act returns a promise; the sheet stays open, and says why, when that fails. other makes the second button a
-  // choice of its own rather than a way out, and plain is for a yes that takes nothing away.
-  function ask({ heading, body, yes, no, act, other, plain }) {
-    const go = h(`button.btn.wide.${plain ? 'main' : 'danger'}`, h('span', yes));
+  // act returns a promise; the sheet stays open, and says why, when that fails. doing is what the button says
+  // meanwhile, when neither answer can be pressed. other makes the second button a choice of its own rather than
+  // a way out, and plain is for a yes that takes nothing away.
+  function ask({ heading, body, yes, no, act, doing, other, plain }) {
+    const label = h('span', yes);
+    const go = h(`button.btn.wide.${plain ? 'main' : 'danger'}`, label);
+    const keep = h('button.btn.wide.keep', { onclick: () => (shut(), other?.()) }, h('span', no));
     const why = h('p.wrong', { role: 'alert', hidden: true });
     // It may have been closed meanwhile, and another sheet opened.
     const isOpen = () => go.isConnected && !go.closest('[data-leaving]');
     go.addEventListener('click', async () => {
       go.disabled = why.hidden = true;
+      if (doing) {
+        label.textContent = doing;
+        keep.disabled = true;
+      }
       try {
         await act();
         if (isOpen()) shut();
       } catch (failure) {
-        go.disabled = false;
+        go.disabled = keep.disabled = false;
+        label.textContent = yes;
         if (!isOpen()) return kit.toast(kit.words(failure));
         why.textContent = kit.words(failure);
         why.hidden = false;
@@ -1054,7 +1070,7 @@
         body && (body.nodeType ? body : h('p.ask', body)),
         why,
         go,
-        h('button.btn.wide.keep', { onclick: () => (shut(), other?.()) }, h('span', no)),
+        keep,
       ],
       { role: 'alertdialog' },
     );

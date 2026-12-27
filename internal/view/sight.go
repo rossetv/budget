@@ -332,6 +332,11 @@ func (s *sight) inFigures() bool {
 	return slices.ContainsFunc(s.ledger.Accounts, model.Account.InFigures)
 }
 
+// unticked is a page that is new although a bank is connected.
+func (s *sight) unticked() bool {
+	return s.state() == model.StateNew && slices.ContainsFunc(s.ledger.Connections, func(c model.Connection) bool { return c.Connected(s.at) })
+}
+
 func (s *sight) state() model.PageState {
 	counting := s.counting()
 	switch {

@@ -293,7 +293,8 @@ func (s *Store) RemovePlanLine(ctx context.Context, person model.Person, id stri
 	})
 }
 
-// TickPlanLine keeps what the maker said of one due time; a nil paid forgets it.
+// TickPlanLine keeps what the maker said of one due time; a nil paid forgets it. A "just once" line said paid is
+// changed by it: that day is how long a past one stays on the plan to be unticked.
 func (s *Store) TickPlanLine(ctx context.Context, person model.Person, line string, due model.Date, paid *bool, amount *model.Cents, account string, day model.Date) error {
 	if _, err := model.ParseDate(string(due)); err != nil {
 		return fmt.Errorf("%w: %w", model.ErrBadLine, err)
@@ -321,6 +322,10 @@ func (s *Store) TickPlanLine(ctx context.Context, person model.Person, line stri
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO plan_ticks (line, due, paid, amount, currency, account, day) VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (line, due) DO UPDATE SET paid = excluded.paid, amount = excluded.amount, currency = excluded.currency, account = excluded.account, day = excluded.day, was = NULL, taught = NULL, said = NULL`, line, due, *paid, amount, currency, account, day)
+		if err != nil || !*paid {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE plan_lines SET changed = ? WHERE id = ? AND every = ?`, toMicros(s.now()), line, model.EveryOnce)
 		return err
 	})
 }

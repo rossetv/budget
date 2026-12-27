@@ -1,4 +1,10 @@
 /* The sheets of purchases, sales and the typed count. */
+/* What the sheet held, on its way out over what takes its place. */
+#sheet .mv-gone {
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
+}
 .mv-form {
   container: mv-form / inline-size;
 }

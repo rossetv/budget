@@ -26,7 +26,6 @@ func TestAMemberCanDoNoAdminAction(t *testing.T) {
 		{"DELETE", fmt.Sprintf("/api/people/%d/picture", a), ""},
 		{"GET", "/api/settings", ""},
 		{"PUT", "/api/accounts", `{"accounts":["hash-main"],"was":[]}`},
-		{"PUT", "/api/accounts/hash-main/owner", `{"person":2}`},
 		{"POST", "/api/budgets", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
 		{"POST", "/api/budgets/preview", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
 		{"PUT", "/api/tracking", `{"from":"2027-01-04"}`},

@@ -32,10 +32,12 @@ With reduced motion set on the device, it stands still.
 | see, download or remove a receipt | open the purchase and tap the receipt |
 | see euros, dollars, pounds or tenge | Your profile, **Show amounts in** |
 | name an account or give it an icon | open it in Accounts and tap its name or icon; its owner only |
+| rename something kept by hand | open it in Accounts and tap its name; its owner only |
 | see your cards, or name one | Accounts, **Your cards** at the end; the pencil is for the admin only |
 | choose whose card is whose | Settings, the person, **Cards**: a tick is saved at once, and a card another member holds is asked about first |
 | change your name, picture or time zone | Your profile; each change is saved as you make it |
 | share an account, or something kept by hand | open it in Accounts, **Who sees** |
+| hand an account over, or back | open it in Accounts, **Whose account it is**; the admin gives, only the new owner gives back. Its name, icon, categories, notes and receipts go with it |
 | save up for something | Goals, **New goal**: a name and a price are enough |
 | buy what you saved for | open the goal, **Bought**, and pick the purchase |
 | change the budget, the people or the banks | Settings, for the admin only |

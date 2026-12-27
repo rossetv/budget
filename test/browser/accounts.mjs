@@ -34,8 +34,18 @@ export default async function accounts({
     await page.until(`heading_() === 'Who sees this account'`, 'Who sees');
     await page.settled();
   }
-  const sentence = (page) => page.run(`top_().querySelector('p.hint').textContent`);
   const box = (name) => `[...top_().querySelectorAll('label.way')].find((l) => l.textContent.includes(${quoted(name)})).querySelector('input')`;
+  // What a person's line says under their name.
+  const says = (name) => `${box(name)}.closest('label').querySelector('.hint').textContent`;
+  async function openWhose(page) {
+    await tap(page, 'button.row', 'Whose account it is');
+    await page.until(`heading_() === 'Whose account it is'`, 'the people');
+    await page.settled();
+  }
+  // Saves of what the address names wait in held_ until let go.
+  const holdSaves = (page, part) =>
+    page.run(`(() => { const send = window.fetch; window.held_ = [];
+      window.fetch = (url, options) => options?.method === 'PUT' && String(url).endsWith(${quoted(part)}) ? new Promise((go) => held_.push(go)).then(() => send(url, options)) : send(url, options); })()`);
   const ticked = (page, name) => page.run(`${box(name)}.checked`);
   const tick = (page, name) => page.run(`${box(name)}.click()`);
   const counting = (page) => page.run(`top_().querySelector('input.switch').checked`);
@@ -50,12 +60,12 @@ export default async function accounts({
     const page = await open(dev.address, size, dark);
     await openAccounts(page);
     const heads = await groups(page);
-    expect(heads.join('|') === 'Shared with Sam and Jamie|Shared with Sam|Only you|Kept by hand', `the groups read ${heads.join('|')}`);
+    expect(heads.join('|') === 'Shared by you|Only you|Kept by hand', `the groups read ${heads.join('|')}`);
     const all = await rows(page);
-    expect(all.some((r) => /Main account.*€342\.80.*Shared budget/.test(r)), `the Main account reads ${all[0]}`);
+    expect(all.some((r) => /Main account.*Shared budget.*€342\.80/.test(r)), `the Main account reads ${all[0]}`);
     expect(!all.some((r) => /Budget Example Bank, pocket.*Shared budget/.test(r)), 'a private account is tagged as counting');
     const shown = await text(page);
-    for (const words of ['Everything here', 'At your banks', 'Kept by hand', 'Add something you own', 'It’s a card, so it isn’t in the total']) {
+    for (const words of ['Everything here', 'At your banks', 'Kept by hand', 'Add something you own', 'Card, not in the total']) {
       expect(shown.includes(words), `the page lacks “${words}”: ${shown.slice(0, 500)}`);
     }
     expect(!/Only you see this total|Not in the total/.test(shown), 'the card explains its total');
@@ -73,7 +83,7 @@ export default async function accounts({
     await snap(page, 'accounts-bank-row');
     await openSees(page);
     expect(await backWord(page) === 'Budget', `back reads ${await backWord(page)}`);
-    expect(await sentence(page) === 'Sam and Jamie can’t tell it exists. It isn’t in their lists, totals, search, alerts or Claude.', await sentence(page));
+    for (const name of ['Sam', 'Jamie']) expect(await page.run(says(name)) === 'Can’t tell it exists', `${name} reads ${await page.run(says(name))}`);
     expect(await page.run(`top_().querySelector('input.switch').disabled`), 'a private account can be made to count');
     await fits(page);
     await snap(page, 'sees-private');
@@ -92,13 +102,13 @@ export default async function accounts({
     const page = await open(dev.address, size, dark);
     await openAccounts(page);
     const heads = await groups(page);
-    expect(heads.join('|') === 'Shared with Alex|Only you|Kept by hand', `the groups read ${heads.join('|')}`);
+    expect(heads.join('|') === 'Only you|Shared by Alex|Kept by hand', `the groups read ${heads.join('|')}`);
     const shown = await text(page);
     for (const private_ of ['Current account', 'Savings Sample', 'Example Bond Fund']) {
       expect(!shown.includes(private_), `Sam sees “${private_}”: ${shown}`);
     }
-    const shared = await page.run(`${row('Dollar savings')}?.textContent`);
-    expect(shared?.includes('Alex shares it'), `Sam's shared account reads ${shared}`);
+    const under = await page.run(`[...top_().querySelectorAll('.acc-list > *')].find((g) => g.querySelector('.reg-head h2')?.textContent === 'Shared by Alex').textContent`);
+    expect(under.includes('Dollar savings'), `what Alex shares reads ${under}`);
     await fits(page);
     await snap(page, 'member-accounts');
     await openAccount(page, 'Main account');
@@ -109,7 +119,7 @@ export default async function accounts({
       return title.left >= way.right && title.right <= lead.right && (!room || Math.abs(title.left + title.right - lead.left - lead.right) < 4);
     })()`), 'the title is off the middle');
     const main = await text(page);
-    expect(main.includes('everyone sees it') && !main.includes('Who sees this account') && !main.includes('Whose account'), `Sam's page of Alex's account reads ${main.slice(0, 300)}`);
+    expect(main.includes('Alex’s account') && main.includes('Everyone sees it') && !main.includes('Who sees this account') && !main.includes('Whose account'), `Sam's page of Alex's account reads ${main.slice(0, 300)}`);
     await finished(page);
   });
 
@@ -121,14 +131,14 @@ export default async function accounts({
       await openAccount(page, 'Budget');
       await openSees(page);
       await tick(page, 'Sam');
-      await page.until(`top_().querySelector('p.hint').textContent.startsWith('Sam sees')`, 'Sam ticked');
+      await page.until(`${says('Sam')} === 'Sees everything in it'`, 'Sam ticked');
       expect((await server(page, id)).viewers.length === 1, 'the server has no viewer');
       await back(page);
       await page.until(`heading_() === 'Budget' && top_().innerText.includes('You and Sam')`, 'the account says who sees it');
       await page.until(`document.activeElement?.dataset.go === 'sees/'`, 'the focus back on Who sees');
       await openSees(page);
       await tick(page, 'Sam');
-      await page.until(`top_().querySelector('p.hint').textContent.startsWith('Sam and Jamie can’t tell')`, 'Sam unticked');
+      await page.until(`${says('Sam')} === 'Can’t tell it exists'`, 'Sam unticked');
       expect(!(await server(page, id)).viewers.length, 'the viewer stayed');
       await finished(page);
     }),
@@ -196,14 +206,13 @@ export default async function accounts({
       const page = await open(dev.address, phone);
       await openAccounts(page);
       const asked = () => page.run(`document.querySelector('#sheet .ask').textContent`);
-      const loses = 'If your plan has lines paid through it, they are then ticked off by hand.';
-      // One that counts stays in sight, so the plan loses nothing.
+      const one = 'Its notes and receipts go too, and only Sam can give it back.';
       await openAccount(page, 'Main account');
       await tap(page, 'button.row', 'Whose account it is');
       await page.until(`heading_() === 'Whose account it is'`, 'the people');
       await tap(page, 'button.row', 'Sam');
       await page.until(`!document.getElementById('sheet').hidden`, 'the question');
-      expect(!(await asked()).includes(loses), await asked());
+      expect((await asked()) === one, await asked());
       await answer(page, 'Keep it mine');
       await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
       await back(page);
@@ -218,21 +227,9 @@ export default async function accounts({
       await page.until(`!document.getElementById('sheet').hidden`, 'the question');
       expect(await question(page) === 'Give Current account to Sam?', await question(page));
       expect(await sheetOpen(page), 'no question');
-      expect((await asked()).includes(loses), await asked());
+      expect((await asked()) === one, await asked());
       await answer(page, 'Give it to Sam');
       await page.until(`heading_() === 'Accounts' && !top_().innerText.includes('Current account')`, 'the list without it');
-      await finished(page);
-    }),
-  );
-
-  await withState('several-stale', '', (dev) =>
-    check('accounts say when a figure is old or the bank has ended access', async () => {
-      const page = await open(dev.address, phone);
-      await openAccounts(page);
-      const shown = await text(page);
-      expect(shown.includes('access has ended') && shown.includes('Not read since'), `the page reads ${shown}`);
-      await openAccount(page, 'Current account');
-      expect((await text(page)).includes('access has ended'), 'the account does not say so');
       await finished(page);
     }),
   );
@@ -314,8 +311,9 @@ export default async function accounts({
       expect(credit.includes({ KZT: '₸0', USD: '$0.00', EUR: '€0.00' }[code]), `in ${code} the credit card reads ${credit}`);
       if (code === 'KZT') await snap(page, 'accounts-tenge');
       await openAccount(page, 'Credit card');
-      const worth = (await text(page)).match(/Worth \S+ in [a-z ]+/i)?.[0];
-      expect({ KZT: /^Worth ₸0 in/, USD: /^Worth \$0\.00 in/, EUR: /^undefined$/ }[code].test(worth), `in ${code} the card's page says ${worth}`);
+      // The person's own currency large, the bank's under it only where it is another.
+      const amounts = await page.run(`[...top_().querySelectorAll('.deck-fig :is(.fig, .what)')].map((e) => e.textContent).join(' ')`);
+      expect(amounts === { KZT: '₸0 €0.00', USD: '$0.00 €0.00', EUR: '€0.00' }[code], `in ${code} the account's card reads ${amounts}`);
       await back(page);
       await page.until(`heading_() === 'Accounts'`, 'Accounts');
       await back(page);
@@ -444,7 +442,7 @@ export default async function accounts({
         const page = await openSam(dev);
         await openAccounts(page);
         await openAccount(page, 'Budget');
-        expect((await text(page)).includes('Alex shares it with you'), `Sam reads ${await text(page)}`);
+        expect((await text(page)).includes('Alex’s account'), `Sam reads ${await text(page)}`);
 
         await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [], was: [budget.sam], counted: false, counts: false });
         const made = '/api/accounts/made-up';
@@ -484,7 +482,7 @@ export default async function accounts({
         await openAccount(theirs, 'Current account');
         await openSees(theirs);
         await tick(theirs, 'Alex');
-        await theirs.until(`top_().querySelector('p.hint').textContent.startsWith('Alex sees')`, 'Alex ticked');
+        await theirs.until(`${says('Alex')} === 'Sees everything in it'`, 'Alex ticked');
         await finished(theirs);
       } finally {
         await signOut(dev);
@@ -492,10 +490,10 @@ export default async function accounts({
       const page = await open(dev.address, phone);
       await openAccounts(page);
       const heads = await groups(page);
-      expect(heads.includes('Shared with Sam'), `the groups read ${heads.join('|')}`);
+      expect(heads.includes('Shared by Sam'), `the groups read ${heads.join('|')}`);
       await openAccount(page, 'Current account');
       const shown = await text(page);
-      expect(shown.includes('Sam shares it with you') && !shown.includes('Whose account'), `Alex reads ${shown}`);
+      expect(shown.includes('Sam’s account') && !shown.includes('Whose account') && !shown.includes('decides who sees'), `Alex reads ${shown}`);
       await finished(page);
     });
   });
@@ -609,6 +607,18 @@ export default async function accounts({
   });
 
   await withState('several-accounts', '', (dev) =>
+    check('accounts with nobody else in the household, one that counts is under Only you', async () => {
+      const current = await account(dev, 'Current account');
+      for (const id of [current.sam, current.jamie]) await did(dev, 'alex', `/api/people/${id}`, 'DELETE');
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const heads = await groups(page);
+      expect(heads.join('|') === 'Only you|Kept by hand', `the groups read ${heads.join('|')}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
     check('accounts giving one to a person since removed reads the people again', async () => {
       const current = await account(dev, 'Current account');
       const page = await open(dev.address, phone);
@@ -668,14 +678,14 @@ export default async function accounts({
         await openSees(page);
       };
       await tick(page, 'Sam');
-      await page.until(`top_().querySelector('p.hint').textContent.startsWith('Sam and Jamie can’t tell')`, 'Sam unticked');
+      await page.until(`${says('Sam')} === 'Can’t tell it exists'`, 'Sam unticked');
       await back(page);
       await page.until(`heading_() === 'Budget' && top_().querySelector('[data-go="sees/"] .hint').textContent === 'Only you'`, 'the account says only you');
       await openSees(page);
       expect(!(await ticked(page, 'Sam')), 'Sam shows ticked again');
       await tick(page, 'Jamie');
       await holds(dev, page, budget.path, (one) => one.viewers.length === 1 && one.viewers[0] !== budget.sam, 'ticking Jamie alone');
-      await page.until(`top_().querySelector('p.hint').textContent.startsWith('Jamie sees')`, 'Jamie ticked');
+      await page.until(`${says('Jamie')} === 'Sees everything in it'`, 'Jamie ticked');
       await tick(page, 'Sam');
       await page.until(`!top_().querySelector('input.switch').disabled`, 'the switch free');
       await flip(page);
@@ -842,6 +852,301 @@ export default async function accounts({
     }),
   );
 
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts giving one away closes only its own pages, whatever was opened meanwhile', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Current account');
+      await openWhose(page);
+      await holdSaves(page, '/owner');
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      await answer(page, 'Give it to Sam');
+      await page.until(`byText_('#sheet button', 'Giving it to Sam…', document)?.disabled && byText_('#sheet button', 'Keep it mine', document).disabled`, 'the question busy');
+      expect((await text(page)).includes('Giving it…'), 'the row does not say it is on its way');
+      await page.run(`budget.shut()`);
+      await page.until(`document.getElementById('sheet').hidden`, 'the question shut');
+      await back(page);
+      await page.until(`heading_() === 'Current account'`, 'the account');
+      await back(page);
+      await list(page);
+      await page.settled();
+      await openAccount(page, 'Budget');
+      await openSees(page);
+      await page.run(`held_.shift()()`);
+      await page.until(`document.getElementById('toast').textContent === 'Given to Sam'`, 'that it is said');
+      await page.settled();
+      expect(await page.run(`heading_()`) === 'Who sees this account', `another page was closed: ${await page.run('heading_()')}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a give that fails is said in the question, or names the account once that is shut', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Current account');
+      await openWhose(page);
+      await failRequests(page, 'PUT', '/owner');
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      await answer(page, 'Give it to Sam');
+      await page.until(`document.querySelector('#sheet .wrong')?.textContent && !document.querySelector('#sheet .wrong').hidden`, 'why, in the question');
+      expect(await page.run(`!byText_('#sheet button', 'Keep it mine', document).disabled`), 'the question cannot be shut');
+      await holdSaves(page, '/owner');
+      await answer(page, 'Give it to Sam');
+      await page.run(`budget.shut()`);
+      await page.run(`held_.shift()()`);
+      await page.until(`document.getElementById('toast').textContent.startsWith('Current account was not given to Sam.')`, 'the account named');
+      // Shut, and the page of people opened again, while the answer is on its way.
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question again');
+      await answer(page, 'Give it to Sam');
+      await page.run(`budget.shut()`);
+      await page.until(`document.getElementById('sheet').hidden`, 'the question shut');
+      await back(page);
+      await page.until(`heading_() === 'Current account'`, 'the account');
+      await openWhose(page);
+      expect((await text(page)).includes('Giving it…'), 'the new page does not say it is on its way');
+      await page.run(`held_.shift()()`);
+      await page.until(`!top_().innerText.includes('Giving it…') && [...top_().querySelectorAll('button.row')].every((r) => !r.disabled)`, 'the rows free again');
+      await finished(page, ['500']);
+    }),
+  );
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts a member gives one back to the admin, and is told so', async () => {
+      const current = await account(dev, 'Current account');
+      await did(dev, 'alex', `${current.path}/owner`, 'PUT', { person: current.sam });
+      try {
+        const page = await openSam(dev);
+        await openAccounts(page);
+        await openAccount(page, 'Current account');
+        await openWhose(page);
+        const offered = await page.run(`[...top_().querySelectorAll('button.row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
+        expect(offered.length === 1 && offered[0].includes('Alex') && offered[0].includes('Give it back'), `Sam is offered ${quoted(offered)}`);
+        await tap(page, 'button.row', 'Alex');
+        await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+        expect(await question(page) === 'Give Current account back to Alex?', await question(page));
+        const body = await page.run(`document.querySelector('#sheet .ask').textContent`);
+        expect(body === 'Its notes and receipts go too, and only Alex can give it back.', body);
+        await answer(page, 'Give it back to Alex');
+        await page.until(`document.getElementById('toast').textContent === 'Given back to Alex'`, 'that it is said');
+        await page.until(`heading_() === 'Accounts' && !top_().innerText.includes('Current account')`, 'the list without it');
+        expect((await as(dev, 'alex', current.path))[0] === 200, 'the admin does not have it');
+        await finished(page);
+      } finally {
+        await signOut(dev);
+      }
+    });
+  });
+
+  await withState('several-stale', '', async (dev) => {
+    await check('accounts a bank to reconnect is said once, with whom to ask', async () => {
+      const boxes = (page) => page.run(`[...top_().querySelectorAll('.acc-bank')].map((b) => b.innerText.replace(/\\s+/g, ' ').trim())`);
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const said = await boxes(page);
+      expect(said.length === 1 && said[0] === 'Sample Bank needs reconnecting Reconnect', `the boxes read ${quoted(said)}`);
+      const shown = await rows(page);
+      expect(shown.some((r) => /As of \d/.test(r)) && !shown.some((r) => r.includes('access has ended')), `the rows read ${quoted(shown)}`);
+      await openAccount(page, 'Current account');
+      expect((await boxes(page)).length === 1, 'the account’s page has no box');
+      await finished(page);
+      try {
+        const theirs = await openSam(dev);
+        await openAccounts(theirs);
+        const asked = await boxes(theirs);
+        expect(asked.length === 1 && asked[0] === 'Sample Bank needs reconnecting Ask Alex', `Sam reads ${quoted(asked)}`);
+        await finished(theirs);
+      } finally {
+        await signOut(dev);
+      }
+    });
+  });
+
+  // Another connection to the same bank, whose access has ended.
+  const endedToo = (page, bank) =>
+    page.run(`budget.view.page.access = [...(budget.view.page.access || []), { connection: 'second', bank: ${quoted(bank)}, ended: true }]`);
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a working account says nothing of another connection that ended at its bank', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const { bank } = (await asJson(page, '/api/accounts')).accounts.find((a) => a.name === 'Current account');
+      await endedToo(page, bank);
+      await openAccount(page, 'Current account');
+      expect(!(await text(page)).includes('needs reconnecting'), `the account reads ${await text(page)}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('several-stale', '', async (dev) => {
+    await check('accounts with two connections to one bank ended, Reconnect opens Settings', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const { bank } = (await asJson(page, '/api/accounts')).accounts.find((a) => a.name === 'Current account');
+      await endedToo(page, bank);
+      await openAccount(page, 'Current account');
+      await tap(page, '.acc-bank button', 'Reconnect');
+      await page.until(`heading_() === 'Settings'`, 'Settings');
+      await finished(page);
+    });
+
+    await check('accounts a bank named with quotes keeps the focus on Reconnect through a redraw', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ const real = fetch; window.fetch = async (...a) => {
+        const answer = await real(...a);
+        if (!String(a[0]).startsWith('/api/') || answer.status !== 200) return answer;
+        return new Response((await answer.text()).replace(/"bank":"([^"]*)"/g, '"bank":"$1 \\\\"two\\\\""'), answer);
+      }; }`);
+      await page.run('budget.reread().then(() => {})');
+      await openAccount(page, 'Current account');
+      await page.until(`!!top_().querySelector('.acc-bank button')`, 'the box');
+      await page.run(`window.was_ = top_().querySelector('.acc-bank button'); was_.focus()`);
+      await page.run('budget.reread().then(() => {})');
+      await page.until(`!was_.isConnected`, 'the page drawn again');
+      await page.settled();
+      expect(await page.run(`document.activeElement?.textContent === 'Reconnect'`), 'the focus was lost');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a payment made in one’s own currency shows what was paid, on its row and its sheet', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ const real = fetch; window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        // The account's page and its statement, shown as to a person who counts in tenge.
+        if (!String(url).startsWith('/api/accounts/')) return answer;
+        const data = await answer.json();
+        const row = { signed: -700, amount: 700, kind: 'purchase', currency: undefined };
+        if (data.entries) data.entries = [
+          { ...data.entries[0], ...row, worth: 3239, original: { currency: 'KZT', amount: '5000', approximate: true } },
+          { ...data.entries[1], ...row, worth: 9000, original: undefined },
+          // Paid in a third currency, which neither the account's amount nor its worth says.
+          { ...data.entries[1], ...row, id: 'third', worth: 31164889, original: { currency: 'USD', amount: '12' } },
+        ];
+        else data.worth_in = { code: 'KZT', decimals: 0 };
+        return new Response(JSON.stringify(data), answer);
+      }; }`);
+      await openAccount(page, 'Budget');
+      await page.until(`!!top_().querySelector('.sum em')`, 'the rows');
+      for (const [at, large, never] of [[0, '₸3,239', '5,000'], [1, '₸9,000', ''], [2, '₸31,164,889', '']]) {
+        const [big, small] = await page.run(`(() => { const sum = top_().querySelectorAll('.sum')[${at}]; return [sum.querySelector('em').textContent, sum.querySelector('small')?.textContent]; })()`);
+        expect(big === large && small === '€7.00', `row ${at} reads ${big} over ${small}`);
+        await page.run(`top_().querySelectorAll('button.buy')[${at}].click()`);
+        await page.until(`!!document.querySelector('#sheet .paid')`, 'the sheet');
+        await page.settled();
+        const [paid, under] = await page.run(`[document.querySelector('#sheet .paid').textContent, document.querySelector('#sheet p.orig:not(.kindline)')?.textContent]`);
+        expect(paid === large && under === '€7.00', `the sheet of row ${at} reads ${paid} over ${under}`);
+        const also = await page.run(`[...document.querySelectorAll('#sheet p.orig:not(.kindline)')].slice(1).map((line) => line.textContent).join()`);
+        expect(at === 2 ? also.includes('$12') : also === '', `the sheet of row ${at} also reads ${also}`);
+        await page.run('budget.shut()');
+        await page.until(`document.getElementById('sheet').hidden`, 'the sheet gone');
+      }
+      await finished(page);
+    }),
+  );
+
+  await withState('disconnected-unread-admin', '', (dev) =>
+    check('accounts one never read at a bank that ended leads to renewing it, not to waiting', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const unread = (await asJson(page, '/api/accounts')).accounts.find((a) => a.why === 'not-read' && a.trouble === 'ended');
+      expect(unread, 'the state has no account never read at a bank that ended');
+      const shown = await page.run(`${row(unread.name)}.textContent`);
+      expect(shown.includes('Access ended') && !shown.includes('Not read yet'), `the row reads ${shown}`);
+      await openAccount(page, unread.name);
+      const inside = await text(page);
+      expect(inside.includes('needs reconnecting') && inside.includes('Reconnect') && !inside.includes('Not read yet'), `the account reads ${inside}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts no figure on a blue card breaks, however long', async () => {
+      // Every worth the server gives is made long: eight digits without cents, then ten with them.
+      const long = (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `window.big = { amount: 31164889, decimals: 0 }; { const real = fetch; window.fetch = async (...a) => {
+            const answer = await real(...a);
+            if (!/^\\/api\\/accounts(\\/[^/]+)?$/.test(String(a[0])) || a[1]?.method !== 'GET' && a[1]?.method) return answer;
+            const data = await answer.json();
+            const { amount, decimals } = window.big;
+            const set = (one) => { if (one.worth != null) one.worth = amount; if (one.worth_in) one.worth_in = { ...one.worth_in, decimals }; };
+            // The list names its currency as a whole; one account names only the bank's code.
+            if (typeof data.currency === 'object') { data.currency = { ...data.currency, decimals }; data.total = data.banks = amount; }
+            [data, ...(data.accounts || []), ...(data.assets || [])].forEach(set);
+            return new Response(JSON.stringify(data), { status: answer.status, headers: answer.headers });
+          }; }`,
+        });
+      // What breaks is a figure on more lines than one, or one wider than its card.
+      const broken = (page) =>
+        page.run(`[...top_().querySelectorAll('.deck-card .fig')].flatMap((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+          return lines > 1 || el.scrollWidth > el.clientWidth ? [el.textContent + ' on ' + lines + ' lines, ' + el.scrollWidth + ' in ' + el.clientWidth] : [];
+        })`);
+      for (const [width, height] of [[360, 640], [390, 844], [1280, 800], [1512, 785]]) {
+        const page = await open(dev.address, { width, height }, false, long);
+        await openAccounts(page);
+        const asset = (await asJson(page, '/api/accounts')).assets[0];
+        for (const big of [{ amount: 31164889, decimals: 0 }, { amount: 999999999999, decimals: 2 }]) {
+          await page.run(`window.big = ${JSON.stringify(big)}; budget.reread().then(() => {})`);
+          await page.settled();
+          const seen = [['the list', await broken(page)]];
+          await openAccount(page, 'Budget');
+          seen.push(['an account', await broken(page)]);
+          await back(page);
+          await page.until(`heading_() === 'Accounts'`, 'Accounts');
+          await page.run(`budget.push('asset', ${quoted(asset.id)})`);
+          await page.until(`heading_() === ${quoted(asset.name)}`, 'the holding');
+          await page.settled();
+          seen.push(['a holding', await broken(page)]);
+          await back(page);
+          await page.until(`heading_() === 'Accounts'`, 'Accounts');
+          await page.settled();
+          const wrong = seen.filter(([, list]) => list.length);
+          expect(!wrong.length, `at ${width}x${height} with ${big.decimals} decimals: ${JSON.stringify(wrong)}`);
+        }
+        await finished(page);
+      }
+    }),
+  );
+
+  await withState('usual', '', (dev) =>
+    check('accounts money that left an account outside the budget is not called excluded', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Holidays');
+      await page.run(`[...top_().querySelectorAll('button.buy')].find((r) => r.textContent.includes('Exchanged to')).click()`);
+      await page.until(`!!document.querySelector('#sheet .kindline')`, 'the details');
+      const [line, struck] = await page.run(`[document.querySelector('#sheet .kindline').textContent, !!document.querySelector('#sheet .paid.off')]`);
+      expect(!/excluded/i.test(line) && !struck, `the sheet says ${line}${struck ? ', struck through' : ''}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a tick on its way does not say what is no longer so', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Budget');
+      await openSees(page);
+      await holdSaves(page, '/viewers');
+      await tick(page, 'Sam');
+      await page.until(`${says('Sam')} === 'Saving…'`, 'that it is saving');
+      expect(await page.run(says('Jamie')) === 'Can’t tell it exists', 'another row changed');
+      await page.run(`held_.shift()()`);
+      await page.until(`${says('Sam')} === 'Sees everything in it'`, 'the answer');
+      await finished(page);
+    }),
+  );
+
   // ---- a name and an icon of the owner's own
 
   const tile = `top_().querySelector('.lead h1 .acc-pic')`;
@@ -967,11 +1272,11 @@ export default async function accounts({
         const answer = await send(url, options);
         if (!String(url).endsWith('/api/accounts')) return answer;
         const found = await answer.json();
-        found.accounts.forEach((a) => (a.trouble = 'entries'));
+        found.accounts.forEach((a) => Object.assign(a, { trouble: 'entries', read: '2027-01-04T10:00:00Z' }));
         return new Response(JSON.stringify(found), { headers: { 'Content-Type': 'application/json' } });
       }; })()`);
       await page.run(`budget.reread()`);
-      await page.until(`top_().innerText.includes('Its transactions could not be read, so they may be out of date')`, 'what could not be read');
+      await page.until(`top_().innerText.includes('Transactions to')`, 'what could not be read');
       await finished(page, ['500']);
     }),
   );

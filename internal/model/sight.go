@@ -76,7 +76,7 @@ type SightStore interface {
 	NameAccount(ctx context.Context, person Person, account, name string) error
 	// SetAccountIcon sets Account.Icon, "" for the card, as NameAccount does the name. The caller checks the icon.
 	SetAccountIcon(ctx context.Context, person Person, account, icon string) error
-	// GiveAccount makes another person the owner and unticks everyone. Only the admin may, with an account
-	// that is theirs; anything else is ErrNotFound.
-	GiveAccount(ctx context.Context, admin Person, account string, to int64) error
+	// GiveAccount makes another person the owner and unticks everyone. Only the owner may: the admin to a
+	// member, a member to the admin. Anything else is ErrNotFound.
+	GiveAccount(ctx context.Context, person Person, account string, to int64) error
 }

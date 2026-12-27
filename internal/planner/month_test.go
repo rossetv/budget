@@ -85,7 +85,7 @@ func TestTheMonthsSums(t *testing.T) {
 		Lines: []Line{line("rent", false, 115000, "EUR"), salary, weekly, line("pounds", false, 700, "GBP"), once},
 		Accounts: readAccount(
 			out("r", "2027-03-05", 115210, ""),
-			out("a", "2027-03-01", 1000, ""), out("b", "2027-03-08", 1200, "pocket"),
+			out("a", "2027-03-01", 1000, ""), out("b", "2027-03-08", 1200, "pocket money"),
 		),
 		Today: "2027-03-16",
 	}
@@ -188,33 +188,108 @@ func TestATimeOfAnAccountThatCannotBeSeenIsUnknownUnlessThePersonSaid(t *testing
 	}
 }
 
-func TestATimeTickedByHandThatWasPastWhenTheLineWasMadeIsDueStill(t *testing.T) {
+func TestATimeThatWasPastWhenTheLineWasMadeIsNotLate(t *testing.T) {
 	t.Parallel()
-	line := func(byHand bool) Line {
-		l := monthly5("rent", "Rent", 100)
-		l.ByHand, l.Created = byHand, "2027-03-10"
-		return l
-	}
-	accounts := readAccount()
-	accounts["a"] = Account{From: "2026-01-01", Read: "2027-03-12"}
-	for byHand, want := range map[bool]State{true: StateDue, false: StateLate} {
-		m := Plan{Lines: []Line{line(byHand)}, Accounts: accounts, Today: "2027-03-12"}.Month(sameMoney)
-		if got := m.Lines[0]; got.Times[0].State != want || m.ToPay != 100 {
-			t.Errorf("by hand %v: %s, to pay %d", byHand, got.Times[0].State, m.ToPay)
+	for name, c := range map[string]struct {
+		byHand bool
+		paid   []Payment
+		want   State
+	}{
+		"ticked by hand":                     {true, nil, StateDue},
+		"at the bank":                        {false, nil, StateDue},
+		"at the bank, and paid all the same": {false, []Payment{out("p", "2027-03-05", 100, "")}, StatePaid},
+	} {
+		line := monthly5("rent", "Rent", 100)
+		line.ByHand, line.Created = c.byHand, "2027-03-10"
+		accounts := map[string]Account{"a": {From: "2026-01-01", Read: "2027-03-12", Payments: c.paid}}
+		got := Plan{Lines: []Line{line}, Accounts: accounts, Today: "2027-03-12"}.Month(sameMoney).Lines[0]
+		if got.State != c.want {
+			t.Errorf("%s: %s, want %s", name, got.State, c.want)
 		}
 	}
 }
 
 func TestALateTimeOfTheMonthBeforeStaysOnItsLineWhileItIsAlerted(t *testing.T) {
 	t.Parallel()
-	once := Line{ID: "o", Name: "Sofa", Amount: 100, Every: model.EveryOnce, Start: "2027-02-01", Account: "a", Created: "2027-01-01"}
-	newer := once
+	rent := monthly5("rent", "Rent", 100)
+	rent.Monthday, rent.Created = 28, "2027-01-01"
+	newer := rent
 	newer.Created = "2027-03-01"
 	for today, want := range map[model.Date]int{"2027-03-14": 1, "2027-03-15": 0} {
-		p := Plan{Lines: []Line{once, newer}, Accounts: map[string]Account{"a": {Read: today}}, Today: today}
+		p := Plan{Lines: []Line{rent, newer}, Accounts: map[string]Account{"a": {Read: today}}, Today: today}
 		m := p.Month(sameMoney)
-		if got := m.Lines[0]; len(got.LateBefore) != want || len(got.Times) != 0 || m.Out != 0 || len(m.Lines[1].LateBefore) != 0 {
+		if got := m.Lines[0]; len(got.LateBefore) != want || len(m.Lines[1].LateBefore) != 0 {
 			t.Errorf("%s: %+v, %+v", today, got, m.Lines[1])
 		}
+	}
+}
+
+func TestAOneOffOfAPastMonthStaysUntilItIsPaid(t *testing.T) {
+	t.Parallel()
+	once := Line{ID: "o", Name: "Sofa", Amount: 100, Currency: "EUR", Every: model.EveryOnce, Start: "2026-05-01", Account: "a", Created: "2026-04-01"}
+	addedLater := once
+	addedLater.Created = "2027-03-01"
+	byHand := once
+	byHand.ByHand = true
+	cases := map[string]struct {
+		line     Line
+		from     model.Date // of the account
+		payments []Payment
+		ticks    []Tick
+		want     State // of its late time; empty when it has none
+	}{
+		"not paid":                                 {once, "2026-01-01", nil, nil, StateLate},
+		"added after its day":                      {addedLater, "2026-01-01", nil, nil, StateLate},
+		"ticked by hand, not yet":                  {byHand, "2026-01-01", nil, nil, StateLate},
+		"before what can be seen of the account":   {once, "2026-06-01", nil, nil, StateUnknown},
+		"paid at the bank":                         {once, "2026-01-01", []Payment{out("p", "2026-05-20", 100, "")}, nil, ""},
+		"paid by hand":                             {byHand, "2026-01-01", nil, []Tick{{Line: "o", Due: "2026-05-31", Paid: true}}, ""},
+		"said not to be paid by the found payment": {once, "2026-01-01", []Payment{out("p", "2026-05-20", 100, "")}, []Tick{{Line: "o", Due: "2026-05-31"}}, StateLate},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			accounts := map[string]Account{"a": {From: c.from, Read: "2027-03-10", Payments: c.payments}}
+			p := Plan{Lines: []Line{c.line}, Accounts: accounts, Ticks: c.ticks, Today: "2027-03-10"}
+			m := p.Month(sameMoney)
+			got := m.Lines[0]
+			var state State
+			if len(got.LateBefore) == 1 && got.LateBefore[0].Due == "2026-05-31" {
+				state = got.LateBefore[0].State
+			}
+			if state != c.want || got.State != StateOtherMonth || len(got.Times) != 0 || sumsOf(m) != (sums{}) || len(p.Late()) != 0 {
+				t.Errorf("got %+v, sums %+v, alerted %v", got, sumsOf(m), p.Late())
+			}
+		})
+	}
+}
+
+func TestAOneOffSaidPaidDoesNotStretchHowFarBackIsLooked(t *testing.T) {
+	t.Parallel()
+	once := func(id string, start model.Date) Line {
+		return Line{ID: id, Name: id, Amount: 100, Every: model.EveryOnce, Start: start}
+	}
+	p := Plan{
+		Lines: []Line{once("paid", "2025-01-01"), once("said not", "2026-05-01"), once("open", "2026-06-01"), once("to come", "2027-06-01")},
+		Ticks: []Tick{{Line: "paid", Due: "2025-01-31", Paid: true}, {Line: "said not", Due: "2026-05-31"}},
+		Today: "2027-03-10",
+	}
+	if got := p.OldestPastOneOff(); got != "2026-05-01" {
+		t.Errorf("oldest %q", got)
+	}
+}
+
+func TestALinesTimesAddUpToWhatItCounts(t *testing.T) {
+	t.Parallel()
+	weekly := Line{ID: "w", Name: "Club", Amount: 1006, Currency: "USD", Every: model.EveryWeek, Weekday: 1, Account: "a"}
+	var payments []Payment
+	for _, day := range []model.Date{"2027-03-01", "2027-03-08", "2027-03-15", "2027-03-22"} {
+		payments = append(payments, out(string(day), day, 1006, ""))
+	}
+	// Each 10.06 is 9.05 when rounded down.
+	nineTenths := func(a model.Cents, _ string) (model.Cents, bool) { return a * 9 / 10, true }
+	m := Plan{Lines: []Line{weekly}, Accounts: readAccount(payments...), Today: "2027-03-23"}.Month(nineTenths)
+	if got := *m.Lines[0].CountsNow; got != 5*905 || m.Paid != 4*905 || m.ToPay != 905 {
+		t.Errorf("counts %d, paid %d, to pay %d", got, m.Paid, m.ToPay)
 	}
 }

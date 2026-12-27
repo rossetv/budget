@@ -10,6 +10,7 @@ const (
 	WhyCard      = "card"
 	WhyLoan      = "loan"
 	WhyNoBalance = "no-balance"
+	WhyNotRead   = "not-read" // the bank has never been asked for this account, or has not answered yet
 )
 
 // Trouble is why the figure of an account may no longer be true.
@@ -71,6 +72,9 @@ type AccountPage struct {
 	AccountRow
 	WorthIn Currency `json:"worth_in"`        // the currency of Worth
 	People  []Face   `json:"people,omitzero"` // everyone, for the ticks; only when Mine
+	// GiveTo are those the person may make the owner: the members for the admin, the admin for a member.
+	// Only when Mine.
+	GiveTo []Face `json:"give_to,omitzero"`
 }
 
 // AccountEntry is a line of one account's statement. It is Private when the account does not count.
@@ -79,6 +83,9 @@ type AccountEntry struct {
 	Signed Cents `json:"signed"` // Amount with its direction: above 0 for money in
 	// PlanLine is the name of the line of the asking person's own plan that this row ticks.
 	PlanLine string `json:"plan_line,omitempty"`
+	// Worth is Amount in the currency of AccountPage.WorthIn, at the rate the budget's pages use for that day.
+	// Absent with no rate, and when that is the row's own currency.
+	Worth *Cents `json:"worth,omitempty"`
 }
 
 // AccountEntries answers GET /api/accounts/{id}/entries: whole days, newest first, unbooked first in a day.
@@ -86,6 +93,9 @@ type AccountEntries struct {
 	Currency Currency       `json:"currency"` // the account's; for one in several, as a search gives it
 	Entries  []AccountEntry `json:"entries"`
 	More     bool           `json:"more"` // older days follow; ask with before = the last entry's date
+	// Since is the first day of this account the person sees, given whenever a look-back limits it, whether
+	// or not anything is older.
+	Since Date `json:"since,omitempty"`
 }
 
 // AccountsView is what View gives for the Accounts page and one account. An account the person may not see

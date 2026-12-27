@@ -11,6 +11,46 @@
 .acc-list .reg .flag {
   margin-top: 0;
 }
+/* The marks of a row, under its words. */
+.acc-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 4px;
+}
+.acc-marks .flag {
+  font-size: 13px;
+  line-height: 18px;
+}
+.acc-list .reg-end small {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+/* Rows with nothing before their words. */
+.acc-who button.row + button.row::before {
+  left: 10px;
+}
+.acc-bank {
+  margin: 0 0 10px;
+}
+.acc-bank + .acc-list {
+  margin-top: 22px;
+}
+/* Never broken inside: a long one is made smaller instead. */
+.fig.acc-fit {
+  white-space: nowrap;
+}
+/* Words where a figure would be. */
+.fig.acc-none {
+  font-size: 30px;
+  letter-spacing: -0.01em;
+}
+.acc-from {
+  margin-top: 18px;
+  font-size: 13px;
+  color: var(--mute);
+  text-align: center;
+}
 .flag.acc-good {
   background: light-dark(#e2f3e9, #16301f);
   color: var(--good);
@@ -76,6 +116,23 @@
 }
 .acc-switch.off {
   opacity: 0.5;
+}
+.way .hint,
+.acc-switch .hint {
+  transition: opacity 0.15s;
+}
+.hint.acc-wait {
+  opacity: 0;
+}
+.acc-said {
+  margin-top: 8px;
+}
+.acc-is {
+  display: grid;
+  width: 26px;
+  place-items: center;
+  flex: none;
+  color: var(--blue);
 }
 
 .acc-bone {
@@ -228,13 +285,12 @@ button.acc-pic:active {
 }
 .acc-faces {
   display: inline-flex;
-  vertical-align: -5px;
-  margin-right: 6px;
+  flex: none;
 }
 .acc-faces .av {
-  width: 20px;
-  height: 20px;
-  font-size: 10px;
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
   box-shadow: 0 0 0 1.5px var(--paper);
 }
 .acc-faces .av + .av {

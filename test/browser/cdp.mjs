@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const WAIT = 15000;
+// The program makes its whole state before it gives its address, which a busy machine can take long over.
+const START = 60000;
 
 // What was started and made here, so that none of it outlives the run, however the run ends.
 const children = new Map(); // each with the signal it is sent if the run dies before ending it
@@ -77,10 +79,10 @@ export function findChrome() {
 }
 
 // lineMatching reads a stream line by line until one matches, and gives the match.
-function lineMatching(stream, pattern, what) {
+function lineMatching(stream, pattern, what, limit = WAIT) {
   return new Promise((resolve, reject) => {
     const lines = createInterface({ input: stream });
-    const timer = setTimeout(() => reject(new Error(`no ${what} within ${WAIT / 1000} seconds`)), WAIT);
+    const timer = setTimeout(() => reject(new Error(`no ${what} within ${limit / 1000} seconds`)), limit);
     lines.on('line', (line) => {
       const m = line.match(pattern);
       if (m) {
@@ -269,7 +271,7 @@ export async function startDev(binary, root, state, as, day) {
   const dev = start(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }, 'SIGINT');
   let log = '';
   dev.stderr.on('data', (d) => (log += d));
-  const [, address] = await lineMatching(dev.stdout, /^\s+(http:\/\/127\.0\.0\.1:\d+\S*)/, `the address of ${state}`).catch(
+  const [, address] = await lineMatching(dev.stdout, /^\s+(http:\/\/127\.0\.0\.1:\d+\S*)/, `the address of ${state}`, START).catch(
     async (err) => {
       await end(dev, 'SIGKILL');
       throw new Error(`${err.message}\n${log}`);

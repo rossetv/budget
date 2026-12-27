@@ -286,6 +286,27 @@ func TestWhileNothingCountsThePageNamesOnlyTheBanksConnected(t *testing.T) {
 	}
 }
 
+func TestUntickedIsAConnectedBankWithNothingChosenYet(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, "2027-05-04T11:30:00Z")
+	check := func(when string, want bool) {
+		t.Helper()
+		for _, who := range []model.Person{h.alex, h.sam} {
+			if got := h.period(who, 0).Unticked; got != want {
+				t.Errorf("%s: %s's page says unticked %v, want %v", when, who.Name, got, want)
+			}
+		}
+	}
+	check("with no bank", false)
+	conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""))
+	check("with a bank approved and nothing ticked", true)
+	h.must(h.store.SaveTry(t.Context(), conn, model.Try{LastTry: h.now, Ended: true}))
+	check("once the bank has ended access", false)
+	h.approve(conn, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""))
+	h.count("main")
+	check("with an account ticked", false)
+}
+
 func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 	t.Parallel()
 	hour := time.Hour

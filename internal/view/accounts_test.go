@@ -1,11 +1,13 @@
 package view
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -496,5 +498,177 @@ func TestARowSaysWhichLineOfOnesOwnPlanItTicks(t *testing.T) {
 	}
 	if got := lines(h.sam); !slices.Equal(got, []string{"", ""}) {
 		t.Errorf("Sam's rows tick %q", got)
+	}
+}
+
+func TestAStatementSaysFromWhenALookBackLetsItBeSeen(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	h.must(h.store.SetViewers(t.Context(), h.alex, "saved", []int64{h.sam.ID}))
+	h.must(h.store.SetViewers(t.Context(), h.alex, "francs", []int64{h.sam.ID}))
+	// "saved" has a row the month's look-back hides, "francs" none at all: both say the same day.
+	h.read(conn, counted("saved", 5000, on("saved", "2027-01-10", 500)), counted("francs", 100))
+	since := func(p model.Person, id string, before model.Date) model.Date {
+		got, err := h.AccountEntries(t.Context(), p, id, before)
+		h.must(err)
+		return got.Since
+	}
+	day := since(h.sam, "saved", "")
+	if day == "" || day <= "2027-01-10" || since(h.sam, "francs", "") != day || since(h.sam, "saved", "2027-01-01") != day {
+		t.Errorf("Sam sees from %q, %q and %q", day, since(h.sam, "francs", ""), since(h.sam, "saved", "2027-01-01"))
+	}
+	if got := since(h.sam, "main", ""); got == "" {
+		t.Error("the counted account says no day to Sam")
+	}
+	if got := since(h.alex, "saved", ""); got != "" {
+		t.Errorf("the owner is told of a first day, %q", got)
+	}
+	// A look-back does not cut what is one's own.
+	h.must(h.store.GiveAccount(t.Context(), h.alex, "saved", h.sam.ID))
+	if got := since(h.sam, "saved", ""); got != "" {
+		t.Errorf("Sam, its owner, is told of a first day, %q", got)
+	}
+	h.must(h.store.SetViewers(t.Context(), h.sam, "saved", []int64{h.alex.ID}))
+	if got := since(h.alex, "saved", ""); got != "" {
+		t.Errorf("with no look-back Alex is told of a first day, %q", got)
+	}
+}
+
+func TestAnAccountSaysWhomItMayBeGivenTo(t *testing.T) {
+	t.Parallel()
+	h, _ := manyAccounts(t)
+	to := func(p model.Person, id string) (ids []int64) {
+		a, err := h.Account(t.Context(), p, id)
+		h.must(err)
+		for _, f := range a.GiveTo {
+			ids = append(ids, f.ID)
+		}
+		return ids
+	}
+	if got := to(h.alex, "saved"); !slices.Equal(got, []int64{h.sam.ID}) {
+		t.Errorf("the admin may give it to %v", got)
+	}
+	if got := to(h.sam, "main"); got != nil {
+		t.Errorf("one who does not own it may give it to %v", got)
+	}
+	h.must(h.store.GiveAccount(t.Context(), h.alex, "saved", h.sam.ID))
+	if got := to(h.sam, "saved"); !slices.Equal(got, []int64{h.alex.ID}) {
+		t.Errorf("the member may give it to %v", got)
+	}
+}
+
+func TestAnAccountNeverReadSaysSoAndNothingOfItsAge(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	h.approve(conn, "Sample Bank", h.now.AddDate(0, 0, 90),
+		account("new", "new", "IE29AIBK93115212341111"), account("dark", "dark", ""))
+	for _, later := range []time.Duration{0, 91 * 24 * time.Hour} {
+		h.now = time.Date(2027, 4, 20, 12, 0, 0, 0, time.UTC).Add(later)
+		got, err := h.Account(t.Context(), h.alex, "new")
+		h.must(err)
+		var trouble, want model.Trouble
+		if got.Trouble != nil {
+			trouble = *got.Trouble
+		}
+		if later > 0 {
+			want = model.TroubleEnded
+		}
+		if got.Why == nil || *got.Why != model.WhyNotRead || got.Balance != nil || trouble != want {
+			t.Errorf("after %s: why %v, balance %v, trouble %q", later, got.Why, got.Balance, trouble)
+		}
+		// One that was read, but gave no balance, is told apart.
+		dark, err := h.Account(t.Context(), h.alex, "dark")
+		h.must(err)
+		if dark.Why == nil || *dark.Why != model.WhyNoBalance {
+			t.Errorf("after %s: the one read without a balance says %v", later, dark.Why)
+		}
+		page, err := h.Accounts(t.Context(), h.alex)
+		h.must(err)
+		if !slices.Contains(page.LeftOut, model.LeftOut{ID: "new", Name: "new", Why: model.WhyNotRead}) {
+			t.Errorf("after %s: left out %+v", later, page.LeftOut)
+		}
+	}
+}
+
+// A change of the tick forgets what was read, which a bank whose access has ended cannot be asked for again.
+func TestAnAccountTickedAfterItsBanksAccessEndedStillSaysSo(t *testing.T) {
+	t.Parallel()
+	h, _ := manyAccounts(t)
+	h.now = h.now.AddDate(0, 0, 91)
+	h.count("main", "dark")
+	got, err := h.Account(t.Context(), h.alex, "dark")
+	h.must(err)
+	if got.Trouble == nil || *got.Trouble != model.TroubleEnded || got.Why == nil || *got.Why != model.WhyNotRead {
+		t.Errorf("why %v, trouble %v", got.Why, got.Trouble)
+	}
+}
+
+// dayOfMonth gives a rate that says which day it was asked for: a hundred times the day of the month.
+type dayOfMonth struct{}
+
+func (dayOfMonth) Wake() {}
+
+func (dayOfMonth) Rate(_ context.Context, _, _ string, day model.Date) (model.Rate, error) {
+	n, err := strconv.Atoi(string(day[8:]))
+	return model.Rate{Value: float64(100 * n), Day: day}, err
+}
+
+func TestAnAccountsRowsAreWorthWhatTheBudgetsPagesSayInOnesOwnCurrency(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", 10000, bought("2027-04-19", "1111", 700), bought("2027-04-06", "1111", 300))
+	h.setBudget(model.Rhythm{Every: model.Weekly, Day: 1})
+	h.with(dayOfMonth{})
+	currency := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &currency}))
+	rows, err := h.AccountEntries(t.Context(), h.alex, "main", "")
+	h.must(err)
+	var shown []model.Cents
+	for _, ago := range []int{0, 2} {
+		page, err := h.Period(t.Context(), h.alex, ago)
+		h.must(err)
+		for _, d := range page.Period.Days {
+			for _, p := range d.Purchases {
+				shown = append(shown, p.Amount)
+			}
+		}
+	}
+	var worth []model.Cents
+	for _, e := range rows.Entries {
+		if e.Worth == nil {
+			t.Fatalf("no worth for the row of %s", e.Date)
+		}
+		worth = append(worth, *e.Worth)
+	}
+	// 7.00 at today's rate of 2000, and 3.00 at the 1100 of the last day of its week, the 11th.
+	if want := []model.Cents{14000, 3300}; !slices.Equal(worth, want) || !slices.Equal(shown, want) {
+		t.Errorf("the statement says %v, the budget's pages %v, want %v", worth, shown, want)
+	}
+}
+
+func TestAnAccountsRowsHaveNoWorthWithoutARateOrInItsOwnCurrency(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	francs := on("francs", "2027-04-19", 100)
+	francs.Currency = "CHF"
+	euros := on("card", "2027-04-19", 500)
+	euros.Currency = "EUR"
+	abroad := on("saved", "2027-04-18", 300)
+	abroad.Currency = "GBP"
+	h.read(conn, counted("saved", 5000, on("saved", "2027-04-19", 500), abroad), counted("francs", 100, francs), counted("card", -500, euros))
+	for id, want := range map[string]model.Cents{"saved": 450, "francs": 0, "card": 0} {
+		got, err := h.AccountEntries(t.Context(), h.alex, id, "")
+		h.must(err)
+		var worth model.Cents
+		if w := got.Entries[0].Worth; w != nil {
+			worth = *w
+		}
+		if worth != want || (want == 0) != (got.Entries[0].Worth == nil) {
+			t.Errorf("%s: worth %v, want %d", id, got.Entries[0].Worth, want)
+		}
+		for _, e := range got.Entries {
+			if e.Kind == model.KindForeign && e.Worth != nil {
+				t.Errorf("%s: a payment in another currency is worth %d", id, *e.Worth)
+			}
+		}
 	}
 }

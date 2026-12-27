@@ -4,15 +4,18 @@ import "context"
 
 // Repeat is a payment that comes at the same rhythm in one account, in the shape of a line of a plan.
 type Repeat struct {
-	Name     string        `json:"name"`
-	Incoming bool          `json:"incoming"`
-	Amount   Cents         `json:"amount"` // above 0 in either direction, in the currency of the payments
-	Currency string        `json:"currency"`
-	Account  RepeatAccount `json:"account"`
-	Every    PlanEvery     `json:"every"`    // week or month
-	Weekday  int           `json:"weekday"`  // weekly only, 1 is Monday
-	Monthday int           `json:"monthday"` // monthly only, 31 is the last day
-	Words    string        `json:"words"`    // the merchant key, which a line keeps to find later payments
+	Name     string `json:"name"`
+	Incoming bool   `json:"incoming"`
+	Amount   Cents  `json:"amount"` // above 0 in either direction, in the currency of the payments
+	Currency string `json:"currency"`
+	// AmountNow is Amount in the looking person's currency, nil without a rate.
+	AmountNow *Cents        `json:"amount_now"`
+	RateDay   Date          `json:"rate_day,omitempty"` // as PlanMonth.RateDay, for AmountNow
+	Account   RepeatAccount `json:"account"`
+	Every     PlanEvery     `json:"every"`    // week or month
+	Weekday   int           `json:"weekday"`  // weekly only, 1 is Monday
+	Monthday  int           `json:"monthday"` // monthly only, 31 is the last day
+	Words     string        `json:"words"`    // the merchant key, which a line keeps to find later payments
 }
 
 // RepeatAccount is the account the payments of a Repeat are in.

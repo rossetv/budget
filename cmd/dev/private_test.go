@@ -817,7 +817,7 @@ func (w *walk) addLineOnThirdAccount() {
 	if n, _ := res.RowsAffected(); n != 1 {
 		t.Fatalf("moving the payment changed %d rows", n)
 	}
-	body := `[{"name":"Pelican studio sublet","incoming":true,"amount":61000,"currency":"USD","varies":true,"every":"month","monthday":4,"account":"` + samsViewing + `"}]`
+	body := `[{"name":"Pelican studio sublet","incoming":true,"amount":64950,"currency":"USD","varies":true,"every":"month","monthday":4,"account":"` + samsViewing + `"}]`
 	if a := w.do("sam", "POST", "/api/plan/lines", body); a.status >= http.StatusBadRequest {
 		t.Fatalf("adding the line: %d %s", a.status, a.all)
 	}
