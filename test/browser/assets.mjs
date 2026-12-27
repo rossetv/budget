@@ -438,6 +438,19 @@ export default async function assets({ withState, check, open, phone, finished, 
       await finished(page);
     });
 
+    await check('assets an amount that is no number is said once its page is left', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!budget.view.page`, 'the app');
+      const cash = (await owned(page)).find((a) => a.kind === 'cash');
+      await on(page, 'asset', cash.id);
+      await shows(page, 'Who sees it');
+      await type(page, 'input[name=amount]', '12x');
+      await page.run('budget.leave()');
+      await said(page, '12x is not an amount');
+      expect((await owned(page)).find((a) => a.id === cash.id).amount === cash.amount, 'the amount changed');
+      await finished(page);
+    });
+
     await check('assets something on its way to being added is left without a question, and a failure says so', async () => {
       const page = await open(dev.address, phone);
       await on(page, 'add-asset');
