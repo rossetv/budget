@@ -304,3 +304,24 @@ func TestTheMoneyRunsOutOnTheDayTheDuePaymentTakesIt(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestOnePurchaseTakenByTwoRhythmsIsPaidOnce(t *testing.T) {
+	t.Parallel()
+	var rows []model.Entry
+	// Mondays, Wednesdays and Fridays make a Monday and a Friday rhythm, and Wednesday is within reach of both.
+	for _, monday := range []model.Date{"2027-04-05", "2027-04-12", "2027-04-19", "2027-04-26", "2027-05-03"} {
+		for _, after := range []int{0, 2, 4} {
+			rows = append(rows, purchaseAt(monday.AddDays(after), "Ferryline", "", 1200))
+		}
+	}
+	h, _ := oneAccount(t, "2027-05-08T12:00:00Z", 100000, rows...)
+	s, err := h.look(t.Context(), h.alex)
+	h.must(err)
+	c, err := s.conversion(t.Context(), "2027-05-08")
+	h.must(err)
+	page, _, bills, err := h.View.regular(t.Context(), s, c)
+	h.must(err)
+	if streams := len(page.Coming) + len(page.Later) + len(page.Stopped); streams != 2 || bills.Paid != 3600 {
+		t.Errorf("%d streams paid %d this week, want 2 and 3600", streams, bills.Paid)
+	}
+}

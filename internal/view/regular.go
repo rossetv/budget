@@ -45,11 +45,13 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 	}
 	count := 0
 	var bills rules.Bills
+	inPaid := map[string]bool{} // two rhythms at one shop may both take a purchase
 	for _, g := range rules.FindRegularUntil(s.counted(), r.Today(), end, secret) {
 		pay := s.regularPayment(g, c, slices.Contains(left, g.ID))
 		amount := c.cents(g.Amount) // what it is, though a member is not shown it
 		for _, t := range g.Taken {
-			if t.Day >= period.First && t.Day <= end {
+			if t.Day >= period.First && t.Day <= end && !inPaid[t.ID] {
+				inPaid[t.ID] = true
 				bills.Paid += t.Amount
 			}
 		}
@@ -113,7 +115,7 @@ func (s *sight) counted() []rules.Purchase {
 			name = custom
 		}
 		out = append(out, rules.Purchase{
-			Key: key, Name: name, Day: b.Day(), Amount: b.Cost, DirectDebit: b.Entry.Kind == model.EntryDebit,
+			ID: b.ID(), Key: key, Name: name, Day: b.Day(), Amount: b.Cost, DirectDebit: b.Entry.Kind == model.EntryDebit,
 			Excluded: b.Excluded,
 		})
 	}
