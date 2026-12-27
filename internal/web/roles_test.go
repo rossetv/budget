@@ -183,3 +183,31 @@ func TestSomeoneRemovedIsRefusedAtTheVeryNextRequest(t *testing.T) {
 		t.Error("a picture of someone removed was kept")
 	}
 }
+
+func TestATakenCardIsAnsweredWithWhoHoldsItAndMovedOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
+	s := household(t)
+	member := fmt.Sprintf("/api/people/%d", s.sam.ID)
+	if w := s.do(t, "PATCH", member, alex, `{"pays":[{"kind":"card","last4":"2222","person":`+fmt.Sprint(s.sam.ID)+`}]}`); w.Code != http.StatusNoContent {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
+	}
+	add := `{"name":"Jamie","email":"jamie@example.com","last4":"2222"`
+	w := s.do(t, "POST", "/api/people", alex, add+`}`)
+	wantProblem(t, w, http.StatusConflict, model.ProblemCardTaken)
+	if want := `{"code":"card-taken","field":"","holder":"Sam","last4":"2222"}`; strings.TrimSpace(w.Body.String()) != want {
+		t.Errorf("got %s, want %s", w.Body.String(), want)
+	}
+	if w := s.do(t, "POST", "/api/people", alex, add+`,"move":true}`); w.Code != http.StatusNoContent {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
+	}
+
+	back := `{"pays":[{"kind":"card","last4":"2222","person":` + fmt.Sprint(s.sam.ID) + `}]`
+	wantProblem(t, s.do(t, "PATCH", member, alex, back+`}`), http.StatusConflict, model.ProblemCardTaken)
+	// A member is told nothing of who holds a card.
+	if w := s.do(t, "PATCH", member, sam, back+`}`); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "Jamie") {
+		t.Errorf("a member got %d %q", w.Code, w.Body.String())
+	}
+	if w := s.do(t, "PATCH", member, alex, back+`,"move":true}`); w.Code != http.StatusNoContent {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
+	}
+}

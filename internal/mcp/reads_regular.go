@@ -66,12 +66,18 @@ func (t *tools) regular(ctx context.Context, _ struct{}) (any, string, error) {
 	}
 	out := regularList{Currency: cur.Code, Coming: conv(page.Coming), ComingTotal: amount(page.ComingSum, cur),
 		Later: conv(page.Later), LaterTotal: amount(page.LaterSum, cur), Stopped: conv(page.Stopped)}
-	said := fmt.Sprintf("%s still to come this period, %s in all.", plural(len(out.Coming), "regular payment"), out.ComingTotal)
+	counted := 0 // those whose money is in the total
+	for _, r := range out.Coming {
+		if !r.LeftOut {
+			counted++
+		}
+	}
+	said := fmt.Sprintf("%s still to come this period, %s in all.", plural(counted, "regular payment"), out.ComingTotal)
 	if page.Free != nil {
 		free := amount(*page.Free, cur)
 		out.Free = &free
 		said = fmt.Sprintf("%s still to come this period, %s in all; %s to spend once they are paid.",
-			plural(len(out.Coming), "regular payment"), out.ComingTotal, free)
+			plural(counted, "regular payment"), out.ComingTotal, free)
 	}
 	return out, said, nil
 }

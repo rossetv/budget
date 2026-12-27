@@ -8,7 +8,6 @@ import (
 
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/reader"
-	"github.com/rossetv/budget/internal/rules"
 )
 
 const (
@@ -113,7 +112,7 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 	period := page.Period
 
 	if on(model.AlertOnCourse) && fresh {
-		if over, perDay, ok := onCourse(period, page.Today); ok {
+		if over, perDay, ok := onCourse(period, page.Today, now.Hour()); ok {
 			title, body := onCourseWords(over, perDay, page.Today, period.Last, cur)
 			add(model.AlertOnCourse, string(period.First), string(today), title, body)
 		}
@@ -144,8 +143,7 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 		}
 		worked |= model.AlertLimit.Bit()
 		for _, r := range lim.Rows {
-			first, _ := rules.LimitWindow(r.Every, page.Today, period.First, period.Last)
-			subject := strconv.FormatInt(r.Category, 10) + "|" + string(first) + "|"
+			subject := strconv.FormatInt(r.Category, 10) + "|" + string(r.First) + "|"
 			if r.State == model.LimitCaution || r.State == model.LimitOver {
 				title, body := limitWords(r, false, lim.Currency)
 				add(model.AlertLimit, subject+"80", "", title, body)
@@ -160,11 +158,10 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 	}
 	if evening && period.Budget != nil {
 		left := period.Now.BudgetLeft
-		var perDay model.Cents
-		if ahead := model.Cents(page.Today.DaysTo(period.Last)); ahead > 0 {
-			perDay = left / ahead
+		if over := overspent(period); over > 0 {
+			left = -over
 		}
-		title, body := eveningWords(left, perDay, period.Every, page.Today, period.Last, cur)
+		title, body := eveningWords(left, dailyLeft(period, page.Today, now.Hour()), period.Every, page.Today, period.Last, cur)
 		if page.Updated != nil && now.Sub(*page.Updated) > readGap {
 			body = join(body, readWords(*page.Updated, now))
 		}
@@ -174,23 +171,40 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 }
 
 // onCourse says whether the budget ends overspent at the pace so far, by how much, and what a day keeps it.
-func onCourse(p *model.PeriodFigures, today model.Date) (over, perDay model.Cents, ok bool) {
+func onCourse(p *model.PeriodFigures, today model.Date, hour int) (over, perDay model.Cents, ok bool) {
 	pace := p.Now.Pace
 	if pace == nil || p.Budget == nil || (pace.Kind != model.PaceRunsOut && pace.Kind != model.PaceUseExtra) {
 		return 0, 0, false
 	}
-	// The pace carries the spending so far to the period's end and rounds it once; so does this.
-	passed := model.Cents(p.First.DaysTo(today) + 1)
-	ahead := model.Cents(today.DaysTo(p.Last))
-	coming := (2*max(0, p.Spent)*ahead + passed) / (2 * passed)
-	left := p.Now.BudgetLeft
-	if over = coming - left; over <= 0 {
+	// The pace already says how much more than the budget left is still to be spent.
+	over = pace.Amount + overspent(p)
+	if over <= 0 {
 		return 0, 0, false
 	}
-	if left > 0 {
-		perDay = left / (ahead + 1)
+	return over, dailyLeft(p, today, hour), true
+}
+
+// dailyLeft is what each day still to come in the period may take of the budget left, once the regular payments
+// still due are set aside: nothing when they take all of it, or no day is left. Today is one of those days until
+// the evening alert's hour, by the person's own clock.
+func dailyLeft(p *model.PeriodFigures, today model.Date, hour int) model.Cents {
+	left := p.Now.BudgetLeft
+	if c := p.StillToCome; c != nil {
+		left -= c.Amount
 	}
-	return over, perDay, true
+	days := today.DaysTo(p.Last)
+	if hour < eveningHour {
+		days++
+	}
+	if days <= 0 {
+		return 0
+	}
+	return max(0, left) / model.Cents(days)
+}
+
+// overspent is how much more than its budget the period has spent already: what is left is never below nothing.
+func overspent(p *model.PeriodFigures) model.Cents {
+	return max(0, p.Spent-*p.Budget)
 }
 
 // lateEnough says the top-up has been waited for past its allowance, and the banks were read since 09:00 on the

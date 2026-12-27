@@ -103,7 +103,7 @@ type budgetIn struct {
 	NewFirst string  `json:"new_first,omitempty" jsonschema:"change only: the day the budget begins from now on, YYYY-MM-DD or the word beginning; leave out to keep its first day"`
 	Amount   *string `json:"amount,omitempty" jsonschema:"major units as a decimal string such as 300.00; leave out when matched"`
 	Every    string  `json:"every,omitempty" jsonschema:"daily, weekly or monthly"`
-	Day      int     `json:"day,omitempty" jsonschema:"weekday 1 to 7, or day of the month 1 to 31; read only without a first day"`
+	Day      int     `json:"day,omitempty" jsonschema:"weekday 1 to 7, or day of the month 1 to 31; read only without a first day, save that a later day of the month is kept where the first day is the last of a shorter month"`
 	Matched  bool    `json:"matched,omitempty" jsonschema:"follow a regular transfer instead of an amount"`
 	Pick     string  `json:"pick,omitempty" jsonschema:"the regular transfer's id; leave out to let the app choose"`
 }
@@ -193,7 +193,8 @@ func (t *tools) changeBudget(ctx context.Context, in budgetIn) (any, string, err
 		said += fmt.Sprintf(", %d of them before the tracking start", outlook.Hidden)
 	}
 	said += "."
-	if in.Day != 0 && w.edit.Input.First != "" && in.Op != "remove" {
+	kept := func(r budgetRow) bool { return r.First == w.edit.Input.First && r.Day == in.Day }
+	if in.Day != 0 && w.edit.Input.First != "" && in.Op != "remove" && !slices.ContainsFunc(after, kept) {
 		said += " The day follows the first day, not day."
 	}
 	return budgetChanged{Changed: true, Before: before, After: after, Changes: outlook.Changes, Hidden: outlook.Hidden}, said, nil

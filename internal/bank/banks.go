@@ -198,8 +198,8 @@ func label(r rawAccount, a model.Account) string {
 	if a.Currency != "" {
 		parts = append(parts, a.Currency)
 	}
-	if n := strings.Join(strings.Fields(a.Number()), ""); len(n) >= 4 {
-		parts = append(parts, "ending "+n[len(n)-4:])
+	if n := a.Ending(); len(n) == 4 {
+		parts = append(parts, "ending "+n)
 	}
 	if len(parts) == 0 {
 		return "Account"

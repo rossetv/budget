@@ -47,7 +47,7 @@ func TestEveryWeekHasTheFiguresWorkedOutForTheMadeUpBank(t *testing.T) {
 		}
 	}
 	now := h.period(h.alex, 0).Period.Now
-	if now.Balance != 56313 || now.Extra != 38580 || now.Pace == nil || *now.Pace != (model.Pace{Kind: model.PaceLeft, Amount: 48806}) {
+	if now.Balance != 56313 || now.Extra != 38580 || now.Pace == nil || *now.Pace != (model.Pace{Kind: model.PaceLeft, Amount: 49740}) {
 		t.Errorf("now %+v, pace %+v", now, now.Pace)
 	}
 }

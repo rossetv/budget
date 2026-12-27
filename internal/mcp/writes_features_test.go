@@ -301,3 +301,30 @@ func TestARulePreviewAndTheRuleMadeCountEveryChangeBeyondTheListedFew(t *testing
 		t.Errorf("made: %q", said)
 	}
 }
+
+func TestARuleIsChangedInPlaceAndATwinIsRefusedByTheOtherRulesID(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	alex := h.claude(h.alex.Email)
+	cat := h.newCategory("Ruled")
+	var a, b ruleAnswer
+	call(t, alex, "create_category_rule", map[string]any{"contains": "one", "band": "any", "category": cat}, &a)
+	call(t, alex, "create_category_rule", map[string]any{"contains": "two", "band": "any", "category": cat}, &b)
+
+	twin := map[string]any{"contains": "one", "band": "any", "category": cat}
+	for _, tool := range []string{"create_category_rule", "preview_category_rule"} {
+		if p := turnedDown(t, h, h.alex.Email, tool, twin); p.Code != model.ProblemRuleExists || p.Message != fmt.Sprintf("The rule with id %d already takes these.", a.Rule.ID) {
+			t.Errorf("%s: %+v", tool, p)
+		}
+	}
+	var changed struct {
+		Before, Rule ruleRow
+	}
+	call(t, alex, "update_category_rule", map[string]any{"id": a.Rule.ID, "contains": "three", "band": "any", "category": cat}, &changed)
+	if changed.Rule.ID != a.Rule.ID || changed.Rule.Position != 1 || changed.Rule.Untrusted.Contains != "three" {
+		t.Errorf("%+v", changed.Rule)
+	}
+	if p := turnedDown(t, h, h.alex.Email, "update_category_rule", map[string]any{"id": 9999, "contains": "x", "band": "any", "category": cat}); p.Code != model.ProblemNotFound {
+		t.Errorf("an unknown id: %+v", p)
+	}
+}

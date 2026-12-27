@@ -251,7 +251,7 @@
     else {
       // A question still open names it.
       budget.shut();
-      p.el.replaceChildren(budget.page(heading, didNotLoad(new kit.Failure('not-found')), null, 'Back'));
+      p.el.replaceChildren(budget.page(heading, didNotLoad(new kit.Failure('not-found'))));
     }
     const to = (key && p.el.querySelector(`[data-key="${key}"]`)) || controls()[at];
     to?.focus({ preventScroll: true });
@@ -481,6 +481,7 @@
           budget.assetRow && assets.map((asset) => budget.assetRow(asset, currency)),
           add,
         ),
+        h('section', budget.cardsLine()),
       ),
     ];
     return [card, body];
@@ -493,53 +494,6 @@
     new MutationObserver(() => !p.el.inert && p.again()).observe(p.el, { attributeFilter: ['inert'] });
     return screen;
   });
-
-  // The way to the page from one's own profile, with the total. p.again reads it again; p.dimTotal greys it
-  // until the next read.
-  budget.accountsRow = (p) => {
-    const count = h('span.hint', '\u00a0');
-    const sum = h('b.holds-sum');
-    let asked = 0;
-    const show = ({ accounts, assets, currency, total }) => {
-      count.textContent = accounts.length ? `${accounts.length} ${accounts.length === 1 ? 'account' : 'accounts'}` : 'None yet';
-      const figure = currency.code && [...accounts, ...assets].some(counted) ? wholeCash(total, currency) : '';
-      if (figure && figure !== sum.textContent) {
-        kit.move(sum, [{ opacity: 0, translate: '0 6px' }, { opacity: 1, translate: '0 0' }]);
-      }
-      sum.textContent = figure;
-      sum.classList.remove('dim');
-    };
-    p.dimTotal = () => {
-      asked++;
-      sum.classList.add('dim');
-    };
-    p.again = async () => {
-      const mine = ++asked;
-      try {
-        const answer = await api('GET', '/api/accounts');
-        if (mine === asked) show((p.total = answer));
-      } catch {
-        // Greyed, it may be in a currency no longer chosen.
-        if (mine === asked && sum.classList.contains('dim')) sum.textContent = '';
-      }
-    };
-    if (p.total) {
-      show(p.total);
-      sum.getAnimations().forEach((one) => one.finish());
-    }
-    p.again();
-    // What the pages opened from here change is read when they are left.
-    p.watch ??= new MutationObserver(() => !p.el.inert && p.again());
-    p.watch.observe(p.el, { attributeFilter: ['inert'] });
-    return h(
-      'button.row',
-      { type: 'button', 'data-go': 'accounts/', onclick: () => budget.push('accounts') },
-      h('span.acc-tile', icons.check()),
-      h('span.t', h('b', 'Accounts'), count),
-      sum,
-      icons.arrow(),
-    );
-  };
 
   // ---- who sees an account
 

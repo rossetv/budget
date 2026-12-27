@@ -199,6 +199,7 @@
     );
     panel.focus({ preventScroll: true });
     budget.piggy?.moved();
+    budget.follow();
   }
 
   // Takes everything from wherever it is now back to where it came from, fast at first: the opening played
@@ -231,7 +232,8 @@
     return leaving;
   }
 
-  function shut() {
+  // atOnce is for a sheet the browser has already slid away.
+  function shut({ atOnce = false } = {}) {
     if (sheet.hidden || closing) return;
     closes++;
     shown = null;
@@ -251,6 +253,7 @@
     sheet.style.pointerEvents = 'none';
     hold(false);
     budget.piggy?.moved();
+    budget.follow();
     // The row the sheet goes back into is still not seen, but can be tapped.
     if (back?.classList.contains('lifted')) Object.assign(back.style, { visibility: 'visible', opacity: '0' });
     const end = () => {
@@ -280,9 +283,19 @@
       queueMicrotask(() => budget.stillAgain());
     };
     closing = end;
+    if (atOnce) return end();
     Promise.allSettled(leaving.map((motion) => motion.finished)).then(end);
     setTimeout(end, 700);
   }
+
+  // A window made wide shows the page behind a sheet in its full size.
+  addEventListener('resize', () => {
+    if (!wide() || !$('.sunk')) return;
+    $$('.sunk').forEach((el) => el.classList.remove('sunk'));
+    const isBehind = (motion) => shared.has(motion) && !motion.effect.target.matches('.dim');
+    motions.filter(isBehind).forEach((motion) => motion.cancel());
+    motions = motions.filter((motion) => !isBehind(motion));
+  });
 
   // The second press of a double one on Close or the shade must not reach what lies under the leaving sheet.
   addEventListener(
@@ -1023,36 +1036,39 @@
   // ---- a question, before something that cannot be taken back
 
   // act returns a promise; the sheet stays open, and says why, when that fails. doing is what the button says
-  // meanwhile: with it, a failure is said in the sheet, where no message lies over the answers.
-  function ask({ heading, body, yes, no, doing, act }) {
+  // meanwhile, when neither answer can be pressed. other makes the second button a choice of its own rather than
+  // a way out, and plain is for a yes that takes nothing away.
+  function ask({ heading, body, yes, no, act, doing, other, plain }) {
     const label = h('span', yes);
-    const go = h('button.btn.wide.danger', label);
-    const keep = h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no));
-    const said = h('p.wrong.ask-wrong', { role: 'alert', hidden: true });
+    const go = h(`button.btn.wide.${plain ? 'main' : 'danger'}`, label);
+    const keep = h('button.btn.wide.keep', { onclick: () => (shut(), other?.()) }, h('span', no));
+    const why = h('p.wrong', { role: 'alert', hidden: true });
+    // It may have been closed meanwhile, and another sheet opened.
+    const isOpen = () => go.isConnected && !go.closest('[data-leaving]');
     go.addEventListener('click', async () => {
-      go.disabled = true;
+      go.disabled = why.hidden = true;
       if (doing) {
         label.textContent = doing;
         keep.disabled = true;
-        said.hidden = true;
       }
       try {
         await act();
-        // It may have been closed meanwhile, and another sheet opened.
-        if (go.isConnected && !go.closest('[data-leaving]')) shut();
+        if (isOpen()) shut();
       } catch (failure) {
         go.disabled = keep.disabled = false;
         label.textContent = yes;
-        if (!doing || !go.isConnected) return kit.toast(kit.words(failure));
-        said.textContent = kit.words(failure);
-        said.hidden = false;
+        if (!isOpen()) return kit.toast(kit.words(failure));
+        why.textContent = kit.words(failure);
+        why.hidden = false;
       }
     });
+    // A message still up would lie over the answers.
+    $('#toast').classList.remove('on');
     raise(
       [
         h('h2', { id: 'sheet-title' }, heading),
-        h('p.ask', body),
-        said,
+        body && (body.nodeType ? body : h('p.ask', body)),
+        why,
         go,
         keep,
       ],

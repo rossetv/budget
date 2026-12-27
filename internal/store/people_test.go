@@ -96,11 +96,57 @@ func TestAWayOfPayingHasOneOwner(t *testing.T) {
 	debit, rest := model.Way{Kind: model.WayDebit}, model.Way{Kind: model.WayOther}
 	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{Pays: []model.WayOwner{
 		{Way: card("2222"), Person: robin.ID}, {Way: card("3333"), Person: sam.ID}, {Way: debit, Person: sam.ID}, {Way: rest, Person: robin.ID},
-	}}))
+	}, Move: true}))
 	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, card("3333"): sam.ID, debit: sam.ID, rest: robin.ID})
 
-	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{Pays: []model.WayOwner{{Way: card("3333"), Person: alex.ID}}}))
+	must(t, s.ChangePerson(t.Context(), sam.ID, model.PersonChange{Pays: []model.WayOwner{{Way: card("3333"), Person: alex.ID}}}))
 	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, debit: sam.ID, rest: robin.ID})
+}
+
+// A page drawn before the card moved says it is unticked from whoever had it then.
+func TestTheAdminTakesNothingFromAThirdMemberWithoutAskingForTheMove(t *testing.T) {
+	t.Parallel()
+	s, alex, sam := household(t)
+	jamie := add(t, s, "Jamie", "3333")
+	toAdmin := func(move bool, last4 string) model.PersonChange {
+		return model.PersonChange{Pays: []model.WayOwner{{Way: card(last4), Person: alex.ID}}, Move: move}
+	}
+
+	var taken *model.CardTakenError
+	if err := s.ChangePerson(t.Context(), sam.ID, toAdmin(false, "3333")); !errors.As(err, &taken) {
+		t.Fatalf("got %v, want a taken card", err)
+	}
+	equal(t, *taken, model.CardTakenError{Holder: "Jamie", Last4: "3333"})
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): sam.ID, card("3333"): jamie.ID})
+
+	// The card of the person being changed, and one asked for, go back with no more said.
+	must(t, s.ChangePerson(t.Context(), sam.ID, toAdmin(false, "2222")))
+	must(t, s.ChangePerson(t.Context(), sam.ID, toAdmin(true, "3333")))
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{})
+}
+
+// Direct debits and transfers say whose purchases are whose as cards do.
+func TestDirectDebitsAndTransfersLeaveAMemberOnlyWhenAskedFor(t *testing.T) {
+	t.Parallel()
+	s, alex, sam := household(t)
+	jamie := add(t, s, "Jamie", "")
+	for _, kind := range []model.WayKind{model.WayDebit, model.WayTransfer, model.WayOther} {
+		way := model.Way{Kind: kind}
+		give := func(to int64, move bool) model.PersonChange {
+			return model.PersonChange{Pays: []model.WayOwner{{Way: way, Person: to}}, Move: move}
+		}
+		must(t, s.ChangePerson(t.Context(), sam.ID, give(sam.ID, false)))
+		var taken *model.CardTakenError
+		if err := s.ChangePerson(t.Context(), jamie.ID, give(jamie.ID, false)); !errors.As(err, &taken) {
+			t.Fatalf("%s to a member: got %v, want taken", kind, err)
+		}
+		if err := s.ChangePerson(t.Context(), jamie.ID, give(alex.ID, false)); !errors.As(err, &taken) {
+			t.Fatalf("%s to the admin: got %v, want taken", kind, err)
+		}
+		equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context()))[way], sam.ID)
+		must(t, s.ChangePerson(t.Context(), jamie.ID, give(jamie.ID, true)))
+		equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context()))[way], jamie.ID)
+	}
 }
 
 func TestAChangeToAPersonIsMadeWholeOrNotAtAll(t *testing.T) {
@@ -208,4 +254,39 @@ func TestARemovedPersonsPrivateAccountsGoBackToTheAdminWithoutWhatTheyWrote(t *t
 	must(t, s.db.QueryRow(`SELECT count(*) FROM accounts WHERE owner IS NOT NULL`).Scan(&owned))
 	equal(t, owned, 0)
 	equal(t, find(t, s, main).Counts, true)
+}
+
+func TestACardLeavesAMemberOnlyWhenTheMoveIsAskedFor(t *testing.T) {
+	t.Parallel()
+	s, alex, sam := household(t)
+	robin := add(t, s, "Robin", "")
+	held := map[model.Way]int64{card("2222"): sam.ID}
+	name, lookBack := "Robyn", model.LookBackYear
+	change := model.PersonChange{Name: &name, LookBack: &lookBack, Pays: []model.WayOwner{
+		{Way: card("3333"), Person: robin.ID}, {Way: card("2222"), Person: robin.ID},
+	}}
+	wantTaken := func(err error) {
+		t.Helper()
+		var taken *model.CardTakenError
+		if !errors.As(err, &taken) {
+			t.Fatalf("got %v, want a taken card", err)
+		}
+		equal(t, *taken, model.CardTakenError{Holder: "Sam", Last4: "2222"})
+	}
+
+	wantTaken(s.ChangePerson(t.Context(), robin.ID, change))
+	_, err := s.AddPerson(t.Context(), model.NewPerson{Name: "Jamie", Email: "jamie@example.com", Last4: "2222"})
+	wantTaken(err)
+	// Nothing of either request was written.
+	equal(t, get[[]model.Person](t)(s.People(t.Context())), []model.Person{alex, sam, robin})
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), held)
+
+	// Their own card again asks nothing.
+	must(t, s.ChangePerson(t.Context(), sam.ID, model.PersonChange{Pays: []model.WayOwner{{Way: card("2222"), Person: sam.ID}}}))
+
+	change.Move = true
+	must(t, s.ChangePerson(t.Context(), robin.ID, change))
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, card("3333"): robin.ID})
+	jamie := get[model.Person](t)(s.AddPerson(t.Context(), model.NewPerson{Name: "Jamie", Email: "jamie@example.com", Last4: "2222", Move: true}))
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): jamie.ID, card("3333"): robin.ID})
 }

@@ -89,7 +89,7 @@ func (h *home) pass(t *testing.T) {
 }
 
 func limitRow(category int64, state model.LimitState) model.LimitRow {
-	return model.LimitRow{Category: category, Name: "Eating out", State: state, Every: model.LimitMonth}
+	return model.LimitRow{Category: category, Name: "Eating out", State: state, Every: model.LimitMonth, Left: cents(0)}
 }
 
 func TestAlertsTurnedOnSendNothingOfWhatAlreadyStood(t *testing.T) {

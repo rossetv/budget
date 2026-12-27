@@ -1,175 +1,256 @@
 /* The Category rules screen. */
 
-/* ---- the new rule, on the blue card */
-.rl-new {
+/* ---- a rule's fields: on the blue card for a new one, in its row for one being changed */
+.rl-host {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  margin-top: 16px;
 }
-.rl-field > label,
-.rl-field > p {
+.rl-form {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.deck-card .rl-form {
+  margin-top: 10px;
+}
+.rl-field {
+  padding-bottom: 8px;
+}
+.rl-field > label {
   display: block;
-  margin: 0 0 8px;
+  margin-bottom: 6px;
   font-size: 15px;
 }
-.rl-field input[type='text'] {
+.rl-field > input[type='text'] {
   width: 100%;
-  height: 50px;
-  border: 0;
-  border-radius: 12px;
+  font-size: 17px;
+}
+.rl-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  min-height: 52px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.rl-field + .rl-line {
+  border-top: 0;
+}
+.rl-line > .wrong {
+  width: 100%;
+  margin: 0;
+  padding: 4px 0;
+  text-align: right;
+}
+.rl-form .select select {
+  height: 44px;
+}
+.rl-form .select svg {
+  top: 13px;
+}
+.rl-line > .select {
+  flex: 1 1 150px;
+  max-width: 200px;
+  margin-left: auto;
+}
+.rl-band {
+  flex: 1 1 150px;
+  max-width: 200px;
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+.rl-band .select,
+.rl-band .money {
+  flex: 1 1 0;
+}
+.rl-line:has(.money:not([hidden])) .rl-band {
+  max-width: 236px;
+}
+.rl-band .money input {
+  width: 100%;
+  height: 44px;
+  padding-right: 8px;
+}
+.rl-band .money .unit {
+  line-height: 44px;
+}
+.rl-sum {
+  min-height: 21px;
+  margin: 8px 0 10px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--mute);
+  text-wrap: pretty;
+}
+.rl-form .btn.wide {
+  margin-top: 0;
+}
+
+/* the same on the blue card */
+.deck-card .rl-line {
+  border-color: rgb(255 255 255/0.16);
+}
+.deck-card .rl-form :is(input[type='text'], select) {
+  border-color: transparent;
   background: rgb(255 255 255/0.16);
   color: #fff;
-  font-size: 18px;
-  font-weight: 400;
 }
-.rl-field input[type='text']::placeholder {
-  color: #dbe3ff;
-}
-.rl-field input[type='text']:focus {
+.deck-card .rl-form :is(input[type='text'], select):focus {
   box-shadow: 0 0 0 3px rgb(255 255 255/0.55);
 }
-.rl-field .wrong {
+.deck-card .rl-form option {
+  background: var(--paper);
+  color: var(--ink);
+}
+.deck-card .rl-form input::placeholder,
+.deck-card .rl-form .unit,
+.deck-card .rl-form .select svg {
+  color: #dbe3ff;
+}
+.deck-card .rl-form .wrong {
   color: #ffd9cf;
   font-weight: 500;
 }
-.rl-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.rl-pill {
-  min-height: 44px;
-  max-width: 100%;
-  padding: 0 15px;
-  border: 0;
-  border-radius: 22px;
-  background: rgb(255 255 255/0.16);
-  color: #fff;
-  font-size: 15px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition: background 0.2s;
-}
-.rl-pill[aria-pressed='true'] {
-  background: #fff;
-  color: #1d3fd1;
-  font-weight: 600;
-}
-.rl-past {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  min-height: 44px;
-}
-.rl-past b {
-  display: block;
-  font-weight: 500;
-}
-.rl-past small {
-  display: block;
-  font-size: 14px;
-  color: #dbe3ff;
-}
-.rl-past .switch {
+.deck-card .rl-form .switch {
   background: rgb(255 255 255/0.3);
 }
-.rl-past .switch:checked {
-  background: #4f73ff;
+.deck-card .rl-form .switch:checked {
+  background: #fff;
 }
-.rl-sum {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.45;
-  color: #e6ebff;
-  text-wrap: pretty;
+.deck-card .rl-form .switch:checked::after {
+  background: #1d3fd1;
 }
-.rl-new .btn.wide {
-  margin-top: 0;
+.deck-card .rl-sum {
+  color: #fff;
+}
+.deck-card .rl-form .btn.white {
   color: #1d3fd1;
-}
-
-.rl-foot {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 
 /* ---- what the body holds */
-.rl {
-  display: flex;
-  flex-direction: column;
-}
-.rl > * + * {
-  margin-top: 0;
-}
 .rl .sec {
-  margin: 8px 0 2px;
+  margin: 0 0 4px;
+}
+.rl-hits:not([hidden]) + .rl-rules {
+  margin-top: 26px;
 }
 .rl-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.rl-list > li {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-}
-.rl-list > li:last-child {
-  border: 0;
-}
-.rl-list .t {
-  flex: 1 1 170px;
-  min-width: 0;
-}
-.rl-list .t > p,
-.rl-list .t b {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.rl-list small {
+.rl-list :is(.t, .sum) small {
   display: block;
   font-size: 13px;
   color: var(--mute);
+}
+.rl-list .t {
+  flex: 1;
+}
+.rl-list .t > b {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.rl-hit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rl-hit:last-child {
+  border: 0;
+}
+.rl-hit .go b {
+  color: var(--blue);
+  font-weight: 600;
+}
+.rl-hit .sum {
+  flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rl-hit .sum b {
+  font-weight: 600;
+}
+.rl-all {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.rl-rule {
+  position: relative;
+  margin-inline: -12px;
+  padding-inline: 12px;
+  border-radius: 18px;
+  transition: background 0.25s;
+}
+.rl-rule + .rl-rule::before {
+  content: '';
+  position: absolute;
+  inset: 0 12px auto 42px;
+  height: 1px;
+  background: var(--line);
+  transition: opacity 0.2s;
+}
+.rl-rule.open {
+  background: var(--tint);
+}
+.rl-rule.open::before,
+.rl-rule.open + .rl-rule::before {
+  opacity: 0;
+}
+.rl-row {
+  display: flex;
+  align-items: center;
+  margin-inline: -12px;
+}
+.rl-open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  text-align: left;
+  transition: background 0.2s;
+}
+.rl-rule:not(.open) .rl-open:active {
+  background: var(--tint);
+}
+@media (hover: hover) {
+  .rl-rule:not(.open) .rl-open:hover {
+    background: var(--tint);
+  }
+}
+.rl-open:focus-visible {
+  outline-offset: -3px;
 }
 .rl-rule .n {
   width: 16px;
   font: 500 14px var(--head);
   color: var(--mute);
 }
-.rl-list .rl-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  margin-top: 4px;
-}
-.rl-tags > span:not(.rl-cat) {
-  white-space: nowrap;
-}
-.rl-cat {
-  display: inline-block;
-  max-width: 100%;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--tint);
+.rl-rule .to {
   color: var(--blue);
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  vertical-align: bottom;
-  white-space: nowrap;
+  font-weight: 500;
 }
 .rl-acts {
   display: flex;
   flex: none;
-  margin-left: auto;
+  padding-right: 4px;
 }
 .rl-btn {
   display: grid;
@@ -180,62 +261,45 @@
   border-radius: 50%;
   background: none;
   color: var(--blue);
+  transition:
+    background 0.2s,
+    opacity 0.2s;
 }
 .rl-btn:active:enabled {
   background: var(--tint);
 }
+@media (hover: hover) {
+  .rl-btn:hover:enabled {
+    background: var(--tint);
+  }
+}
 .rl-btn:disabled {
   opacity: 0.3;
 }
-.rl-btn.rm {
-  color: var(--over);
+.rl-fold > .rl-form {
+  padding-top: 2px;
 }
-.rl-hit .t b {
-  display: block;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.rl-fold .catacts {
+  padding: 0 0 14px;
 }
-.rl-hit .go {
-  flex: none;
-  max-width: 100%;
-  font-size: 13px;
-  color: var(--mute);
+.rl-fold .catacts .quiet,
+.rl-fold .catacts .btn {
+  min-height: 44px;
+  border-radius: 22px;
 }
-.rl-hit .go b {
-  color: var(--blue);
-  font-weight: 600;
+.rl-fold .rl-hits {
+  padding: 4px 0 12px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .rl-pill,
-  .rl-btn {
-    transition: none;
-  }
-}
-
-/* on a computer the rules come before what a new one would match */
+/* on a computer the card is as tall as the window: Save stands at its foot */
 @container app (min-width:760px) and (min-height:560px) {
-  .rl-rules {
-    order: -1;
+  .deck-card .rl-form {
+    margin-top: 22px;
   }
-  .rl-preview {
-    margin-top: 16px;
+  .deck-card .rl-line {
+    min-height: 60px;
   }
-}
-
-/* the card is a fixed height here: its form scrolls inside, with the preview and Save pinned at the bottom */
-@container app (min-width:760px) and (min-height:560px) {
-  .deck-in:has(.rl-new) {
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-  .rl-foot {
-    position: sticky;
-    bottom: -28px;
-    margin: 0 -28px -28px;
-    padding: 28px 28px 28px;
-    background: linear-gradient(transparent, var(--h3) 22px);
+  .deck-card .rl-foot {
+    margin-top: auto;
   }
 }

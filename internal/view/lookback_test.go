@@ -199,6 +199,8 @@ func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...st
 					in.Token = token()
 					values = append(values, in)
 				}
+			case reflect.TypeFor[model.LimitInput]():
+				values = []any{model.LimitInput{Amount: 1000, Every: model.LimitMonth}}
 			case reflect.TypeFor[model.GoalPlanAsk]():
 				values = []any{model.GoalPlanAsk{Name: "Grocer trip", Price: 500000}}
 			case reflect.TypeFor[model.AssetInput]():
@@ -284,8 +286,8 @@ func (h *home) ownGoal(p model.Person) int64 {
 
 var (
 	dayPattern = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
-	// stillToCome is left out of the period page when it is compared: it comes from the regular payments.
-	stillToCome = regexp.MustCompile(`,"stillToCome":\{[^}]*\}`)
+	// fromRegulars is left out of the period page when it is compared: these come from the regular payments.
+	fromRegulars = regexp.MustCompile(`,"stillToCome":\{[^}]*\}|"pace":\{[^}]*\}`)
 	// network is left out of who_am_i's ways when they are compared: a person's own card keeps its network from
 	// before the look-back, by design.
 	network = regexp.MustCompile(`"network":"[a-z]*"`)
@@ -383,7 +385,7 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 						continue
 					}
 					got, want[asked] = lineID.ReplaceAllString(got, "ID"), lineID.ReplaceAllString(want[asked], "ID")
-					got, want[asked] = stillToCome.ReplaceAllString(got, ""), stillToCome.ReplaceAllString(want[asked], "")
+					got, want[asked] = fromRegulars.ReplaceAllString(got, ""), fromRegulars.ReplaceAllString(want[asked], "")
 					if strings.HasPrefix(asked, "Me ") {
 						got, want[asked] = network.ReplaceAllString(got, ""), network.ReplaceAllString(want[asked], "")
 					}
@@ -418,5 +420,32 @@ func TestTheStoreAndNotTheCallerSaysWhatAPersonMaySee(t *testing.T) {
 		if !errors.Is(err, ErrNobody) {
 			t.Errorf("a removed person gets %v", err)
 		}
+	}
+}
+
+// The comparison of everything above leaves the pace out, as it draws on regular payments from the whole history.
+// Where there are none, it too must be the same with and without what is older than the limit.
+func TestThePaceShowsNothingOlderThanTheLimitWhereNothingIsRegular(t *testing.T) {
+	t.Parallel()
+	recent := []model.Entry{purchaseAt("2027-05-03", "Kestrel Market", "", 4200), purchaseAt("2027-05-04", "Ferryline", "", 1300)}
+	older := []model.Entry{
+		purchaseAt("2027-03-09", "Kestrel Market", "", 8100), purchaseAt("2027-04-14", "Ferryline", "", 950),
+		purchaseAt("2027-04-30", "Harbour Books", "", 2600),
+	}
+	pace := func(entries []model.Entry) model.Pace {
+		h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 100000, entries...)
+		h.weeklyBudget(20000)
+		h.limit(h.sam, model.LookBackPeriod) // from 3 May
+		if page := h.regular(h.alex); len(page.Coming)+len(page.Later)+len(page.Stopped) != 0 {
+			t.Fatalf("something here is regular: %+v", page)
+		}
+		got := h.period(h.sam, 0).Period.Now.Pace
+		if got == nil {
+			t.Fatal("no pace to compare")
+		}
+		return *got
+	}
+	if whole, cut := pace(append(older, recent...)), pace(recent); whole != cut {
+		t.Errorf("the pace gives away something older: %+v, without it %+v", whole, cut)
 	}
 }

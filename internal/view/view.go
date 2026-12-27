@@ -94,16 +94,14 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 	if err != nil {
 		return model.PeriodPage{}, err
 	}
-	// Told apart over all that count, so that an account has one name in every list: the pages match them by it.
-	told := s.toldApart(s.counting(), s.name)
 	every := func(model.Account) bool { return true }
 	missing := func(a model.Account) bool { return !a.InFigures() }
 	unusable := func(a model.Account) bool { return s.me.Admin && a.State != model.AccountOpen }
 	page := model.PeriodPage{
 		State:      s.state(),
 		Banks:      s.banks(),
-		Accounts:   s.countingNames(every, told),
-		Missing:    s.countingNames(missing, told),
+		Accounts:   s.countingNames(every, s.told),
+		Missing:    s.countingNames(missing, s.told),
 		Currency:   s.money.rules.Currency(),
 		Me:         s.me.ID,
 		People:     faces(s.people),
@@ -112,7 +110,7 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 		Freshness:  s.freshness(),
 		Due:        s.due(),
 		Access:     s.access(),
-		Unusable:   s.countingNames(unusable, told),
+		Unusable:   s.countingNames(unusable, s.told),
 		TrackFrom:  s.ledger.Installation.TrackFrom,
 		Categories: s.categoryList(),
 	}
@@ -124,19 +122,24 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 			return model.PeriodPage{}, err
 		}
 		page.Rate, page.Currency = c.line, c.currency(page.Currency)
+		var toCome *model.StillToCome
+		if ago == 0 {
+			coming, count, bills, err := v.regular(ctx, s, c)
+			if err != nil {
+				return model.PeriodPage{}, err
+			}
+			if page.Period.Now.Pace != nil {
+				page.Period.Now.Pace = rules.PaceWith(page.Today, sum, *page.Period.Now, bills)
+			}
+			if count > 0 {
+				toCome = &model.StillToCome{Amount: coming.ComingSum, By: sum.Last, Count: count}
+			}
+		}
 		if c.active() && both {
 			page.InAccount = page.Period
 		}
 		page.Period = c.figures(page.Period)
-		if ago == 0 {
-			coming, count, err := v.regular(ctx, s, c)
-			if err != nil {
-				return model.PeriodPage{}, err
-			}
-			if count > 0 {
-				page.Period.StillToCome = &model.StillToCome{Amount: coming.ComingSum, By: sum.Last, Count: count}
-			}
-		}
+		page.Period.StillToCome = toCome
 	}
 	return page, nil
 }
@@ -278,7 +281,15 @@ func (v *View) Settings(ctx context.Context) (model.Settings, error) {
 	if err != nil {
 		return model.Settings{}, err
 	}
-	return s.settings(), nil
+	out := s.settings()
+	if _, ok := s.wanted(); ok {
+		c, err := s.conversion(ctx, s.money.rules.Today())
+		if err != nil {
+			return model.Settings{}, err
+		}
+		out.Rate = c.line
+	}
+	return out, nil
 }
 
 func (v *View) Setup(ctx context.Context) (model.Setup, error) {

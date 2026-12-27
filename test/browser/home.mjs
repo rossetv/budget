@@ -1,5 +1,5 @@
 export default async function home(helpers) {
-  const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet, ask, asJson, holdKey, openNewestPurchaseSheet, sheetOpen } = helpers;
+  const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet, ask, asJson, holdKey, openNewestPurchaseSheet, sheetOpen, inProfile, pause } = helpers;
 
   await withState('usual', '', async (dev) => {
     await check('home loads with no console error', async () => {
@@ -44,12 +44,12 @@ export default async function home(helpers) {
   };
   const inMenu = `[...document.querySelector('.menu:not([hidden])').children].map((e) => e.tagName === 'HR' ? '-' : e.textContent)`;
 
-  await everyLook('home the menu starts with Plan, apart from the rest, and leaves Accounts to the profile', 'several-accounts', 'sam', async (dev, size, dark) => {
+  await everyLook('home the menu runs from what one has to what was spent, then oneself', 'several-accounts', 'sam', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await page.settled();
     await openMenu(page);
     const lines = await page.run(inMenu);
-    const wanted = ['Plan', 'Goals', '-', 'Trends', 'Regular payments', 'Limits', 'Category rules', '-', 'Your profile'];
+    const wanted = ['Accounts', 'Plan', 'Goals', 'Limits', '-', 'Trends', 'Regular payments', 'Category rules', '-', 'Your profile'];
     expect(quoted(lines) === quoted(wanted), `the menu holds ${quoted(lines)}`);
     await snap(page, 'menu');
     await fits(page);
@@ -69,7 +69,7 @@ export default async function home(helpers) {
         await press(key);
         walked.push(await focused());
       }
-      const wanted = ['Plan', 'Goals', 'Trends', 'Goals', 'Plan', 'Your profile'];
+      const wanted = ['Accounts', 'Plan', 'Goals', 'Plan', 'Accounts', 'Your profile'];
       expect(quoted(walked) === quoted(wanted), `the focus went ${quoted(walked)}`);
       await finished(page);
     });
@@ -77,10 +77,10 @@ export default async function home(helpers) {
 
   // ---- the menu while no account counts towards the budget
 
-  const HEADINGS = { Plan: 'Plan', Goals: 'Goals', 'Your profile': 'Your profile', Settings: 'Settings' };
+  const HEADINGS = { Accounts: 'Accounts', Plan: 'Plan', Goals: 'Goals', 'Your profile': 'Your profile', Settings: 'Settings' };
   for (const [state, heading, lines] of [
-    ['new-admin', 'to start', ['Plan', 'Goals', '-', 'Your profile', 'Settings']],
-    ['new-member', 'Nearly ready', ['Plan', 'Goals', '-', 'Your profile']],
+    ['new-admin', 'to start', ['Accounts', 'Plan', 'Goals', '-', 'Your profile', 'Settings']],
+    ['new-member', 'Nearly ready', ['Accounts', 'Plan', 'Goals', '-', 'Your profile']],
   ]) {
     await withState(state, '', async (dev) => {
       for (const size of [phone, computer]) {
@@ -512,6 +512,85 @@ export default async function home(helpers) {
       await page.until(`document.body.innerText.includes('1111')`, 'the card');
       const listed = await page.run(`document.body.innerText`);
       expect(listed.includes('card Food card 1111'), `the people read ${quoted(listed)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('home on a phone on its side nothing lies under the notch or the home indicator', async () => {
+      const page = await open(dev.address, { width: 844, height: 390 });
+      await page.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 59, right: 59, bottom: 21 } });
+      await page.settled();
+      const clear = async (where, selectors) => {
+        const out = await page.run(`${quoted(selectors)}.flatMap((selector) => {
+          const found = [...document.querySelectorAll(selector)].filter((el) => el.getClientRects().length);
+          if (!found.length) return [selector + ' is not there'];
+          return found
+            .map((el) => el.getBoundingClientRect())
+            .filter((r) => r.left < 59 || r.right > innerWidth - 59)
+            .map((r) => selector + ' ' + Math.round(r.left) + '-' + Math.round(r.right));
+        })`);
+        expect(!out.length, `${where}: ${out.slice(0, 6).join(', ')}`);
+      };
+      await clear('home', ['.cap h1', '.cap .me', '.sync', '.lookup', '.buy .av', '.buy em', '.day h3']);
+      const pill = await page.run(`getComputedStyle(document.querySelector('.now')).bottom`);
+      expect(pill === '43px', `the pill stands ${pill} from the bottom`);
+      await page.run(`document.querySelector('button.me').click()`);
+      await page.settled();
+      await clear('the menu', ['.menu']);
+      await page.run(`byText_('[role=menuitem]', 'Settings').click()`);
+      await page.until(`!!top_().querySelector('button.row')`, 'the rows of Settings');
+      await page.settled();
+      await clear('Settings', ['.screen.over .backto', '.screen.over button.row > :first-child', '.screen.over button.row > :last-child']);
+      await page.run(`budget.leave()`);
+      await page.until(`!document.querySelector('.screen.over')`, 'home again');
+      await page.run(`document.querySelector('.buy').click()`);
+      await page.until(`!document.getElementById('sheet').hidden`, 'the sheet');
+      await page.settled();
+      await clear('the sheet', ['#sheet-title', '#sheet .shut', '#sheet .paid']);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('home a save under way keeps its button, turning, and takes no second press', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`!!top_().querySelector('input[name=name]')`, 'the profile');
+      await page.run(`(() => {
+        window.sent_ = 0;
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          if (options?.method !== 'PATCH') return send(url, options);
+          sent_++;
+          await new Promise((go) => (window.answer_ = go));
+          return send(url, options);
+        };
+        const input = top_().querySelector('input[name=name]');
+        input.value += 'x';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.form.requestSubmit();
+      })()`);
+      await pause(600);
+      const look = () =>
+        page.run(`(() => {
+          const save = top_().querySelector('.save');
+          return {
+            opacity: getComputedStyle(save).opacity,
+            label: getComputedStyle(save.querySelector('span')).opacity,
+            turning: getComputedStyle(save, '::after').animationName,
+            disabled: save.disabled,
+          };
+        })()`);
+      const running = await look();
+      expect(
+        running.opacity === '1' && running.label === '0' && running.turning === 'spin' && running.disabled,
+        `while saving the button is ${JSON.stringify(running)}`,
+      );
+      await page.run(`top_().querySelector('form').requestSubmit()`);
+      expect((await page.run('sent_')) === 1, 'the save was sent twice');
+      await page.run('answer_()');
+      await page.until(`!top_().querySelector('.save') || top_().querySelector('.save.done')`, 'the save to be answered');
       await finished(page);
     });
   });

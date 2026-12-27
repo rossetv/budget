@@ -36,20 +36,6 @@
 .acc-bank + .acc-list {
   margin-top: 22px;
 }
-/* A way back named after an account can be long: it is cut short and keeps its arrow. */
-.in:not(.deck) > .lead > button.backto {
-  display: block;
-  max-width: calc(100% + 8px);
-  overflow: hidden;
-  line-height: 44px;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.in:not(.deck) > .lead > button.backto svg {
-  margin-right: 3px;
-  vertical-align: -3px;
-}
 /* Never broken inside: a long one is made smaller instead. */
 .fig.acc-fit {
   white-space: nowrap;
@@ -162,11 +148,6 @@
   width: var(--w);
   height: 15px;
 }
-/* The way back stays whole beside a long name, which wraps. */
-.acc-page > .lead {
-  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
-  column-gap: 10px;
-}
 /* The title keeps its place when the pictures make a second row under it. */
 .acc-page > .lead {
   grid-template-rows: minmax(48px, auto);
@@ -269,33 +250,7 @@ button.acc-pic:active {
   }
 }
 
-/* The accounts and cards of the person signed in, on their profile. */
-.holds {
-  margin: 6px 0 14px;
-  padding: 4px 16px;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-}
-.holds > div.row {
-  position: relative;
-  border: 0;
-}
-.holds > button.row + div.row::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 56px;
-  height: 1px;
-  background: var(--line);
-}
-.holds-sum {
-  font: 600 17px/1 var(--head);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  transition: opacity 0.2s;
-}
-.holds-sum.dim {
-  opacity: 0.3;
-}
+/* A person's cards, the first two one over the other. */
 .cards-tile {
   position: relative;
   width: 42px;
