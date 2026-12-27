@@ -354,7 +354,7 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		for i := range sorted {
 			sorted[i] = &account.Payments[i]
 		}
-		slices.SortStableFunc(sorted, func(a, b *Payment) int { return cmp.Compare(a.Day, b.Day) })
+		slices.SortFunc(sorted, inOrder)
 		byDay[id] = sorted
 	}
 	used := map[paymentKey]bool{}
@@ -535,15 +535,20 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 	bought := false // much was bought from the payee before: what it is paid is no sign of this line
 	for n, s := range times {
 		before := bought
-		if s.payment != nil || s.tick != nil && (s.tick.Paid || s.tick.Day == "") {
+		if s.tick != nil && (s.tick.Paid || s.tick.Day == "") || s.payment != nil && !mine(*s.payment) {
 			bought = s.tick == nil && len(own(s)) > 1
 			continue
 		}
+		// What ticks the time off alone goes before parts, and takes only those that make the amount whole with it.
+		single := s.payment
 		var sum model.Cents
 		var parts []*Payment
 		add := func(pay *Payment) {
 			sum += abs(pay.Amount)
 			parts = append(parts, pay)
+		}
+		if single != nil {
+			add(single)
 		}
 		fits := func(pay *Payment) bool {
 			amount := abs(pay.Amount)
@@ -554,13 +559,16 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 				add(pay)
 			}
 		}
-		if len(parts) > 0 && !l.isWhole(sum) && n+1 < len(times) {
+		if single == nil && len(parts) > 0 && !l.isWhole(sum) && n+1 < len(times) {
 			for _, pay := range own(times[n+1]) {
 				if fits(pay) && l.isWhole(sum+abs(pay.Amount)) {
 					add(pay)
 					break
 				}
 			}
+		}
+		if single != nil && (before || !l.isWhole(sum)) {
+			parts = nil
 		}
 		for _, pay := range parts {
 			gone[pay] = true
@@ -570,7 +578,11 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 		if before || !l.isWhole(sum) && (p.unpaid(l, s) == StateUnknown || p.beforeSight(l, s.due) || untold[Untold{l.ID, s.due}]) {
 			continue
 		}
-		s.parts = parts
+		if len(parts) < 2 && single != nil {
+			continue
+		}
+		slices.SortFunc(parts, inOrder)
+		s.parts, s.payment = parts, nil
 		for _, pay := range parts {
 			used[key(pay)] = true
 		}
@@ -785,6 +797,9 @@ func (p Plan) share(slots []*slot, byDay map[string][]*Payment, used map[payment
 		}
 	}
 }
+
+// inOrder sorts payments by their days, those of one day always the same way.
+func inOrder(a, b *Payment) int { return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(a.ID, b.ID)) }
 
 // between gives those of the payments, which are in the order of their days, from one day to another.
 func between(payments []*Payment, from, to model.Date) []*Payment {

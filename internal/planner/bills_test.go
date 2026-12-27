@@ -269,6 +269,43 @@ func TestABillPaidInPartsIsPaidOnceTheyAddUp(t *testing.T) {
 			lines: []Line{rent}, payments: []Payment{march("p", 1, 2000), march("q", 5, 100000)},
 			want: []string{"03-05 paid q 100000 bank"}, sums: "100000 0 -100000",
 		},
+		"the most of it, and then the rest": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 80000), march("q", 8, 20000)},
+			want: []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"the rest first": {
+			lines: []Line{rent}, payments: []Payment{march("q", 1, 20000), march("p", 8, 80000)},
+			want: []string{"03-05 paid +q +p 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"the most of it alone": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 80000)},
+			want: []string{"03-05 paid p 80000 over=-20000 bank"}, sums: "80000 0 -80000",
+		},
+		"the most of it, and what does not make it whole": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 80000), march("q", 8, 10000)},
+			want: []string{"03-05 paid p 80000 over=-20000 bank"}, sums: "80000 0 -80000",
+		},
+		"the most of it, and a rest that came back": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 80000), march("q", 8, 20000), back("b", 10, 20000)},
+			want: []string{"03-05 paid p 80000 over=-20000 bank"}, sums: "80000 0 -80000",
+		},
+		"three of one day, of which two make it whole": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 60000), march("q", 1, 50000), march("r", 1, 40000)},
+			want: []string{"03-05 paid +p +r 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"the most of it, said to be all": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 80000), march("q", 8, 20000)},
+			ticks: []Tick{{Line: "Rent", Due: "2027-03-05", Paid: true, Amount: cents(80000), Day: "2027-03-01"}},
+			want:  []string{"03-05 paid p 80000 over=-20000 hand"}, sums: "80000 0 -80000",
+		},
+		"the most of it, the rest and once more, which stays free": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 80000), march("q", 8, 20000), march("r", 9, 20000)},
+			want: []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"all of it, and something more": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 100000), march("q", 8, 20000)},
+			want: []string{"03-05 paid p 100000 bank"}, sums: "100000 0 -100000",
+		},
 		"a half that came back": {
 			lines: []Line{rent}, payments: []Payment{half, back("b", 3, 50000), other},
 			want: []string{"03-05 late +q part=50000"}, sums: "50000 50000 -100000",

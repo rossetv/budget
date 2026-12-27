@@ -423,7 +423,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   whose words speak for the line and for no other as well, from its window, the oldest first, less those that would pass
   the amount by more than 1%. It is `paid` once they add up to the amount within 1%. Until then it is `due` or `late`, and
   alerted, as without them, and has what they come to in `part` (`amount`, `amount_now`, `payments` with `id` and `day`),
-  which counts as paid and the rest as still to pay. One payment that ticks the time off goes before parts. The same
+  which counts as paid and the rest as still to pay. One payment that ticks the time off goes before parts, and one short of the amount takes as parts those of its window that
+  make it whole within 1%, else none. The same
   amount back from the payee within 31 days takes a part out. A payment in the next window that completes a time is
   that time's. A time gathers no part when more than one other payment to its payee was left over in the window
   before, as at a shop. An incomplete part is not told where the time is `unknown`, where its window begins before what
