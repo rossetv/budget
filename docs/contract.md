@@ -361,7 +361,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - It must be booked or pending, in the line's account and go its way. With words that speak for the line (those
   learned from a payment picked by hand, else the line's name) it may be half to double the amount. In a name, a
   bank's own words ("card", "bank") and filler ("from", "monthly", "bill") do not speak, and a word with a digit
-  is not needed beside others. A payment with some of the name's words, too few to speak for it, has to be within 25%; one with none within 1%, on a line that varies too, and it is not taken if its words speak for another line in that account and direction whose amount it is half to double. A payment goes to the
+  is not needed beside others. A payment with some of the name's words of 3 letters or more,
+  too few to speak for it, has to be within 25%; one with none within 1%, on a line that varies too, and it is not taken if its words speak for another line in that account and direction whose amount it is half to double. A payment goes to the
   line with the most of its name's words in it, one with a digit counting half. One payment ticks off one time only: the one the person picked goes
   first, then the best fit. `ticks_off` on a `PlanPayment` names the other line it ticks off now; only booked
   ones are offered, and picking one takes it from the time that kept it.
