@@ -471,6 +471,11 @@ func (t *translation) own(of model.OwnShares) model.OwnShares {
 	out := of
 	out.Paid, out.Worth, out.Grown = t.ofKnown(of.Paid), t.ofKnown(of.Worth), t.gain(of.Paid, of.Grown)
 	out.UndatedWorth, out.Made = t.ofKnown(of.UndatedWorth), t.ofKnown(of.Made)
+	// Beside what was paid and grown, the undated is what they leave of the shown worth, so that they add up to it.
+	if out.UndatedWorth != nil && out.Worth != nil && out.Paid != nil && out.Grown != nil {
+		rest := *out.Worth - *out.Paid - *out.Grown
+		out.UndatedWorth = &rest
+	}
 	out.Moves = slices.Clone(of.Moves)
 	for i := range out.Moves {
 		m := &out.Moves[i]

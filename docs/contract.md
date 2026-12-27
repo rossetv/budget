@@ -358,7 +358,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - Anybody else gets the closes and each period's `change`, never its `money`, and `own` null.
 - Where the list's currency is not the holding's and has a rate, the owner's answers also carry `theirs`: their
   money in the list's currency, every amount at the rate of `AssetRow.worth` and translated on its own, each `grown`
-  being the shown worth less the shown `paid`. The page's is `{currency, own, years, months, bought}`, `bought` the
+  being the shown worth less the shown `paid`, and `undated_worth` what those two leave of the shown `worth`. The page's is `{currency, own, years, months, bought}`, `bought` the
   cost of each year's purchases; a change's `{currency, own, changed_sales, added}`, `added` the sums of the
   purchases it adds. Each move of those has `in_all`, what changed hands. `price` and `fee` stay the holding's, as
   does everything outside `theirs`, which Claude's answers are made from. There is no `theirs` where an amount of it

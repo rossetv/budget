@@ -725,3 +725,16 @@ func TestAHoldingIsOnlyInItsOwnCurrencyWhereThereIsNothingToTranslate(t *testing
 		t.Errorf("a viewer is told %s", said)
 	}
 }
+
+func TestAHoldingsShownPartsAddUpToItsShownWorthAtAnyRate(t *testing.T) {
+	t.Parallel()
+	h, id := tradedFund(t, "USD")
+	for _, rate := range []oneRate{1.0001, 1.0002, 1.11, 1.2345, 540.37} {
+		h.with(rate)
+		page := h.page(h.alex, id)
+		own := page.Theirs.Own
+		if parts := *own.Paid + *own.Grown + *own.UndatedWorth; parts != *page.Asset.Worth || *own.Worth != *page.Asset.Worth {
+			t.Errorf("at %v the parts %d, %d and %d come to %d, and the worth is %d", rate, *own.Paid, *own.Grown, *own.UndatedWorth, parts, *page.Asset.Worth)
+		}
+	}
+}
