@@ -387,6 +387,43 @@ func TestABillPaidInPartsIsPaidOnceTheyAddUp(t *testing.T) {
 			lines: []Line{rent}, payments: []Payment{march("p", 1, 80000), march("x", 3, 5000), march("q", 8, 20000)},
 			want: []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
 		},
+		"the most of it came back": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 80000), march("q", 3, 20000), back("b", 10, 80000)},
+			want: []string{"03-05 late +q part=20000"}, sums: "20000 80000 -100000",
+		},
+		"all of it came back": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 100000), back("b", 10, 100000)},
+			want: []string{"03-05 late"}, sums: "0 100000 -100000",
+		},
+		"both halves came back in one": {
+			lines: []Line{rent}, payments: []Payment{half, march("q", 3, 50000), back("b", 10, 100000)},
+			want: []string{"03-05 late"}, sums: "0 100000 -100000",
+		},
+		"it came back and was paid again": {
+			lines: []Line{rent}, payments: []Payment{half, march("q", 3, 50000), back("b", 10, 100000), march("r", 12, 100000)},
+			want: []string{"03-05 paid r 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"both halves came back in one, and were paid again": {
+			lines: []Line{rent}, payments: []Payment{half, march("q", 3, 50000), back("b", 10, 100000), march("r", 12, 50000), march("s", 14, 50000)},
+			want: []string{"03-05 paid +r +s 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"the halves of this month came back, not those of the last": {
+			lines: []Line{rent}, payments: []Payment{out("a", "2027-02-20", 50000, "rent"), out("b", "2027-02-21", 50000, "rent"), half, march("q", 3, 50000), back("c", 10, 100000)},
+			want: []string{"03-05 late"}, sums: "0 100000 -100000",
+		},
+		"one of an amount alone came back from the same payee": {
+			lines: []Line{monthly5("Flat", "Flat", 100000)}, payments: []Payment{march("p", 1, 100000), back("b", 10, 100000)},
+			want: []string{"03-05 late"}, sums: "0 100000 -100000",
+		},
+		"money that a line of its own expects from the payee is none back": {
+			lines:    []Line{taughtLine("To Sam", 50000, "sam lee"), {ID: "in", Name: "From Sam", Incoming: true, Amount: 50000, Every: model.EveryMonth, Monthday: 10, Account: "a", Words: "sam lee"}},
+			payments: []Payment{out("p", "2027-03-05", 50000, "sam lee"), {ID: "b", Day: "2027-03-10", Amount: 50000, Words: "sam lee"}},
+			want:     []string{"03-05 paid p 50000 bank", "03-10 paid b 50000 bank"}, sums: "50000 0 0",
+		},
+		"words any payment has name no payee": {
+			lines: []Line{monthly5("Flat", "Flat", 100000)}, payments: []Payment{out("p", "2027-03-05", 100000, "bank transfer"), {ID: "b", Day: "2027-03-10", Amount: 100000, Words: "bank transfer"}},
+			want: []string{"03-05 paid p 100000 bank"}, sums: "100000 0 -100000",
+		},
 		"purchases at a shop after a month ticked by hand": {
 			lines: []Line{taughtLine("Pass", 4000, "sample market")},
 			payments: []Payment{

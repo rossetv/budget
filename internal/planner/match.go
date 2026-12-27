@@ -434,6 +434,27 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		words, _ := wordingOf(s.line)(pay.Words)
 		return words, words != noWords || pay.Day == s.tick.Day || !spokenFor(account, pay)
 	})
+	// payeeOf gives what says of other payments whether they are with the payee of this one, as far as their words tell;
+	// nil where a line of its own waits for it, as it is then no money back.
+	payeeOf := func(account string, back Payment) func(Payment) bool {
+		var lines []int
+		for _, one := range read(back.Words) {
+			if l := p.Lines[one.line]; l.Account == account && one.how == apart {
+				if l.takes(account, back) {
+					return nil
+				}
+				lines = append(lines, one.line)
+			}
+		}
+		named := len(telling(fields(back.Words))) > 0
+		return func(pay Payment) bool {
+			return named && pay.Words == back.Words || slices.ContainsFunc(lines, func(i int) bool {
+				_, how := wordingOf(i)(pay.Words)
+				return how == apart
+			})
+		}
+	}
+	takeBack(byDay, used, payeeOf)
 	p.share(slots, byDay, used, func(s *slot, account string, pay Payment) (int, bool) {
 		// What refused one payment says nothing of a later one.
 		if s.tick != nil && (s.tick.Amount != nil || !s.tick.Paid && !s.tick.refused(pay.Day)) || p.Lines[s.line].ByHand {
@@ -449,11 +470,7 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		exact := how == apart && 100*abs(abs(pay.Amount)-l.Amount) <= l.Amount
 		return words, exact || !speaksBetter(s.line, words, account, pay)
 	})
-	p.gather(slots, byDay, used, func(line int, pay Payment) bool { return speaksBest(line, p.Lines[line].Account, pay) },
-		func(line int, pay Payment) bool {
-			_, how := wordingOf(line)(pay.Words)
-			return how == apart
-		})
+	p.gather(slots, byDay, used, func(line int, pay Payment) bool { return speaksBest(line, p.Lines[line].Account, pay) })
 	p.ask(slots, byDay, used, wordingOf, spokenFor, speaksBest)
 
 	out := make([][]Time, len(p.Lines))
@@ -468,17 +485,58 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 const (
 	// partUnder is the percent of the planned amount under which a payment can only be a part of it.
 	partUnder = 100 - fixedOff
-	// partBack is how many days after a part the same amount back takes it out again.
-	partBack = 31
+	// backWithin is how many days after a payment the same amount back takes it out again.
+	backWithin = 31
 )
+
+// takeBack marks as used what came back from its payee within backWithin days: one payment of the same amount, of
+// several the latest, else the latest ones that add up to it.
+func takeBack(byDay map[string][]*Payment, used map[paymentKey]bool, payeeOf func(string, Payment) func(Payment) bool) {
+	for account, payments := range byDay {
+		gone := map[*Payment]bool{}
+		for _, back := range payments {
+			if back.Amount == 0 || used[paymentKey{account, back.ID}] {
+				continue
+			}
+			same := payeeOf(account, *back)
+			if same == nil {
+				continue
+			}
+			var one *Payment
+			var several []*Payment
+			var sum model.Cents
+			for _, pay := range slices.Backward(between(payments, back.Day.AddDays(-backWithin), back.Day)) {
+				if gone[pay] || (pay.Amount > 0) == (back.Amount > 0) || !same(*pay) {
+					continue
+				}
+				if pay.Amount == -back.Amount {
+					one = pay
+					break
+				}
+				if abs(sum) < abs(back.Amount) {
+					several, sum = append(several, pay), sum+pay.Amount
+				}
+			}
+			switch {
+			case one != nil:
+				several = []*Payment{one}
+			case sum != -back.Amount:
+				continue
+			}
+			for _, pay := range several {
+				gone[pay], used[paymentKey{account, pay.ID}] = true, true
+			}
+		}
+	}
+}
 
 // isWhole says that parts of this sum make the planned amount, or miss it by no more than their rounding.
 func (l Line) isWhole(sum model.Cents) bool { return 100*abs(sum-l.Amount) <= l.Amount }
 
 // gather gives the times left without a payment, of lines of a fixed amount that are due on a day, the smaller
 // payments that make up the amount, the oldest first, or that are a part of it. mine says that a payment's words tell
-// the line apart and are no other's as well, named only the former.
-func (p Plan) gather(slots []*slot, byDay map[string][]*Payment, used map[paymentKey]bool, mine, named func(int, Payment) bool) {
+// the line apart and are no other's as well.
+func (p Plan) gather(slots []*slot, byDay map[string][]*Payment, used map[paymentKey]bool, mine func(int, Payment) bool) {
 	untold := map[Untold]bool{}
 	for _, u := range p.Untold {
 		untold[u] = true
@@ -495,11 +553,11 @@ func (p Plan) gather(slots []*slot, byDay map[string][]*Payment, used map[paymen
 		if l.Varies || l.ByHand || l.InAMonth() || len(byDay[l.Account]) == 0 {
 			continue
 		}
-		p.gatherLine(l, times, byDay[l.Account], used, untold, func(pay Payment) bool { return mine(i, pay) }, func(pay Payment) bool { return named(i, pay) })
+		p.gatherLine(l, times, byDay[l.Account], used, untold, func(pay Payment) bool { return mine(i, pay) })
 	}
 }
 
-func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[paymentKey]bool, untold map[Untold]bool, mine, named func(Payment) bool) {
+func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[paymentKey]bool, untold map[Untold]bool, mine func(Payment) bool) {
 	key := func(pay *Payment) paymentKey { return paymentKey{l.Account, pay.ID} }
 	from, _, _ := l.Window(times[0].due)
 	_, to, _ := l.Window(times[len(times)-1].due)
@@ -512,18 +570,7 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 	if len(free) == 0 {
 		return
 	}
-	gone := map[*Payment]bool{} // came back, or belong to a time
-	for _, back := range between(payments, free[0].Day, to.AddDays(partBack)) {
-		if used[key(back)] || back.Amount == 0 || (back.Amount > 0) == l.Incoming || !named(*back) {
-			continue
-		}
-		for _, pay := range slices.Backward(free) {
-			if !gone[pay] && pay.Amount == -back.Amount && pay.Day <= back.Day && pay.Day.DaysTo(back.Day) <= partBack {
-				gone[pay] = true
-				break
-			}
-		}
-	}
+	gone := map[*Payment]bool{} // belong to a time
 	// own is the time's window, less the day a weekly line shares with the next.
 	own := func(s *slot) []*Payment {
 		from, to, _ := l.Window(s.due)
