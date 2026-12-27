@@ -128,8 +128,9 @@
     const p = top();
     if (!p) return;
     const stay = () => (p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 260));
-    // What is being saved is no longer there to discard: the page goes by itself once the server has it.
-    if (p.isSaving) return stay();
+    // What is being saved is no longer there to discard: the page goes by itself once the server has it. A save
+    // with no answer must not hold the person here, so after a while the usual question comes.
+    if (p.isSaving && Date.now() - p.isSaving < 15000) return stay();
     const ask = () => {
       budget.ask({
         heading: 'Discard your changes?',
@@ -1025,7 +1026,7 @@
       const focused = document.activeElement;
       button.disabled = true;
       p.el.firstElementChild.inert = true;
-      p.isSaving = true;
+      p.isSaving = Date.now();
       try {
         await save();
       } catch (failure) {
@@ -2097,7 +2098,7 @@
 
   function add(p) {
     const form = kit.personForm(async (body) => {
-      p.isSaving = true;
+      p.isSaving = Date.now();
       try {
         await api('POST', '/api/people', body);
       } finally {

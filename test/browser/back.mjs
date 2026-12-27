@@ -150,6 +150,25 @@ export default async function back({
       }
     });
 
+    await check('back a save that never answers stops holding the page after a while', async () => {
+      const page = await opened(dev);
+      await toNewBudget(page);
+      await change(page);
+      await hold(page, 'POST', '/api/budgets');
+      await page.until(`!top_().querySelector('.save').disabled`, 'Add to be ready');
+      await page.run(`top_().querySelector('form').requestSubmit(); top_().querySelector('.sure .btn')?.click()`);
+      await page.until('!!window.held_', 'the save to be out');
+      await goBack(page);
+      await pause(300);
+      await shows(page, 'settings/budgets/budget:new');
+      await page.run('{ const now = Date.now; Date.now = () => now() + 15000; }');
+      await goBack(page);
+      await asked(page);
+      await tap(page, 'button', 'Discard changes', 'document');
+      await shows(page, 'settings/budgets');
+      await finished(page);
+    });
+
     await check('back closing the app over changes asks first', async () => {
       const page = await opened(dev);
       const isGuarded = () =>

@@ -374,7 +374,8 @@
       e.preventDefault();
       const body = current()?.body();
       if (!body || busy) return;
-      busy = p.isSaving = true;
+      busy = true;
+      p.isSaving = Date.now();
       say();
       try {
         await kit.api('POST', '/api/assets', body);
