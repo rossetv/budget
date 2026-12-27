@@ -1036,6 +1036,16 @@ export default async function limits({
     expect(!tiny.length, `targets under 44px in the alerts: ${tiny}`);
   }
 
+  await withState('alerts', 'alex', async (dev) => {
+    await check('limits alerts write their examples in a currency as soon as it is chosen', async () => {
+      const page = await inAlerts(dev, narrow, false, { permission: 'granted', subscribed: true });
+      expect((await sectionText(page)).includes('€365'), `the examples are not in euros: ${await sectionText(page)}`);
+      await press(page, 'input[name=currency][value=KZT]');
+      await page.until(`/₸/.test(top_().querySelector('.alerts').innerText) && !top_().querySelector('.alerts').innerText.includes('€')`, 'the examples in tenge');
+      await finished(page);
+    });
+  });
+
   await everyLook('limits alerts show the kinds, their previews, and a kind is switched on and off', 'alerts', '', async (dev, size, dark) => {
     const page = await inAlerts(dev, size, dark, { permission: 'granted', subscribed: true });
     const text = await sectionText(page);

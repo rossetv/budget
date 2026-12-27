@@ -135,9 +135,21 @@
     return { reg, sub: await subscribe(reg, kinds, sub), kinds };
   }
 
+  // The section is made once and moved into each new drawing of the profile, which this tells it of.
+  customElements.define(
+    'alerts-section',
+    class extends HTMLElement {
+      connectedCallback() {
+        this.moved?.();
+      }
+    },
+  );
+
   budget.alerts = () => {
     const phone = apple || matchMedia('(pointer: coarse)').matches ? 'phone' : 'computer';
-    const holder = h('section.alerts');
+    const holder = h('alerts-section.alerts');
+    holder.style.display = 'block';
+    let priced; // the rate the examples were last written at
     let now = { reg: null, sub: null, kinds: [] }; // as the server has it
     let want = []; // as the switches stand
     let busy = false;
@@ -219,7 +231,11 @@
     const how = h('h2.sec', { 'data-key': 'how' }, 'What they look like');
     const privately = h('p.hint.alerts-private', { 'data-key': 'private' }, 'Sent through Apple’s, Google’s, Microsoft’s or Mozilla’s notification service, encrypted so they cannot read it.');
 
+    const rate = () => JSON.stringify(budget.view.page?.rate);
+    holder.moved = () => rate() !== priced && draw();
+
     function draw() {
+      priced = rate();
       const block = blocked();
       holder.setAttribute('aria-busy', String(checking || busy));
       for (const [id, box] of boxes) box.checked = want.includes(id);
