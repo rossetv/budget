@@ -1217,6 +1217,25 @@ button.row:hover > svg {
   scale: 0.6;
   pointer-events: none;
 }
+/* While a save is under way its page is inert: the button stays, turning in place of its word. */
+.in[inert] .save:disabled:not(.done) {
+  opacity: 1;
+  scale: 1;
+}
+.in[inert] .save:disabled:not(.done) > span {
+  opacity: 0;
+}
+.in[inert] .save:disabled:not(.done)::after {
+  content: '';
+  grid-area: 1/1;
+  place-self: center;
+  width: 18px;
+  height: 18px;
+  border: 2px solid;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
 .seg {
   margin: 10px 0 8px;
 }

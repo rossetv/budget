@@ -1,5 +1,5 @@
 export default async function home(helpers) {
-  const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet, ask, asJson, holdKey, openNewestPurchaseSheet, sheetOpen } = helpers;
+  const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet, ask, asJson, holdKey, openNewestPurchaseSheet, sheetOpen, inProfile, pause } = helpers;
 
   await withState('usual', '', async (dev) => {
     await check('home loads with no console error', async () => {
@@ -548,6 +548,49 @@ export default async function home(helpers) {
       await page.until(`!document.getElementById('sheet').hidden`, 'the sheet');
       await page.settled();
       await clear('the sheet', ['#sheet-title', '#sheet .shut', '#sheet .paid']);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('home a save under way keeps its button, turning, and takes no second press', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`!!top_().querySelector('input[name=name]')`, 'the profile');
+      await page.run(`(() => {
+        window.sent_ = 0;
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          if (options?.method !== 'PATCH') return send(url, options);
+          sent_++;
+          await new Promise((go) => (window.answer_ = go));
+          return send(url, options);
+        };
+        const input = top_().querySelector('input[name=name]');
+        input.value += 'x';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.form.requestSubmit();
+      })()`);
+      await pause(600);
+      const look = () =>
+        page.run(`(() => {
+          const save = top_().querySelector('.save');
+          return {
+            opacity: getComputedStyle(save).opacity,
+            label: getComputedStyle(save.querySelector('span')).opacity,
+            turning: getComputedStyle(save, '::after').animationName,
+            disabled: save.disabled,
+          };
+        })()`);
+      const running = await look();
+      expect(
+        running.opacity === '1' && running.label === '0' && running.turning === 'spin' && running.disabled,
+        `while saving the button is ${JSON.stringify(running)}`,
+      );
+      await page.run(`top_().querySelector('form').requestSubmit()`);
+      expect((await page.run('sent_')) === 1, 'the save was sent twice');
+      await page.run('answer_()');
+      await page.until(`!top_().querySelector('.save') || top_().querySelector('.save.done')`, 'the save to be answered');
       await finished(page);
     });
   });
