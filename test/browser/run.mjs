@@ -549,7 +549,7 @@ try {
               const answer = await send(url, options);
               if (!String(url).endsWith('/api/setup')) return answer;
               const setup = await answer.json();
-              setup.settings.banks[0].accounts.at(-1).state = 'closed';
+              Object.assign(setup.settings.banks[0].accounts.at(-1), { state: 'closed', ending: '0003' });
               return new Response(JSON.stringify(setup), answer);
             };
           })()`,
@@ -1400,6 +1400,7 @@ try {
   }
 
   // How far the sheet's surface has got 80 ms after being dismissed, and how far it jumped on the spot.
+  // A busy machine may paint nothing in 80 ms, so at least five frames are waited for too.
   const dismissal = (page, dismiss) =>
     page.run(`(async () => {
       const edges = () => {
@@ -1411,8 +1412,13 @@ try {
       const at = performance.now();
       ${dismiss};
       const jump = far(before, edges());
-      while (performance.now() - at < 80) await new Promise(requestAnimationFrame);
-      const after = edges();
+      let after = edges();
+      for (let frames = 0; performance.now() - at < 80 || frames < 5; frames++) {
+        await new Promise(requestAnimationFrame);
+        // Slow frames can outlast the whole leaving, and a hidden sheet has no edges to read.
+        if (document.getElementById('sheet').hidden) break;
+        after = edges();
+      }
       return { jump, moved: far(before, after), down: after[0] - before[0] };
     })()`);
   const dismissals = {
