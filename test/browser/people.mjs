@@ -91,6 +91,31 @@ export default async function people(helpers) {
   });
 
   await withState('usual', '', async (dev) => {
+    await check('people unticking the admin’s own card, with one member to get it, asks first', async () => {
+      const first = await open(dev.address, phone);
+      const jamie = await idOf(first, 'Jamie');
+      expect((await ask(first, 'DELETE', `/api/people/${jamie}`))[0] === 204, 'Jamie was not removed');
+      const page = await open(dev.address, phone);
+      const [sam, alex] = [await idOf(page, 'Sam'), await idOf(page, 'Alex')];
+      await fromMenu(page, 'Accounts', 'Accounts');
+      await tap(page, 'button.reg', 'Your cards');
+      await page.until(`heading_() === 'Your cards' && !!${box('1111')}`, 'the cards');
+      await watch(page);
+      await page.run(`${box('1111')}.click()`);
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) h2')`, 'the question');
+      expect((await sheet(page)).includes('Move 1111 to Sam?'), `the question reads ${await sheet(page)}`);
+      await press(page, 'Keep it yours');
+      await page.settled();
+      expect((await ticked(page, '1111')) && !(await sent(page)).length, 'the card was unticked or sent on a no');
+      expect((await ways(page))['1111'] === alex, 'the card moved');
+      await page.run(`${box('1111')}.click()`);
+      await press(page, 'Move it');
+      await server(page, 'gave 1111 to Sam', async () => (await ways(page))['1111'] === sam);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('people a card taken since the page was read is asked about, naming who holds it', async () => {
       const page = await open(dev.address, phone);
       await cardsOf(page, 'Jamie');

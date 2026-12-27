@@ -473,14 +473,15 @@
       );
     }
 
-    // A card that is another member's is asked about first, as what it paid for goes with it.
-    function askToMove(way, from, to, act) {
+    // A card that goes to or from a member is asked about first, as what it paid for goes with it.
+    // whose: who keeps it on a no.
+    function askToMove(way, whose, to, act) {
       const card = isCard(way);
       budget.ask({
         heading: `Move ${card ? way.last4 : nameOf(way).toLowerCase()} to ${to.id === view.page.me ? 'you' : to.name}?`,
         body: card ? 'Its purchases move too.' : 'What they paid for moves too.',
         yes: card ? 'Move it' : 'Move them',
-        no: `Keep ${card ? 'it' : 'them'} ${from}’s`,
+        no: `Keep ${card ? 'it' : 'them'} ${whose}`,
         plain: true,
         act,
       });
@@ -535,16 +536,18 @@
           put(way.kept);
           const named = isCard(way) ? words(failure) : `${nameOf(way)} ${way.kind === 'other' ? 'is' : 'are'} ${holder}’s.`;
           if (top() !== p) return toast(`Not saved. ${named}`);
-          askToMove(way, holder, owner, async () => void give(owner, true));
+          askToMove(way, `${holder}’s`, owner, async () => void give(owner, true));
         }
       }
       input?.addEventListener('change', () => {
         const owner = person();
         const to = input.checked ? who : instead(p, way, who);
-        // From the admin, and back to the admin, nothing is asked.
-        if (owner.admin || (!input.checked && to.admin)) return give(to);
+        // Taking from the admin, and giving back to the admin, asks nothing.
+        if (input.checked ? owner.admin : to.admin) return give(to);
         input.checked = !input.checked;
-        askToMove(way, owner.name, to, async () => void give(to, true));
+        const whose = owner.id === view.page.me ? 'yours' : `${owner.name}’s`;
+        // Only another member's needs the server told that the move is meant.
+        askToMove(way, whose, to, async () => void give(to, !owner.admin));
       });
       const name = h('b');
       const bankName = h('span.hint');
