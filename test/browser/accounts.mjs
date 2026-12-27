@@ -882,6 +882,23 @@ export default async function accounts({
   });
 
   await withState('several-accounts', '', (dev) =>
+    check('accounts a given account’s page leaves without offering it again', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Current account');
+      await openWhose(page);
+      await page.run(`window.left_ = top_()`);
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      await answer(page, 'Give it to Sam');
+      await page.until(`document.getElementById('toast').textContent === 'Given to Sam'`, 'that it is said');
+      const sam = await page.run(`[...left_.querySelectorAll('button.row')].find((r) => r.textContent.includes('Sam')).textContent`);
+      expect(!sam.includes('Give it away'), `the row leaving reads ${sam}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
     check('accounts a give that fails is said in the question, or names the account once that is shut', async () => {
       const page = await open(dev.address, phone);
       await openAccounts(page);
