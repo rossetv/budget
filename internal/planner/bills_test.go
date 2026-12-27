@@ -379,6 +379,14 @@ func TestABillPaidInPartsIsPaidOnceTheyAddUp(t *testing.T) {
 			want:     []string{"03-01 late, 03-08 paid +p +q 10000 bank, 03-15 due, 03-22 due, 03-29 due"},
 			sums:     "10000 40000 -50000",
 		},
+		"a small extra one before the halves": {
+			lines: []Line{rent}, payments: []Payment{march("x", 1, 5000), march("p", 3, 50000), other},
+			want: []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"a small extra one between the most of it and the rest": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 80000), march("x", 3, 5000), march("q", 8, 20000)},
+			want: []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
 		"purchases at a shop after a month ticked by hand": {
 			lines: []Line{taughtLine("Pass", 4000, "sample market")},
 			payments: []Payment{

@@ -547,16 +547,32 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 			sum += abs(pay.Amount)
 			parts = append(parts, pay)
 		}
-		if single != nil {
-			add(single)
-		}
 		fits := func(pay *Payment) bool {
 			amount := abs(pay.Amount)
 			return 100*amount < partUnder*l.Amount && 100*(sum+amount) <= 101*l.Amount && (s.tick == nil || s.tick.refused(pay.Day))
 		}
-		for _, pay := range own(s) {
-			if !l.isWhole(sum) && fits(pay) {
-				add(pay)
+		near := own(s)
+		fill := func(without *Payment) {
+			sum, parts = 0, nil
+			if single != nil {
+				add(single)
+			}
+			for _, pay := range near {
+				if pay != without && !l.isWhole(sum) && fits(pay) {
+					add(pay)
+				}
+			}
+		}
+		fill(nil)
+		// Something else bought there may be among them, and leave no room for the rest.
+		if first := parts; !l.isWhole(sum) {
+			for _, pay := range first {
+				if fill(pay); l.isWhole(sum) {
+					break
+				}
+			}
+			if !l.isWhole(sum) {
+				fill(nil)
 			}
 		}
 		if !before && single == nil && len(parts) > 0 && !l.isWhole(sum) && n+1 < len(times) {
