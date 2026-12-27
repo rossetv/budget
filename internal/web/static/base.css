@@ -1017,17 +1017,13 @@ input.switch:checked::after {
   box-shadow: 0 14px 34px rgb(8 12 30/0.32);
   pointer-events: none;
   opacity: 0;
-  /* a faded message keeps its button from the keyboard too */
-  visibility: hidden;
   transform: translate(-50%, 40px) scale(0.92);
   transition:
     transform 0.55s var(--pop),
-    opacity 0.2s,
-    visibility 0.2s;
+    opacity 0.2s;
 }
 #toast.on {
   opacity: 1;
-  visibility: visible;
   transform: translate(-50%, 0);
 }
 #toast.bare {
@@ -1045,8 +1041,12 @@ input.switch:checked::after {
   background: none;
   color: light-dark(#93aaff, #1d3fd1);
   font-weight: 600;
+  /* A faded message keeps its button from the keyboard. The message itself stays: it is the status region. */
+  visibility: hidden;
+  transition: visibility 0.2s;
 }
 #toast.on button {
+  visibility: visible;
   pointer-events: auto;
 }
 #toast svg {
