@@ -65,6 +65,8 @@
   const holdPage = () => holding.toggleAttribute('data-changed', [...uploads].some((u) => !u.saved || !u.failure));
   // The page's own idea of who is signed in may be old.
   const signedIn = async () => (await kit.api('GET', '/api/period?ago=0')).me;
+  // As the page last read it. A file shows, and is sent, offered or discarded, for the person it was picked under alone.
+  const theirs = (u) => u.person !== budget.view.page?.me;
   const addressOf = (p) => `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
   let part = null; // the receipts of the latest purchase sheet
   const partFor = (u) => (part?.isOpen() && part.has(u) ? part : null);
@@ -137,7 +139,7 @@
   // comes once that has closed. And never to another than whose it is.
   let asking = false;
   async function offer() {
-    const next = () => [...uploads].find((u) => u.lost && !u.offered && !u.away);
+    const next = () => [...uploads].find((u) => u.lost && !u.offered && !u.away && !theirs(u));
     const u = next();
     if (!u || asking || !budget.sheet.hidden) return;
     asking = true;
@@ -156,13 +158,15 @@
     if (next() !== u || !budget.sheet.hidden) return;
     u.offered = true;
     const done = () => {
-      drop(u);
+      // The page may have been read for someone else while this was up: the file then waits for its own person.
+      if (theirs(u)) u.offered = false;
+      else drop(u);
       // Another sheet may be up by the time the share sheet is done with.
       if (save.isConnected && !save.closest('[data-leaving]')) budget.shut();
     };
     const save = h(
       'button.btn.wide.main',
-      { onclick: () => give(u).then((gone) => gone && done(), () => {}) },
+      { onclick: () => (theirs(u) ? done() : give(u).then((gone) => gone && done(), () => {})) },
       h('span', u.body.type === 'application/pdf' ? 'Save the PDF' : 'Save the photo'),
     );
     budget.raise(
@@ -224,7 +228,7 @@
         partFor(u)?.draw();
         budget.reread();
         if (budget.sheet.hidden) offer();
-        else tell(`The receipt for ${u.merchant} is not added`);
+        else if (!theirs(u)) tell(`The receipt for ${u.merchant} is not added`);
         if (failure.code === 'receipts-full') await partFor(u)?.refill();
         return;
       }
@@ -234,16 +238,32 @@
       holdPage();
       const shown = partFor(u);
       if (shown) shown.draw(u);
-      else tell(`The receipt for ${u.merchant} is not added`);
+      else if (!theirs(u)) tell(`The receipt for ${u.merchant} is not added`);
       // With the file safe, a read may now load the page again to sign in.
       if (failure.code === 'signed-out' && u.saved) budget.reread();
     }
   }
 
+  // One set aside because another was in comes back once the server says its own person is.
+  async function comeBack() {
+    if (![...uploads].some((u) => u.away)) return;
+    try {
+      const me = await signedIn();
+      for (const u of uploads) {
+        if (!u.away || u.person !== me) continue;
+        u.away = false;
+        partFor(u)?.draw();
+      }
+    } catch {
+      // No answer yet: asked again when the app is next back.
+    }
+  }
+
   // Once by itself, when the app is next online or back in view.
-  function catchUp() {
+  async function catchUp() {
     if (document.visibilityState !== 'visible') return;
-    for (const u of uploads) if (u.failure && !u.retried && !u.lost && !u.away) send(u, true);
+    await comeBack();
+    for (const u of uploads) if (u.failure && !u.retried && !u.lost && !u.away && !theirs(u)) send(u, true);
     restore();
     offer();
   }
@@ -263,7 +283,7 @@
     let list = [...(p.receipts || [])];
     // A pending purchase can book under an open sheet, which changes the id of this one object.
     const has = (u) => u.p === p || u.p.id === p.id;
-    const waiting = () => [...uploads].filter((u) => has(u) && !u.lost && !u.away);
+    const waiting = () => [...uploads].filter((u) => has(u) && !u.lost && !u.away && !theirs(u));
     const isAdding = () => waiting().some((u) => !u.failure);
     // With several receipts "Adding…" is inside the list.
     let unfolded = isAdding();
@@ -279,14 +299,16 @@
       // reload by hand: the next request signs in again.
       const { code } = u.failure;
       const reason = code === 'bad-request' || (code === 'signed-out' && !u.saved) ? `. ${kit.words(u.failure)}` : '';
-      const discard = () => {
-        drop(u);
+      // A sheet left open while the page is read for someone else still has the line.
+      const own = (act) => () => {
+        if (!theirs(u)) act();
         repaint(() => addRow() || $('button', box));
       };
+      const discard = own(() => drop(u));
       return h(
         '.unsaved',
         { role: 'status' },
-        h('p', h('span', `Not added${reason}`),act('Try again', () => send(u)), act('Discard', discard)),
+        h('p', h('span', `Not added${reason}`), act('Try again', own(() => send(u))), act('Discard', discard)),
       );
     }
 
@@ -400,7 +422,7 @@
 
     // A pending purchase booked while a file waited has a new id, which the server still gives for the old one.
     for (const u of uploads) {
-      if (!u.p.pending || u.lost || has(u)) continue;
+      if (!u.p.pending || u.lost || theirs(u) || has(u)) continue;
       kit.api('GET', `/api/purchases/${encodeURIComponent(u.p.id)}`).then(
         ({ purchases }) => {
           if (purchases[0].id !== p.id || !uploads.has(u)) return;

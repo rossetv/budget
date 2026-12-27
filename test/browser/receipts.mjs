@@ -889,6 +889,18 @@ export default async function receipts(helpers) {
       await finished(page);
     });
 
+    // What the server says of who is in, turned to another person while other_ is set.
+    const whoIsIn = (page) =>
+      page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await real(url, options);
+          if (!window.other_ || !String(url).startsWith('/api/period')) return answer;
+          const read = await answer.json();
+          return new Response(JSON.stringify({ ...read, me: read.people.find((one) => one.id !== read.me).id }));
+        };
+      })()`);
+
     await check('receipts a file goes only as the person who picked it', async () => {
       const { page } = await wired('offline');
       await pick(page, 'k.pdf', 'application/pdf', pdf('whose'));
@@ -896,6 +908,8 @@ export default async function receipts(helpers) {
       const [{ person }] = await page.run(onDevice());
       expect((await page.run('person_')) === String(person), 'it is not sent as the person who picked it');
       // Someone else has signed in since.
+      await whoIsIn(page);
+      await page.run(`window.other_ = true`);
       await page.run(`net_ = 'another'`);
       await back(page);
       await page.until(`posts_ === 2 && !${line}`, 'it to go out of sight');
@@ -929,6 +943,41 @@ export default async function receipts(helpers) {
       expect(await page.run(`document.getElementById('sheet').hidden`), 'it was offered to another');
       await waitsOnDevice(page, 1);
       await page.run(`new Promise((done) => (indexedDB.deleteDatabase('budget-receipts').onsuccess = () => done()))`);
+      await finished(page);
+    });
+
+    await check('receipts a waiting file shows to nobody but its own person, and again once they are back', async () => {
+      const { page } = await wired('broken');
+      await pick(page, 'm.pdf', 'application/pdf', pdf('mine alone'));
+      await lineSays(page, 'Not added');
+      // The one try made by itself is answered, so nothing sends the file again.
+      await back(page);
+      await page.until(`posts_ === 2`, 'it to be sent again');
+      await lineSays(page, 'Not added');
+      await whoIsIn(page);
+      const own = await page.run('budget.view.page.me');
+      const signIn = async (other) => {
+        await closeSheet(page);
+        await page.run(`window.other_ = ${other}; void budget.reread()`);
+        await page.until(`(budget.view.page.me !== ${own}) === ${other}`, 'the page to be read again');
+        await reopen(page);
+      };
+      await signIn(true);
+      expect(await page.run(`!${line}`), 'another person is shown the file, to retry or discard');
+      await waitsOnDevice(page, 1);
+      await signIn(false);
+      await lineSays(page, 'Not added');
+      // Refused as another's while the page still had its own person, it comes back with them too.
+      await page.run(`net_ = 'another'`);
+      await inLine(page, 'Try again');
+      await page.until(`posts_ === 3 && !${line}`, 'it to go out of sight');
+      await signIn(true);
+      await page.run(`net_ = 'broken'`);
+      await signIn(false);
+      await back(page);
+      await lineSays(page, 'Not added');
+      await inLine(page, 'Discard');
+      await waitsOnDevice(page, 0);
       await finished(page);
     });
 
