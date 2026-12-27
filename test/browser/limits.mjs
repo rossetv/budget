@@ -54,6 +54,8 @@ export default async function limits({
     expect((await flag('Transport')) === '', 'Transport is flagged besides being over');
     expect((await rowText(page, 'Transport')).includes('€12 over'), `Transport reads “${await rowText(page, 'Transport')}”`);
     expect((await flag('Groceries')) === '', 'Groceries is flagged');
+    const unset = await page.run(`[...top_().querySelectorAll('.lim-row:has(.add) .lim-line:first-child .left')].map((e) => e.textContent)`);
+    expect(unset.length > 0 && unset.every((said) => /^€[\d,.]+$/.test(said)), `the categories with no limit read ${JSON.stringify(unset)}`);
     expect(await page.run(`top_().querySelectorAll('.lim-row .meter b[style*="--at"]').length`) === 3, 'a limit lacks its even-pace marker');
     const set = await page.run(`[...top_().querySelectorAll('.lim-row')].filter((r) => r.querySelector('.meter')).map((r) => r.innerText).join()`);
     expect(!zeroMoney.test(set) && !printsMissing.test(text), 'a figure shows as 0.00, or a missing value is printed');
