@@ -387,7 +387,7 @@ type figures struct {
 	NextBudget *money          `json:"nextBudget,omitempty"` // what of the next period's budget can be spent, when goals make it differ
 	Pace       *pace           `json:"pace,omitempty"`
 	Access     []bankAccess    `json:"access"`
-	Budgets    []budgetRow     `json:"budgets,omitempty"` // only for the admin, in get_budget: every budget, newest first, as change_budget takes them
+	Budgets    []budgetRow     `json:"budgets,omitempty"` // only for the admin, in get_budget: every budget, newest first
 	Reach      reach           `json:"reach"`
 	Days       []day           `json:"days,omitzero"`
 	Truncated  bool            `json:"truncated,omitempty"`
