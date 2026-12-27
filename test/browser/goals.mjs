@@ -239,8 +239,8 @@ export default async function goals(helpers) {
       await page.until(`!!document.querySelector('.acct.waiting')`, 'the dot on the picture');
       expect(await dot('.me'), 'the picture has no dot');
       const others = await page.run(`[...document.querySelectorAll('.week button, .week a')]
-        .filter((e) => e.offsetParent && !e.closest('.acct') && /goal/i.test(e.getAttribute('aria-label') + e.textContent)).length`);
-      expect(others === 0, 'the main page has a way to Goals outside the menu');
+        .filter((e) => e.offsetParent && !e.closest('.acct, .split .saved') && /goal/i.test(e.getAttribute('aria-label') + e.textContent)).length`);
+      expect(others === 0, 'the main page has a way to Goals outside the menu and the row of what goals hold');
       expect(!(await page.run(`!!byText_('.awaited.next', 'budget')`)), 'next week has a line though it is as this week');
 
       await press(page, '.acct .me');
