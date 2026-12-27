@@ -227,7 +227,7 @@ func TestEveningIsDueOnlyBetweenNineAndTen(t *testing.T) {
 		}
 	}
 	got := run(t, f, dublin, mask(model.AlertEvening), at(21, 30))
-	if got[0].Title != "€212 left this week" || got[0].Body != "€53 a day until Sunday" ||
+	if got[0].Title != "€212 left this week" || got[0].Body != "€42 a day until Sunday" ||
 		got[0].Subject != "2027-05-05" || got[0].Day != "2027-05-05" || got[0].TTL != 10800 {
 		t.Errorf("got %+v", got[0])
 	}
@@ -238,12 +238,12 @@ func TestEveningSaysWhenTheBanksWereLastReadAfterTwelveHours(t *testing.T) {
 	f.page.Period.Now.BudgetLeft = 21200
 	now := time.Date(2027, 5, 5, 20, 30, 0, 0, time.UTC)
 	got := run(t, f, dublin, mask(model.AlertEvening), now)
-	if len(got) != 1 || got[0].Body != "€53 a day until Sunday. Banks last read Tuesday 14:05" {
+	if len(got) != 1 || got[0].Body != "€42 a day until Sunday. Banks last read Tuesday 14:05" {
 		t.Fatalf("got %v", got)
 	}
 	read := now.Add(-2 * time.Hour)
 	f.page.Updated = &read
-	if got = run(t, f, dublin, mask(model.AlertEvening), now); got[0].Body != "€53 a day until Sunday" {
+	if got = run(t, f, dublin, mask(model.AlertEvening), now); got[0].Body != "€42 a day until Sunday" {
 		t.Errorf("recent read: %q", got[0].Body)
 	}
 }
@@ -357,5 +357,26 @@ func TestAnOverspentWeekIsSaidToBeOverByWhatItIsOverAlready(t *testing.T) {
 	got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertEvening), thursday)
 	if len(got) != 2 || got[0].Body != "About €1,175 over by Sunday." || got[1].Title != "€500 over this week" || got[1].Body != "" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestBothAlertsGiveOneDailyAmountAndKeepWhatIsDueOutOfIt(t *testing.T) {
+	evening := time.Date(2027, 5, 5, 20, 0, 0, 0, time.UTC) // 21:00 in Dublin
+	for _, c := range []struct {
+		due             model.Cents
+		course, tonight string
+	}{
+		{9000, "About €40 over by Sunday. €54 a day keeps you on budget.", "€54 a day until Sunday"},
+		{36000, "About €40 over by Sunday.", ""},
+		{50000, "About €40 over by Sunday.", ""},
+		// Less than half a euro a day would be written as nothing.
+		{35900, "About €40 over by Sunday.", ""},
+	} {
+		f := &fake{page: pageAt(evening)}
+		f.page.Period.StillToCome = &model.StillToCome{Amount: c.due, Count: 1}
+		got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertEvening), evening)
+		if len(got) != 2 || got[0].Body != c.course || got[1].Body != c.tonight {
+			t.Errorf("%d due: got %+v", c.due, got)
+		}
 	}
 }

@@ -163,11 +163,7 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 		if over := overspent(period); over > 0 {
 			left = -over
 		}
-		var perDay model.Cents
-		if ahead := model.Cents(page.Today.DaysTo(period.Last)); ahead > 0 {
-			perDay = left / ahead
-		}
-		title, body := eveningWords(left, perDay, period.Every, page.Today, period.Last, cur)
+		title, body := eveningWords(left, dailyLeft(period, page.Today), period.Every, page.Today, period.Last, cur)
 		if page.Updated != nil && now.Sub(*page.Updated) > readGap {
 			body = join(body, readWords(*page.Updated, now))
 		}
@@ -187,15 +183,17 @@ func onCourse(p *model.PeriodFigures, today model.Date) (over, perDay model.Cent
 	if over <= 0 {
 		return 0, 0, false
 	}
+	return over, dailyLeft(p, today), true
+}
+
+// dailyLeft is what each day from today to the period's last may take of the budget left, once the regular
+// payments still due are set aside: nothing when they take all of it.
+func dailyLeft(p *model.PeriodFigures, today model.Date) model.Cents {
 	left := p.Now.BudgetLeft
-	// The regular payments still due are not for spending day by day.
 	if c := p.StillToCome; c != nil {
 		left -= c.Amount
 	}
-	if left > 0 {
-		perDay = left / model.Cents(today.DaysTo(p.Last)+1)
-	}
-	return over, perDay, true
+	return max(0, left) / model.Cents(max(0, today.DaysTo(p.Last))+1)
 }
 
 // overspent is how much more than its budget the period has spent already: what is left is never below nothing.
