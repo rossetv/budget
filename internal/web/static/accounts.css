@@ -50,6 +50,10 @@
   margin-right: 3px;
   vertical-align: -3px;
 }
+/* Never broken inside: a long one is made smaller instead. */
+.fig.acc-fit {
+  white-space: nowrap;
+}
 /* Words where a figure would be. */
 .fig.acc-none {
   font-size: 30px;

@@ -486,7 +486,9 @@
       own.textContent = second;
       own.hidden = !second;
       figure.textContent = worth;
-      figure.className = `fig${first ? '' : ' acc-none'}${worth.length > 11 ? ' acc-longer' : worth.length > 8 ? ' acc-long' : ''}`;
+      figure.className = `fig${first ? ' acc-fit' : ' acc-none'}${worth.length > 11 ? ' acc-longer' : worth.length > 8 ? ' acc-long' : ''}`;
+      // Once it has a box: the first figures are set before the page is in place, and are fitted then.
+      budget.fitFigure(figure);
       line.textContent = cardLine(asset, on);
       line.hidden = !line.textContent;
     }

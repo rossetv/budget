@@ -997,6 +997,58 @@ export default async function accounts({
     }),
   );
 
+  await withState('several-accounts', '', (dev) =>
+    check('accounts no figure on a blue card breaks, however long', async () => {
+      // Every worth the server gives is made long: eight digits without cents, then ten with them.
+      const long = (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `window.big = { amount: 31164889, decimals: 0 }; { const real = fetch; window.fetch = async (...a) => {
+            const answer = await real(...a);
+            if (!/^\\/api\\/accounts(\\/[^/]+)?$/.test(String(a[0])) || a[1]?.method !== 'GET' && a[1]?.method) return answer;
+            const data = await answer.json();
+            const { amount, decimals } = window.big;
+            const set = (one) => { if (one.worth != null) one.worth = amount; if (one.worth_in) one.worth_in = { ...one.worth_in, decimals }; };
+            // The list names its currency as a whole; one account names only the bank's code.
+            if (typeof data.currency === 'object') { data.currency = { ...data.currency, decimals }; data.total = data.banks = amount; }
+            [data, ...(data.accounts || []), ...(data.assets || [])].forEach(set);
+            return new Response(JSON.stringify(data), { status: answer.status, headers: answer.headers });
+          }; }`,
+        });
+      // What breaks is a figure on more lines than one, or one wider than its card.
+      const broken = (page) =>
+        page.run(`[...top_().querySelectorAll('.deck-card .fig')].flatMap((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+          return lines > 1 || el.scrollWidth > el.clientWidth ? [el.textContent + ' on ' + lines + ' lines, ' + el.scrollWidth + ' in ' + el.clientWidth] : [];
+        })`);
+      for (const [width, height] of [[360, 640], [390, 844], [1280, 800], [1512, 785]]) {
+        const page = await open(dev.address, { width, height }, false, long);
+        await openAccounts(page);
+        const asset = (await asJson(page, '/api/accounts')).assets[0];
+        for (const big of [{ amount: 31164889, decimals: 0 }, { amount: 999999999999, decimals: 2 }]) {
+          await page.run(`window.big = ${JSON.stringify(big)}; budget.reread().then(() => {})`);
+          await page.settled();
+          const seen = [['the list', await broken(page)]];
+          await openAccount(page, 'Budget');
+          seen.push(['an account', await broken(page)]);
+          await back(page);
+          await page.until(`heading_() === 'Accounts'`, 'Accounts');
+          await page.run(`budget.push('asset', ${quoted(asset.id)})`);
+          await page.until(`heading_() === ${quoted(asset.name)}`, 'the holding');
+          await page.settled();
+          seen.push(['a holding', await broken(page)]);
+          await back(page);
+          await page.until(`heading_() === 'Accounts'`, 'Accounts');
+          await page.settled();
+          const wrong = seen.filter(([, list]) => list.length);
+          expect(!wrong.length, `at ${width}x${height} with ${big.decimals} decimals: ${JSON.stringify(wrong)}`);
+        }
+        await finished(page);
+      }
+    }),
+  );
+
   await withState('usual', '', (dev) =>
     check('accounts money that left an account outside the budget is not called excluded', async () => {
       const page = await open(dev.address, phone);

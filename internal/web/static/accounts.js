@@ -52,8 +52,29 @@
     if (worth == null) return [own, ''];
     return [cash(worth, currency), a.currency === currency.code ? '' : own];
   }
-  // The large figure shrinks on a computer, so that a long amount is not broken over two lines.
-  const figureClass = (text) => `span.fig${text.length > 11 ? '.acc-longer' : text.length > 8 ? '.acc-long' : ''}`;
+  // The large figure shrinks on a computer, where a long amount would not fit.
+  const figureClass = (text) => `span.fig.acc-fit${text.length > 11 ? '.acc-longer' : text.length > 8 ? '.acc-long' : ''}`;
+  // A figure never breaks: on a card still too narrow for it, it takes the size that fits. Again only for a new
+  // width, as the new size changes the height, which would be observed once more.
+  const widths = new WeakMap();
+  const resized = new ResizeObserver((list) => {
+    // In the next frame, or the browser reports a loop for the height changed inside its own report.
+    for (const { target } of list) if (widths.get(target) !== target.clientWidth) requestAnimationFrame(() => budget.fitFigure(target));
+  });
+  budget.fitFigure = (el) => {
+    el.style.fontSize = '';
+    const room = el.clientWidth;
+    widths.set(el, room);
+    if (room && el.scrollWidth > room) el.style.fontSize = `${Math.floor(((parseFloat(getComputedStyle(el).fontSize) * room) / el.scrollWidth) * 10) / 10}px`;
+    resized.observe(el);
+  };
+  // The sizes are worked out again once the figures' own letters are there.
+  document.fonts.ready.then(() => document.querySelectorAll('.fig.acc-fit').forEach(budget.fitFigure));
+  const figureOf = (text) => {
+    const el = h(figureClass(text), text);
+    resized.observe(el);
+    return el;
+  };
 
   // After a change, every page open reads again and redraws in place.
   const reread = budget.reread;
@@ -423,7 +444,7 @@
     const card = [
       h('.deck-head', h('b', 'Everything here'), h('small', { 'data-since': data.oldest }, updated(data.oldest))),
       summed
-        ? h('.deck-fig', h(figureClass(figure), figure))
+        ? h('.deck-fig', figureOf(figure))
         : h(
             '.deck-fig',
             !currency.code && things.length > 0
@@ -756,7 +777,7 @@
       h('.deck-head', h('b', 'Balance'), h('small', place(a)), a.bank_name && h('small', `The bank calls it ${a.bank_name}`)),
       h(
         '.deck-fig',
-        figure ? h(figureClass(figure), figure) : h('span.fig.acc-none', noFigure(a)),
+        figure ? figureOf(figure) : h('span.fig.acc-none', noFigure(a)),
         own && h('p.what', own),
         h('p', a.counts ? 'Counts in the shared budget.' : 'Doesn’t count in the shared budget.'),
         a.why && !['no-balance', 'not-read'].includes(a.why) && h('p', `${why(a)}.`),
