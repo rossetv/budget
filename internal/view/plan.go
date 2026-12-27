@@ -477,20 +477,24 @@ func (v *View) PlanFound(ctx context.Context, p model.Person, to model.PlanLine)
 	lastMonth := model.DateOf(f.s.at.AddDate(0, 0, -f.s.at.Day()))[:8] + "01"
 	var last model.Date
 	for _, t := range f.recent()[i] {
-		pay, ok := payments[t.Payment]
+		ids := t.Payments()
 		// A pending one may be dropped, or booked as another amount and in other words.
-		if !ok || f.pending[l.Account+"\x00"+pay.ID] {
+		if len(ids) == 0 || slices.ContainsFunc(ids, func(id string) bool { return f.pending[l.Account+"\x00"+id] }) {
 			continue
 		}
-		// One found by its amount alone may be a stranger's.
-		if teaches && pay.Day > last && l.Named(pay.Words) {
-			words, last = pay.Words, pay.Day
+		var amount model.Cents
+		for _, id := range ids {
+			pay := payments[id]
+			amount += max(pay.Amount, -pay.Amount)
+			// One found by its amount alone may be a stranger's.
+			if teaches && pay.Day > last && l.Named(pay.Words) {
+				words, last = pay.Words, pay.Day
+			}
 		}
 		// A past one-off is looked for however old, so what paid it is kept too.
 		_, oneOff := l.PastOneOff(f.plan.Today)
 		if t.By == planner.ByBank && (t.Due >= lastMonth || oneOff) {
-			amount := max(pay.Amount, -pay.Amount)
-			ticks = append(ticks, model.PlanTick{Line: l.ID, Due: t.Due, Paid: true, Amount: &amount, Currency: stored.Currency, Account: stored.Account, Day: pay.Day})
+			ticks = append(ticks, model.PlanTick{Line: l.ID, Due: t.Due, Paid: true, Amount: &amount, Currency: stored.Currency, Account: stored.Account, Day: t.Day})
 		}
 	}
 	return words, ticks, nil

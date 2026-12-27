@@ -1235,3 +1235,41 @@ func TestPlanAPaidTimeGivesItsPaymentToItsMakerAlone(t *testing.T) {
 		t.Errorf("Sam sees %+v", theirs)
 	}
 }
+
+func TestPlanABillPaidInPartsStaysPaidWhenItsLineIsChanged(t *testing.T) {
+	t.Parallel()
+	landlord := model.Party{Name: "Example Lettings"}
+	for name, amounts := range map[string][2]model.Cents{"halves": {50000, 50000}, "the most of it and the rest": {80000, 20000}} {
+		h := planHome(t, paidOut("pot", "1", "2027-04-02", amounts[0], landlord), paidOut("pot", "2", "2027-04-06", amounts[1], landlord))
+		h.store.SetClock(func() time.Time { return h.now })
+		rent := monthlyLine("Lettings", "pot", 5, 100000)
+		rent.ID = h.planLines(h.alex, rent)[0]
+		changed := rent
+		changed.Name, changed.Amount = "House", 105000
+		words, ticks, err := h.PlanFound(t.Context(), h.alex, changed)
+		h.must(err)
+		changed.Words = words
+		h.must(h.store.ChangePlanLine(t.Context(), h.alex, changed, ticks...))
+		got := h.planOf(h.alex, h.alex)
+		at := got.Lines[0].Times[0]
+		if words != "example lettings" || at.State != "paid" || at.Amount == nil || *at.Amount != 100000 || got.Paid != 100000 {
+			t.Errorf("%s: words %q, %+v, paid %d", name, words, at, got.Paid)
+		}
+
+		h.now = moment(t, "2027-05-08T12:00:00Z")
+		h.read(1, leftOut("pot", paidOut("pot", "3", "2027-05-02", 52500, landlord), paidOut("pot", "4", "2027-05-06", 52500, landlord)))
+		if next := h.planOf(h.alex, h.alex).Lines[0].Times[0]; next.State != "paid" || next.Part == nil || *next.Amount != 105000 {
+			t.Errorf("%s, the next month: %+v", name, next)
+		}
+	}
+}
+
+func TestPlanAPartTeachesARenamedLineItsPayee(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("pot", "1", "2027-04-02", 50000, model.Party{Name: "Example Lettings"}))
+	rent := monthlyLine("Lettings", "pot", 5, 100000)
+	rent.ID, rent.Name = h.planLines(h.alex, rent)[0], "House"
+	if words, ticks, err := h.PlanFound(t.Context(), h.alex, rent); err != nil || words != "example lettings" || len(ticks) != 0 {
+		t.Errorf("words %q, ticks %+v, %v", words, ticks, err)
+	}
+}
