@@ -171,7 +171,7 @@
   // One line: a row of its own, or one of a group. Only the maker can open it or tick it off.
   function lineRow(line, month, grouped) {
     const byHand = line.by_hand || line.account_gone;
-    const often = line.times.length > 1;
+    const often = line.times.length + (line.late_before || []).length + (line.done_before || []).length > 1;
     const open = month.mine && (byHand || past(line, month)) ? [...(line.late_before || []), ...line.times].filter((t) => t.state !== 'paid') : [];
     // Of several in a month only one that is due already: the next tap must not tick off a day still to come.
     const toTick = open.find((t) => !often || t.due <= month.today);

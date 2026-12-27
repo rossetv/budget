@@ -110,6 +110,24 @@ export default async function plan(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
+    await check('plan ticks off no day still to come after the one that was late', async () => {
+      const page = await open(dev.address, phone, false, answering((body) => {
+        const gym = body.lines.find((l) => l.name === 'Gym');
+        if (!gym || (gym.done_before || []).length) return;
+        gym.late_before = [{ due: '2027-01-28', state: 'late', by: null, day: null, amount: null }];
+      }));
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await added(page, [byHand('Gym', 28)]);
+      await openPlan(page);
+      await page.until(`!!top_().querySelector('[aria-label="Tick off Gym, 28 Jan"]')`, 'the box for 28 Jan');
+      await page.run(`top_().querySelector('[aria-label="Tick off Gym, 28 Jan"]').click()`);
+      await page.until(`!top_().querySelector('[aria-label="Tick off Gym, 28 Jan"]')`, 'the tick of 28 Jan');
+      expect(!(await page.run(`!!top_().querySelector('[aria-label^="Tick off Gym"]')`)), 'the day still to come can be ticked');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
     await check('plan says what part of a bill is paid, and names the day of a question on a weekly line', async () => {
       const page = await open(dev.address, phone, false, answering((body) => {
         const part = { amount: 50000, amount_now: 50000, payments: [{ id: 'x', day: '2027-02-02' }] };
