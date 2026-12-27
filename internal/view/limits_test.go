@@ -2,6 +2,8 @@ package view
 
 import (
 	"errors"
+	"math"
+	"math/big"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -419,6 +421,29 @@ func TestALimitAboveWhatTheAppCanHoldIsNotToldToBeAboveNothing(t *testing.T) {
 	}
 }
 
+// A cent is 11.1 öre or 25 haléř: what is typed comes back from the cents it is kept in as typed, and a round
+// amount that lost a little on the way comes back round.
+func TestATypedAmountIsNotRoundedFurtherThanACentReaches(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		perCent     *big.Rat
+		typed, told model.Cents
+	}{
+		{big.NewRat(111, 10), 9950, 9950},
+		{big.NewRat(111, 10), 14950, 14950},
+		{big.NewRat(25, 1), 9950, 9950},
+		{big.NewRat(111, 10), 10000, 10000},
+		{big.NewRat(500, 1), 12_000_000, 12_000_000},
+		{big.NewRat(5, 1), 25005, 25005},
+	} {
+		s := conv{mul: c.perCent}
+		kept, _ := new(big.Rat).Quo(big.NewRat(int64(c.typed), 1), c.perCent).Float64()
+		if got := s.told(model.Cents(math.Round(kept))); got != c.told {
+			t.Errorf("%d at %s a cent comes back as %d, want %d", c.typed, c.perCent.FloatString(1), got, c.told)
+		}
+	}
+}
+
 // A euro cent is five tenge and barely more than an American one.
 func TestATranslatedAmountIsToTheNearestTenOnlyWhereACentIsWorthSeveralUnits(t *testing.T) {
 	t.Parallel()
@@ -436,12 +461,12 @@ func TestATranslatedAmountIsToTheNearestTenOnlyWhereACentIsWorthSeveralUnits(t *
 
 	h.currency(h.sam, "KZT")
 	row := eatingOut(t, h.limits(h.sam))
-	if row.Limit != 25010 || deref(row.Left) != 20010 || row.Spent != 5000 {
+	if row.Limit != 25005 || deref(row.Left) != 20005 || row.Spent != 5000 {
 		t.Errorf("in tenge: limit %d, left %d, spent %d", row.Limit, deref(row.Left), row.Spent)
 	}
 	page, err := h.Rules(t.Context(), h.sam)
 	h.must(err)
-	if got := deref(page.Rules[0].Amount); got != 25010 {
+	if got := deref(page.Rules[0].Amount); got != 25005 {
 		t.Errorf("the rule in tenge is under %d", got)
 	}
 	// Saved as shown, both are still what was stored.
