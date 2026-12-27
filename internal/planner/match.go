@@ -111,8 +111,9 @@ func (l Line) fit(account string, p Payment, wording func(string) (int, bool)) (
 	if enough {
 		return words, true
 	}
+	// Only a line the payment has a word of may be 25% out: any payment is near some amount.
 	percent := model.Cents(1)
-	if l.Varies {
+	if l.Varies && words != noWords {
 		percent = 25
 	}
 	if 100*abs(amount-l.Amount) > percent*l.Amount {
@@ -295,6 +296,18 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 			return how.words, how.enough
 		}
 	}
+	// A payment that speaks for a line is not another's for its amount alone.
+	spokenFor := func(account string, pay Payment) bool {
+		for i, l := range p.Lines {
+			if !l.takes(account, pay) {
+				continue
+			}
+			if words, _ := wordingOf(i)(pay.Words); words != noWords {
+				return true
+			}
+		}
+		return false
+	}
 	// What the person gave an amount for is shared out first: it takes a payment of exactly that amount or none.
 	p.share(slots, byDay, used, func(s *slot, account string, pay Payment) (int, bool) {
 		l := p.Lines[s.line]
@@ -302,13 +315,14 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 			return noWords, false
 		}
 		words, _ := wordingOf(s.line)(pay.Words)
-		return words, true
+		return words, words != noWords || pay.Day == s.tick.Day || !spokenFor(account, pay)
 	})
 	p.share(slots, byDay, used, func(s *slot, account string, pay Payment) (int, bool) {
 		if s.tick != nil && (!s.tick.Paid || s.tick.Amount != nil) || p.Lines[s.line].ByHand {
 			return noWords, false
 		}
-		return p.Lines[s.line].fit(account, pay, wordingOf(s.line))
+		words, ok := p.Lines[s.line].fit(account, pay, wordingOf(s.line))
+		return words, ok && (words != noWords || !spokenFor(account, pay))
 	})
 
 	out := make([][]Time, len(p.Lines))

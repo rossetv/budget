@@ -81,12 +81,12 @@ func TestMatching(t *testing.T) {
 		},
 		"a varying bill 2.10 over says nothing": {
 			lines:    []Line{gas},
-			payments: []Payment{out("p", "2027-03-05", 6210, "")},
+			payments: []Payment{out("p", "2027-03-05", 6210, "example gas")},
 			want:     []string{"03-05 paid p 6210 bank"},
 		},
 		"a varying bill more than 15% over says so": {
 			lines:    []Line{gas},
-			payments: []Payment{out("p", "2027-03-05", 7000, "")},
+			payments: []Payment{out("p", "2027-03-05", 7000, "example gas")},
 			want:     []string{"03-05 paid p 7000 over=1000 bank"},
 		},
 		"without words a fixed line allows 1% and no more": {
@@ -298,10 +298,12 @@ func TestATimeLeftWithoutAPaymentTakesARivalsThatHasAnother(t *testing.T) {
 	}
 	varying := monthly5("varying", "varying", 5000)
 	varying.Varies = true
+	supply, charge := varying, monthly5("fixed", "fixed charge", 5000)
+	supply.Name = "varying supply"
 	water := monthly5("water", "Water", 5000)
 	water.Words = "Example Utilities"
 	varyingWater, water2 := water, water
-	varyingWater.Varies, water2.ID = true, "water2"
+	varyingWater.Varies, varyingWater.Name, water2.ID = true, "Water supply", "water2"
 	february := func(days ...string) (paid []Payment) {
 		for _, d := range days {
 			paid = append(paid, out(d, model.Date("2027-02-"+d), 5000, ""))
@@ -320,8 +322,8 @@ func TestATimeLeftWithoutAPaymentTakesARivalsThatHasAnother(t *testing.T) {
 			want:     []string{"03-10 paid p 5000 bank", "03-13 paid q 5000 bank"},
 		},
 		"a line that varies moves over for a fixed one": {
-			lines:    []Line{varying, due("fixed", 5)},
-			payments: []Payment{out("p", "2027-03-05", 5000, ""), out("q", "2027-03-05", 5600, "")},
+			lines:    []Line{supply, charge},
+			payments: []Payment{out("p", "2027-03-05", 5000, "varying fixed"), out("q", "2027-03-05", 5600, "varying")},
 			want:     []string{"03-05 paid q 5600 bank", "03-05 paid p 5000 bank"},
 		},
 		"through a chain of three": {
@@ -332,7 +334,7 @@ func TestATimeLeftWithoutAPaymentTakesARivalsThatHasAnother(t *testing.T) {
 		},
 		"a rival does not move to weaker evidence": {
 			lines:    []Line{varyingWater, water2},
-			payments: []Payment{out("p", "2027-03-05", 5000, "example utilities"), out("q", "2027-03-05", 5600, "")},
+			payments: []Payment{out("p", "2027-03-05", 5000, "example utilities"), out("q", "2027-03-05", 5600, "supply")},
 			want:     []string{"03-05 paid p 5000 bank", "03-05 late"},
 		},
 		"a payment picked by hand stays": {
@@ -398,7 +400,7 @@ func TestATimeDoesNotTakeAPaymentThatIsRightlyAnothers(t *testing.T) {
 	gym := monthly5("gym", "Gym", 2000)
 	gym.Monthday = 14
 	mobile := []Payment{out("p", "2027-03-05", 2000, "example mobile"), out("q", "2027-03-05", 3500, "example mobile")}
-	varying := monthly5("varying", "varying", 5000)
+	varying := monthly5("varying", "varying supply", 5000)
 	varying.Varies = true
 	cases := map[string]struct {
 		lines    []Line
@@ -411,8 +413,8 @@ func TestATimeDoesNotTakeAPaymentThatIsRightlyAnothers(t *testing.T) {
 			[]Line{phone, gym}, mobile, "2027-03-30", []string{"03-05 paid p 2000 bank", "03-14 late"},
 		},
 		"one not due yet, where the holder could move": {
-			[]Line{varying, monthly5("fixed", "fixed", 5000)},
-			[]Payment{out("p", "2027-03-05", 5000, ""), out("q", "2027-03-05", 5600, "")},
+			[]Line{varying, monthly5("fixed", "fixed charge", 5000)},
+			[]Payment{out("p", "2027-03-05", 5000, "varying fixed"), out("q", "2027-03-05", 5600, "varying")},
 			"2027-03-05", []string{"03-05 paid p 5000 bank", "03-05 due"},
 		},
 	}
@@ -614,6 +616,46 @@ func TestANumberInALinesNameIsNotNeededInThePayment(t *testing.T) {
 	} {
 		if got := monthly5("l", c.line, 15000).Fits("a", out("p", "2027-03-05", 16000, c.payment)); got != c.want {
 			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+func TestAPaymentWithNoWordOfALineTicksItOnlyByItsOwnAmount(t *testing.T) {
+	t.Parallel()
+	heating := monthly5("heating", "Heating", 6400)
+	heating.Varies = true
+	water := monthly5("water", "Water", 4700)
+	water.Varies = true
+	shop := monthly5("shop", "Soundbox Family", 12000)
+	shop.Varies = true
+	taught := monthly5("taught", "Films", 12000)
+	taught.Words = "soundbox"
+	elsewhere := shop
+	elsewhere.Account = "b"
+	typed := []Tick{{Line: "heating", Due: "2027-03-05", Paid: true, Amount: cents(6400)}}
+	picked := []Tick{{Line: "heating", Due: "2027-03-05", Paid: true, Amount: cents(6400), Day: "2027-03-06"}}
+	two := []Payment{out("p", "2027-03-05", 12000, "soundbox"), out("q", "2027-03-06", 6400, "soundbox")}
+	cases := map[string]struct {
+		lines    []Line
+		payments []Payment
+		ticks    []Tick
+		want     []string // of the first line
+	}{
+		"not one far off on a line that varies": {[]Line{water}, []Payment{out("p", "2027-03-05", 3960, "papermill inc")}, nil, []string{"03-05 late"}},
+		"its own amount": {
+			[]Line{monthly5("m", "Mortgage", 90000)}, []Payment{out("p", "2027-03-05", 90000, "example home loan")}, nil,
+			[]string{"03-05 paid p 90000 bank"},
+		},
+		"not one that names another line":          {[]Line{heating, shop}, two, nil, []string{"03-05 late"}},
+		"not one another line was taught":          {[]Line{heating, taught}, two, nil, []string{"03-05 late"}},
+		"one that names a line of another account": {[]Line{heating, elsewhere}, two, nil, []string{"03-05 paid q 6400 bank"}},
+		"not another's for a typed amount":         {[]Line{heating, shop}, two, typed, []string{"03-05 paid 6400 hand"}},
+		"another's where it was picked":            {[]Line{heating, shop}, two, picked, []string{"03-05 paid q 6400 hand"}},
+	}
+	for name, c := range cases {
+		p := Plan{Lines: c.lines, Accounts: readAccount(c.payments...), Ticks: c.ticks, Today: "2027-03-30"}
+		if got := told(p.Match("2027-03-01", "2027-03-31"))[:1]; !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
 		}
 	}
 }
