@@ -125,7 +125,7 @@ export default async function planline(helpers) {
       const other = await openLine(dev, 'Heating');
       await tap(other, '.plan-line-time button', 'Untick');
       await other.until(`!!byText_('.plan-line-time button', 'Take back')`, 'the bank’s tick to be taken off');
-      await tap(other, '.plan-line-time button', 'Which payment was it?');
+      await tap(other, '.plan-line-time button', 'Pick payment');
       await other.until(`!!byText_('.plan-line-picks button', '74.30')`, 'the payments');
       await other.run(`top_().scrollTop = top_().scrollHeight`);
       await snap(other, 'plan-line-picks');
@@ -201,7 +201,7 @@ export default async function planline(helpers) {
     await check('planline another line’s payment is taken only after asking', async () => {
       const page = await openLine(dev, 'Rent');
       const heating = async () => (await lineNamed(page, 'Heating')).times[0].state;
-      await tap(page, '.plan-line-time button', 'Which payment was it?');
+      await tap(page, '.plan-line-time button', 'Pick payment');
       await page.until(`!!top_().querySelector('.plan-line-picks button')`, 'the payments');
       await page.run(`byText_('.plan-line-picks button', 'others', top_())?.click()`);
       await tap(page, '.plan-line-picks button', 'ticks off Heating');
@@ -313,7 +313,7 @@ export default async function planline(helpers) {
 
     await check('planline a payment in focus keeps it when the page is read again', async () => {
       const page = await openLine(dev, 'Heating');
-      await tap(page, '.plan-line-time button', 'Which payment was it?');
+      await tap(page, '.plan-line-time button', 'Pick payment');
       await tap(page, '.plan-line-picks button', 'others');
       await page.until(`top_().querySelectorAll('.plan-line-picks button.row').length > 1`, 'the payments');
       await page.run(`window.had_ = top_().querySelectorAll('.plan-line-picks button')[1]; had_.focus(); budget.reread()`);

@@ -48,8 +48,8 @@ export default async function plan(helpers) {
     await says(
       page,
       'Left over in February',
-      'Only you see your plan',
-      'still to arrive',
+      'Private',
+      'To arrive',
       'Due Thu 25',
       'Arrived 4 Feb',
       'Paid 1 Feb',
@@ -151,7 +151,7 @@ export default async function plan(helpers) {
       await openPlan(page);
       await tap(page, 'button.row', 'Who sees your plan');
       await page.until(`heading_() === 'Who sees your plan'`, 'who sees the plan');
-      await page.until(`!!byText_('.hint', 'Anyone you tick sees what was paid and when', top_())`, 'what a viewer sees, said before any tick');
+      await page.until(`!!byText_('.hint', 'They see amounts and dates', top_())`, 'what a viewer sees, said before any tick');
       await page.run(`byText_('label.way', 'Sam', top_()).querySelector('input').click()`);
       await page.until(`!!byText_('.hint', 'Sam can look at your plan', top_())`, 'the tick to be saved');
       await page.run(`top_().querySelector('button.backto').click()`);
@@ -169,7 +169,7 @@ export default async function plan(helpers) {
         await tap(theirs, 'button.row', 'Alex’s plan');
         await theirs.until(`heading_() === 'Alex’s plan' && !!top_().querySelector('.reg')`, 'Alex’s plan');
         // What was never paid must not pass for done with, and only its owner can tick it.
-        await says(theirs, 'Alex shared it with you', 'Rent', 'Money in', 'Hall lamp', 'Not paid, January');
+        await says(theirs, 'From Alex · view only', 'Rent', 'Money in', 'Hall lamp', 'Not paid, January');
         const controls = await theirs.run(`[...top_().querySelectorAll('button')].map((b) => b.textContent)`);
         expect(controls.length === 1 && controls[0] === 'Plan', `the shared plan offers ${quoted(controls)}`);
         const found = await text(theirs);
@@ -188,7 +188,7 @@ export default async function plan(helpers) {
   await everyLook('plan empty starts from what repeats', 'several-no-plan', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await openPlan(page);
-    await says(page, 'No plan yet', '10 payments repeat in your accounts', 'Start from nothing', 'Money in', 'Money out', 'Every Friday');
+    await says(page, 'No plan yet', '10 repeating payments', 'Start from nothing', 'Money in', 'Money out', 'Every Friday');
     expect((await page.run(`top_().querySelectorAll('.way input').length`)) === 10, 'the payments that repeat are not listed');
     await snap(page, 'plan-empty');
     await fits(page);
@@ -198,7 +198,7 @@ export default async function plan(helpers) {
     await page.until(`!top_().querySelector('.plan-say') && !!top_().querySelector('.acc-list section .reg')`, 'the plan');
     const { lines } = await asJson(page, '/api/plan');
     expect(lines.length === 9 && lines.every((l) => l.account), `the plan holds ${quoted(lines.map((l) => l.name))}`);
-    await says(page, '1 more payment repeats');
+    await says(page, '1 not in your plan');
     await tap(page, 'button', 'Look');
     await page.until(`top_().querySelectorAll('.way input').length === 1`, 'the one that is left');
     await says(page, 'Payments that repeat', 'Add it');
@@ -502,7 +502,7 @@ export default async function plan(helpers) {
       await page.settled();
       const heading = await page.run('heading_()');
       expect(heading === 'Payments that repeat', `the page on top is ${quoted(heading)}`);
-      await says(page, 'Nothing that repeats is missing from your plan.');
+      await says(page, 'All added');
       await finished(page);
     });
   });
@@ -670,7 +670,7 @@ export default async function plan(helpers) {
       expect((await toastText(page)).includes('had changed since'), await toastText(page));
       expect(await page.run(`document.activeElement === ${box('Jamie')}`), 'the focus moved');
       await back(page, 'Plan');
-      await page.until(`top_().innerText.includes('Only you see your plan')`, 'the plan to say only you');
+      await page.until(`top_().innerText.includes('Private')`, 'the plan to say only you');
       await tap(page, 'button.row', 'Who sees your plan');
       await page.until(`heading_() === 'Who sees your plan'`, 'who sees the plan, again');
       await page.run(`${box('Jamie')}.click()`);

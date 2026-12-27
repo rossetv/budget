@@ -315,10 +315,10 @@
       read: () => read('/api/plan'),
       of: (now) => whoSees(now, saved),
       lead: (ticked) =>
-        ticked.length ? `${names(ticked)} can look at your plan, and not change it.` : 'Only you see your plan.',
+        ticked.length ? `${names(ticked)} can look at your plan, and not change it.` : 'Private',
       note: (one, on) => (one.id === month.owner ? 'It’s your plan' : on ? 'Can look at it' : 'Can’t see it'),
       below: () =>
-        h('p.hint', 'Anyone you tick sees what was paid and when, but never the name of an account they may not see.'),
+        h('p.hint', 'They see amounts and dates'),
       save: async (people, was) => {
         await write('PUT', '/api/plan/viewers', { people, was }, () => saved(people));
         budget.reread();
@@ -360,10 +360,10 @@
     const money = (n) => wholeCash(n, month.currency);
     const empty = !month.lines.length;
     const whose = !month.mine
-      ? `${nameOf(month.owner)} shared it with you. You can look, not change it.`
+      ? `From ${nameOf(month.owner)} · view only`
       : month.viewers.length
         ? `${both(['You', ...month.viewers.map(nameOf)])} see your plan`
-        : 'Only you see your plan';
+        : 'Private';
     const name = monthName(`${month.month}-01`);
     if (empty) {
       const fresh = (selector, label) =>
@@ -374,8 +374,8 @@
         : !n
           ? null
           : n === 1
-            ? '1 payment repeats in your accounts'
-            : `${n} payments repeat in your accounts`;
+            ? '1 repeating payment'
+            : `${n} repeating payments`;
       return {
         head: [h('b', month.mine ? 'No plan yet' : `${nameOf(month.owner)}’s plan`), h('small', whose)],
         figure: say ? [h('p.plan-say', say)] : [],
@@ -396,12 +396,13 @@
     ];
     if (month.rate_day) head.push(oldRate(month, 'caution'));
     if (month.left_out.length) head.push(h('small', `Not counted, with no exchange rate: ${month.left_out.join(', ')}`));
-    const toArrive = month.to_arrive > 0 ? ` ${money(month.to_arrive)} is still to arrive.` : '';
+    // Each label keeps to its figure where the line breaks.
+    const sums = [['In', month.in], ['Out', month.out], month.to_arrive > 0 && ['To arrive', month.to_arrive]];
     const left = money(Math.abs(month.left));
     const figure = [
       // A long figure is made smaller, so that it stays on one line.
       kit.vars(h('span.fig', left), { '--n': left.length }),
-      h('p', `${money(month.in)} in, ${money(month.out)} out.${toArrive}`),
+      h('p', sums.filter(Boolean).map(([label, n]) => `${label}\u00a0${money(n)}`).join(' · ')),
     ];
     const whole = Math.max(month.in, month.out, 1);
     const part = (n, of) => kit.vars(h(`i${of}`), { width: `${(Math.max(n, 0) / whole) * 100}%` });
@@ -504,7 +505,7 @@
       n > 0 &&
         h(
           '.acc-picked',
-          h('span.t', h('b', n === 1 ? '1 more payment repeats' : `${n} more payments repeat`), h('span.hint', 'Not in your plan yet')),
+          h('span.t', h('b', `${n} not in your plan`)),
           h(
             'button.btn',
             { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') },
@@ -625,7 +626,7 @@
     const list = h('.acc-list.plan', bones());
 
     function draw(repeats, currency) {
-      if (!repeats.length) return list.replaceChildren(h('p.hint', 'Nothing that repeats is missing from your plan.'));
+      if (!repeats.length) return list.replaceChildren(h('p.hint', 'All added'));
       const found = finder(repeats, currency, new Set(), async () => {
         // The plan under this page is read again first, so that it stands filled where this page leaves it.
         await budget.stack[budget.stack.indexOf(p) - 1]?.again?.();

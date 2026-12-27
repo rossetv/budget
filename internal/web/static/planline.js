@@ -265,7 +265,7 @@
       if (gone) options.unshift([GONE, 'The one it has, which you can’t see']);
       options.push(['', 'None: I tick it off myself']);
       const hint =
-        d.account === GONE && 'The account it went through can’t be seen any more. Pick another, or tick it off yourself.';
+        d.account === GONE && 'Account unavailable';
       const pick = (e) => {
         const was = currency();
         // Only a typed figure takes its currency along; what is typed later is in the one the label names.
@@ -335,7 +335,7 @@
           'label.plan-line-varies',
           h(
             'span.t',
-            h('b', 'It varies'), h('span.hint', 'A small change isn’t called over'),
+            h('b', 'It varies'),
           ),
           varies,
         ),
@@ -467,7 +467,7 @@
       const open = picking.all || !likely.length;
       return h(
         '.plan-line-picks',
-        !likely.length && h('p.hint', `None is free at about ${theirs(line.amount_now) || money(line.amount)}.`),
+        !likely.length && h('p.hint', `No match near ${theirs(line.amount_now) || money(line.amount)}`),
         likely.map((x) => choice(t, x)),
         rest.length > 0 &&
           !open &&
@@ -557,7 +557,7 @@
             'aria-expanded': String(picking?.due === t.due),
             onclick: () => pick(t),
           },
-          'Which payment was it?',
+          'Pick payment',
         );
       return h(
         '.plan-line-time',
@@ -605,7 +605,7 @@
   function remove(p, line) {
     budget.ask({
       heading: `Take ${line.name} out of the plan?`,
-      body: 'It goes for good, with what you said about its payments. The payments themselves stay at the bank.',
+      body: 'Your ticks are deleted. Bank payments stay.',
       yes: 'Take it out',
       no: 'Keep it',
       act: async () => {
