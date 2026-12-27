@@ -242,6 +242,48 @@ export default async function planline(helpers) {
       await finished(fresh);
     });
 
+    await check('planline an emptied amount is in one’s own currency again', async () => {
+      const own = await open(dev.address, phone);
+      const { me } = await asJson(own, '/api/period?ago=0');
+      const [status] = await ask(own, 'PATCH', `/api/people/${me}`, { currency: 'KZT' });
+      expect(status < 300, `choosing a currency answered ${status}`);
+      await finished(own);
+      const page = await openLine(dev);
+      await type(page, control('name'), 'Dance lessons');
+      await type(page, control('amount'), '25000');
+      await type(page, control('account'), '');
+      const named = async (currency) => (await labels(page)).some((l) => currency.test(l));
+      expect(await named(/euro/i), `the figure typed for euros reads ${quoted(await labels(page))}`);
+      await type(page, control('amount'), '');
+      expect(await named(/tenge/i), `emptied it reads ${quoted(await labels(page))}`);
+      await type(page, control('amount'), '25000');
+      await page.run(`${save}.click()`);
+      await gone(page);
+      const line = await lineNamed(page, 'Dance lessons');
+      expect(line.currency === 'KZT' && line.amount === 2500000, `kept ${quoted(line)}`);
+      await finished(page);
+    });
+
+    await check('planline a time of last month ticked by hand is listed with its untick', async () => {
+      const list = await open(dev.address, phone);
+      await list.settled();
+      const lessons = { name: 'Music lessons', amount: 3000, currency: 'EUR', every: 'month', monthday: 31, section: 'Home', by_hand: true };
+      const [status, answer] = await ask(list, 'POST', '/api/plan/lines', [lessons]);
+      expect(status === 200, answer);
+      const { id } = await lineNamed(list, lessons.name);
+      const [ticked] = await ask(list, 'PUT', `/api/plan/lines/${id}/tick`, { due: '2027-01-31', paid: true });
+      expect(ticked === 204, `the tick answered ${ticked}`);
+      await finished(list);
+      const page = await openLine(dev, lessons.name);
+      const shown = () => page.run(`[...top_().querySelectorAll('h2.sec, .plan-line-time .row')].map((e) => e.innerText.replace(/\\s+/g, ' '))`);
+      const before = await shown();
+      expect(before[0] === 'Last month' && /31 Jan.*as you said.*Untick/.test(before[1]), `the times are ${quoted(before)}`);
+      await snap(page, 'plan-line-last-month');
+      await tap(page, '.plan-line-time button', 'Untick');
+      await page.until(`top_().querySelector('.plan-line-time .row').innerText.includes('Tick off')`, 'the tick to be taken back');
+      await finished(page);
+    });
+
     await check('planline a comma before two digits is read as decimals', async () => {
       const page = await openLine(dev);
       await type(page, control('name'), 'Newspaper');

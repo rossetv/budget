@@ -284,7 +284,8 @@
 
     function parts() {
       const unit = currencyName(currency());
-      const amount = control(unit ? `How much, in ${unit}` : 'How much', {
+      const titled = (of) => (of ? `How much, in ${of}` : 'How much');
+      const amount = control(titled(unit), {
         type: 'text',
         name: 'amount',
         inputmode: 'decimal',
@@ -292,11 +293,19 @@
         value: d.amount,
         oninput: (e) => {
           d.amount = e.target.value;
+          // An emptied field has no figure to hold to its currency: it is the account's, or one's own, again.
+          if (!d.amount.trim() && d.typedIn) {
+            d.typedIn = '';
+            title.textContent = titled(currencyName(currency()));
+          }
           about.textContent = worth();
         },
       });
       const about = h('span.plan-worth', worth());
-      amount.querySelector('b').append(about);
+      const title = document.createElement('span');
+      const head = amount.querySelector('b');
+      title.textContent = head.textContent;
+      head.replaceChildren(title, about);
       need(amount, () => d.amount.trim() && !(cents() > 0), 'Enter an amount more than zero.', true);
       if (!currency()) {
         const or = accounts.some((a) => a.currency && a.currency !== 'XXX') ? 'pick the account it goes through, or ' : '';
@@ -326,8 +335,7 @@
           'label.plan-line-varies',
           h(
             'span.t',
-            h('b', 'It varies'),
-            h('span.hint', 'A small change isn’t called over'),
+            h('b', 'It varies'), h('span.hint', 'A small change isn’t called over'),
           ),
           varies,
         ),
@@ -567,7 +575,9 @@
       const focused = box.contains(document.activeElement) && document.activeElement.dataset.k;
       const before = line.every === 'once' ? 'Not paid' : 'Last month';
       const ticked = line.ticked_before ? [line.ticked_before] : [];
-      const parts = [[before, line.late_before || []], [line.incoming ? 'Arrived' : 'Paid', ticked], ['This month', line.times]];
+      // What was ticked of last month stands among what is still late, so that it can be unticked.
+      const earlier = [...(line.late_before || []), ...(line.done_before || [])].sort((a, b) => a.due.localeCompare(b.due));
+      const parts = [[before, earlier], [line.incoming ? 'Arrived' : 'Paid', ticked], ['This month', line.times]];
       box.replaceChildren(...parts.flatMap(([title, times]) => (times.length ? [h('h2.sec', title), ...times.map(row)] : [])));
       if (focused) box.querySelector(`[data-k="${focused}"]`)?.focus({ preventScroll: true });
     }
