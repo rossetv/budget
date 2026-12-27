@@ -933,8 +933,9 @@ export default async function goals(helpers) {
       expect(!(await page.run(`!!byText_('${KEEP}', '')`)), 'a button to save shows with nothing changed');
       await typeInto(page, EACH, '20');
       await press(page, KEEP, 'Save €20 a week from 28 Dec');
-      await saves(page, '€20');
-      expect((await toast(page)) === 'Washing machine · €20 a week from 28 Dec' && (await of()) === '[2000,0]', `changed is ${await of()}`);
+      // The field reads 20 from the typing on, so what is waited for is what is said once it is saved.
+      await page.until(`document.getElementById('toast').textContent === 'Washing machine · €20 a week from 28 Dec'`, 'the change to be said');
+      expect((await of()) === '[2000,0]', `changed is ${await of()}`);
       await typeInto(page, EACH, '0');
       await press(page, KEEP, 'Stop saving from 28 Dec');
       await saves(page, '–');
