@@ -141,17 +141,19 @@ export default async function purchase({
       await finished(page);
     });
 
-    await check('purchase a new category’s name survives the sheet closing before Add', async () => {
+    await check('purchase a new category’s name is kept, and nothing said of it, when the sheet closes before Add', async () => {
       const page = await up(dev, 'Corner Grocer');
       await openList(page);
       await setField(page, '#sheet .catpick .search', 'Garden');
       await press(page, '#sheet .catadd');
       await setField(page, '#sheet input.catname', 'Gardening');
       await close(page);
-      await toasts(page, 'Your new category is not saved');
+      await pause(500);
+      const toast = await page.run(`document.getElementById('toast').textContent`);
+      expect(!toast, `it says ${toast}`);
       await openPurchaseSheet(page, 'Corner Grocer');
       await page.until(`document.querySelector('#sheet input.catname')?.value === 'Gardening'`, 'the kept name');
-      await says(page, '#sheet .unsaved', 'Not saved');
+      expect(!(await text(page, '#sheet .catpick .unsaved')), `it says ${await text(page, '#sheet .catpick .unsaved')}`);
       await press(page, '#sheet .catcancel');
       await close(page);
       await openPurchaseSheet(page, 'Corner Grocer');
@@ -651,5 +653,46 @@ export default async function purchase({
     await toasts(page, 'That category is gone');
     await page.until(`![...document.querySelectorAll('#sheet .catpick label.way')].some((l) => l.textContent.includes('Travel'))`, 'the list without it');
     await finished(page, ['400']);
+  });
+
+  const addGardening = async (page) => {
+    await openList(page);
+    await setField(page, '#sheet .catpick .search', 'Gardening');
+    await press(page, '#sheet .catadd');
+    await page.until(`!!document.querySelector('#sheet input.catname')`, 'the form');
+  };
+  const said = (page) => page.run(`document.getElementById('toast').textContent`);
+
+  await alone('closing just after Add says nothing of the new category', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await addGardening(page);
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = (url, options) =>
+        options?.method === 'POST' && String(url).endsWith('/api/categories')
+          ? new Promise((answer) => (window.go_ = () => answer(send(url, options))))
+          : send(url, options);
+    })()`);
+    await press(page, '#sheet .catsave');
+    await close(page);
+    await pause(300);
+    expect(!(await said(page)), `while it is added it says ${await said(page)}`);
+    await page.run(`go_()`);
+    await pause(1000);
+    expect(!!(await categoryCalled(page, 'Gardening')), 'the category was not added');
+    expect(!(await said(page)), `once added it says ${await said(page)}`);
+    await finished(page);
+  });
+
+  await alone('an added category is not called unsaved where the list cannot be read after it', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await addGardening(page);
+    await answer(page, 'GET', '/api/period', 500);
+    await press(page, '#sheet .catsave');
+    await pause(1000);
+    expect(!(await said(page)).includes('Not saved'), `it says ${await said(page)}`);
+    await letThrough(page);
+    expect(!!(await categoryCalled(page, 'Gardening')), 'the category was not added');
+    await finished(page);
   });
 }

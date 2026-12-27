@@ -980,14 +980,14 @@
         refused: (failure) => {
           const d = drafts.get(newKey());
           if (!d) return refused(failure);
-          Object.assign(d, { problem: 'failed', failure, tried: true });
+          Object.assign(d, { problem: 'failed', failure, tried: true, adding: false });
           if (!paint()) tell(d);
         },
         changed: note,
         // Tried from here on, so folding the list while it is saved keeps the name.
         pressed: () => {
           const d = drafts.get(newKey());
-          if (d) d.tried = true;
+          if (d) d.tried = d.adding = true;
         },
         cancelled: () => {
           drop();
@@ -997,7 +997,8 @@
         saved: async (now) => {
           drop();
           const known = new Set(categoriesOf().map((c) => c.id));
-          await readCategories();
+          // It is added: a list that can't be read now says nothing against that.
+          await readCategories().catch(() => {});
           const added = categoriesOf().find((c) => !known.has(c.id) && c.name === now.name);
           if (!added) return draw();
           showPicker(false);
@@ -1501,8 +1502,11 @@
       for (const d of drafts.values()) {
         if (d.on !== p.id) continue;
         if (!d.put) {
-          d.problem = 'failed';
-          tell(d);
+          // A new category never sent has not failed, and one on its way has not yet.
+          if (d.tried && !d.adding) {
+            d.problem = 'failed';
+            tell(d);
+          }
         } else if (d.problem === 'failed' && !goneCodes.includes(d.failure?.code)) send(d);
         else if (d.problem === 'moved') handOverOnClose(d);
         else if (d.problem) tell(d);
