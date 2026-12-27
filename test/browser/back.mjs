@@ -206,6 +206,25 @@ export default async function back({
       await finished(page);
     });
 
+    await check('back a Settings page opened with slow settings shows the shape of Home meanwhile', async () => {
+      const page = await open(at(dev, '#/settings'), phone, false, (p) =>
+        p.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `{
+            const send = window.fetch;
+            const failed = new Promise((_, no) => (window.fail_ = () => no(new TypeError('no answer'))));
+            window.fetch = async (url, options) => {
+              if (String(url).endsWith('/api/settings')) await failed;
+              return send(url, options);
+            };
+          }`,
+        }),
+      );
+      await page.until(`!document.querySelector('.week.blank')`, 'something to look at');
+      await page.run('fail_()');
+      await page.until(`!!byText_('button', 'Try again')`, 'Try again');
+      await finished(page);
+    });
+
     await check('back closing the app over changes asks first', async () => {
       const page = await opened(dev);
       const isGuarded = () =>

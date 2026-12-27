@@ -1428,6 +1428,7 @@
     try {
       take(await api('GET', '/api/period?ago=0'));
     } catch (failure) {
+      clearTimeout(slow);
       // Nobody has claimed the site yet, so this page has nothing to show.
       if (failure.code === 'setup') return location.replace('/setup');
       return screen({
@@ -1439,10 +1440,10 @@
           h('span', failure.code === 'signed-out' ? 'Sign in again' : 'Try again'),
         ),
       });
-    } finally {
-      clearTimeout(slow);
     }
+    // Opening the address's pages can wait on the server too, with the shape of this one to look at meanwhile.
     await budget.arrive();
+    clearTimeout(slow);
     show();
     sayReturn();
     askBank();
