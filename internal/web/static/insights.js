@@ -149,25 +149,52 @@
       }
     };
 
-    function drawCard(d) {
+    // The large figure is what was spent, since the page is about that. How it stands against the budget is a line
+    // under it: where the range is the budget's own week, Home's figure in Home's words, and otherwise the budget
+    // itself, as its days cut across other budgets and are not what may still be spent.
+    let drawn = null;
+    function drawCard(d, page = budget.view.page) {
+      drawn = d;
       const { hero, currency } = d;
-      const hidden = hero.hidden || !hero.leftOver;
-      title.textContent = hero.over ? 'Over budget' : hidden ? 'Spent' : 'Left over';
-      sub.textContent = d.range === 'week' ? 'This week' : day(d.period.first, { month: 'long' });
-      big.replaceChildren(...bigFigure(hero.over || (hidden ? hero.spent : hero.leftOver), currency));
+      const month = d.range === 'month' && day(d.period.first, { month: 'long' });
+      const { period } = page;
+      const own = !month && period?.every === 'week' && period.budget !== null && !period.now.expected && !hero.hidden;
+      title.textContent = month ? `Spent in ${month}` : 'Spent this week';
+      sub.textContent = '';
+      big.replaceChildren(...(own ? bigFigure(cents(period.spent, true), page.currency) : bigFigure(hero.spent, currency)));
       big.setAttribute('role', 'img');
       big.setAttribute('aria-label', big.textContent);
       fit();
 
       const row = (name, value) => h('div', h('dt', name), h('dd', value));
-      const first =
-        d.range === 'week' && d.streak
-          ? row('In a row under budget', `${d.streak.weeks}${d.streak.edge ? '+' : ''} week${d.streak.weeks === 1 ? '' : 's'}`)
-          : row('Spent so far', figure(hero.spent, currency));
-      const average = hero.average
-        ? [figure(hero.average, currency), d.line ? h('span.ip-of', [' of ', figure(d.line, currency)]) : null]
-        : '–';
-      lines.replaceChildren(first, row(d.range === 'week' ? 'Average day' : 'Average week', average));
+      const of = (a) => (a ? h('span.ip-of', [' of ', figure(a, currency)]) : null);
+      const rows = [];
+      if (own) {
+        const s = budget.spending(period);
+        const whole = h('span.ip-of', ` of ${kit.wholeCash(period.budget, page.currency)}`);
+        rows.push(
+          s.over > 0
+            ? row(['Over budget', s.paidFromExtra && h('small', 'Paid from Extra')], [budget.cash(s.over, false, 0), whole])
+            : row('Left of the budget', [budget.cash(s.left, false, 0), whole]),
+        );
+      } else if (hero.over) rows.push(row('Over budget', [figure(hero.over, currency), of(hero.budget)]));
+      else if (hero.budget && !hero.hidden) rows.push(row(month ? `Budget for ${month}` : 'Budget this week', figure(hero.budget, currency)));
+      rows.push(row(month ? 'Average week' : 'Average day', hero.average ? [figure(hero.average, currency), of(d.line)] : '–'));
+      if (!month && d.streak) rows.push(row('In a row under budget', `${d.streak.weeks}${d.streak.edge ? '+' : ''} week${d.streak.weeks === 1 ? '' : 's'}`));
+      lines.replaceChildren(...rows);
+      // Longer figures, as in yen or past a thousand, still leave the label its line on a phone.
+      lines.classList.toggle('tight', rows.some((r) => r.lastChild.textContent.length > 16));
+      // The lines keep their room while the next figures are on their way, so that nothing below them moves.
+      vars(lines, { '--keep': '0px' });
+      if (lines.offsetHeight) vars(lines, { '--keep': lines.offsetHeight + 'px' });
+      else vars(lines, { '--keep': '' });
+      if (recap) arm();
+      // The main page waits with its figures while anything is open over it, such as the purchase just changed.
+      if (own && page === budget.view.page) {
+        api('GET', '/api/period?ago=0').then((fresh) => {
+          if (drawn === d && fresh.period) drawCard(d, fresh);
+        }, () => {});
+      }
     }
 
     function drawRings(d) {
@@ -180,6 +207,8 @@
         }),
       );
       vars(rings, { '--n': d.buckets.length });
+      // With no budget there is nothing to have kept to.
+      rings.hidden = !d.buckets.some((b) => b.budget);
       recap = d.recap ? d : null;
       arm();
     }
