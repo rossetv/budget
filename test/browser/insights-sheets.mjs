@@ -576,6 +576,7 @@ export default async function insightsSheets(shared) {
       delete b.categories[0].change;
       b.categories[0].new = true;
       delete b.categories[1].change;
+      delete b.categories[1].new;
     }`;
     await reshape(page, '/insights(\\/categories)?\\?/', change);
     await page.run(`byText_('.segment button', 'Month', top_()).click()`);
@@ -614,5 +615,25 @@ export default async function insightsSheets(shared) {
     expect(await page.run(`!${panel}.querySelector('.sx-spark') && !${panel}.textContent.includes('Each week')`), 'the categories keep their strips or their head');
     await openRow(page, '.sx-row', `!!${panel}.querySelector('.sx-buy')`);
     expect(await page.run(`!${panel}.querySelector('.sx-strip')`), 'the category keeps its strip');
+  });
+
+  await inTrends('a week that may not be all of it keeps its whole bar, and its days are not counted', async (page) => {
+    await reshape(page, '/insights\\/purchases\\?/', `(b) => Object.assign(b.weeks[0], { first: '2026-11-23', last: '2026-11-29', part: true })`);
+    await openList(page, await firstRow(page, 'category'));
+    const [narrow, said] = await page.run(`(() => {
+      const strip = ${panel}.querySelector('.sx-strip');
+      return [!!strip.querySelector('.sx-col:first-child span.sx-part'), strip.getAttribute('aria-label').split(';')[0]];
+    })()`);
+    expect(!narrow && said.includes('may not be all of it') && !/\\d+ days?/.test(said), `the week is ${narrow ? 'narrow' : 'whole'}, said as ${said}`);
+  });
+
+  await inTrends('a purchase tapped after another gets one way back', async (page) => {
+    await openList(page, await firstRow(page, 'category'));
+    const release = await hold(page);
+    await page.run(`(() => { const rows = ${panel}.querySelectorAll('.sx-buy'); rows[0].click(); rows[1].click(); })()`);
+    await release(2, 1, 0);
+    await page.until(PURCHASE, 'the purchase');
+    const ways = await page.run(`${panel}.querySelectorAll('.sx-back').length`);
+    expect(ways === 1, `the purchase has ${ways} ways back`);
   });
 }

@@ -252,10 +252,9 @@
     return leaving;
   }
 
-  // whole closes the sheet itself, from a step too.
-  function shut({ whole = false } = {}) {
+  function shut() {
     if (sheet.hidden || closing) return;
-    if (behind && !whole) {
+    if (behind) {
       const back = behind;
       behind = null;
       return back();
@@ -1001,12 +1000,14 @@
     return () => turn === asked && closes === shuts && up() === panel && budget.stack.at(-1) === screen;
   }
 
-  // For a list that knows only the purchase's id.
+  // For a list that knows only the purchase's id. Says whether it opened.
   async function openPurchase(id, at) {
     const still = latestTap();
     try {
       const { purchases, currency } = await kit.api('GET', `/api/purchases/${encodeURIComponent(id)}`);
-      if (still()) details(purchases[0], null, currency, at);
+      if (!still()) return;
+      details(purchases[0], null, currency, at);
+      return true;
     } catch (failure) {
       if (!still()) return;
       refused(failure, 'Not opened.');
@@ -1043,16 +1044,15 @@
 
   // ---- a question, before something that cannot be taken back
 
-  // act returns a promise; the sheet stays open, and says why, when that fails. step and back are raise's own: with
-  // them, not doing it leads back to what the question was asked from.
-  function ask({ heading, body, yes, no, act, step, back }) {
+  // act returns a promise; the sheet stays open, and says why, when that fails.
+  function ask({ heading, body, yes, no, act }) {
     const go = h('button.btn.wide.danger', h('span', yes));
     go.addEventListener('click', async () => {
       go.disabled = true;
       try {
         await act();
         // It may have been closed meanwhile, and another sheet opened.
-        if (go.isConnected && !go.closest('[data-leaving]')) shut({ whole: true });
+        if (go.isConnected && !go.closest('[data-leaving]')) shut();
       } catch (failure) {
         go.disabled = false;
         kit.toast(kit.words(failure));
@@ -1065,7 +1065,7 @@
         go,
         h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no)),
       ],
-      { role: 'alertdialog', step, back },
+      { role: 'alertdialog' },
     );
   }
 

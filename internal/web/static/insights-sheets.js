@@ -110,10 +110,8 @@
 
   async function buy(level, row, id) {
     leave(level, row);
-    const panel = listed?.panel;
-    await budget.busy(row, budget.openPurchase(id, { step: 1, back: () => backTo(level) }));
-    const now = panelNow();
-    if (now && now !== panel && !now.classList.contains('sx')) arrow(now, level.name);
+    const opened = await budget.busy(row, budget.openPurchase(id, { step: 1, back: () => backTo(level) }));
+    if (opened) arrow(panelNow(), level.name);
   }
 
   // ---- what they hold
@@ -145,7 +143,9 @@
     const short = (w) => (budget.isPart(w) ? budget.dayNumbers(w) : day(w.first, { day: 'numeric', month: 'short' }));
     const long = (w) => {
       const from = day(w.first, { day: 'numeric', month: 'short' });
-      return budget.isPart(w) ? `${w.first === w.last ? from : `${from} to ${day(w.last, { day: 'numeric', month: 'short' })}`}, ${budget.daysIn(w)}` : `Week of ${from}`;
+      const to = w.first === w.last ? '' : ` to ${day(w.last, { day: 'numeric', month: 'short' })}`;
+      if (w.part) return `${from}${to}, may not be all of it`;
+      return budget.isPart(w) ? `${from}${to}, ${budget.daysIn(w)}` : `Week of ${from}`;
     };
     // Two amounts side by side grow away from one another.
     const beside = !all && current >= 0 && Math.abs(current - tallest) === 1;

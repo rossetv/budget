@@ -14,15 +14,15 @@
   budget.busy = async (el, work) => {
     const slow = setTimeout(() => el.setAttribute('aria-busy', 'true'), 150);
     try {
-      await work;
+      return await work;
     } finally {
       clearTimeout(slow);
       el.removeAttribute('aria-busy');
     }
   };
 
-  // Weeks that the month, the tracking start or a look-back cuts.
-  const isPart = (w) => !!w.part || kit.daysBetween(w.first, w.last) < 6;
+  // Weeks that the month or a change of budget cuts. One marked part may still be whole.
+  const isPart = (w) => kit.daysBetween(w.first, w.last) < 6;
   const dayNumbers = (w) => {
     const first = Number(w.first.slice(8));
     return w.first === w.last ? String(first) : `${first}–${Number(w.last.slice(8))}`;
