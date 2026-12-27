@@ -234,7 +234,6 @@
       question.hidden = false;
       question.replaceChildren(
         h('b', 'Discard your changes?'),
-        ' What you changed on this page isn’t saved.',
         h(
           '.pair',
           h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep editing')),
