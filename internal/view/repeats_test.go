@@ -350,3 +350,31 @@ func TestRepeatsSayWhichLineOnAnotherAccountMayBeThePayment(t *testing.T) {
 		t.Errorf("offered %q, want %q", got, want)
 	}
 }
+
+func TestRepeatsSayWhichLineInItsAccountAnotherAmountBelongsTo(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, slices.Concat(
+		repeating("main", "Corner Market", 14000, false, monthly...),
+		repeating("main", "Harbour Bakery", 9000, false, "2026-09-03", "2026-10-03", "2026-11-03", "2026-12-03"),
+		// A second of the line's own amount may be a second subscription.
+		repeating("main", "Sample Films", 1000, false, monthly...),
+		repeating("main", "Sample Films", 1000, false, "2026-09-05", "2026-10-05", "2026-11-05", "2026-12-05"),
+	), repeating("own", "Corner Market", 20000, false, monthly...))
+	line := func(name string, amount model.Cents, day int) model.PlanLine {
+		return model.PlanLine{Name: name, Amount: amount, Currency: "EUR", Every: model.EveryMonth, Monthday: day, Account: "main"}
+	}
+	_, err := h.store.AddPlanLines(t.Context(), h.alex, []model.PlanLine{
+		line("Corner Market", 2500, 25), line("Harbour Bakery", 2000, 20), line("Sample Films", 1000, 25),
+	})
+	h.must(err)
+
+	want := []string{
+		"corner market 14000 like=Corner Market",
+		"corner market 20000 like=",
+		"harbour bakery 9000 like=Harbour Bakery",
+		"sample films 1000 like=",
+	}
+	if got := h.liked(h.alex); !slices.Equal(got, want) {
+		t.Errorf("offered %q, want %q", got, want)
+	}
+}

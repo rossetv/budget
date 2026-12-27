@@ -129,24 +129,36 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 // lookalikeDays is how far from a line's day a payment may come and still look like the line's own.
 const lookalikeDays = 3
 
-// lookalikes names on the repeats, none of which a line covers, the line that may already be the payment: one on
-// another account with the same amount and rhythm on about its day. A line answers for one repeat, the nearest day
-// first. Nothing is left out for it, since it cannot be told.
+// lookalikes names on the repeats, none of which a line covers, the line that may already be the payment: one in
+// its account whose words tell the payee apart though the amount is another, or else one on another account with the
+// same amount and rhythm on about its day. A line answers for one repeat, its payee first and then the nearest day.
+// Nothing is left out for it, since it cannot be told.
 func lookalikes(repeats []model.Repeat, lines []model.PlanLine) {
-	type pair struct{ line, repeat, days int }
+	type pair struct{ line, repeat, elsewhere, days int }
 	var pairs []pair
 	for i, l := range lines {
+		line := planner.Line{Incoming: l.Incoming, Name: l.Name, Amount: l.Amount, Varies: l.Varies, Words: l.Words}
 		for j, r := range repeats {
-			if r.Own || l.Incoming != r.Incoming || l.Currency != r.Currency || l.Every != r.Every {
+			if r.Own || l.Incoming != r.Incoming || l.Currency != r.Currency {
 				continue
 			}
-			days := daysApart(l, r)
-			if l.Account != r.Account.ID && l.Amount == r.Amount && days <= lookalikeDays {
-				pairs = append(pairs, pair{i, j, days})
+			days := 31
+			if l.Every == r.Every {
+				days = daysApart(l, r)
+			}
+			switch _, apart := tellsApart(line, r); {
+			case l.Account == r.Account.ID:
+				if apart && !about(r.Amount, l.Amount) {
+					pairs = append(pairs, pair{i, j, 0, days})
+				}
+			case l.Every == r.Every && l.Amount == r.Amount && days <= lookalikeDays:
+				pairs = append(pairs, pair{i, j, 1, days})
 			}
 		}
 	}
-	slices.SortStableFunc(pairs, func(a, b pair) int { return cmp.Compare(a.days, b.days) })
+	slices.SortStableFunc(pairs, func(a, b pair) int {
+		return cmp.Or(cmp.Compare(a.elsewhere, b.elsewhere), cmp.Compare(a.days, b.days))
+	})
 	used := map[int]bool{}
 	for _, x := range pairs {
 		if !used[x.line] && repeats[x.repeat].Like == "" {
@@ -217,15 +229,7 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 			words, fits := line.Fit(r.Account.ID, payment)
 			// The payee the line was taught stays its own, however it is now ticked off and however often.
 			kept := line.Learned(r.Words) && (l.ByHand || l.Account == "" || l.Account == r.Account.ID)
-			// Only words that tell a line apart let it take double its amount, so this asks for them in any account.
-			there := line
-			there.Account = r.Account.ID
-			double := payment
-			double.Amount = 2 * l.Amount
-			if !r.Incoming {
-				double.Amount = -double.Amount
-			}
-			apartWords, apart := there.Fit(r.Account.ID, double)
+			apartWords, apart := tellsApart(line, r)
 			if apart {
 				if payees[r.Words] == nil {
 					order = append(order, r.Words)
@@ -286,6 +290,17 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 		}
 	}
 	return out
+}
+
+// tellsApart says that the line's words tell the repeat's payee apart, in whatever account it is, and how well.
+// Only such words let a line take double its amount, so that is what it is asked.
+func tellsApart(line planner.Line, r model.Repeat) (words int, apart bool) {
+	line.Account = r.Account.ID
+	double := planner.Payment{Amount: 2 * line.Amount, Words: r.Words}
+	if !r.Incoming {
+		double.Amount = -double.Amount
+	}
+	return line.Fit(r.Account.ID, double)
 }
 
 // makeUp says that the repeats are parts of the amount: several, none taken yet and none the whole of it by itself,
