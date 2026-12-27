@@ -1505,6 +1505,9 @@
     let choice = null;
     let deciding = false;
     const reachesBack = () => entry?.phase === 'now' && isChanged();
+    // With none before it, a budget moved later leaves the weeks it had with none. The list is newest first.
+    const movesFirst = () =>
+      !isNew && entries.at(-1) === entry && draft.first > entry.first && (!entry.last || draft.first <= entry.last);
     // The first day of the present period, which the figures give cut where tracking began inside it.
     function periodStart() {
       const { first: start } = view.page.period;
@@ -1527,6 +1530,18 @@
       const on = draft.every === 'day' ? 0 : kept ? entry.day : dayFor();
       return { ...change(), first: nearest(base, draft.every, on, 1), day: on };
     }
+    // The budget that stays on for the earlier weeks hands over on its transfer's day, or one would count twice.
+    function afterKeeping() {
+      const t = draft.matched && transfer();
+      return { ...change(), ...(t && { first: nearest(draft.first, t.every, t.day, 1) }) };
+    }
+    // Begun after the next budget does, it would cut that one short and leave this one as it is.
+    function cutsNext(begins) {
+      if (!entry.last || begins <= entry.last) return false;
+      const next = day(addDays(entry.last, 1), { weekday: 'short', day: 'numeric', month: 'short' });
+      beside(form.elements.day || first, `The next budget begins first, on ${next}.`);
+      return true;
+    }
     async function decide() {
       if (deciding) return;
       deciding = true;
@@ -1544,19 +1559,20 @@
         choice = chosen;
         form.requestSubmit();
       };
-      // Moved later, the only budget leaves the weeks it had with none, unless it stays on for them.
-      if (entries.length === 1 && draft.first > entry.first && draft.first > view.page.trackFrom && outlook.span?.from < draft.first) {
+      // Unless no week that can be seen would be left without a budget.
+      if (movesFirst() && draft.first > view.page.trackFrom && outlook.span?.from < draft.first) {
         return budget.ask({
           heading: `What about earlier ${entry.every}s?`,
           yes: `Keep it for earlier ${entry.every}s`,
           no: `No budget before ${shortDay(draft.first)}`,
           plain: true,
-          act: async () => go('keep'),
+          act: async () => void (cutsNext(afterKeeping().first) || go('keep')),
           other: () => go('all'),
         });
       }
       // Saved with no question, it is the note that says what changes.
       const quietly = (chosen) => (heard === told ? go(chosen) : hold());
+      if (!reachesBack()) return quietly('all');
       const current = view.page.period;
       if (!current || !outlook.span || outlook.span.from >= periodStart()) return quietly('all');
       // A new start that “From …” could not keep, being before this period or the only change, is saved as
@@ -1570,11 +1586,7 @@
             (draft.every === 'day' || draft.day === entry.day));
       if (draft.first !== entry.first && (dateAlone || draft.first < periodStart())) return quietly('all');
       const { first: begins } = fromNow();
-      // Begun after the next budget does, it would cut that one short and leave this one as it is.
-      if (entry.last && begins > entry.last) {
-        const next = day(addDays(entry.last, 1), { weekday: 'short', day: 'numeric', month: 'short' });
-        return beside(form.elements.day || first, `The next budget begins first, on ${next}.`);
-      }
+      if (cutsNext(begins)) return;
       const seen = outlook.changes - outlook.hidden;
       // Every earlier week it would change is hidden, so they are left as they are.
       if (outlook.hidden && seen <= 1 && !(outlook.span.to < periodStart())) return quietly('now');
@@ -1602,7 +1614,7 @@
           return false;
         }
         if (choice) return true;
-        if (!reachesBack()) return heard === told || hold();
+        if (!reachesBack() && !movesFirst()) return heard === told || hold();
         decide();
         return false;
       },
@@ -1612,7 +1624,8 @@
         // A preview still to come would be of the budgets as they were.
         clearTimeout(timer);
         asked++;
-        if (isNew || chosen === 'keep') return api('POST', '/api/budgets', change());
+        if (isNew) return api('POST', '/api/budgets', change());
+        if (chosen === 'keep') return api('POST', '/api/budgets', afterKeeping());
         if (chosen !== 'now') return api('PUT', `/api/budgets/${p.id}`, change());
         const added = fromNow();
         // Where this budget began on that very day, it is the one to change.
