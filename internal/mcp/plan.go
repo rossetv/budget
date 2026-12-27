@@ -29,7 +29,8 @@ const lineFields = "incoming is money in (else money out); amount is in major un
 func (t *tools) planRegister(s *sdk.Server) {
 	read(s, "get_plan", "This month of this person's own plan of what comes in and what goes out: left over (below 0 the month comes up short), "+
 		"in, out, paid, still to pay and still to arrive, and every line with its status (paid, due, late, aside, unknown when it cannot be told, "+
-		"or other-month) and its due days. rateDay, on the answer or a line, says a figure is converted at an old exchange rate, of that day: say so. of is the id of someone in shared, to look at their plan instead; theirs cannot be changed.", t.getPlan)
+		"or other-month) and its due days. lateBefore holds a due time before this month that is not shown as paid, such as a one-off "+
+		"still unpaid: it can be ticked by its due day. amountNow and overNow are amounts in the currency of the sums. rateDay, on the answer or a line, says a figure is converted at an old exchange rate, of that day: say so. of is the id of someone in shared, to look at their plan instead; theirs cannot be changed.", t.getPlan)
 	read(s, "list_repeating_payments_for_plan", "The payments that repeat in the accounts this person may see and that no line of their plan covers yet "+
 		"(one line covers one of them at most), "+
 		"each ready to add with add_plan_lines: give its account and keep its words.", t.planRepeating)
@@ -87,10 +88,12 @@ type planLine struct {
 	ByHand       bool        `json:"byHand"`
 	AccountGone  bool        `json:"accountGone"`
 	Status       string      `json:"status"`
+	AmountNow    *money      `json:"amountNow"` // amount in the currency of the sums
 	CountsNow    *money      `json:"countsNow"` // this month's share, in the currency of the sums
 	RateDay      model.Date  `json:"rateDay,omitempty"`
 	NotReadSince *model.Date `json:"notReadSince,omitempty"`
 	Times        []planTime  `json:"times"`
+	LateBefore   []planTime  `json:"lateBefore,omitempty"` // due before this month and not shown as paid
 	Untrusted    lineText    `json:"untrusted"`
 }
 
@@ -108,6 +111,9 @@ type planTime struct {
 	Amount *money      `json:"amount,omitempty"`
 	By     *string     `json:"by,omitempty"` // bank or hand
 	Over   *money      `json:"over,omitempty"`
+	// AmountNow and OverNow are in the currency of the sums.
+	AmountNow *money `json:"amountNow,omitempty"`
+	OverNow   *money `json:"overNow,omitempty"`
 }
 
 func moneyOf(c *model.Cents, cur model.Currency) *money {
@@ -132,13 +138,20 @@ func (t *tools) monthOf(ctx context.Context, of int64) (planAnswer, error) {
 		own := model.CurrencyOf(l.Currency)
 		one := planLine{ID: l.ID, Incoming: l.Incoming, Amount: amount(l.Amount, own), Varies: l.Varies, Every: string(l.Every),
 			Weekday: l.Weekday, Monthday: l.Monthday, Start: l.Start, ByHand: l.ByHand, AccountGone: l.AccountGone, Status: l.Status,
-			CountsNow: moneyOf(l.CountsNow, cur), RateDay: l.RateDay, NotReadSince: l.NotReadSince, Times: []planTime{},
+			AmountNow: moneyOf(l.AmountNow, cur), CountsNow: moneyOf(l.CountsNow, cur), RateDay: l.RateDay, NotReadSince: l.NotReadSince, Times: []planTime{},
 			Untrusted: lineText{Name: shortened(l.Name), Section: shortened(l.Section), Group: shortened(l.Group)}}
 		if l.Account != nil {
 			one.Account, one.Untrusted.Account = &l.Account.ID, shortened(l.Account.Name)
 		}
+		told := func(at model.PlanTime) planTime {
+			return planTime{Due: at.Due, State: at.State, Day: at.Day, Amount: moneyOf(at.Amount, own), By: at.By, Over: moneyOf(at.Over, own),
+				AmountNow: moneyOf(at.AmountNow, cur), OverNow: moneyOf(at.OverNow, cur)}
+		}
 		for _, at := range l.Times {
-			one.Times = append(one.Times, planTime{Due: at.Due, State: at.State, Day: at.Day, Amount: moneyOf(at.Amount, own), By: at.By, Over: moneyOf(at.Over, own)})
+			one.Times = append(one.Times, told(at))
+		}
+		for _, at := range l.LateBefore {
+			one.LateBefore = append(one.LateBefore, told(at))
 		}
 		out.Lines = append(out.Lines, one)
 	}
@@ -249,6 +262,18 @@ func planSaid(m planAnswer) string {
 	}
 	count("late", "is late", "are late")
 	count("unknown", "cannot be told", "cannot be told")
+	earlier := 0
+	for _, l := range m.Lines {
+		if len(l.LateBefore) > 0 {
+			earlier++
+		}
+	}
+	switch {
+	case earlier == 1:
+		said = append(said, "1 line has an earlier time not shown as paid.")
+	case earlier > 1:
+		said = append(said, fmt.Sprintf("%d lines have an earlier time not shown as paid.", earlier))
+	}
 	if n := len(m.Untrusted.LeftOut); n > 0 {
 		said = append(said, "Left out of the sums for want of an exchange rate: "+plural(n, "line")+".")
 	}

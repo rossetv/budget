@@ -294,3 +294,25 @@ func TestARepeatingPaymentAddedToThePlanIsNotOfferedAgain(t *testing.T) {
 		t.Errorf("added %+v, offered %d then %d", added.Lines, len(found.Payments), len(after.Payments))
 	}
 }
+
+func TestThePlanSaysAPastOneOffIsStillUnpaid(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	alex := h.claude("alex@example.com")
+	var added planAdded
+	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{
+		map[string]any{"name": "Sofa", "amount": "70.00", "every": "once", "start": "2027-02-01", "by_hand": true}}}, &added)
+
+	var plan planAnswer
+	said, _ := call(t, alex, "get_plan", nil, &plan)
+	sofa := lineNamed(t, plan, "Sofa")
+	if len(sofa.LateBefore) != 1 || sofa.LateBefore[0].Due != "2027-02-28" || sofa.LateBefore[0].State != "late" {
+		t.Fatalf("got %+v", sofa)
+	}
+	if !strings.Contains(said, "1 line has an earlier time not shown as paid") {
+		t.Errorf("said %q", said)
+	}
+	if sofa.AmountNow == nil || sofa.AmountNow.Amount != "70.00" || sofa.AmountNow.Currency != "EUR" {
+		t.Errorf("in this person's currency: %+v", sofa.AmountNow)
+	}
+}
