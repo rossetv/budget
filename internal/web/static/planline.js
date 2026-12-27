@@ -1,7 +1,7 @@
 'use strict';
 // One line of the Plan: adding or changing it, and saying what was paid this month.
 {
-  const { h, icons, api, words, field, select, day, yearOf, cash, parseAmount, writeNumber, ordinal, WEEKDAYS, toast } = kit;
+  const { h, icons, api, words, field, select, day, yearOf, cash, wholeCash, parseAmount, writeNumber, ordinal, WEEKDAYS, toast } = kit;
   const { decimalsOf, currencyName, didNotLoad } = kit;
 
   const EVERY = [
@@ -74,13 +74,24 @@
       adding: null,
       picked: false,
       fresh: '',
+      typedIn: '', // the currency the amount stood in before the account was changed
+      kept: {}, // what was typed in each currency
     };
     const chosen = () => accounts.find((a) => a.id === d.account);
     const currency = () => {
       const code = chosen()?.currency;
       if (code && code !== 'XXX') return code;
-      // With no currency of the person's own yet, a line keeps the one it has.
-      return (line && d.account === first ? line.currency : own) || line?.currency || '';
+      // Ticked off by hand, an amount already there keeps the currency it was typed in. So does one typed since
+      // the account was changed, unless the line is back on the account it has, whose currency the server keeps.
+      const back = d.account === first && !!(first || line?.account || line?.account_gone);
+      return (!back && d.typedIn) || line?.currency || d.typedIn || own || '';
+    };
+    // Worth in the person's own currency, at the rate the plan's lines were converted at; null without one.
+    const like = (code) =>
+      plan.lines.filter((l) => l.currency === code && l.amount_now).sort((a, b) => b.amount - a.amount)[0];
+    const worth = () => {
+      const rate = own && currency() !== own && like(currency());
+      return rate && cents() > 0 ? wholeCash(Math.round((cents() * rate.amount_now) / rate.amount), plan.currency) : '';
     };
     const cents = () => parseAmount(d.amount, currencyOf(currency()).decimals);
 
@@ -133,11 +144,8 @@
     });
     const fields = h('div');
     let was = '';
-    let sayUnnamed; // says that the new section or group has no name yet
     p.changed = () => {
       act.disabled = !valid();
-      // With no section to pick, its box is there without having been chosen or left.
-      if (act.disabled && filled()) sayUnnamed?.();
       form.toggleAttribute('data-changed', JSON.stringify([body(), d.amount]) !== was);
     };
 
@@ -205,7 +213,8 @@
         }
       }
       if (line && !line.incoming && !line.section) places.unshift({ section: '', group: '' });
-      if (!places.length) d.adding = 'section';
+      // Without a section a line stands under "Money out", so none has to be named.
+      if (!places.some((x) => !x.section)) places.push({ section: '', group: '' });
       const options = places.map((x, i) => [i, x.group ? `${x.section}, in ${x.group}` : x.section || 'Money out']);
       if (d.section) options.push(['group', `A new group in ${d.section}…`]);
       options.push(['section', 'A new section…']);
@@ -219,7 +228,7 @@
         redraw();
       };
       const names = (list) => [...new Set(list.filter(Boolean))].map((value) => h('option', { value }));
-      const typing = (label, list, items, hint) => {
+      const typing = (label, list, items) => {
         const box = control(label, {
           type: 'text',
           name: 'fresh',
@@ -229,19 +238,17 @@
           oninput: (e) => (d.fresh = e.target.value),
         });
         box.append(h('datalist', { id: list }, names(items)));
-        if (hint) box.append(h('span.hint', hint));
         // Chosen just now, it says at once why the button is off.
-        sayUnnamed = need(box, () => !d.fresh.trim(), `${label}.`, d.picked);
+        need(box, () => !d.fresh.trim(), `${label}.`, d.picked);
         return box;
       };
       return [
-        places.length > 0 && field('Goes under', select({ name: 'under', onchange: pick }, options, now)),
+        field('Goes under', select({ name: 'under', onchange: pick }, options, now)),
         d.adding === 'section' &&
           typing(
             'Name the section',
             'pl-sections',
             sections.map((l) => l.section),
-            'Sections are yours: make as many as you like, or just one.',
           ),
         d.adding === 'group' &&
           typing(
@@ -257,30 +264,49 @@
       const told = (a) => (a.ending ? `${a.name} ending ${a.ending}` : `${a.name} (${a.bank})`);
       const options = accounts.map((a) => [a.id, twice(a) ? told(a) : a.name]);
       if (gone) options.unshift([GONE, 'The one it has, which you can’t see']);
-      options.push(['', 'None of these: I tick it off myself']);
+      options.push(['', 'None: I tick it off myself']);
       const hint =
-        d.account === GONE
-          ? 'The account it went through can’t be seen any more. Pick another, or tick it off yourself.'
-          : d.account
-            ? 'The app looks for it there and ticks it off.'
-            : 'You tick it off yourself.';
+        d.account === GONE && 'Pick another account';
       const pick = (e) => {
+        const was = currency();
+        // Only a typed figure takes its currency along; what is typed later is in the one the label names.
+        if (d.amount.trim()) d.typedIn = was;
         d.account = e.target.value;
+        const now = currency();
+        // An amount is never carried into another currency as it stands: each keeps its own.
+        if (now !== was) {
+          d.kept[was] = d.amount;
+          d.amount = d.kept[now] || '';
+        }
         redraw();
       };
-      return field(d.incoming ? 'Comes into' : 'Leaves', select({ name: 'account', onchange: pick }, options, d.account), hint);
+      return field(d.incoming ? 'Comes into' : 'Paid from', select({ name: 'account', onchange: pick }, options, d.account), hint);
     }
 
     function parts() {
       const unit = currencyName(currency());
-      const amount = control(unit ? `How much, in ${unit}` : 'How much', {
+      const titled = (of) => (of ? `How much, in ${of}` : 'How much');
+      const amount = control(titled(unit), {
         type: 'text',
         name: 'amount',
         inputmode: 'decimal',
         placeholder: '0',
         value: d.amount,
-        oninput: (e) => (d.amount = e.target.value),
+        oninput: (e) => {
+          d.amount = e.target.value;
+          // An emptied field has no figure to hold to its currency: it is the account's, or one's own, again.
+          if (!d.amount.trim() && d.typedIn) {
+            d.typedIn = '';
+            title.textContent = titled(currencyName(currency()));
+          }
+          about.textContent = worth();
+        },
       });
+      const about = h('span.plan-worth', worth());
+      const title = document.createElement('span');
+      const head = amount.querySelector('b');
+      title.textContent = head.textContent;
+      head.replaceChildren(title, about);
       need(amount, () => d.amount.trim() && !(cents() > 0), 'Enter an amount more than zero.', true);
       if (!currency()) {
         const or = accounts.some((a) => a.currency && a.currency !== 'XXX') ? 'pick the account it goes through, or ' : '';
@@ -310,8 +336,7 @@
           'label.plan-line-varies',
           h(
             'span.t',
-            h('b', 'It varies'),
-            h('span.hint', 'Shown with a ~, and never called over for a small change'),
+            h('b', 'Amount varies'),
           ),
           varies,
         ),
@@ -350,24 +375,51 @@
     let { today } = first.plan;
     let picking = null; // { due, payments } or { due, failure }
     let busy = false;
-    const box = h('div');
+    const box = h('.plan-line-times');
     const short = (date) => day(date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(date, today) });
     const dueName = (t) => (inAMonth(line.every) ? monthOf(t.due, today) : short(t.due));
+    let mine = first.plan.currency;
     const money = (amount) => cash(amount, currencyOf(line.currency));
+    // The person's currency first, and the bank's own after it.
+    const theirs = (now) => (now != null && mine.code && mine.code !== line.currency ? wholeCash(now, mine) : '');
 
+    // What became of a time, a line for each thing to know.
     function said(t) {
       const arrived = line.incoming ? 'Arrived' : 'Paid';
       if (t.state === 'paid') {
-        const what = [t.day && `${arrived} ${short(t.day)}`, t.amount !== null && money(t.amount)].filter(Boolean);
-        return [what.join(', ') || arrived, t.by === 'hand' ? 'as you said' : 'found at the bank'].join(', ');
+        const sum = t.amount !== null && [theirs(t.amount_now), money(t.amount)].filter(Boolean).join(' · ');
+        return [
+          [t.day ? `${arrived} ${short(t.day)}` : arrived, t.by === 'hand' ? 'as you said' : 'found at the bank'].join(', '),
+          sum,
+        ];
       }
-      if (t.by === 'hand') return line.incoming ? 'Not arrived, as you said' : 'Not paid, as you said';
-      if (t.state === 'late') return 'Late';
+      if (t.by === 'hand') return [line.incoming ? 'Not arrived, as you said' : 'Not paid, as you said'];
+      if (t.maybe) {
+        const reply = (text, body) =>
+          h(
+            'button.btn',
+            {
+              type: 'button',
+              'data-k': `${text.toLowerCase()} ${t.due}`,
+              'aria-label': `${text}, ${line.incoming ? 'from' : 'to'} ${t.maybe.name}: ${dueName(t)}`,
+              onclick: () => tick(t, body),
+            },
+            h('span', text),
+          );
+        return [
+          h(
+            'span.plan-ask',
+            h('small', `${line.incoming ? 'Arrived from' : 'Paid to'} ${t.maybe.name}, ${theirs(t.maybe.amount_now) || money(t.maybe.amount)}?`),
+            h('span.plan-answers', reply('Yes', { paid: true, payment: t.maybe.id }), reply('No', { paid: false, payment: t.maybe.id })),
+          ),
+        ];
+      }
+      if (t.state === 'late') return ['Late'];
       if (t.state === 'unknown') {
         const since = line.not_read_since;
-        return `The app can’t tell${since ? `: the account was last read ${short(since)}` : ''}`;
+        return [`The app can’t tell${since ? `: the account was last read ${short(since)}` : ''}`];
       }
-      return line.incoming ? 'Not arrived yet' : 'Not paid yet';
+      return [line.incoming ? 'Not arrived yet' : 'Not paid yet'];
     }
 
     async function tick(t, body) {
@@ -386,17 +438,17 @@
     async function pick(t) {
       if (picking?.due === t.due) {
         picking = null;
-        draw();
+        glide();
         return;
       }
-      const mine = (picking = { due: t.due });
-      draw();
+      const asked = (picking = { due: t.due });
+      glide();
       try {
-        mine.payments = await api('GET', `/api/plan/lines/${line.id}/payments?due=${t.due}`);
+        asked.payments = await api('GET', `/api/plan/lines/${line.id}/payments?due=${t.due}`);
       } catch (failure) {
-        mine.failure = failure;
+        asked.failure = failure;
       }
-      if (picking === mine) draw();
+      if (picking === asked) glide();
     }
 
     function picker(t) {
@@ -410,31 +462,86 @@
       }
       if (!payments) return h('.plan-line-picks', h('p.hint', 'Looking…'));
       if (!payments.length) return h('.plan-line-picks', h('p.hint', 'No payment in that account fits these days.'));
+      // Free and of about the amount: those it is likely to be. The rest wait behind one tap.
+      const likely = payments.filter((x) => inUse(t, x) || (!x.ticks_off && Math.abs(x.amount - line.amount) * 4 <= line.amount));
+      const rest = payments.filter((x) => !likely.includes(x));
+      const open = picking.all || !likely.length;
       return h(
         '.plan-line-picks',
-        payments.map((x) =>
+        !likely.length && h('p.hint', `No match near ${theirs(line.amount_now) || money(line.amount)}`),
+        likely.map((x) => choice(t, x)),
+        rest.length > 0 &&
+          !open &&
           h(
-            'button.row',
-            { type: 'button', 'data-k': `pay ${x.id}`, onclick: () => tick(t, { paid: true, payment: x.id }) },
-            h(
-              'span.t',
-              h('b', x.name),
-              h('span.hint', short(x.day)),
-              x.ticks_off && h('span.hint', `Ticks off ${x.ticks_off} now`),
-            ),
-            h('b', money(x.amount)),
+            'button.plan-line-which.plan-line-others',
+            {
+              type: 'button',
+              'data-k': `others ${t.due}`,
+              'data-key': `others ${t.due}`,
+              onclick: (e) => {
+                const keyed = document.activeElement === e.currentTarget;
+                picking.all = true;
+                glide();
+                // The button is gone, so the focus goes to the first it showed.
+                if (keyed) box.querySelector(`[data-k="pay ${rest[0].id}"]`)?.focus();
+              },
+            },
+            rest.length === 1 ? 'Show 1 other' : `Show ${rest.length} others`,
+          ),
+        open && rest.map((x) => choice(t, x)),
+      );
+    }
+
+    // The payment the time is paid with now, picked or found.
+    const inUse = (t, x) => t.state === 'paid' && !x.ticks_off && x.day === t.day && x.amount === t.amount;
+
+    function choice(t, x) {
+      const use = () => tick(t, { paid: true, payment: x.id });
+      const here = inUse(t, x);
+      return h(
+        'button.row',
+        {
+          type: 'button',
+          'data-k': `pay ${x.id}`,
+          'data-key': `pay ${x.id}`,
+          onclick: () => (here ? pick(t) : x.ticks_off ? askToTake(t, x) : use()),
+        },
+        h(
+          'span.t',
+          h('b', x.name),
+          h(
+            'span.hint',
+            [short(x.day), x.ticks_off && `ticks off ${x.ticks_off}`, x.rate_day && `rate of ${day(x.rate_day, { day: 'numeric', month: 'short' })}`]
+              .filter(Boolean)
+              .join(', '),
           ),
         ),
+        here && h('span.plan-line-now', { role: 'img', 'aria-label': 'This one now' }, icons.tick()),
+        h('span.plan-sum', h('b', theirs(x.amount_now) || money(x.amount)), theirs(x.amount_now) && h('small', money(x.amount))),
       );
+    }
+
+    // A payment ticks off one line only, so another's is not taken without a word.
+    function askToTake(t, x) {
+      budget.ask({
+        heading: `Take it from ${x.ticks_off}?`,
+        yes: `Use it for ${line.name}`,
+        no: `Leave it with ${x.ticks_off}`,
+        act: async () => {
+          await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, paid: true, payment: x.id });
+          picking = null;
+          budget.reread();
+        },
+      });
     }
 
     function row(t) {
       const [label, paid] =
-        t.by === 'hand'
-          ? ['Take back', null]
-          : t.state === 'paid'
-            ? [line.incoming ? 'Not arrived' : 'Not paid', false]
-            : [line.incoming ? 'Arrived' : 'Paid', true];
+        t.state === 'paid'
+          ? ['Untick', t.by === 'hand' ? null : false]
+          : t.by === 'hand'
+            ? ['Take back', null]
+            : ['Tick off', true];
       const button = h(
         'button.btn',
         { type: 'button', 'data-k': `tick ${t.due}`, 'aria-label': `${label}: ${dueName(t)}`, onclick: () => tick(t, { paid }) },
@@ -451,19 +558,27 @@
             'aria-expanded': String(picking?.due === t.due),
             onclick: () => pick(t),
           },
-          'Which payment was it?',
+          'Pick payment',
         );
       return h(
         '.plan-line-time',
-        h('.row', h('span.t', h('b', dueName(t)), h('span.hint', said(t))), button),
+        { 'data-key': `time ${t.due}` },
+        h('.row', h('span.t', h('b', dueName(t)), said(t).map((one) => (typeof one === 'string' ? one && h('span.hint', one) : one))), button),
         which,
         picking?.due === t.due && picker(t),
       );
     }
 
+    // The page glides open and shut around the picker.
+    const glide = () => kit.swap(() => [...box.parentElement.children, ...box.querySelectorAll('.plan-line-time, .plan-line-picks > *')], draw);
+
     function draw() {
       const focused = box.contains(document.activeElement) && document.activeElement.dataset.k;
-      const parts = [['Last month', line.late_before || []], ['This month', line.times]];
+      const before = line.every === 'once' ? 'Not paid' : 'Last month';
+      const ticked = line.ticked_before ? [line.ticked_before] : [];
+      // What was ticked of last month stands among what is still late, so that it can be unticked.
+      const earlier = [...(line.late_before || []), ...(line.done_before || [])].sort((a, b) => a.due.localeCompare(b.due));
+      const parts = [[before, earlier], [line.incoming ? 'Arrived' : 'Paid', ticked], ['This month', line.times]];
       box.replaceChildren(...parts.flatMap(([title, times]) => (times.length ? [h('h2.sec', title), ...times.map(row)] : [])));
       if (focused) box.querySelector(`[data-k="${focused}"]`)?.focus({ preventScroll: true });
     }
@@ -473,6 +588,7 @@
       el: box,
       async show(plan, now) {
         line = now;
+        mine = plan.currency;
         today = plan.today;
         const open = picking;
         if (open?.payments) {
@@ -490,7 +606,7 @@
   function remove(p, line) {
     budget.ask({
       heading: `Take ${line.name} out of the plan?`,
-      body: 'It goes for good, with what you said about its payments. The payments themselves stay at the bank.',
+      body: 'Your ticks are deleted. Bank payments stay.',
       yes: 'Take it out',
       no: 'Keep it',
       act: async () => {
@@ -517,8 +633,8 @@
         kit.swap(() => [...body.children], () =>
           body.replaceChildren(
             ...[
-              formFor(p, plan, accounts, line),
               month?.el,
+              formFor(p, plan, accounts, line),
               line && h('button.acc-remove', { type: 'button', onclick: () => remove(p, line) }, 'Take it out of the plan'),
             ].filter(Boolean),
           ),

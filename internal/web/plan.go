@@ -123,8 +123,9 @@ func (s *server) tickPlanLine(w http.ResponseWriter, r *http.Request, me model.P
 		return badField("due")
 	}
 	if in.Payment != "" {
+		// With paid false, the payment is the one said not to have paid it.
 		switch {
-		case in.Paid == nil || !*in.Paid:
+		case in.Paid == nil:
 			return badField("paid")
 		case in.Amount != nil:
 			return badField("amount")
@@ -144,8 +145,10 @@ func (s *server) tickPlanLine(w http.ResponseWriter, r *http.Request, me model.P
 			if i < 0 {
 				return model.ErrNotFound
 			}
-			in.Amount, words, from = &payments[i].Amount, payments[i].Words, payments[i].Account
-			day, holder = payments[i].Day, payments[i].Holder
+			day = payments[i].Day
+			if *in.Paid {
+				in.Amount, words, from, holder = &payments[i].Amount, payments[i].Words, payments[i].Account, payments[i].Holder
+			}
 		}
 	}
 	line := r.PathValue("id")

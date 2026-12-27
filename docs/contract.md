@@ -129,7 +129,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/plan/lines/{id}` | site | the maker | `PlanLine` | 204; 404; 409 as for `POST` |
 | `DELETE /api/plan/lines/{id}` | site | the maker | | 204; 404 |
 | `GET /api/plan/lines/{id}/payments?due=…` | site | the maker | | the `PlanPayment`s that can be picked for that due time; 400 with field `due` for a day the line does not fall due on; 404 |
-| `PUT /api/plan/lines/{id}/tick` | site | the maker | `{due, paid, amount, payment}` | 204; `paid` left out takes back what was said; `payment` is one of the list above, with `paid` true and no `amount`; 400 with field `due`, `paid` or `amount` (the last two only beside a `payment`); 409 with a sentence for an `amount` of 0 or less, one too large or one sent without `paid` true; 404 |
+| `PUT /api/plan/lines/{id}/tick` | site | the maker | `{due, paid, amount, payment}` | 204; `paid` left out takes back what was said; `payment` is one of the list above, with no `amount`: with `paid` true the one that paid, with `paid` false one that did not, after whose day another still ticks the time off; 400 with field `due`, `paid` or `amount` (the last two only beside a `payment`); 409 with a sentence for an `amount` of 0 or less, one too large or one sent without `paid` true; 404 |
 | `PUT /api/plan/viewers` | site | the maker | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404 for an unknown person or oneself; 409 `changed` |
 | `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers |
 | `GET /api/goals` | site | person | | `GoalsPage` |
@@ -404,20 +404,43 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   in) until the day before the next one's window opens; for one due in a month, from 10 days before the month to
   45 days after it.
 - It must be booked or pending, in the line's account and go its way. With words that speak for the line (those
-  learned from a payment picked by hand, else the line's name) it may be half to double the amount; without them
-  within 1%, or 25% on a line that varies. One payment ticks off one time only: the one the person picked goes
+  learned from a payment picked by hand, else the line's name) it may be half to double the amount. In a name, a
+  bank's own words ("card", "bank") and filler ("from", "monthly", "bill", "com", "Ltd") do not speak, and a word with a digit
+  is not needed beside others. A payment with some of the name's words of 3 letters or more,
+  too few to speak for it, has to be within 25%; one with none within 1%, on a line that varies too, and it is not taken if its words speak for another line in that account and direction whose amount it is half to double. A payment goes to the
+  line with the most of its name's words in it, one with a digit counting half. One payment ticks off one time only: the one the person picked goes
   first, then the best fit. `ticks_off` on a `PlanPayment` names the other line it ticks off now; only booked
   ones are offered, and picking one takes it from the time that kept it.
+- A line knows its payee once it was taught words, a payment was picked for it or one was found by its name. Until
+  then a time that would be `late` is asked about, where a booked payment of about the amount (within 25% on a line
+  that varies, else 1%) is free in its window and account and speaks for no other line: it is `due`, counts as still
+  to come, sends no alert and has that payment as `maybe` (`id`, `day`, `name`, `amount`, `amount_now`), each payment
+  on one time only. A day from before the line was made (other than a one-off's) is not asked about. Only the plan's
+  maker is given it; to a viewer the time is as without it.
 - A time is `paid`, `due`, `late` (from the day after, or after the month) or `unknown`, when the account was not
   read since, it lies before what can be seen or the account can no longer be seen; it is then never `late`. A time
-  of a line ticked by hand that fell due before the line was made is `due`, and so is a time of any line that fell
-  due before its rhythm, day, start, account, direction or by hand last changed. A line with none this month
+  that fell due before the line was made, and of which nothing was said, is not `late` but `due` (unless a payment
+  ticks it off), and so is one that fell due before the line's rhythm, day, start, account, direction or by hand last changed. A line with none this month
   is `aside` (3 months, year: a third or a twelfth of its planned amount counts every month) or `other-month`.
   Otherwise a paid time counts its real amount. What someone said by hand stands over what was found.
-  `late_before`, for the maker alone, holds earlier times that are late and still alerted.
+  `late_before` holds earlier times that are late and still alerted, for the maker alone. A "just once" line of
+  a past month keeps its time there, `late` or `unknown`, until it is paid, however long ago and also if the line
+  was added later; it counts in no sum, alerts no more than any other and can be ticked. While one is not said
+  to be paid by hand, every account's payments and every line's ticks are read from 151 days before its month, so
+  that what paid it goes on being found. A viewer is given this
+  one too. Without one there, such a line is done with: so is the maker's own when it is `unknown` and its month's
+  last day lies before what they can see, and a viewer's `unknown` one once three months have passed
+  since its month. One the maker ticks by hand is in `ticked_before` for the rest of the month it was ticked in,
+  to be unticked; it is in no sum and no viewer is given it.
+- A repeating line's time of last month that the maker ticked by hand is in `done_before` for 14 days after it was
+  due, to be unticked; it is in no sum and no viewer is given it.
 - A tick keeps its amount with the currency of the line at the time. Should the line's change, the sums convert
   from the tick's, and the time's `amount` and `over` are in the line's: both null with no rate to it.
-- `rate_day`, on the month and on a line, is there when a figure stands on an old exchange rate: that rate's day.
+- Every amount also comes in the looking person's `currency`, null without a rate: a line's `amount_now`, a time's
+  `amount_now` and `over_now` (their difference, null where it rounds to nothing), and the `amount_now` of a `PlanPayment` and of a `Repeat`. An amount paid in another
+  currency than the line's is converted from that one. Each time is converted and rounded by itself, so a line's
+  times add up to what it counts.
+- `rate_day`, on the month, on a line, a `PlanPayment` and a `Repeat`, is there when a figure stands on an old exchange rate: that rate's day.
 - A change to a line turns the booked payments the bank ticked off since the start of last month into ticks by
   hand of them, so that they stay; not a change of its section or group alone, nor one that has it look in another
   account or for money the other way.
@@ -552,7 +575,8 @@ and `trouble` `entries`, `list_account_transactions` gives `since` as the page's
 `untrusted.cardName` on purchases, `read_settings` and `who_am_i`.
 No tool changes who sees anything or whose an account is, or reads or sets the price key.
 `set_counted_accounts` counts only an account everyone sees already.
-`list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, as `ticks_off` and `rate_day` above.
+`list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `tickedBefore`, `doneBefore`,
+`amountNow`, `overNow` and a time's `maybe` (its id as `payment`), as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `done_before`, `amount_now` and `over_now` above.
 
 ## Time zones
 

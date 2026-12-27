@@ -365,7 +365,7 @@ func (v *View) ticked(ctx context.Context, s *sight, account seenAccount, rows [
 	}
 	oldest, newest := rows[len(rows)-1].Date, rows[0].Date
 	span := model.AccountSpan{Account: account.Hash, Since: max(account.Since, oldest.AddDays(-62))}
-	if err := v.feedPayments(ctx, &f, s.me, []model.AccountSpan{span}); err != nil {
+	if err := v.feedPayments(ctx, &f, s.me, []model.AccountSpan{span}, false); err != nil {
 		return nil, err
 	}
 	names := map[string]string{}
