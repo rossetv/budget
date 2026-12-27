@@ -476,9 +476,9 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 		if !ok {
 			continue
 		}
-		percent := model.Cents(1)
+		about, further := model.Cents(1), model.Cents(25)
 		if l.Varies {
-			percent = 25
+			about, further = 25, 50
 		}
 		near := between(byDay[l.Account], from, to)
 		several := func(pay *Payment) bool {
@@ -491,8 +491,12 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 			off := abs(abs(pay.Amount) - l.Amount)
 			x := pair{slot: s, payment: pay, off: float64(off) / float64(l.Amount), days: abs(s.due.DaysTo(pay.Day))}
 			if !knows(s.line) {
-				if 100*off <= percent*l.Amount && !spokenFor(l.Account, *pay) {
+				switch {
+				case 100*off > further*l.Amount || spokenFor(l.Account, *pay):
+				case 100*off <= about*l.Amount:
 					pairs = append(pairs, x)
+				case !several(pay):
+					doubts = append(doubts, x)
 				}
 				continue
 			}

@@ -186,3 +186,38 @@ func TestAWeeklyLineTakesAPaymentOfTheDaysAroundIt(t *testing.T) {
 		},
 	})
 }
+
+func TestAPaymentSomewhatFartherOffIsAskedAboutAndTheLineStaysLate(t *testing.T) {
+	t.Parallel()
+	gym, power := monthly5("Gym", "Gym", 4000), varies(monthly5("Power", "Power", 6000))
+	fit := out("fit", "2027-03-03", 4200, "bodyworks")
+	grocer := out("grocer", "2027-03-12", 3900, "greens")
+	no := func(day model.Date) []Tick { return []Tick{{Line: "Gym", Due: "2027-03-05", Day: day}} }
+	check(t, map[string]bill{
+		"5% dearer than planned":           {lines: []Line{gym}, payments: []Payment{fit}, want: []string{"03-05 late maybe=fit"}, sums: "0 4000 -4000"},
+		"not before it is late":            {lines: []Line{gym}, payments: []Payment{fit}, today: "2027-03-05", want: []string{"03-05 due"}},
+		"the earliest first":               {lines: []Line{gym}, payments: []Payment{fit, grocer}, want: []string{"03-05 late maybe=fit"}},
+		"after a no, the next":             {lines: []Line{gym}, payments: []Payment{fit, grocer}, ticks: no("2027-03-03"), want: []string{"03-05 late maybe=grocer"}},
+		"after a no to both, nothing":      {lines: []Line{gym}, payments: []Payment{fit, grocer}, ticks: no("2027-03-12"), want: []string{"03-05 late"}},
+		"26% off on a fixed line":          {lines: []Line{gym}, payments: []Payment{out("p", "2027-03-05", 5040, "bodyworks")}, want: []string{"03-05 late"}},
+		"40% off on one that varies":       {lines: []Line{power}, payments: []Payment{out("p", "2027-03-05", 8400, "volt co")}, want: []string{"03-05 late maybe=p"}},
+		"a shop bought from often":         {lines: []Line{gym}, payments: []Payment{grocer, out("q", "2027-03-19", 1100, "greens")}, want: []string{"03-05 late"}},
+		"one that speaks for another line": {lines: []Line{gym, taughtLine("Food", 90000, "greens")}, payments: []Payment{grocer}, want: []string{"03-05 late", "03-05 late"}},
+		"one question for a line at a time, of its latest time": {
+			lines:    []Line{{ID: "w", Name: "Cleaner", Amount: 5000, Every: model.EveryWeek, Weekday: 1, Account: "a", Created: "2026-01-01"}},
+			payments: []Payment{out("p", "2027-03-01", 5500, "jo"), out("q", "2027-03-09", 5500, "sam")},
+			today:    "2027-03-12",
+			want:     []string{"03-01 late, 03-08 late maybe=q, 03-15 due, 03-22 due, 03-29 due"},
+		},
+	})
+	p := Plan{Lines: []Line{gym}, Accounts: readAccount(grocer), Today: "2027-03-15"}
+	if got := p.Late(); len(got) != 1 {
+		t.Errorf("an unpaid gym beside a grocer of about its amount: alerts %+v", got)
+	}
+	once := Line{ID: "lamp", Name: "Lamp", Amount: 5000, Every: model.EveryOnce, Start: "2027-02-01", Account: "a", Created: "2027-03-10"}
+	p = Plan{Lines: []Line{once}, Accounts: readAccount(out("p", "2027-02-10", 5500, "northwind")), Today: "2027-03-30"}
+	m := p.Month(func(a model.Cents, _ string) (model.Cents, bool) { return a, true })
+	if got := told([][]Time{m.Lines[0].LateBefore}); got[0] != "02-28 late maybe=p" {
+		t.Errorf("a one-off of last month: %q", got)
+	}
+}
