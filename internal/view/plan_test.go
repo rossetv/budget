@@ -882,3 +882,49 @@ func TestPlanAPaymentPickedLongAgoIsStillNotAOneOffs(t *testing.T) {
 		t.Errorf("late before: %+v", got)
 	}
 }
+
+// What can no longer be told of a one-off would otherwise stay on the plan for good.
+func TestPlanAOneOffFromBeforeWhatOnesOwnLookBackShowsLeavesThePlan(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	jamie, err := h.store.AddPerson(t.Context(), model.NewPerson{Name: "Jamie", Email: "jamie@example.com", LookBack: model.LookBackMonth})
+	h.must(err)
+	once := model.PlanLine{Name: "Lamp", Account: "main", Amount: 700, Currency: "EUR", Every: model.EveryOnce, Start: "2027-01-01"}
+	said := once
+	said.Name = "Sofa"
+	ids := h.planLines(jamie, once, said)
+	paid := false
+	h.must(h.store.TickPlanLine(t.Context(), jamie, ids[1], "2027-01-31", &paid, nil, "", ""))
+	lines := h.planOf(jamie, jamie).Lines
+	if got := lines[0].LateBefore; len(got) != 0 {
+		t.Errorf("beyond the look-back: %+v", got)
+	}
+	// What the person said of it needs no account.
+	if got := lines[1].LateBefore; len(got) != 1 || got[0].State != "late" {
+		t.Errorf("said not paid: %+v", got)
+	}
+}
+
+func TestPlanAViewersUnknownOneOffLeavesThreeMonthsAfterItsMonth(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.jamiesAccount()
+	once := func(name string, start model.Date) model.PlanLine {
+		return model.PlanLine{Name: name, Account: "theirs", Amount: 700, Currency: "EUR", Every: model.EveryOnce, Start: start}
+	}
+	h.planLines(h.alex, once("Lamp", "2027-01-01"), once("Sofa", "2026-12-01"))
+	h.must(h.store.SetViewers(t.Context(), h.personNamed("Jamie"), "theirs", []int64{h.alex.ID}))
+	h.sharePlan()
+	lines := h.planOf(h.sam, h.alex).Lines
+	if got := lines[0].LateBefore; len(got) != 1 || got[0].State != "unknown" {
+		t.Errorf("three months back: %+v", got)
+	}
+	if got := lines[1].LateBefore; len(got) != 0 {
+		t.Errorf("four months back: %+v", got)
+	}
+	// The maker, who sees the account, still has it.
+	if got := h.planOf(h.alex, h.alex).Lines[1].LateBefore; len(got) != 1 {
+		t.Errorf("the maker's: %+v", got)
+	}
+}

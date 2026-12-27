@@ -475,10 +475,16 @@ func (p Plan) unpaid(l Line, s *slot) State {
 	// Nothing is known of an account that cannot be seen: it has never been read, as far as this goes.
 	account := p.Accounts[l.Account]
 	// It may have been paid before what can be seen, or since the last read; one on the due day may be too early.
-	if from, _, _ := l.Window(s.due); from < account.From || account.Read <= s.due {
+	if p.BeforeSight(l, s.due) || account.Read <= s.due {
 		return StateUnknown
 	}
 	return StateLate
+}
+
+// BeforeSight says that a payment for the due time could have been made before what can be seen of the account.
+func (p Plan) BeforeSight(l Line, due model.Date) bool {
+	from, _, _ := l.Window(due)
+	return from < p.Accounts[l.Account].From
 }
 
 func abs[T ~int | ~int64](n T) T {

@@ -376,7 +376,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   was added later; it counts in no sum, alerts no more than any other and can be ticked. While one is not said
   to be paid by hand, every account's payments and every line's ticks are read from 92 days before its month, so
   that what paid it goes on being found. A viewer is given this
-  one too. Without one there, such a line is done with.
+  one too. Without one there, such a line is done with: so is the maker's own when it is `unknown` only because a
+  payment for it could lie before what they can see, and a viewer's `unknown` one once three months have passed
+  since its month.
 - A tick keeps its amount with the currency of the line at the time. Should the line's change, the sums convert
   from the tick's, and the time's `amount` and `over` are in the line's: both null with no rate to it.
 - Every amount also comes in the looking person's `currency`, null without a rate: a line's `amount_now`, a time's

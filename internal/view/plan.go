@@ -248,8 +248,12 @@ func (v *View) Plan(ctx context.Context, p model.Person, of int64) (model.PlanMo
 		line.RateDay = f.rateDay(line, month.Lines[i], old)
 		out.RateDay = oldest(out.RateDay, line.RateDay)
 		// A viewer is told of a past one-off's alone, without which it would look paid to them.
-		if _, oneOff := f.plan.Lines[i].PastOneOff(f.plan.Today); !out.Mine && !oneOff {
+		_, oneOff := f.plan.Lines[i].PastOneOff(f.plan.Today)
+		switch {
+		case !oneOff && !out.Mine:
 			line.LateBefore = nil
+		case oneOff:
+			line.LateBefore = slices.DeleteFunc(line.LateBefore, func(t model.PlanTime) bool { return f.settled(i, t, out.Mine) })
 		}
 		out.Lines = append(out.Lines, line)
 	}
@@ -344,6 +348,23 @@ func (f planFeed) line(l model.PlanLine, m planner.LineMonth, convert planner.Co
 		out.Status = string(planner.StateUnknown)
 	}
 	return out
+}
+
+// viewerMonths is how many months after its own a viewer is still told of a one-off that cannot be told.
+const viewerMonths = 3
+
+// settled says that a past one-off's time, of which nothing can be told, is not to stay on the plan for good: for
+// the maker where that is because it lies before what they can see, for a viewer some months after its month.
+func (f planFeed) settled(line int, t model.PlanTime, mine bool) bool {
+	if t.State != string(planner.StateUnknown) {
+		return false
+	}
+	l := f.plan.Lines[line]
+	if !mine {
+		return t.Due < model.DateOf(f.s.at.AddDate(0, 0, 1-f.s.at.Day()).AddDate(0, -viewerMonths, 0))
+	}
+	// Not read since its day, a later read may still tell.
+	return f.plan.Accounts[l.Account].Read > t.Due && f.plan.BeforeSight(l, t.Due)
 }
 
 // untold says that the maker said the time was paid, which the person looking may not know: without that it is
