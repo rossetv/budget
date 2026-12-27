@@ -1299,7 +1299,7 @@
       plan = planner({
         room: goal.room > 0 ? goal.room : goal.saving,
         saved: goal.saved,
-        amount: kept || goal.suggested?.amount || null,
+        amount: kept || 0,
         target: goal.target,
         goal,
         // Paused, the server dates nothing, so the date is the one resuming would give.

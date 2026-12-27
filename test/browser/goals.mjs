@@ -875,7 +875,8 @@ export default async function goals(helpers) {
 
       const trip = await named(dev, 'Summer trip');
       await openGoal(page, trip);
-      await shows(page, KEEP, `Save €${trip.suggested.amount / 100} a week from 28 Dec`);
+      await press(page, '#sheet .gl-presets button', 'Balanced');
+      await shows(page, KEEP, 'a week from 28 Dec');
       expect((await text(page, '#sheet .gl-dsec:last-of-type')) === 'History –', 'a goal with no money has a history');
       await closeSheet(page);
       expect((await named(dev, 'Summer trip')).saving === 0 && (await writes(page)).length === 0, 'looking at a goal started its saving');
@@ -1320,6 +1321,17 @@ export default async function goals(helpers) {
       await sheetWith(page, '.gl-bought b');
       await page.settled();
       expect((await server(dev)).extra === back, `Extra is ${(await server(dev)).extra}, not ${back}`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals the sheet of a goal nobody saves for opens with no amount and no day', async () => {
+      const page = await goalsPage(dev);
+      await openGoal(page, await named(dev, 'Summer trip'));
+      expect((await value(page, EACH)) === '', `the field reads ${await value(page, EACH)}`);
+      expect((await text(page, '#sheet .gl-fin')) === 'Finish Not saving', `it reads ${await text(page, '#sheet .gl-fin')}`);
+      expect((await count(page, `${KEEP}:not([hidden])`)) === 0, 'a saving nobody chose is offered to be kept');
       await finished(page);
     });
   });
