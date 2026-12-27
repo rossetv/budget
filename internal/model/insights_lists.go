@@ -33,10 +33,11 @@ type InsightsCategory struct {
 	Name   string `json:"name"`
 	Icon   string `json:"icon"`
 	Amount Cents  `json:"amount"`
-	// Change is the whole percent the days so far differ by from as many days at the start of the previous period.
-	// It is absent where that period is not all in the history the person may see, where it spent nothing, and for
-	// a person who may see the current period only.
+	// Change is the whole percent the days so far differ by from the days the answer's Compared names. It is absent
+	// where there is nothing compared, where those days' spending is nothing or under a tenth of this, and where New.
 	Change *int `json:"change,omitempty"`
+	// New says money was spent here so far and nothing was bought in the days compared with.
+	New bool `json:"new,omitempty"`
 }
 
 // InsightsCategoryRow is a category of the full list.
@@ -79,6 +80,7 @@ type InsightsCategories struct {
 	// them for a person who may see the current period only.
 	Weeks      []InsightsWeekSpan    `json:"weeks"`
 	Categories []InsightsCategoryRow `json:"categories"`
+	Compared   *InsightsSpan         `json:"compared"` // as Insights.Compared
 	// Hidden and LookBackHides are as in InsightsHero.
 	Hidden        bool `json:"-"`
 	LookBackHides bool `json:"-"`

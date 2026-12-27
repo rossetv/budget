@@ -166,6 +166,7 @@ type tally struct {
 	cur, prev model.Cents
 	sofar     model.Cents // cur without what is dated after today
 	here      int         // purchases in the range
+	before    int         // purchases in the days compared with
 	visits    int
 	weekly    []model.Cents
 }
@@ -185,6 +186,7 @@ func (t *tally) add(f insightsFrame, p model.Purchase) {
 		t.cats[p.CategoryID] = categoryName(p)
 	case inSpan(f.prev, p.Date):
 		t.prev += p.Amount
+		t.before++
 	}
 	for i, w := range f.weeks {
 		if inSpan(w, p.Date) {
@@ -253,9 +255,10 @@ func byPlace(p model.Purchase) (string, string) { return placeKey(p), p.Name }
 
 func (in insights) total() model.Cents { return in.spent }
 
-// change is how many whole percent cur is above prev, half away from zero; none when prev did not spend.
+// change is how many whole percent cur is above prev, half away from zero; none when prev did not spend, or
+// spent under a tenth of cur, as a percentage of next to nothing says nothing.
 func change(cur, prev model.Cents) *int {
-	if prev <= 0 {
+	if prev <= 0 || prev*10 < cur {
 		return nil
 	}
 	num, den := int64(cur-prev)*100, int64(prev)
@@ -292,13 +295,22 @@ func share(part, spent model.Cents) *float64 {
 	return &out
 }
 
+// compared is the days a category's change is against, nil when they cannot be.
+func (in insights) compared() *model.InsightsSpan {
+	if in.only || !in.f.prevOK || !in.rated(in.f.prev) {
+		return nil
+	}
+	return &in.f.prev
+}
+
 func (in insights) category(t *tally) model.InsightsCategory {
 	c := model.InsightsCategory{ID: t.id, Name: t.name, Amount: t.cur, Icon: uncategorisedIcon}
 	if t.id != 0 {
 		c.Icon = in.categories[t.id].Icon
 	}
-	if !in.only && in.f.prevOK && in.rated(in.f.prev) {
+	if in.compared() != nil {
 		c.Change = change(t.sofar, t.prev)
+		c.New = t.before == 0 && t.sofar > 0
 	}
 	return c
 }
@@ -329,7 +341,7 @@ func (v *View) InsightsCategories(ctx context.Context, p model.Person, r model.I
 	}
 	total := in.total()
 	out := model.InsightsCategories{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
-		Weeks: in.strip, Categories: []model.InsightsCategoryRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides,
+		Weeks: in.strip, Categories: []model.InsightsCategoryRow{}, Compared: in.compared(), Hidden: in.hidden, LookBackHides: in.lookBackHides,
 		// The look-back's own first day, as for the streak; a tracking start inside the previous period cuts it anyway.
 		ChangeByLookBack: p.LookBack != model.LookBackEverything && firstDay(p.LookBack, in.f.today) > in.f.prev.First &&
 			in.money.track <= in.f.prev.First}

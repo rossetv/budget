@@ -492,3 +492,38 @@ func TestInsightsListsAStripLeavesOutHiddenWeeksAndMarksTheOneSeenInPart(t *test
 		t.Errorf("current period only: %+v", only.Weeks)
 	}
 }
+
+func TestInsightsListsGiveNoPercentageOverATinyFigureAndSayWhatIsNew(t *testing.T) {
+	t.Parallel()
+	h := listsHome(t, purchaseAt("2027-04-26", "Bus Co", "", 5)) // 0.05 then, 3.00 now
+	top, err := h.Insights(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	cats, err := h.InsightsCategories(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	for _, c := range cats.Categories {
+		switch c.ID {
+		case model.CategoryTransport:
+			if c.Change != nil || c.New {
+				t.Errorf("from a few cents: %v, new %v", *c.Change, c.New)
+			}
+		case model.CategoryShopping:
+			if c.Change != nil || !c.New {
+				t.Errorf("from nothing: %+v", c.InsightsCategory)
+			}
+		case model.CategoryEatingOut:
+			if c.Change == nil || c.New {
+				t.Errorf("from 10.00: %+v", c.InsightsCategory)
+			}
+		}
+	}
+	want := model.InsightsSpan{First: "2027-04-26", Last: "2027-04-27"}
+	if top.Compared == nil || *top.Compared != want || cats.Compared == nil || *cats.Compared != want {
+		t.Errorf("compared with %v and %v", top.Compared, cats.Compared)
+	}
+	h.limit(h.sam, model.LookBackPeriod)
+	only, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
+	h.must(err)
+	if only.Compared != nil || only.Categories[0].New {
+		t.Errorf("current period only: %+v", only)
+	}
+}

@@ -57,7 +57,7 @@ func (v *View) Insights(ctx context.Context, p model.Person, rng model.InsightsR
 	if err != nil {
 		return model.Insights{}, err
 	}
-	out.Total, out.Exact = in.total(), in.exact
+	out.Total, out.Exact, out.Compared = in.total(), in.exact, in.compared()
 	out.Categories, out.Places = in.top()
 	return out, nil
 }
