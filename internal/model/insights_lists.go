@@ -36,7 +36,9 @@ type InsightsCategory struct {
 // InsightsCategoryRow is a category of the full list.
 type InsightsCategoryRow struct {
 	InsightsCategory
-	Share float64 `json:"share"` // of the total, from 0 to 1
+	// Share is of what the categories with money spent add up to, from 0 to 1; null for one that refunds left below
+	// zero, whose Amount says so.
+	Share *float64 `json:"share"`
 	// Trend is the amount of each of the list's weeks; null where the week is not all within what the person may see,
 	// and for every week of a person who may see the current period only.
 	Trend []*Cents `json:"trend"`
@@ -55,7 +57,7 @@ type InsightsPlace struct {
 // InsightsPlaceRow is a place of the full list, the lead one first.
 type InsightsPlaceRow struct {
 	InsightsPlace
-	Share float64 `json:"share"` // of the total, from 0 to 1
+	Share *float64 `json:"share"` // as a category's
 	// Trend is as a category's. The page does not list it, so it is not sent there.
 	Trend []*Cents `json:"-"`
 }

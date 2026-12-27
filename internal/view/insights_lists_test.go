@@ -118,7 +118,7 @@ func TestInsightsListsFullListsHaveSharesTrendsAndRankedPlaces(t *testing.T) {
 		t.Fatalf("%d categories, %d weeks", len(cats.Categories), len(cats.Weeks))
 	}
 	e := cats.Categories[0]
-	if e.Share < 0.65 || e.Share > 0.66 || len(e.Trend) != 6 {
+	if *e.Share < 0.65 || *e.Share > 0.66 || len(e.Trend) != 6 {
 		t.Errorf("eating out %+v", e)
 	}
 	if last := e.Trend[5]; last == nil || *last != 4000 {
@@ -421,5 +421,32 @@ func TestInsightsListsAWeekShowsNoChangeAgainstAShorterOne(t *testing.T) {
 	}
 	if c := got.Categories[0].Change; c != nil {
 		t.Errorf("seven days against two give %d%%", *c)
+	}
+}
+
+func TestInsightsListsShareIsOfTheMoneySpentAndARefundedCategoryHasNone(t *testing.T) {
+	t.Parallel()
+	back := moneyBack("2027-05-04", "1111", 2000)
+	back.Debtor = model.Party{Name: "Bus Co"}
+	h := listsHome(t, back) // transport: 300 spent, 2000 back
+	cats, err := h.InsightsCategories(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	sum := 0.0
+	for _, c := range cats.Categories {
+		if c.Amount < 0 {
+			if c.Share != nil {
+				t.Errorf("%s has a share of %v", c.Name, *c.Share)
+			}
+			continue
+		}
+		sum += *c.Share
+	}
+	if sum < 0.999 || sum > 1.001 {
+		t.Errorf("the shares add up to %v", sum)
+	}
+	places, err := h.InsightsPlaces(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	if last := places.Places[len(places.Places)-1]; last.Amount >= 0 || last.Share != nil || *places.Places[0].Share > 4000.0/5300+0.001 {
+		t.Errorf("places: %+v", places.Places)
 	}
 }

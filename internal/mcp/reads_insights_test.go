@@ -3,6 +3,7 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -150,7 +151,7 @@ func TestTheBreakdownRanksWhatThePageListsAndItsRowsFindTheirPurchases(t *testin
 	}
 	for i, c := range categories.Categories {
 		got := byCategory.Categories[i]
-		if got.ID != c.ID || got.Amount != figureOf(c.Amount, categories.Currency, true) || got.Share != c.Share ||
+		if got.ID != c.ID || got.Amount != figureOf(c.Amount, categories.Currency, true) || !reflect.DeepEqual(got.Share, c.Share) ||
 			(got.Change == nil) != (c.Change == nil) || got.Change != nil && *got.Change != *c.Change || len(got.Trend) != len(c.Trend) {
 			t.Errorf("row %+v, the page has %+v", got, c)
 		}
