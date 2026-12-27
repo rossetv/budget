@@ -34,7 +34,7 @@
   // Opens the sheet with these parts. Parts after the first two slide in one by one. With a row, the sheet
   // grows out of it, and its picture, name and amount fly to their new places. cls holds classes for the panel.
   // step says that it takes over the sheet that is up: 1 leads on, -1 leads back. The sheet then stays where it is
-  // and only what is in it changes. back draws what a step came from, and closing the step leads there.
+  // and only what is in it changes. back draws what a step came from, and Close or Escape leads there.
   function raise(parts, { row = null, role = 'dialog', cls = '', step = 0, back = null } = {}) {
     // A sheet still leaving is finished off first, so that nothing of it is left on the page.
     closing?.();
@@ -49,7 +49,7 @@
     shown = null;
     const grip = h('.grip');
     const close = h('button.shut', { 'aria-label': 'Close', onclick: () => shut() }, icons.cross());
-    const dim = swap ? $('.dim', sheet) : h('.dim', { onclick: () => shut() });
+    const dim = swap ? $('.dim', sheet) : h('.dim', { onclick: () => shut({ whole: true }) });
     const slab = h('.slab');
     // The title stays above the scrolling body, so it and Close are always in reach.
     const [heading, ...rest] = parts;
@@ -252,9 +252,10 @@
     return leaving;
   }
 
-  function shut() {
+  // whole closes the sheet itself, from a step too, as a tap outside it or a pull down does.
+  function shut({ whole = false } = {}) {
     if (sheet.hidden || closing) return;
-    if (behind) {
+    if (behind && !whole) {
       const back = behind;
       behind = null;
       return back();
@@ -1082,7 +1083,7 @@
     const y = Math.max(0, dy);
     if (!off && (y > 110 || (speed > 550 && y > 12))) {
       drag(dy);
-      return shut();
+      return shut({ whole: true });
     }
     spring(drag(dy), 0, 0, (v) => {
       if (panel.isConnected) panel.style.transform = v ? `translateY(${v}px)` : '';
