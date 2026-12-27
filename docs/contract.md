@@ -289,7 +289,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   its owner again. Claude's `set_counted_accounts` leaves it seen by everyone.
 - Another person's account is read back to their look-back; one that counts no earlier than the tracking start.
   Its owner sees all the app has, also from before the tracking start. Where a look-back applies, the statement
-  gives `since`, the first day the reader sees, whether or not anything is older.
+  gives `since`, the first day the reader sees (the later of their look-back and, for an account that counts, the
+  tracking start), whether or not anything is older.
 - Money moved between two accounts the person may see is, on an account's page and in Search, a row of kind
   `move`, excluded by the app unless somebody set its switch. Rows are matched among those the person sees and no
   others, so a private account's row whose other side they do not see stays as the statement has it.
@@ -301,9 +302,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   Limits, Regular payments, Category rules) cover the accounts that count only.
 - A total in Accounts is in the person's currency, else the shared budget's, else the one all share. A card, a loan,
   an account with no balance or no rate and a thing with no price or rate are listed and left out of it, with the
-  reason (`not-read` for an account never read from the bank, which has no `trouble`; `no-balance` for one read with
-  none); a card's or a loan's balance is still given in that currency, as `converted`. A looked-up price over 5 days
-  old is marked old, and a balance read over 24 hours ago.
+  reason (`card`, `loan` or `currencies` first; else `not-read` for an account never read from the bank, or
+  `no-balance` for one read with none); a card's or a loan's balance is still given in that currency, as
+  `converted`. A looked-up price over 5 days old is marked old, and a balance read over 24 hours ago.
 
 ## Share prices
 

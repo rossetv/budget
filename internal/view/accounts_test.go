@@ -564,8 +564,15 @@ func TestAnAccountNeverReadSaysSoAndNothingOfItsAge(t *testing.T) {
 		h.now = time.Date(2027, 4, 20, 12, 0, 0, 0, time.UTC).Add(later)
 		got, err := h.Account(t.Context(), h.alex, "new")
 		h.must(err)
-		if got.Why == nil || *got.Why != model.WhyNotRead || got.Balance != nil || got.Trouble != nil {
-			t.Errorf("after %s: why %v, balance %v, trouble %v", later, got.Why, got.Balance, got.Trouble)
+		var trouble, want model.Trouble
+		if got.Trouble != nil {
+			trouble = *got.Trouble
+		}
+		if later > 0 {
+			want = model.TroubleEnded
+		}
+		if got.Why == nil || *got.Why != model.WhyNotRead || got.Balance != nil || trouble != want {
+			t.Errorf("after %s: why %v, balance %v, trouble %q", later, got.Why, got.Balance, trouble)
 		}
 		// One that was read, but gave no balance, is told apart.
 		dark, err := h.Account(t.Context(), h.alex, "dark")
@@ -578,5 +585,18 @@ func TestAnAccountNeverReadSaysSoAndNothingOfItsAge(t *testing.T) {
 		if !slices.Contains(page.LeftOut, model.LeftOut{ID: "new", Name: "new", Why: model.WhyNotRead}) {
 			t.Errorf("after %s: left out %+v", later, page.LeftOut)
 		}
+	}
+}
+
+// A change of the tick forgets what was read, which a bank whose access has ended cannot be asked for again.
+func TestAnAccountTickedAfterItsBanksAccessEndedStillSaysSo(t *testing.T) {
+	t.Parallel()
+	h, _ := manyAccounts(t)
+	h.now = h.now.AddDate(0, 0, 91)
+	h.count("main", "dark")
+	got, err := h.Account(t.Context(), h.alex, "dark")
+	h.must(err)
+	if got.Trouble == nil || *got.Trouble != model.TroubleEnded || got.Why == nil || *got.Why != model.WhyNotRead {
+		t.Errorf("why %v, trouble %v", got.Why, got.Trouble)
 	}
 }
