@@ -157,6 +157,11 @@
     return true;
   }
 
+  // A visit that waited for a save goes with it when it fails; one that has asked waits for its answer.
+  function saveFailed() {
+    if (!held?.asked) held = null;
+  }
+
   // Goes to the pages of an address, keeping those that are open already. otherwise is where to go when one of
   // them is not there for this person; without it, nothing opens.
   async function visit(path, { atOnce = false, otherwise = [] } = {}) {
@@ -247,5 +252,5 @@
     if ($('form[data-changed]', app) || typing?.isConnected) e.preventDefault();
   });
 
-  Object.assign(budget, { follow, arrive });
+  Object.assign(budget, { follow, arrive, saveFailed });
 }

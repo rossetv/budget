@@ -381,6 +381,7 @@
         await kit.api('POST', '/api/assets', body);
       } catch (failure) {
         busy = p.isSaving = false;
+        budget.saveFailed();
         say();
         return refused(failure, form);
       }

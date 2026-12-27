@@ -1031,6 +1031,7 @@
         await save();
       } catch (failure) {
         p.isSaving = false;
+        budget.saveFailed();
         p.el.firstElementChild.inert = false;
         p.changed();
         focused?.focus({ preventScroll: true });
@@ -2101,6 +2102,9 @@
       p.isSaving = Date.now();
       try {
         await api('POST', '/api/people', body);
+      } catch (failure) {
+        budget.saveFailed();
+        throw failure;
       } finally {
         p.isSaving = false;
       }

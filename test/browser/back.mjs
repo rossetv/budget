@@ -169,6 +169,33 @@ export default async function back({
       await finished(page);
     });
 
+    await check('back an alert tapped during a save that fails is dropped', async () => {
+      const page = await opened(dev);
+      await toNewBudget(page);
+      await change(page);
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          if (options?.method !== 'POST' || !String(url).endsWith('/api/budgets')) return send(url, options);
+          await new Promise((go) => (window.held_ = go));
+          return new Response('{"error":"internal"}', { status: 500, headers: { 'Content-Type': 'application/json' } });
+        };
+      })()`);
+      await page.until(`!top_().querySelector('.save').disabled`, 'Add to be ready');
+      await page.run(`top_().querySelector('form').requestSubmit(); top_().querySelector('.sure .btn')?.click()`);
+      await page.until('!!window.held_', 'the save to be out');
+      await tapAlert(page, '/#/regular');
+      await pause(300);
+      await page.run('held_()');
+      await page.until(`!top_().querySelector('.save').disabled`, 'the save to fail');
+      await goBack(page);
+      await asked(page);
+      await tap(page, 'button', 'Discard changes', 'document');
+      await pause(300);
+      await shows(page, 'settings/budgets');
+      await finished(page);
+    });
+
     await check('back an alert tapped over an open calendar closes it and goes to its page', async () => {
       const page = await opened(dev);
       await toNewBudget(page);
