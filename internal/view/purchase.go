@@ -108,7 +108,7 @@ func (s *sight) moveName(b model.Spending) string {
 	for _, a := range s.ledger.Accounts {
 		if a.Hash == b.Moved && s.visible[a.Hash] {
 			name, _ := s.called(a, s.short(a))
-			return words + cmp.Or(s.told[a.Hash], name)
+			return words + name
 		}
 	}
 	return ""
