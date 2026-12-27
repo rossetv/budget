@@ -99,7 +99,7 @@ export default async function people(helpers) {
       expect(status === 204, `giving 1111 to Sam answered ${status}`);
       await page.run(`${box('1111')}.click()`);
       await page.until(`document.querySelector('#sheet:not([hidden]) h2')?.textContent === 'Move 1111 to Jamie?'`, 'the question');
-      expect((await sheet(page)).includes('It is Sam’s now'), `the question reads ${await sheet(page)}`);
+      expect((await sheet(page)).includes('Keep it Sam’s'), `the question reads ${await sheet(page)}`);
       expect(!(await ticked(page, '1111')), 'the card stayed ticked before the answer');
       await press(page, 'Move it');
       await server(page, 'gave 1111 to Jamie', async () => (await ways(page))['1111'] === jamie);

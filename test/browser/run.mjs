@@ -3166,7 +3166,7 @@ try {
       await inProfile(page);
       await page.until(`heading_() === 'Your profile'`, 'the profile');
       await tap(page, 'label', 'KZT');
-      await page.until(`/At the day’s rate|€1 is ₸/.test(top_().innerText)`, 'the line about the rate');
+      await page.until(`top_().querySelector('input[value=KZT]').checked`, 'tenge to be picked');
       await fits(page);
       await snap(page, 'profile-currency');
       await page.run(`top_().querySelector('button.backto').click()`);

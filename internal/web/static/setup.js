@@ -452,7 +452,7 @@
     const asked = h(
       '.note.sure',
       h('b', `Move ${card} to ${to}?`),
-      ` It is ${from}’s now. Its purchases move too.`,
+      ' Its purchases move too.',
       h(
         '.pair',
         h('button.btn', { type: 'button', onclick: shut }, h('span', `Keep it ${from}’s`)),

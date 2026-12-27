@@ -469,7 +469,7 @@
       const card = isCard(way);
       budget.ask({
         heading: `Move ${card ? way.last4 : nameOf(way).toLowerCase()} to ${to.id === view.page.me ? 'you' : to.name}?`,
-        body: card ? `It is ${from}’s now. Its purchases move too.` : `${from} has them now. What they paid for moves too.`,
+        body: card ? 'Its purchases move too.' : 'What they paid for moves too.',
         yes: card ? 'Move it' : 'Move them',
         no: `Keep ${card ? 'it' : 'them'} ${from}’s`,
         plain: true,
@@ -904,7 +904,8 @@
         ? `No rate for ${many(chosen)} yet, so amounts stay in ${many(account)}`
         : rate
           ? `${one(account, 1).replace(/\.00$/, '')} is ${one(chosen, rate)} today`
-          : 'At the day’s rate';
+          : '';
+      note.hidden = !note.textContent;
     };
     const show = (code) => {
       for (const input of list.querySelectorAll('input')) input.checked = input.value === code;
@@ -2157,7 +2158,7 @@
       const ask = (holder) => {
         budget.ask({
           heading: `Move ${body.last4} to ${body.name}?`,
-          body: `It is ${holder}’s now. Its purchases move too.`,
+          body: 'Its purchases move too.',
           yes: 'Move it',
           no: `Keep it ${holder}’s`,
           plain: true,
