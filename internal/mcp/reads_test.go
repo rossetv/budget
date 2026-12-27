@@ -303,3 +303,21 @@ func TestTheTrendsByWeekNameTheBudgetPeriodsByWhatTheyAre(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeCountsOnlyThePaymentsWhoseMoneyIsInTheTotal(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.payRent()
+	alex := h.claude(h.alex.Email)
+	var got regularAnswer
+	call(t, alex, "list_regular_payments", nil, &got)
+	if len(got.Coming) != 1 {
+		t.Fatalf("want one payment to come, got %+v", got.Coming)
+	}
+	var out struct{}
+	call(t, alex, "set_regular_payment_left_out", map[string]any{"stream": got.Coming[0].Stream, "left_out": true}, &out)
+	said, _ := call(t, alex, "list_regular_payments", nil, &got)
+	if !strings.HasPrefix(said, "0 regular payments still to come this period, EUR 0.00 in all") {
+		t.Errorf("said %q", said)
+	}
+}
