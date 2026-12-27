@@ -281,6 +281,25 @@ export default async function goals(helpers) {
     });
   });
 
+  // WebKit places the cursor when the button comes up, which would undo the selecting of the figure on focus.
+  await household('goals-usual', async (dev) => {
+    await check('goals the press that gives the weekly figure the focus leaves it selected, and the next one does not', async () => {
+      const page = await goalsPage(dev, computer);
+      await openGoal(page, await named(dev, 'Washing machine'));
+      await page.run(`(() => {
+        window.ups_ = [];
+        document.addEventListener('mouseup', (e) => e.target.matches(${quoted(EACH)}) && ups_.push(e.defaultPrevented));
+      })()`);
+      await press(page, EACH);
+      // A second press close on the first would be a double one.
+      await pause(600);
+      await press(page, EACH);
+      const ups = await page.run(`ups_.join()`);
+      expect(ups === 'true,false', `the button coming up was stopped: ${ups}`);
+      await finished(page);
+    });
+  });
+
   await household('goals-main-next', async (dev) => {
     await check('goals the main page says next week’s budget while saving will lower it', async () => {
       const page = await mainPage(dev);

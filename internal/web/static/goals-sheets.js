@@ -100,6 +100,14 @@
     input.setSelectionRange(at, at);
   }
   const figureInput = (attributes) => h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', ...attributes });
+  // The press that gives the field the focus leaves what is there selected, to be typed over. WebKit would place the
+  // cursor as the button comes up, so that is stopped for this press and no other.
+  function selectOnFocus(input) {
+    let first = false;
+    input.addEventListener('mousedown', () => (first = document.activeElement !== input));
+    input.addEventListener('mouseup', (e) => first && e.preventDefault());
+    input.addEventListener('focus', () => input.select());
+  }
 
   // The day a goal is wanted by. The server takes none that has passed.
   const targetField = (options) =>
@@ -498,7 +506,7 @@
       input.dataset.cut = input.value;
       part.textContent = upTo(most()); // until the next change, or the field is left
     });
-    input.addEventListener('focus', () => input.select());
+    selectOnFocus(input);
     input.addEventListener('blur', () => paint());
     range.addEventListener('input', () => pick(toAmount(+range.value), range));
     // The browser's own slider gives up on a finger that sets off more up and down than across, so a finger is followed
@@ -594,7 +602,7 @@
       label.textContent = amount < asked ? upTo(amount) : 'Put in';
     };
     if (first) input.value = written(first);
-    input.addEventListener('focus', () => input.select());
+    selectOnFocus(input);
     figure(input, (typed) => {
       asked = typed;
       cut();
@@ -645,7 +653,7 @@
       name: 'name',
       maxlength: 40,
       autocomplete: 'off',
-      placeholder: 'Washing machine',
+      placeholder: 'Name',
       'aria-label': 'Name',
       value: words.name || false,
     });
