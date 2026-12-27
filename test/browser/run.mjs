@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import accounts from './accounts.mjs';
 import assets from './assets.mjs';
+import back from './back.mjs';
 import calendar from './calendar.mjs';
 import { findChrome, launchChrome, removeFolder, startDev, tempFolder } from './cdp.mjs';
 import goals from './goals.mjs';
@@ -35,7 +36,7 @@ const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
 const parts = {
-  home, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, receipts,
+  home, back, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, receipts,
   piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch, quick, smooth,
 };
 const only = process.env.MODULE;
@@ -154,8 +155,11 @@ try {
   // reload is over only once the new page is there: helpers put in at once can land in the one going away.
   async function reload(page) {
     const before = page.loads;
-    await page.send('Page.reload');
-    await page.until(() => page.loads > before, 'the page to load again');
+    const sent = page.send('Page.reload');
+    // Over something not saved the browser asks whether to leave, and is told yes.
+    const go = () => page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+    await page.until(() => (go(), page.loads > before), 'the page to load again');
+    await sent;
     await page.run(PAGE_HELPERS);
   }
 

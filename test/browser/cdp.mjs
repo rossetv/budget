@@ -197,6 +197,9 @@ class Page {
         this.errors.push(`log: ${m.params.entry.text} ${m.params.entry.url || ''}`);
       } else if (m.method === 'Page.loadEventFired') {
         this.loads++;
+      } else if (m.method === 'Page.frameNavigated' && !m.params.frame.parentId) {
+        // What the page before still asked for went with it, and Chrome does not always say so.
+        this.inFlight.clear();
       } else if (m.method === 'Network.requestWillBeSent') {
         this.inFlight.add(m.params.requestId);
         this.lastNetwork = Date.now();
