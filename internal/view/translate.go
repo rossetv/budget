@@ -147,3 +147,13 @@ func (s *sight) stands(ago int, last model.Date) model.Date {
 	}
 	return last
 }
+
+// rateDay is the day whose rate a row of this date is translated at: its period's, or its own when it is
+// older than the budget's first period, since today's would move the past.
+func (s *sight) rateDay(d model.Date) model.Date {
+	ago := max(s.money.rules.Ago(d), 0)
+	if ago > s.money.rules.Oldest() {
+		return d
+	}
+	return s.stands(ago, s.money.rules.Frame(ago).Last)
+}

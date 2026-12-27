@@ -112,6 +112,11 @@ func (v *View) accountSight(ctx context.Context, p model.Person) (*sight, []seen
 	if err != nil {
 		return nil, nil, nil, model.Currency{}, err
 	}
+	return s, seen, stored, s.totalsCurrency(seen, stored), nil
+}
+
+// totalsCurrency is the currency of the totals and of every worth, "" when there is none to add in.
+func (s *sight) totalsCurrency(seen []seenAccount, stored []model.Asset) model.Currency {
 	// With no currency chosen and no shared budget, the accounts that could be in the total have a say too.
 	all := slices.Clone(stored)
 	for _, a := range seen {
@@ -119,7 +124,7 @@ func (v *View) accountSight(ctx context.Context, p model.Person) (*sight, []seen
 			all = append(all, model.Asset{AssetInput: model.AssetInput{Currency: a.Currency}})
 		}
 	}
-	return s, seen, stored, s.assetCurrency(all), nil
+	return s.assetCurrency(all)
 }
 
 // leftByRenewal says that a bank's renewal left the account out, so that it is read no more. As in Settings,
@@ -305,6 +310,11 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 	if !account.Mine && s.money.since != "" {
 		out.Since = account.Since
 	}
+	stored, err := v.store.Assets(ctx, s.me)
+	if err != nil {
+		return model.AccountEntries{}, err
+	}
+	worthIn := s.totalsCurrency(seen, stored)
 	lines, err := v.ticked(ctx, s, account, kept)
 	if err != nil {
 		return model.AccountEntries{}, err
@@ -312,7 +322,21 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 	for _, row := range kept {
 		row.Account, _ = s.called(account.Account, shortName(account.Account))
 		row.Theirs = s.theirs(row, id)
-		out.Entries = append(out.Entries, model.AccountEntry{Purchase: row, Signed: -row.Amount, PlanLine: lines[row.ID]})
+		entry := model.AccountEntry{Purchase: row, Signed: -row.Amount, PlanLine: lines[row.ID]}
+		from := out.Currency
+		if row.Currency != nil {
+			from = *row.Currency
+		}
+		if from.Code != "" && worthIn.Code != "" && from.Code != worthIn.Code {
+			worth, _, err := s.worthIn(ctx, row.Amount, from, worthIn, s.rateDay(row.Date))
+			switch {
+			case err == nil:
+				entry.Worth = &worth
+			case !errors.Is(err, model.ErrNoRate) && !errors.Is(err, errTooLarge):
+				return model.AccountEntries{}, err
+			}
+		}
+		out.Entries = append(out.Entries, entry)
 	}
 	return out, nil
 }

@@ -291,6 +291,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   Its owner sees all the app has, also from before the tracking start. Where a look-back applies, the statement
   gives `since`, the first day the reader sees (the later of their look-back and, for an account that counts, the
   tracking start), whether or not anything is older.
+- A statement's row carries `worth`, its `amount` in the account page's `worth_in` at the rate the budget's pages
+  use for that day. It is left out with no rate, and when the row is in that currency already.
 - Money moved between two accounts the person may see is, on an account's page and in Search, a row of kind
   `move`, excluded by the app unless somebody set its switch. Rows are matched among those the person sees and no
   others, so a private account's row whose other side they do not see stays as the statement has it.

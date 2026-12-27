@@ -1,11 +1,13 @@
 package view
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -598,5 +600,68 @@ func TestAnAccountTickedAfterItsBanksAccessEndedStillSaysSo(t *testing.T) {
 	h.must(err)
 	if got.Trouble == nil || *got.Trouble != model.TroubleEnded || got.Why == nil || *got.Why != model.WhyNotRead {
 		t.Errorf("why %v, trouble %v", got.Why, got.Trouble)
+	}
+}
+
+// dayOfMonth gives a rate that says which day it was asked for: a hundred times the day of the month.
+type dayOfMonth struct{}
+
+func (dayOfMonth) Wake() {}
+
+func (dayOfMonth) Rate(_ context.Context, _, _ string, day model.Date) (model.Rate, error) {
+	n, err := strconv.Atoi(string(day[8:]))
+	return model.Rate{Value: float64(100 * n), Day: day}, err
+}
+
+func TestAnAccountsRowsAreWorthWhatTheBudgetsPagesSayInOnesOwnCurrency(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", 10000, bought("2027-04-19", "1111", 700), bought("2027-04-06", "1111", 300))
+	h.setBudget(model.Rhythm{Every: model.Weekly, Day: 1})
+	h.with(dayOfMonth{})
+	currency := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &currency}))
+	rows, err := h.AccountEntries(t.Context(), h.alex, "main", "")
+	h.must(err)
+	var shown []model.Cents
+	for _, ago := range []int{0, 2} {
+		page, err := h.Period(t.Context(), h.alex, ago)
+		h.must(err)
+		for _, d := range page.Period.Days {
+			for _, p := range d.Purchases {
+				shown = append(shown, p.Amount)
+			}
+		}
+	}
+	var worth []model.Cents
+	for _, e := range rows.Entries {
+		if e.Worth == nil {
+			t.Fatalf("no worth for the row of %s", e.Date)
+		}
+		worth = append(worth, *e.Worth)
+	}
+	// 7.00 at today's rate of 2000, and 3.00 at the 1100 of the last day of its week, the 11th.
+	if want := []model.Cents{14000, 3300}; !slices.Equal(worth, want) || !slices.Equal(shown, want) {
+		t.Errorf("the statement says %v, the budget's pages %v, want %v", worth, shown, want)
+	}
+}
+
+func TestAnAccountsRowsHaveNoWorthWithoutARateOrInItsOwnCurrency(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	francs := on("francs", "2027-04-19", 100)
+	francs.Currency = "CHF"
+	euros := on("card", "2027-04-19", 500)
+	euros.Currency = "EUR"
+	h.read(conn, counted("saved", 5000, on("saved", "2027-04-19", 500)), counted("francs", 100, francs), counted("card", -500, euros))
+	for id, want := range map[string]model.Cents{"saved": 450, "francs": 0, "card": 0} {
+		got, err := h.AccountEntries(t.Context(), h.alex, id, "")
+		h.must(err)
+		var worth model.Cents
+		if w := got.Entries[0].Worth; w != nil {
+			worth = *w
+		}
+		if worth != want || (want == 0) != (got.Entries[0].Worth == nil) {
+			t.Errorf("%s: worth %v, want %d", id, got.Entries[0].Worth, want)
+		}
 	}
 }

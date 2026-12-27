@@ -213,7 +213,6 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 	// One rate serves every row of a currency in a period.
 	type rated struct {
 		currency string
-		ago      int
 		day      model.Date
 	}
 	rates := map[rated]conv{}
@@ -256,18 +255,10 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 					p.By = a.Owner
 				}
 			}
-			key := rated{currency: k.currency, ago: max(s.money.rules.Ago(p.Date), 0)}
-			// Older than the budget's first period there is none to take a day from, and today's would move the past.
-			if key.ago > s.money.rules.Oldest() {
-				key.day = p.Date
-			}
+			key := rated{currency: k.currency, day: s.rateDay(p.Date)}
 			c, ok := rates[key]
 			if !ok {
-				day := key.day
-				if day == "" {
-					day = s.stands(key.ago, s.money.rules.Period(key.ago).Last)
-				}
-				if c, err = narrow.conversion(ctx, day); err != nil {
+				if c, err = narrow.conversion(ctx, key.day); err != nil {
 					return nil, in, err
 				}
 				// A rate scales to the decimals shown, which are not those of an answer in the bank's own.
