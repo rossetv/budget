@@ -332,3 +332,72 @@ func TestEveningOnTheLastDayJoinsItsSentencesWithOneFullStop(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// The week has had its rent paid and power of 90 is still due: what is spent says nothing of the days to come.
+func TestOnCourseGoesByThePaceAndKeepsTheDuePaymentsOutOfTheDailyFigure(t *testing.T) {
+	f := &fake{page: pageAt(wed)}
+	f.page.Period.Spent = 50000
+	f.page.Period.Now.BudgetLeft = 20000
+	f.page.Period.Now.Pace = &model.Pace{Kind: model.PaceRunsOut, Amount: 3000}
+	f.page.Period.StillToCome = &model.StillToCome{Amount: 9000, Count: 1}
+	got := run(t, f, dublin, mask(model.AlertOnCourse), wed)
+	if len(got) != 1 || got[0].Body != "About €30 over by Sunday. €22 a day keeps you on budget." {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// A week of 400 with 900 spent by Thursday is 500 over already, though what is left of it is never below nothing.
+func TestAnOverspentWeekIsSaidToBeOverByWhatItIsOverAlready(t *testing.T) {
+	thursday := time.Date(2027, 5, 6, 20, 0, 0, 0, time.UTC) // 21:00 in Dublin
+	f := &fake{page: pageAt(thursday)}
+	budget := model.Cents(40000)
+	f.page.Today, f.page.Period.Budget, f.page.Period.Spent = "2027-05-06", &budget, 90000
+	f.page.Period.Now.BudgetLeft = 0
+	f.page.Period.Now.Pace = &model.Pace{Kind: model.PaceUseExtra, Amount: 67500}
+	got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertEvening), thursday)
+	if len(got) != 2 || got[0].Body != "About €1,175 over by Sunday." || got[1].Title != "€500 over this week" || got[1].Body != "" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestBothAlertsGiveOneDailyAmountAndKeepWhatIsDueOutOfIt(t *testing.T) {
+	evening := time.Date(2027, 5, 5, 20, 0, 0, 0, time.UTC) // 21:00 in Dublin
+	for _, c := range []struct {
+		due             model.Cents
+		course, tonight string
+	}{
+		{9000, "About €40 over by Sunday. €68 a day keeps you on budget.", "€68 a day until Sunday"},
+		{36000, "About €40 over by Sunday.", ""},
+		{50000, "About €40 over by Sunday.", ""},
+		// Less than half a euro a day would be written as nothing.
+		{35900, "About €40 over by Sunday.", ""},
+	} {
+		f := &fake{page: pageAt(evening)}
+		f.page.Period.StillToCome = &model.StillToCome{Amount: c.due, Count: 1}
+		got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertEvening), evening)
+		if len(got) != 2 || got[0].Body != c.course || got[1].Body != c.tonight {
+			t.Errorf("%d due: got %+v", c.due, got)
+		}
+	}
+}
+
+func TestTheDailyAmountCountsTodayUntilNineInTheEvening(t *testing.T) {
+	for _, c := range []struct {
+		hour int // UTC, an hour behind Dublin
+		last model.Date
+		want string
+	}{
+		{19, "2027-05-09", "About €40 over by Sunday. €72 a day keeps you on budget."},
+		{20, "2027-05-09", "About €40 over by Sunday. €90 a day keeps you on budget."},
+		{19, "2027-05-05", "About €40 over by Wednesday. €360 a day keeps you on budget."},
+		{20, "2027-05-05", "About €40 over by Wednesday."},
+	} {
+		now := time.Date(2027, 5, 5, c.hour, 59, 0, 0, time.UTC)
+		f := &fake{page: pageAt(now)}
+		f.page.Period.Last = c.last
+		got := run(t, f, dublin, mask(model.AlertOnCourse), now)
+		if len(got) != 1 || got[0].Body != c.want {
+			t.Errorf("%d:59 UTC, last %s: got %+v", c.hour, c.last, got)
+		}
+	}
+}

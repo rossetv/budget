@@ -124,19 +124,24 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 			return model.PeriodPage{}, err
 		}
 		page.Rate, page.Currency = c.line, c.currency(page.Currency)
+		var toCome *model.StillToCome
+		if ago == 0 {
+			coming, count, bills, err := v.regular(ctx, s, c)
+			if err != nil {
+				return model.PeriodPage{}, err
+			}
+			if page.Period.Now.Pace != nil {
+				page.Period.Now.Pace = rules.PaceWith(page.Today, sum, *page.Period.Now, bills)
+			}
+			if count > 0 {
+				toCome = &model.StillToCome{Amount: coming.ComingSum, By: sum.Last, Count: count}
+			}
+		}
 		if c.active() && both {
 			page.InAccount = page.Period
 		}
 		page.Period = c.figures(page.Period)
-		if ago == 0 {
-			coming, count, err := v.regular(ctx, s, c)
-			if err != nil {
-				return model.PeriodPage{}, err
-			}
-			if count > 0 {
-				page.Period.StillToCome = &model.StillToCome{Amount: coming.ComingSum, By: sum.Last, Count: count}
-			}
-		}
+		page.Period.StillToCome = toCome
 	}
 	return page, nil
 }
