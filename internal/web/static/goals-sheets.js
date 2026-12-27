@@ -1994,7 +1994,7 @@
           },
           h('span', 'More'),
         );
-      box.replaceChildren(...[h('p.gl-ask-which', h('b', 'Purchase')), ...picks, more].filter(Boolean));
+      box.replaceChildren(...[h('p.gl-ask-which', h('b', 'Which purchase?')), ...picks, more].filter(Boolean));
     }
     async function load() {
       box.replaceChildren(h('p.hint', { role: 'status' }, 'Looking…'));
