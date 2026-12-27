@@ -264,3 +264,13 @@ func TestAnotherSubscriptionNearTheDayIsNotTakenForANewPrice(t *testing.T) {
 		}
 	}
 }
+
+func TestExcludedRowsPayAPaymentButDoNotMakeOne(t *testing.T) {
+	rows := buy("tv", 1199, "2026-09-15", "2026-10-15", "2026-11-15")
+	for i := range rows {
+		rows[i].Excluded = true
+	}
+	if got := FindRegular(rows, monday, secret); len(got) != 0 {
+		t.Errorf("found %+v", got)
+	}
+}

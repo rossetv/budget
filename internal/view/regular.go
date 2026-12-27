@@ -84,11 +84,12 @@ func weekDays(first, last model.Date) []model.Date {
 }
 
 // counted is the money out that counts as spending, from the tracking start on and whatever the look-back, so
-// that a payment is found regular from all of its history.
+// that a payment is found regular from all of its history. What the person excluded is there too, marked, as
+// money that was paid all the same.
 func (s *sight) counted() []rules.Purchase {
 	var out []rules.Purchase
 	for _, b := range s.money.rules.Spending() {
-		if b.Excluded || b.As != model.FlowSpending || b.Cost <= 0 || b.Kind == model.KindMove {
+		if b.Excluded && b.ExcludedBy != model.ExcludedPerson || b.As != model.FlowSpending || b.Cost <= 0 || b.Kind == model.KindMove {
 			continue
 		}
 		merchant := model.MerchantOf(b.Entry, s.ledger.Accounts)
@@ -102,6 +103,7 @@ func (s *sight) counted() []rules.Purchase {
 		}
 		out = append(out, rules.Purchase{
 			Key: key, Name: name, Day: b.Day(), Amount: b.Cost, DirectDebit: b.Entry.Kind == model.EntryDebit,
+			Excluded: b.Excluded,
 		})
 	}
 	return out

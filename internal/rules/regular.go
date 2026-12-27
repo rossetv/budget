@@ -21,6 +21,9 @@ type Purchase struct {
 	Day         model.Date
 	Amount      model.Cents
 	DirectDebit bool // the bank says so
+	// Excluded is for one the person left out of the figures: it pays a regular payment, but does not count
+	// towards finding one.
+	Excluded bool
 }
 
 // Regular is a payment that comes weekly or monthly, with what became of it lately.
@@ -86,7 +89,7 @@ func FindRegularUntil(purchases []Purchase, today, until model.Date, secret []by
 func regularsOf(key string, all []Purchase, today model.Date, secret []byte) []Regular {
 	days := map[model.Cents][]model.Date{}
 	for _, p := range all {
-		if d := days[p.Amount]; len(d) == 0 || d[len(d)-1] != p.Day {
+		if d := days[p.Amount]; !p.Excluded && (len(d) == 0 || d[len(d)-1] != p.Day) {
 			days[p.Amount] = append(d, p.Day)
 		}
 	}

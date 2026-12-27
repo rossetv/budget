@@ -247,3 +247,19 @@ func TestAPaymentListedWithALaterDateInThePeriodIsNotStillToCome(t *testing.T) {
 		t.Errorf("coming %d (%d), free %d", len(page.Coming), page.ComingSum, free(page))
 	}
 }
+
+func TestAPaymentThePersonExcludedIsPaidThoughItsMoneyCountsNowhere(t *testing.T) {
+	t.Parallel()
+	rows := subscription("Cloudnest", "04", 5400, "02", "03", "04", "05")
+	h, _ := oneAccount(t, "2027-05-05T12:00:00Z", 100000, rows...)
+	h.weeklyBudget(20000)
+	for _, p := range h.purchases(h.alex).Purchases {
+		if p.Date == "2027-05-04" {
+			h.must(h.store.SetExcluded(t.Context(), p.ID, true))
+		}
+	}
+	page := h.regular(h.alex)
+	if len(page.Coming) != 0 || page.ComingSum != 0 || *page.Left != 20000 || free(page) != 20000 {
+		t.Errorf("coming %d (%d), left %d, free %d", len(page.Coming), page.ComingSum, *page.Left, free(page))
+	}
+}
