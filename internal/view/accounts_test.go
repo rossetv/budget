@@ -733,3 +733,18 @@ func TestAnAccountsRowsHaveNoWorthWithoutARateOrInItsOwnCurrency(t *testing.T) {
 		}
 	}
 }
+
+func TestACardOrLoanNeverReadSaysSoAndNotThatTheBankGaveNoBalance(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	for hash, kind := range map[string]model.AccountKind{"plastic": model.AccountCard, "owed": model.AccountLoan} {
+		a := account(hash, hash, "")
+		a.Kind = kind
+		h.approve(conn, "Sample Bank", h.now.AddDate(0, 0, 90), a)
+		got, err := h.Account(t.Context(), h.alex, hash)
+		h.must(err)
+		if got.Why == nil || *got.Why != model.WhyNotRead {
+			t.Errorf("%s: why %v", hash, got.Why)
+		}
+	}
+}
