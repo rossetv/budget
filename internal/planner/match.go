@@ -347,13 +347,18 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 			return how.words, how.how
 		}
 	}
-	// A payment that speaks for a line, and could be its by its amount, is not another's for its amount alone.
+	// A payment that speaks for a line is not another's for its amount alone: whatever its amount where its words
+	// tell the line apart, else where the line could take it.
 	spokenFor := func(account string, pay Payment) bool {
 		for i, l := range p.Lines {
-			if amount := abs(pay.Amount); !l.takes(account, pay) || 2*amount < l.Amount || amount > 2*l.Amount {
+			if !l.takes(account, pay) {
 				continue
 			}
-			if words, _ := wordingOf(i)(pay.Words); words != noWords {
+			words, how := wordingOf(i)(pay.Words)
+			if how == apart {
+				return true
+			}
+			if _, fits := l.fit(account, pay, wordingOf(i)); fits && words != noWords {
 				return true
 			}
 		}

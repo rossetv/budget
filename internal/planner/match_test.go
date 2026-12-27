@@ -646,7 +646,9 @@ func TestAPaymentWithNoWordOfALineTicksItOnlyByItsOwnAmount(t *testing.T) {
 	shop.Varies = true
 	taught := monthly5("taught", "Films", 12000)
 	taught.Words = "soundbox"
-	elsewhere := shop
+	named := shop
+	named.Name = "Soundbox"
+	elsewhere := named
 	elsewhere.Account = "b"
 	typed := []Tick{{Line: "heating", Due: "2027-03-05", Paid: true, Amount: cents(6400)}}
 	picked := []Tick{{Line: "heating", Due: "2027-03-05", Paid: true, Amount: cents(6400), Day: "2027-03-06"}}
@@ -670,11 +672,12 @@ func TestAPaymentWithNoWordOfALineTicksItOnlyByItsOwnAmount(t *testing.T) {
 			[]Line{monthly5("r", "Rent", 80000), monthly5("s", "Soundbox Family", 1240)},
 			[]Payment{out("p", "2027-03-05", 80000, "smith family trust")}, nil, []string{"03-05 paid p 80000 bank"},
 		},
-		"not one that names another line":          {[]Line{heating, shop}, two, nil, []string{"03-05 late"}},
-		"not one another line was taught":          {[]Line{heating, taught}, two, nil, []string{"03-05 late"}},
-		"one that names a line of another account": {[]Line{heating, elsewhere}, two, nil, []string{"03-05 paid q 6400 bank"}},
-		"not another's for a typed amount":         {[]Line{heating, shop}, two, typed, []string{"03-05 paid 6400 hand"}},
-		"another's where it was picked":            {[]Line{heating, shop}, two, picked, []string{"03-05 paid q 6400 hand"}},
+		"a word of another line, far from its amount": {[]Line{heating, shop}, two, nil, []string{"03-05 paid q 6400 bank"}},
+		"not one that names another line":             {[]Line{heating, named}, two, nil, []string{"03-05 late"}},
+		"not one another line was taught":             {[]Line{heating, taught}, two, nil, []string{"03-05 late"}},
+		"one that names a line of another account":    {[]Line{heating, elsewhere}, two, nil, []string{"03-05 paid q 6400 bank"}},
+		"not another's for a typed amount":            {[]Line{heating, named}, two, typed, []string{"03-05 paid 6400 hand"}},
+		"another's where it was picked":               {[]Line{heating, named}, two, picked, []string{"03-05 paid q 6400 hand"}},
 	}
 	for name, c := range cases {
 		p := Plan{Lines: c.lines, Accounts: readAccount(c.payments...), Ticks: c.ticks, Today: "2027-03-30"}
