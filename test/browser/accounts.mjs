@@ -1099,6 +1099,32 @@ export default async function accounts({
     }),
   );
 
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a shop name cleared on a move gives its account’s name back at once', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ const real = fetch; window.fetch = async (url, options) => {
+        if (options?.method === 'PATCH') return new Response(null, { status: 204 });
+        // The row as it reads once the household has named it, and as the server gives it with no name.
+        if (String(url).startsWith('/api/purchases/')) return Response.json({ purchases: [{ ...window.row_, name: 'To Rainy day', moveName: 'To Rainy day' }] });
+        const answer = await real(url, options);
+        if (!String(url).includes('/entries')) return answer;
+        const data = await answer.json();
+        window.row_ = { ...data.entries[0], kind: 'move', private: false, merchant: 'To EUR', name: 'Holiday' };
+        data.entries = [window.row_];
+        return new Response(JSON.stringify(data), answer);
+      }; }`);
+      await openAccount(page, 'Budget');
+      await page.until(`!!top_().querySelector('button.buy')`, 'the row');
+      await page.run(`top_().querySelector('button.buy').click()`);
+      await page.until(`!!document.querySelector('#sheet .titlebtn')`, 'the sheet');
+      await page.settled();
+      await page.run(`document.querySelector('#sheet .titlebtn').click(); { const f = document.querySelector('#sheet .titleedit'); f.value = ''; f.blur(); }`);
+      await page.until(`document.getElementById('sheet-title').textContent === 'To Rainy day'`, 'the account’s name');
+      await finished(page);
+    }),
+  );
+
   await withState('disconnected-unread-admin', '', (dev) =>
     check('accounts one never read at a bank that ended leads to renewing it, not to waiting', async () => {
       const page = await open(dev.address, phone);

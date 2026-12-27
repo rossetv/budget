@@ -721,6 +721,13 @@
         stored: (custom) => {
           state.name = p.name = nameOf(custom);
           budget.reread();
+          // A move goes back to its account's name, which a row read under the household's own does not carry.
+          if (!custom && p.kind === 'move' && !p.moveName)
+            kit.api('GET', `/api/purchases/${encodeURIComponent(p.id)}`).then(({ purchases: [now] }) => {
+              p.moveName = now.moveName;
+              state.name = p.name = now.name;
+              if (!editing && isOpen(title)) paintName();
+            }, () => {}); // The bank's words stand until the next read.
         },
         take: (custom) => {
           nameInput.value = fieldOf(custom);
