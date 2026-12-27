@@ -92,11 +92,20 @@ const (
 
 // Fit is Fits, with how the payment's words speak for the line: the less, the better.
 func (l Line) Fit(account string, p Payment) (words int, ok bool) {
+	return l.fit(account, p, l.wording)
+}
+
+// fit is Fit, with the line's wording of a payment's words given to it.
+func (l Line) fit(account string, p Payment, wording func(string) (int, bool)) (words int, ok bool) {
 	if !l.takes(account, p) {
 		return noWords, false
 	}
 	amount := abs(p.Amount)
-	words, whole := l.wording(p.Words)
+	// No words allow less than half or more than double, and reading them is what costs.
+	if 2*amount < l.Amount || amount > 2*l.Amount {
+		return noWords, false
+	}
+	words, whole := wording(p.Words)
 	// Words that tell the line apart allow half to double the planned amount.
 	if words != noWords && whole && 2*amount >= l.Amount && amount <= 2*l.Amount {
 		return words, true
@@ -250,21 +259,50 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		}
 	}
 
+	byDay := map[string][]*Payment{} // each account's payments, in the order of their days
+	for id, account := range p.Accounts {
+		sorted := make([]*Payment, len(account.Payments))
+		for i := range sorted {
+			sorted[i] = &account.Payments[i]
+		}
+		slices.SortStableFunc(sorted, func(a, b *Payment) int { return cmp.Compare(a.Day, b.Day) })
+		byDay[id] = sorted
+	}
 	used := map[paymentKey]bool{}
+	// A line reads the same words the same way, and most payments repeat another's: each is read once.
+	type heard struct {
+		line  int
+		words string
+	}
+	type reading struct {
+		how   int
+		whole bool
+	}
+	readings := map[heard]reading{}
+	wordingOf := func(line int) func(string) (int, bool) {
+		return func(words string) (int, bool) {
+			r, ok := readings[heard{line, words}]
+			if !ok {
+				r.how, r.whole = p.Lines[line].wording(words)
+				readings[heard{line, words}] = r
+			}
+			return r.how, r.whole
+		}
+	}
 	// What the person gave an amount for is shared out first: it takes a payment of exactly that amount or none.
-	p.share(slots, used, func(s *slot, account string, pay Payment) (int, bool) {
+	p.share(slots, byDay, used, func(s *slot, account string, pay Payment) (int, bool) {
 		l := p.Lines[s.line]
 		if s.tick == nil || !s.tick.Paid || s.tick.Amount == nil || s.tick.Made != "" || !l.takes(account, pay) || abs(pay.Amount) != *s.tick.Amount {
 			return noWords, false
 		}
-		how, _ := l.wording(pay.Words)
+		how, _ := wordingOf(s.line)(pay.Words)
 		return how, true
 	})
-	p.share(slots, used, func(s *slot, account string, pay Payment) (int, bool) {
+	p.share(slots, byDay, used, func(s *slot, account string, pay Payment) (int, bool) {
 		if s.tick != nil && (!s.tick.Paid || s.tick.Amount != nil) || p.Lines[s.line].ByHand {
 			return noWords, false
 		}
-		return p.Lines[s.line].Fit(account, pay)
+		return p.Lines[s.line].fit(account, pay, wordingOf(s.line))
 	})
 
 	out := make([][]Time, len(p.Lines))
@@ -278,23 +316,26 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 
 // share gives payments to times, the best pairs first, each of both used once. A time past its day and left without
 // one then takes a rival's where the rival can move to another.
-func (p Plan) share(slots []*slot, used map[paymentKey]bool, fit func(*slot, string, Payment) (int, bool)) {
+func (p Plan) share(slots []*slot, byDay map[string][]*Payment, used map[paymentKey]bool, fit func(*slot, string, Payment) (int, bool)) {
 	var pairs []pair
 	for _, s := range slots {
 		l := p.Lines[s.line]
-		account := p.Accounts[l.Account]
-		if s.payment != nil || len(account.Payments) == 0 {
+		payments := byDay[l.Account]
+		if s.payment != nil || len(payments) == 0 {
 			continue
 		}
 		from, to, ok := l.Window(s.due)
 		if !ok {
 			continue
 		}
-		for i := range account.Payments {
-			pay := &account.Payments[i]
+		near := between(payments, from, to)
+		// A line's day may have changed since its payment was picked.
+		if s.tick != nil && (s.tick.Day < from || s.tick.Day > to) {
+			near = append(slices.Clip(near), between(payments, s.tick.Day, s.tick.Day)...)
+		}
+		for _, pay := range near {
 			picked := s.tick != nil && s.tick.Day == pay.Day
-			// A line's day may have changed since its payment was picked.
-			if !picked && (pay.Day < from || pay.Day > to) || used[paymentKey{l.Account, pay.ID}] {
+			if used[paymentKey{l.Account, pay.ID}] {
 				continue
 			}
 			words, ok := fit(s, l.Account, *pay)
@@ -370,6 +411,18 @@ func (p Plan) share(slots []*slot, used map[paymentKey]bool, fit func(*slot, str
 			}
 		}
 	}
+}
+
+// between gives those of the payments, which are in the order of their days, from one day to another.
+func between(payments []*Payment, from, to model.Date) []*Payment {
+	first, _ := slices.BinarySearchFunc(payments, from, func(p *Payment, day model.Date) int { return cmp.Compare(p.Day, day) })
+	end, _ := slices.BinarySearchFunc(payments, to, func(p *Payment, day model.Date) int {
+		if p.Day <= day {
+			return -1
+		}
+		return 1
+	})
+	return payments[first:max(first, end)]
 }
 
 func (p Plan) time(s *slot) Time {

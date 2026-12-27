@@ -543,3 +543,37 @@ func TestAWordThatManyPaymentsShareDoesNotTickALine(t *testing.T) {
 		t.Error("one telling word of two and 20% off a line that varies: not taken")
 	}
 }
+
+// Windows that meet and overlap, a payment picked from outside its time's window, and equal amounts on one day.
+func TestEachTimeTakesFromItsOwnWindowAndThePickedPayment(t *testing.T) {
+	t.Parallel()
+	weekly := Line{ID: "w", Name: "Pocket money", Amount: 1100, Every: model.EveryWeek, Weekday: 1, Account: "a"}
+	lines := []Line{
+		monthly5("one", "One", 5000), monthly5("two", "Two", 5000), monthly5("last", "Three", 7000),
+		monthly5("outside", "Four", 8000), monthly5("picked", "Five", 3000), monthly5("other", "Six", 3000), weekly,
+	}
+	// In no order of days: March's window of the 5th runs from 23 February to 25 March.
+	payments := []Payment{
+		out("w29", "2027-03-27", 1100, ""), out("y", "2027-02-23", 5000, ""), out("after", "2027-03-26", 8000, ""),
+		out("g", "2027-03-05", 3000, ""), out("w15", "2027-03-13", 1100, ""), out("end", "2027-03-25", 7000, ""),
+		out("x", "2027-02-23", 5000, ""), out("before", "2027-02-22", 8000, ""), out("old", "2027-01-03", 3000, ""),
+		out("w08", "2027-03-12", 1100, ""), out("w01", "2027-02-27", 1100, ""),
+	}
+	ticks := []Tick{{Line: "picked", Due: "2027-03-05", Paid: true, Amount: cents(3000), Day: "2027-01-03"}}
+	want := []string{
+		"03-05 paid x 5000 bank",
+		"03-05 paid y 5000 bank",
+		"03-05 paid end 7000 bank",
+		"03-05 late",
+		"03-05 paid old 3000 hand",
+		"03-05 paid g 3000 bank",
+		"03-01 paid w01 1100 bank, 03-08 paid w08 1100 bank, 03-15 paid w15 1100 bank, 03-22 late, 03-29 paid w29 1100 bank",
+	}
+	for range 2 {
+		p := Plan{Lines: lines, Accounts: readAccount(payments...), Ticks: ticks, Today: "2027-03-30"}
+		if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		slices.Reverse(payments)
+	}
+}
