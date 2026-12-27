@@ -1876,8 +1876,8 @@
           'PUT',
           `/${id}`,
           {
-            // Only where money goes back: the server then refuses the save once what is saved is no longer this.
-            ...(over() > 0 && { wasSaved: (told.own || told).saved }),
+            // With any new price: where money goes back, the server refuses the save once what is saved is no longer this.
+            ...(to !== was.price && { wasSaved: (told.own || told).saved }),
             name: name.value.trim(),
             price: to,
             target: target.value,

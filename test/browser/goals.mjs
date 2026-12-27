@@ -2593,13 +2593,13 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
-    await check('goals a price raised or left is sent with nothing about what is saved', async () => {
+    await check('goals a price raised is sent with what is saved, which may have grown by then', async () => {
       const page = await goalsPage(dev);
       await lowerPrice(page, dev, '600');
       await press(page, SUBMIT, 'Save');
       await sheetWith(page, '.gl-detail');
       const [[, , sent]] = await writes(page);
-      expect(!('wasSaved' in sent), `sent ${quoted(sent)}`);
+      expect(sent.wasSaved === 34500, `sent ${quoted(sent)}`);
       await closeSheet(page);
       await finished(page);
     });
