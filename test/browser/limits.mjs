@@ -1,5 +1,7 @@
 // Limits, Category rules and the alerts in Your profile: what is saved, what is kept when a save fails, and what
 // the three pages say.
+import { canExpire, expire, toldThenSignsIn } from './expired.mjs';
+
 export default async function limits({
   withState, everyLook, check, open, finished, reload, phone, computer, fits, expect, tap, pause, quoted, type, snap,
   fromMenu, inProfile, ask, asJson, printsMissing, zeroMoney,
@@ -1246,6 +1248,18 @@ export default async function limits({
         await snap(page, 'alerts-member');
         await finished(page);
       }
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits a limit removed after the sign-in ran out is told, not lost', async () => {
+      const page = await limitsPage(dev);
+      await openRow(page, 'Transport');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await press(page, '.lim.open .catdel');
+      await toldThenSignsIn(page, { expect, pause, said: '.lim-edit .wrong' });
+      await finished(page, ['403']);
     });
   });
 }

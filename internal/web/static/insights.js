@@ -56,15 +56,21 @@
   };
 
   // ---- figures. An exact amount is written as the week writes it. One that is not exact is shown in whole
-  // units, after a grey ~.
+  // units, after a grey ~, unless that leaves 0, which is not about anything.
 
   const whole = (amount, currency) =>
     currency.code
       ? cash(amount, currency, true)
       : Math.round(amount / 10 ** currency.decimals).toLocaleString('en-IE');
-  const text = (a, currency) => (a.exact ? kit.wholeCash(a.amount, currency) : '~' + whole(a.amount, currency));
-  const figure = (a, currency) =>
-    a.exact ? [kit.wholeCash(a.amount, currency)] : [h('span.ip-about', '~'), whole(a.amount, currency)];
+  const about = (amount, currency) => Math.round(Math.abs(amount) / 10 ** currency.decimals) ? '~' : '';
+  budget.about = about;
+  const text = (a, currency) =>
+    a.exact ? kit.wholeCash(a.amount, currency) : about(a.amount, currency) + whole(a.amount, currency);
+  const figure = (a, currency) => {
+    if (a.exact) return [kit.wholeCash(a.amount, currency)];
+    const sign = about(a.amount, currency);
+    return [sign && h('span.ip-about', sign), whole(a.amount, currency)].filter(Boolean);
+  };
   const cents = (amount, exact) => ({ amount, exact });
 
   // The card's figure: dollars big and cents small, as the week's balance is.

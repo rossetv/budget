@@ -708,8 +708,23 @@
     return true;
   }
 
+  // How long a message saying a write was refused is left to be read before a read may load the page over it.
+  const TIME_TO_READ = 8000;
+  let refused = 0; // when a write was last refused as signed out
+  let writing = 0; // the writes not answered yet
+
   // Gives the answer, or throws a Failure with the code the page has words for.
   async function api(method, path, body, headers) {
+    if (method === 'GET') return request(method, path, body, headers);
+    writing++;
+    try {
+      return await request(method, path, body, headers);
+    } finally {
+      writing--;
+    }
+  }
+
+  async function request(method, path, body, headers) {
     const isFile = body instanceof Blob;
     let response;
     try {
@@ -746,8 +761,11 @@
     if (!problem && response.status === 409 && said) throw new Failure('conflict', '', said);
     // A sign-in that has run out sends the request to another site; an empty 403 has no valid sign-in.
     if (response.type === 'opaqueredirect' || (!problem && [401, 403].includes(response.status))) {
-      // What someone has typed would be lost, so then they are told instead.
-      if (!$('form[data-changed]') && signInAgain()) return new Promise(() => {});
+      // Only a read loads the page: a write would be lost without a word, as would what someone has typed.
+      const typed = $('form[data-changed], .titleedit[data-unsaved]');
+      const mayLoad = method === 'GET' && !writing && !typed && Date.now() - refused > TIME_TO_READ;
+      if (mayLoad && signInAgain()) return new Promise(() => {});
+      if (method !== 'GET') refused = Date.now();
       throw new Failure('signed-out');
     }
     const { status } = response;
@@ -1167,6 +1185,8 @@
     shrink,
     Failure,
     api,
+    // For a press that answers the message: the next read loads the page at once.
+    readNow: () => (refused = 0),
     words,
     didNotLoad,
     field,

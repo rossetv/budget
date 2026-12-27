@@ -93,7 +93,7 @@ func TestRepeatsAreOfferedMoneyInFirstThenTheLargest(t *testing.T) {
 		model.Repeat{Name: "Example Employer", Incoming: true, Amount: 250000, Currency: "EUR", Account: mainAccount,
 			Every: model.EveryMonth, Monthday: 25, Words: "example employer"},
 		model.Repeat{Name: "Monthly  RENT", Amount: 90000, Currency: "EUR", Account: mainAccount,
-			Every: model.EveryMonth, Monthday: 1, Words: "monthly rent"},
+			Every: model.EveryMonth, Monthday: 1, Words: "monthly rent", Own: true},
 		model.Repeat{Name: "Sample Cleaner", Amount: 3000, Currency: "EUR", Account: mainAccount,
 			Every: model.EveryWeek, Weekday: 4, Words: "sample cleaner"},
 	)
@@ -110,7 +110,7 @@ func TestRepeatsLeaveOutWhatALineCovers(t *testing.T) {
 		// Covers by its learned words; the other amount from the same shop is past double.
 		{Name: "Heating", Amount: 6500, Currency: "EUR", Every: model.EveryMonth, Monthday: 2, Account: "main", Words: "sample power"},
 		// Another rhythm covers nothing without the payment's words.
-		{Name: "Example Phone", Amount: 2000, Currency: "EUR", Every: model.EveryWeek, Weekday: 1, Account: "main"},
+		{Name: "Example contract", Amount: 2000, Currency: "EUR", Every: model.EveryWeek, Weekday: 1, Account: "main"},
 		// Nor does money the other way.
 		{Name: "Phone", Incoming: true, Amount: 2000, Currency: "EUR", Every: model.EveryMonth, Monthday: 25, Account: "main", Words: "example phone"},
 	})
@@ -206,5 +206,100 @@ func TestRepeatsComeInThePersonsCurrencyToo(t *testing.T) {
 	// Dollars are 450/500 euros.
 	if got := h.repeats(h.alex); len(got) != 1 || got[0].AmountNow == nil || *got[0].AmountNow != 900 || got[0].RateDay != "2026-12-12" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestRepeatsALineCoversItsPayeeHoweverItIsPaid(t *testing.T) {
+	t.Parallel()
+	halves := slices.Concat(
+		repeating("main", "Sample Landlord", 50000, false, "2026-10-01", "2026-11-01", "2026-12-01"),
+		repeating("main", "Sample Landlord", 50000, false, "2026-10-15", "2026-11-15", "2026-12-15"),
+	)
+	h := twoAccounts(t, slices.Concat(halves,
+		// A bill that varies, billed well over its figure.
+		repeating("main", "Sample Power", 7500, false, monthly...),
+		repeating("main", "Example Fitness", 4200, false, monthly...),
+		repeating("main", "Sample Choir", 3000, false, monthly...),
+		// Too dear to be the line of its name.
+		repeating("main", "Example Phone", 9000, false, monthly...),
+		repeating("main", "Sample Club", 1000, false, monthly...),
+	), nil)
+	h.planLines(h.alex,
+		model.PlanLine{Name: "Landlord", Amount: 100000, Currency: "EUR", Every: model.EveryMonth, Monthday: 1, Account: "main"},
+		model.PlanLine{Name: "Power", Amount: 6000, Currency: "EUR", Varies: true, Every: model.EveryMonth, Monthday: 25, Account: "main"},
+		model.PlanLine{Name: "Fitness", Amount: 4000, Currency: "EUR", Every: model.EveryWeek, Weekday: 1, Account: "own"},
+		model.PlanLine{Name: "Choir", Amount: 3000, Currency: "EUR", Every: model.EveryMonth, Monthday: 25, ByHand: true},
+		model.PlanLine{Name: "Phone", Amount: 4000, Currency: "EUR", Every: model.EveryMonth, Monthday: 25, Account: "main"},
+		// Part of the other's name tells nothing apart.
+		model.PlanLine{Name: "Sample memberships", Amount: 1000, Currency: "EUR", Every: model.EveryWeek, Weekday: 1, Account: "main"},
+	)
+	var got []model.Cents
+	for _, r := range h.repeats(h.alex) {
+		got = append(got, r.Amount)
+	}
+	if want := []model.Cents{9000, 1000}; !slices.Equal(got, want) {
+		t.Errorf("offered %v, want %v", got, want)
+	}
+}
+
+func TestRepeatsALineAMonthCoversAWeeklyPaymentThatMakesIt(t *testing.T) {
+	t.Parallel()
+	fridays := []model.Date{"2026-11-06", "2026-11-13", "2026-11-20", "2026-11-27", "2026-12-04", "2026-12-11", "2026-12-18"}
+	h := twoAccounts(t, slices.Concat(
+		repeating("main", "Sample Landlord", 25000, false, fridays...),
+		repeating("main", "Sample Minder", 20000, false, fridays...),
+		// Neither four nor five of these come to the line.
+		repeating("main", "Sample Cleaner", 3000, false, fridays...),
+	), nil)
+	h.planLines(h.alex,
+		model.PlanLine{Name: "Landlord", Amount: 100000, Currency: "EUR", Every: model.EveryMonth, Monthday: 1, Account: "main"},
+		model.PlanLine{Name: "Minder", Amount: 100000, Currency: "EUR", Every: model.EveryMonth, Monthday: 1, Account: "main"},
+		model.PlanLine{Name: "Cleaner", Amount: 10000, Currency: "EUR", Every: model.EveryMonth, Monthday: 1, Account: "main"},
+	)
+	var got []model.Cents
+	for _, r := range h.repeats(h.alex) {
+		got = append(got, r.Amount)
+	}
+	if want := []model.Cents{3000}; !slices.Equal(got, want) {
+		t.Errorf("offered %v, want %v", got, want)
+	}
+}
+
+func TestRepeatsALineCoversThePaymentOfItsAmountBeforeAWeeklyOne(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, slices.Concat(
+		repeating("main", "Sample Landlord", 25000, false, "2026-11-06", "2026-11-13", "2026-11-20", "2026-11-27", "2026-12-04", "2026-12-11", "2026-12-18"),
+		repeating("main", "Sample Landlord", 100000, false, "2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01"),
+	), nil)
+	h.planLines(h.alex, model.PlanLine{Name: "Landlord", Amount: 100000, Currency: "EUR", Every: model.EveryMonth, Monthday: 1, Account: "main"})
+	var got []model.Cents
+	for _, r := range h.repeats(h.alex) {
+		got = append(got, r.Amount)
+	}
+	if want := []model.Cents{25000}; !slices.Equal(got, want) {
+		t.Errorf("offered %v, want %v", got, want)
+	}
+}
+
+func TestRepeatsLeaveOutTheUnevenPartsThatALineTakes(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, slices.Concat(
+		// The larger part was not paid often enough to be a repeat too.
+		repeating("main", "Sample Lettings", 60000, false, "2026-11-01", "2026-12-01"),
+		repeating("main", "Sample Lettings", 40000, false, "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15"),
+		repeating("main", "Sample Gym", 4000, false, "2026-09-10", "2026-10-10", "2026-11-10", "2026-12-10"),
+	), nil)
+	offered := func() (got []string) {
+		for _, r := range h.repeats(h.alex) {
+			got = append(got, r.Name)
+		}
+		return got
+	}
+	if got := offered(); !slices.Contains(got, "Sample Lettings") {
+		t.Fatalf("with no plan, offered %v", got)
+	}
+	h.planLines(h.alex, model.PlanLine{Name: "Lettings", Amount: 100000, Currency: "EUR", Every: model.EveryMonth, Monthday: 1, Account: "main"})
+	if got := offered(); !slices.Equal(got, []string{"Sample Gym"}) {
+		t.Errorf("offered %v", got)
 	}
 }

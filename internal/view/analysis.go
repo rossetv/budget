@@ -612,7 +612,7 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 			case ByCategory:
 				names[key] = label
 			case ByMerchant:
-				names[key] = pu.Name // the newest purchase's, as the insights have it
+				_, names[key] = byPlace(pu) // the newest purchase's, as the insights have it
 			}
 			if b != nil {
 				g.Other = &Slot{}

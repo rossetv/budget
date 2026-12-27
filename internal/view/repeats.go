@@ -15,7 +15,7 @@ import (
 const maxRepeatName = 60
 
 // Repeats lists the running regular payments of the accounts the person may see, each account and direction by
-// itself, less those a line of their plan covers.
+// itself, less those a line of their plan covers. A move between two accounts of one person is no money in.
 func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, error) {
 	s, err := v.look(ctx, p)
 	if err != nil {
@@ -29,17 +29,29 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	if err != nil {
 		return nil, err
 	}
-	plan, err := v.store.Plan(ctx, s.me, s.me.ID)
+	plan, err := v.feed(ctx, s.me, s.me.ID)
 	if err != nil {
 		return nil, err
+	}
+	today := s.money.rules.Today()
+	parts := map[string]bool{} // by Purchase.ID, the payments that a line takes as part of its amount
+	for i, times := range plan.plan.Match(today.AddDays(-92), today.AddDays(31)) {
+		for _, t := range times {
+			for _, part := range t.Parts {
+				parts[plan.ids[plan.plan.Lines[i].Account+"\x00"+part.ID]] = true
+			}
+		}
 	}
 
 	// Only the accounts seen are known here, so that no other number changes what a payment is called.
 	var known []model.Account
+	owner := map[string]int64{}
 	for _, a := range accounts {
 		known = append(known, a.Account)
+		owner[a.Hash] = a.Owner
 	}
 	names := s.toldApart(known, s.short)
+	own := movesOfOnesOwn(entries, known, owner)
 	found := map[string]model.Repeat{} // what the payments of one key share
 	var payments []rules.Purchase
 	for _, e := range entries {
@@ -57,16 +69,27 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		}
 		found[key] = model.Repeat{Incoming: e.Credit, Currency: e.Currency, Words: words,
 			Account: model.RepeatAccount{ID: e.Account, Name: names[e.Account]}}
-		payments = append(payments, rules.Purchase{Key: key, Name: merchant, Day: e.Day(), Amount: e.Amount})
+		payments = append(payments, rules.Purchase{ID: e.ID(), Key: key, Name: merchant, Day: e.Day(), Amount: e.Amount})
 	}
 
 	out := []model.Repeat{}
+	inParts := map[model.Repeat]bool{} // those whose payments are parts of a line
 	// No id of a stream is given out, so there is nothing to key with a secret.
-	for _, g := range rules.FindRegular(payments, s.money.rules.Today(), nil) {
+	for _, g := range rules.FindRegular(payments, today, nil) {
 		if g.Flag == model.RegularStopped {
 			continue
 		}
 		r := found[g.Key]
+		// One payment paired by chance does not make a payee an account of one's own.
+		moves := 0
+		for _, paid := range g.Taken {
+			if own[paid.ID] {
+				moves++
+			}
+		}
+		if r.Own = 2*moves > len(g.Taken); r.Own && r.Incoming {
+			continue
+		}
 		name := []rune(g.Name)
 		r.Name = strings.TrimSpace(string(name[:min(len(name), maxRepeatName)]))
 		r.Amount = g.Amount
@@ -80,9 +103,11 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 			}
 		}
 		out = append(out, r)
+		// The latest may still wait for the rest of its bill.
+		inParts[r] = slices.ContainsFunc(g.Taken[max(0, len(g.Taken)-2):], func(paid rules.Purchase) bool { return parts[paid.ID] })
 	}
-	out = uncovered(out, plan.Lines)
-	_, convert, old, failed := s.planConverter(ctx, plan.Lines, s.money.rules.Today())
+	out = slices.DeleteFunc(uncovered(out, plan.stored.Lines), func(r model.Repeat) bool { return inParts[r] })
+	_, convert, old, failed := s.planConverter(ctx, plan.stored.Lines, today)
 	for i := range out {
 		if out[i].AmountNow = worthNow(convert, out[i].Amount, out[i].Currency); out[i].AmountNow != nil {
 			out[i].RateDay = old[out[i].Currency]
@@ -100,6 +125,24 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	return out, failed()
 }
 
+// movesOfOnesOwn gives, by id, the entries that move money between two accounts of one person. owner has whose each of the
+// accounts is.
+func movesOfOnesOwn(entries []model.SeenEntry, accounts []model.Account, owner map[string]int64) map[string]bool {
+	all := model.Ledger{Accounts: accounts}
+	for _, e := range entries {
+		all.Entries = append(all.Entries, e.Entry)
+	}
+	moved := rules.Moves(all)
+	own := map[string]bool{}
+	for _, e := range entries {
+		// With no other side told, only the bank's own words for a move say it is one.
+		if other, is := moved[[2]string{e.Account, e.Key}]; is && (other == "" || owner[other] == owner[e.Account]) {
+			own[e.ID()] = true
+		}
+	}
+	return own
+}
+
 // paidAs says the payment is one of the monthly ones: of its payee and amount, on its day or near enough for a
 // weekend or a holiday. A payee may pay twice a month.
 func paidAs(g rules.Regular, p rules.Purchase) bool {
@@ -110,16 +153,19 @@ func paidAs(g rules.Regular, p rules.Purchase) bool {
 	return len(day.Due(p.Day.AddDays(-4), p.Day.AddDays(4))) > 0
 }
 
-// uncovered leaves out the repeats that a line of the plan covers: each line covers one at most, the best match
-// first, by words, then amount, then day.
+// uncovered leaves out the repeats that the plan covers. A line covers all the repeats of a payee that together make
+// its amount, as a rent in halves or by the week, and else one at most, the best match first, by words, then amount, account and day.
 func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 	type pair struct {
-		line, repeat, words, days int
-		off                       model.Cents
+		line, repeat, words, elsewhere, days int
+		off                                  model.Cents
 	}
 	var pairs []pair
+	used, taken := map[int]bool{}, map[int]bool{}
 	for i, l := range lines {
 		line := planner.Line{Incoming: l.Incoming, Name: l.Name, Amount: l.Amount, Varies: l.Varies, Account: l.Account, Words: l.Words}
+		payees := map[string][]int{} // the repeats the line's words tell apart, by their payee's words
+		var order []string
 		for j, r := range repeats {
 			if l.Incoming != r.Incoming || l.Currency != r.Currency {
 				continue
@@ -131,23 +177,63 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 			words, fits := line.Fit(r.Account.ID, payment)
 			// The payee the line was taught stays its own, however it is now ticked off and however often.
 			kept := line.Learned(r.Words) && (l.ByHand || l.Account == "" || l.Account == r.Account.ID)
-			if !kept && (!fits || l.Every != r.Every) {
-				continue
+			// Only words that tell a line apart let it take double its amount, so this asks for them in any account.
+			there := line
+			there.Account = r.Account.ID
+			double := payment
+			double.Amount = 2 * l.Amount
+			if !r.Incoming {
+				double.Amount = -double.Amount
 			}
-			if kept {
+			apartWords, apart := there.Fit(r.Account.ID, double)
+			if apart {
+				if payees[r.Words] == nil {
+					order = append(order, r.Words)
+				}
+				payees[r.Words] = append(payees[r.Words], j)
+			}
+			near := apart && 4*max(l.Amount-r.Amount, r.Amount-l.Amount) <= l.Amount
+			switch {
+			case kept:
 				words = 0
+			case fits && l.Every == r.Every:
+			case near:
+				words = apartWords
+			default:
+				continue
 			}
 			days := 31
 			if l.Every == r.Every {
 				days = max(l.Monthday-r.Monthday, r.Monthday-l.Monthday, l.Weekday-r.Weekday, r.Weekday-l.Weekday)
 			}
-			pairs = append(pairs, pair{i, j, words, days, max(l.Amount-r.Amount, r.Amount-l.Amount)})
+			elsewhere := 0
+			if l.Account != r.Account.ID {
+				elsewhere = 1
+			}
+			pairs = append(pairs, pair{i, j, words, elsewhere, days, max(l.Amount-r.Amount, r.Amount-l.Amount)})
+		}
+		for _, payee := range order {
+			parts := payees[payee]
+			whole := slices.ContainsFunc(parts, func(j int) bool { return about(repeats[j].Amount, l.Amount) })
+			// A month holds four or five of a week's payments.
+			if j := slices.IndexFunc(parts, func(j int) bool {
+				r := repeats[j]
+				return !taken[j] && r.Every == model.EveryWeek && (about(4*r.Amount, l.Amount) || about(5*r.Amount, l.Amount))
+			}); j >= 0 && !used[i] && l.Every == model.EveryMonth && !whole {
+				used[i], taken[parts[j]] = true, true
+			}
+			if !used[i] && makeUp(repeats, parts, taken, l.Amount) {
+				used[i] = true
+				for _, j := range parts {
+					taken[j] = true
+				}
+			}
 		}
 	}
 	slices.SortStableFunc(pairs, func(a, b pair) int {
-		return cmp.Or(cmp.Compare(a.words, b.words), cmp.Compare(a.off, b.off), cmp.Compare(a.days, b.days))
+		return cmp.Or(cmp.Compare(a.words, b.words), cmp.Compare(a.off, b.off), cmp.Compare(a.elsewhere, b.elsewhere),
+			cmp.Compare(a.days, b.days))
 	})
-	used, taken := map[int]bool{}, map[int]bool{}
 	for _, x := range pairs {
 		if !used[x.line] && !taken[x.repeat] {
 			used[x.line], taken[x.repeat] = true, true
@@ -160,4 +246,23 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 		}
 	}
 	return out
+}
+
+// makeUp says that the repeats are parts of the amount: several, none taken yet and none the whole of it by itself,
+// which add up to it within 1%.
+func makeUp(repeats []model.Repeat, parts []int, taken map[int]bool, amount model.Cents) bool {
+	var sum model.Cents
+	for _, j := range parts {
+		r := repeats[j]
+		if taken[j] || about(r.Amount, amount) {
+			return false
+		}
+		sum += r.Amount
+	}
+	return len(parts) > 1 && about(sum, amount)
+}
+
+// about says that a sum is the amount, within 1%.
+func about(sum, amount model.Cents) bool {
+	return 100*max(amount-sum, sum-amount) <= amount
 }

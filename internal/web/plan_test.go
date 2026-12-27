@@ -71,7 +71,7 @@ func TestPlanATickByPaymentLetsTheNextOneTickItself(t *testing.T) {
 	t.Parallel()
 	s, month := planSite(t)
 	// Neither the name nor the amount says which payment is the line's.
-	path := "/api/plan/lines/" + s.addLine(t, line("Heating", 2200))
+	path := "/api/plan/lines/" + s.addLine(t, strings.Replace(line("Heating", 2200), "{", `{"varies":true,`, 1))
 	before := month.AddDays(-28)[:8] + "01"
 
 	w := s.do(t, "GET", path+"/payments?due="+string(before), alex, "")

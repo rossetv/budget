@@ -1,7 +1,7 @@
 'use strict';
 // One line of the Plan: adding or changing it, and saying what was paid this month.
 {
-  const { h, icons, api, words, field, select, day, yearOf, cash, wholeCash, parseAmount, writeNumber, ordinal, WEEKDAYS, toast } = kit;
+  const { h, icons, api, words, field, select, day, yearOf, cash, wholeCash, parseAmount, writeNumber, ordinal, both, WEEKDAYS, toast } = kit;
   const { decimalsOf, currencyName, didNotLoad } = kit;
 
   const EVERY = [
@@ -386,12 +386,17 @@
     // What became of a time, a line for each thing to know.
     function said(t) {
       const arrived = line.incoming ? 'Arrived' : 'Paid';
+      const days = t.part && both([...new Set(t.part.payments.map((one) => short(one.day)))]);
       if (t.state === 'paid') {
         const sum = t.amount !== null && [theirs(t.amount_now), money(t.amount)].filter(Boolean).join(' · ');
         return [
-          [t.day ? `${arrived} ${short(t.day)}` : arrived, t.by === 'hand' ? 'as you said' : 'found at the bank'].join(', '),
+          [t.day ? `${arrived} ${days || short(t.day)}` : arrived, t.by === 'hand' ? 'as you said' : 'found at the bank'].join(', '),
           sum,
         ];
+      }
+      if (t.part) {
+        const sum = `${theirs(t.part.amount_now) || money(t.part.amount)} of ${theirs(line.amount_now) || money(line.amount)}`;
+        return [t.state === 'late' ? `Late, ${sum}` : sum, `${arrived} ${days}`];
       }
       if (t.by === 'hand') return [line.incoming ? 'Not arrived, as you said' : 'Not paid, as you said'];
       if (t.maybe) {
@@ -407,9 +412,10 @@
             h('span', text),
           );
         return [
+          t.state === 'late' && 'Late',
           h(
             'span.plan-ask',
-            h('small', `${line.incoming ? 'Arrived from' : 'Paid to'} ${t.maybe.name}, ${theirs(t.maybe.amount_now) || money(t.maybe.amount)}?`),
+            h('small', `${line.incoming ? 'Arrived from' : 'Paid to'} ${t.maybe.name}${line.times.length > 1 ? ` on ${short(t.maybe.day)}` : ''}, ${theirs(t.maybe.amount_now) || money(t.maybe.amount)}?`),
             h('span.plan-answers', reply('Yes', { paid: true, payment: t.maybe.id }), reply('No', { paid: false, payment: t.maybe.id })),
           ),
         ];
@@ -463,7 +469,7 @@
       if (!payments) return h('.plan-line-picks', h('p.hint', 'Looking…'));
       if (!payments.length) return h('.plan-line-picks', h('p.hint', 'No payment in that account fits these days.'));
       // Free and of about the amount: those it is likely to be. The rest wait behind one tap.
-      const likely = payments.filter((x) => inUse(t, x) || (!x.ticks_off && Math.abs(x.amount - line.amount) * 4 <= line.amount));
+      const likely = payments.filter((x) => paidWith(t).includes(x.id) || (!x.ticks_off && Math.abs(x.amount - line.amount) * 4 <= line.amount));
       const rest = payments.filter((x) => !likely.includes(x));
       const open = picking.all || !likely.length;
       return h(
@@ -492,8 +498,9 @@
       );
     }
 
-    // The payment the time is paid with now, picked or found.
-    const inUse = (t, x) => t.state === 'paid' && !x.ticks_off && x.day === t.day && x.amount === t.amount;
+    // The payments the time is paid with now, picked or found. One that is only a part can still be picked as all of it.
+    const paidWith = (t) => [t.payment, ...(t.part?.payments || []).map((one) => one.id)];
+    const inUse = (t, x) => t.state === 'paid' && paidWith(t).includes(x.id);
 
     function choice(t, x) {
       const use = () => tick(t, { paid: true, payment: x.id });
@@ -563,7 +570,7 @@
       return h(
         '.plan-line-time',
         { 'data-key': `time ${t.due}` },
-        h('.row', h('span.t', h('b', dueName(t)), said(t).map((one) => (typeof one === 'string' ? one && h('span.hint', one) : one))), button),
+        h('.row', h('span.t', h('b', dueName(t)), said(t).map((one) => (typeof one === 'string' && one ? h('span.hint', one) : one))), button),
         which,
         picking?.due === t.due && picker(t),
       );

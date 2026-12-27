@@ -320,7 +320,7 @@ func names(faces []model.Face) map[int64]string {
 
 // customName is the name the household gave the shop, which the purchase shows in place of the bank's.
 func customName(p model.Purchase) string {
-	if p.Name != p.Merchant {
+	if p.MoveName == "" && p.Name != p.Merchant {
 		return p.Name
 	}
 	return ""

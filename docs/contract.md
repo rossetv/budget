@@ -131,7 +131,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/plan/lines/{id}/payments?due=…` | site | the maker | | the `PlanPayment`s that can be picked for that due time; 400 with field `due` for a day the line does not fall due on; 404 |
 | `PUT /api/plan/lines/{id}/tick` | site | the maker | `{due, paid, amount, payment}` | 204; `paid` left out takes back what was said; `payment` is one of the list above, with no `amount`: with `paid` true the one that paid, with `paid` false one that did not, after whose day another still ticks the time off; 400 with field `due`, `paid` or `amount` (the last two only beside a `payment`); 409 with a sentence for an `amount` of 0 or less, one too large or one sent without `paid` true; 404 |
 | `PUT /api/plan/viewers` | site | the maker | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404 for an unknown person or oneself; 409 `changed` |
-| `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers |
+| `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers; `own` marks a move between accounts of one person |
 | `GET /api/goals` | site | person | | `GoalsPage` |
 | `POST /api/goals` | site | person | `NewGoal` | `GoalChange`; 400 with field `name`, `price`, `target`, `category`, `note`, `owners`, `saving`, `first` or `token`; 409, also `used` or `void` for its `token` |
 | `POST /api/goals/plan` | site | person | `GoalPlanAsk` | `GoalSuggestion`: the category the name says, and ways to save for it; nothing changes. 400 with field `name`, `price`, `target` or `amount` |
@@ -197,8 +197,10 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - `was`, in the changes of a note, a purchase's category and a shop's name, is what the page showed. Without it nothing is compared, and a change sent again after its answer was lost is no conflict.
 - A request under `/api/purchases/{id}` with the id a purchase had while pending reaches the booked purchase, with the rights checked on that one, for 14 days. It does only where the bank's reference or an exact twin (content, direction, amount and currency, within seven days) tells for certain which it became; a booking with another amount or text is not followed by its likeness. Otherwise, and after a restart since it booked (the ids are kept in memory only), it is answered as an unknown id. A pending purchase's id holds its creditor, debtor, card and text too, so it never passes to another purchase that takes its place.
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
-- Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
-  then reloads itself, once.
+- Once the Access sign-in has run out, a request from the page is redirected to another site and fails. A read
+  then reloads the page, once, unless that would lose what is typed or a write still unanswered, and not for a
+  few seconds after a write was refused, while the page says it was not saved. A write never reloads it. Pulling
+  Home to refresh reads at once.
 
 ### A refresh
 
@@ -301,6 +303,11 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - Money moved between two accounts the person may see is, on an account's page and in Search, a row of kind
   `move`, excluded by the app unless somebody set its switch. Rows are matched among those the person sees and no
   others, so a private account's row whose other side they do not see stays as the statement has it.
+- A move whose other account is known and may be seen by the person is named by it: `Purchase.Name` is
+  `To <account>` or `From <account>`, given again as `moveName`, on every page and in Claude's answers. A
+  account is the one the row's own number names, else the matched one, and none where a row on a third
+  account could be the other side as well. A place in Insights keeps the shop's name. A custom name of the household wins, and `customName` and the rename field are never the account's name. Accounts
+  of one name are told apart among those the person sees, as elsewhere.
 - The details of a row of a private account are its shared row's: category, note, receipts. A category or note
   there never changes a shop's name or default, a rule or a limit. The household's names, defaults and rules
   show a category there.
@@ -309,7 +316,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   Limits, Regular payments, Category rules) cover the accounts that count only.
 - A total in Accounts is in the person's currency, else the shared budget's, else the one all share. A card, a loan,
   an account with no balance or no rate and a thing with no price or rate are listed and left out of it, with the
-  reason (`card`, `loan` or `currencies` first; else `not-read` for an account never read from the bank, or
+  reason (`card` or `loan` once read, or `currencies`, first; else `not-read` for an account never read from the bank, or
   `no-balance` for one read with none); a card's or a loan's balance is still given in that currency, as
   `converted`. A looked-up price over 5 days old is marked old, and a balance read over 24 hours ago.
 
@@ -352,6 +359,13 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   10 days before it, or when it has ended and its last close is over 10 days before its end.
 - `AssetRow.growth` is only in the owner's answers, and null without dated units.
 - Anybody else gets the closes and each period's `change`, never its `money`, and `own` null.
+- Where the list's currency is not the holding's and has a rate, the owner's answers also carry `theirs`: their
+  money in the list's currency, every amount at the rate of `AssetRow.worth` and translated on its own, each `grown`
+  being the shown worth less the shown `paid`, and `undated_worth` what those two leave of the shown `worth`. The page's is `{currency, own, years, months, bought}`, `bought` the
+  cost of each year's purchases; a change's `{currency, own, changed_sales, added}`, `added` the sums of the
+  purchases it adds. Each move of those has `in_all`, what changed hands. `price` and `fee` stay the holding's, as
+  does everything outside `theirs`, which Claude's answers are made from. There is no `theirs` where an amount of it
+  would be too large.
 
 | Refusal | When |
 |---|---|
@@ -408,24 +422,58 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A line falls due: weekly on its weekday; every 2 or 4 weeks counted from `start`; monthly on `monthday` (31,
   or a day the month lacks, is its last); every 3 months, every year and once "in a month", whose due time is
   that month's last day.
-- A line covers at most one `Repeat`, so another like it is still offered. A payment on the last day of each
-  month is offered with `monthday` 31, whatever else that payee pays in the month.
-- A payment counts for a due time from 2 days before it (weekly), 4 (2 or 4 weeks), or 10 (monthly; 14 for money
-  in) until the day before the next one's window opens; for one due in a month, from 10 days before the month to
-  45 days after it.
+- A line covers the repeats of a payee that its name or taught words tell apart and that make its amount within 1%:
+  several together, or on a monthly line a weekly one four or five times over, where none is that amount alone. Else it
+  covers one `Repeat` at most, so another like it is still offered: one its words tell apart within 25% of its amount,
+  whatever the line's account, rhythm or ticking by hand; one in its account and at its rhythm that could tick it off;
+  or one of the payee it was taught. A `Repeat` is not offered either while one of its last two payments is a part of a
+  line's time. A payment on the last day of each month is offered with `monthday` 31, whatever
+  else that payee pays in the month.
+- A `Repeat` has `own` where most of its payments move money between two accounts of one person. It is never offered
+  as money in; on the page it starts unticked and is in no count. A person who cannot see the account the money came
+  from is offered such a move as money in, as saying otherwise would tell them the hidden account exists.
+- A payment counts for a due time from 3 days before it to 4 after it (weekly, whose windows share a day: a payment
+  on it goes to the nearer due day), or from 4 days before it (2 or 4 weeks) or 10 (monthly; 14 for money in) until the
+  day before the next one's window opens; for one due in a month, from 10 days before the month to 45 days after it.
 - It must be booked or pending, in the line's account and go its way. With words that speak for the line (those
-  learned from a payment picked by hand, else the line's name) it may be half to double the amount. In a name, a
+  learned from a payment picked by hand, else the line's name) it ticks the line off within 25% of the amount, or from
+  half to double on a line that varies. In a name, a
   bank's own words ("card", "bank") and filler ("from", "monthly", "bill", "com", "Ltd") do not speak, and a word with a digit
   is not needed beside others. A payment with some of the name's words of 3 letters or more,
-  too few to speak for it, has to be within 25%; one with none within 1%, on a line that varies too, and it is not taken if its words speak for another line in that account and direction whose amount it is half to double. A payment goes to the
-  line with the most of its name's words in it, one with a digit counting half. One payment ticks off one time only: the one the person picked goes
-  first, then the best fit. `ticks_off` on a `PlanPayment` names the other line it ticks off now; only booked
-  ones are offered, and picking one takes it from the time that kept it.
-- A line knows its payee once it was taught words, a payment was picked for it or one was found by its name. Until
-  then a time that would be `late` is asked about, where a booked payment of about the amount (within 25% on a line
-  that varies, else 1%) is free in its window and account and speaks for no other line: it is `due`, counts as still
-  to come, sends no alert and has that payment as `maybe` (`id`, `day`, `name`, `amount`, `amount_now`), each payment
-  on one time only. A day from before the line was made (other than a one-off's) is not asked about. Only the plan's
+  too few to speak for it, has to be within 25%; one with none within 1%, on a line that varies too.
+- A payment whose words speak for another line in that account and direction is not taken for its amount alone,
+  whatever that amount; one with only some of the other's words is not where that line could take it. Nor is one taken
+  whose words speak better for another line, but by a line that has all its own words in it and its own amount within 1%.
+- A payment goes to the line with the most of its name's words in it, one with a digit counting half. It ticks off
+  one time only: the one the person picked goes first, then the best fit. `ticks_off` on a `PlanPayment` names the other
+  line it ticks off or is a part of now; only booked ones are offered, and picking one takes it from the time that kept it.
+- A time of a line of a fixed amount that is due on a day may be paid in parts: payments under 75% of the amount whose
+  words speak for the line and for no other as well, from its window, the oldest first, less those that would pass the
+  amount and, where that makes it whole, less one other. It is `paid` once they add up to the amount to the cent, or
+  within 1% where all are alike, as thirds. Until then it is `due` or `late`, and alerted, as without them, and only
+  parts that are alike and each a half, a third, a quarter or a fifth of the amount, within 1%, count, as others may be
+  purchases from a payee that sells more. It has what those come to in `part`
+  (`amount`, `amount_now`, `payments` with `id` and `day`), which counts as paid and the rest as still to pay. One
+  payment that ticks the time off goes before parts, and one short of the amount takes as parts those of its window
+  that make it whole to the cent, else none. A payment whose amount came back from its payee within 31 days ticks
+  nothing off and is no part, nor are the parts of one time whose sum came back in one payment; one the person picked
+  stays. Money that ticks off a line of its own, or moves between two accounts of one person, is not money back. A
+  payment in the next window that completes a time is that time's, if it was made over 4 days before the next is due. A
+  time gathers no part when more than one other payment to its payee was left over in the window before, as at a shop;
+  those that fit under the amount together, with nothing else to tick the time off, are not counted as such.
+  An incomplete part is not told where the time is `unknown`, where its window begins before what can be seen, or where a viewer may not know what the maker said of
+  the time. A viewer's has no `id`.
+- `payment` on a paid time is the `id` of its `PlanPayment`, for the maker alone.
+- A line knows its payee once it was taught words, a payment was picked for it or one was found by its name. A time
+  that would be `late` may be asked about, with a booked payment that is free in its window and account and speaks for no
+  other line as `maybe` (`id`, `day`, `name`, `amount`, `amount_now`), each payment on one time only:
+  - of a payee not known yet, one of about the amount (within 25% on a line that varies, else 1%): the time is `due`,
+    counts as still to come and sends no alert;
+  - else one within 50% on a line that varies, or 25%; or, on a line of a fixed amount whose words the payment has, one over
+    125% and up to double, also from half to 75% on a line due in a month. The time stays `late` and is alerted. This is asked of
+    one time of a line at once, the earliest payment first, and never of a payee with several payments in the window.
+
+  A day from before the line was made (other than a one-off's) is not asked about. Only the plan's
   maker is given it; to a viewer the time is as without it.
 - A time is `paid`, `due`, `late` (from the day after, or after the month) or `unknown`, when the account was not
   read since, it lies before what can be seen or the account can no longer be seen; it is then never `late`. A time
@@ -452,7 +500,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   times add up to what it counts.
 - `rate_day`, on the month, on a line, a `PlanPayment` and a `Repeat`, is there when a figure stands on an old exchange rate: that rate's day.
 - A change to a line turns the booked payments the bank ticked off since the start of last month into ticks by
-  hand of them, so that they stay; not a change of its section or group alone, nor one that has it look in another
+  hand of them, so that they stay, one paid in parts as one tick of their sum; not a change of its section or group alone, nor one that has it look in another
   account or for money the other way.
 - Ticks from last month on move with a line's changed day or rhythm, each to the day of its own week, else the
   nearest free one of its month, and return when the old day does. One with no day there counts for nothing until
@@ -592,7 +640,8 @@ and `trouble` `entries`, `list_account_transactions` gives `since` as the page's
 No tool changes who sees anything or whose an account is, or reads or sets the price key.
 `set_counted_accounts` counts only an account everyone sees already.
 `list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `tickedBefore`, `doneBefore`,
-`amountNow`, `overNow` and a time's `maybe` (its id as `payment`), as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `done_before`, `amount_now` and `over_now` above.
+`amountNow`, `overNow` and a time's `part` and `maybe` (its id as `payment`), as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `done_before`, `amount_now` and `over_now` above.
+`list_repeating_payments_for_plan` gives `own` too, and leaves those out of the number it says.
 
 ## Time zones
 
@@ -794,7 +843,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   `a`. `Shown` gives the decimals as shown: tenge none, so a translated tenge amount is whole tenge. A purchase's
   `original` keeps the bank's own currency and decimals, and carries `approximate` (boolean, present and true only when the amount was worked out and is not the only fit). When the person's currency is the account's, nothing is
   translated: no `rate`, decimals as they are. The same holds for `from == to`. Settings keeps its amounts in the account's
-  currency and carries `rate` as `Profile` does, by which the page shows the current and later budgets.
+  currency and carries `rate` as `Profile` does, by which the page shows the current and later budgets. An earlier
+  budget also carries `translated` and its own `rate`: its amount at the rate of the first period it was used in,
+  both null where it cannot be translated. Claude's `get_budget` gives an earlier budget's amount that way,
+  marked `approximate`, with the account's own in `inAccount`.
 - A currency equal to the account's own is stored as empty. While no account counts, any of `OwnCurrencies` is
   allowed. If the account's currency later becomes the one chosen, nothing is translated.
 - `Rates.Rate(from, to, day)` is a pair worked out through the tenge from the days `Store.RatesOn` holds, and
@@ -892,7 +944,7 @@ ended before the first read, and `plain` a bank that gives no card numbers, time
 
 The program `go run ./cmd/dev` has made-up households too: `-state several-accounts` (Alex, the admin, and
 Sam and Jamie: private and shared accounts, an account that is Sam's, things kept by hand, an old price and a
-plan), `several-no-key`, `several-no-plan` (ten payments repeat) and `several-stale`. `-as sam` or `-as jamie`
+plan), `several-no-key`, `several-no-plan` (ten payments repeat, one a move between own accounts) and `several-stale`. `-as sam` or `-as jamie`
 shows a member's view; the day is 10 February 2027 unless `-day` says otherwise. The price source is pretend,
 and `cmd/dev/prices.go` has the one key it takes.
 

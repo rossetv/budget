@@ -882,6 +882,23 @@ export default async function accounts({
   });
 
   await withState('several-accounts', '', (dev) =>
+    check('accounts a given account’s page leaves without offering it again', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Current account');
+      await openWhose(page);
+      await page.run(`window.left_ = top_()`);
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      await answer(page, 'Give it to Sam');
+      await page.until(`document.getElementById('toast').textContent === 'Given to Sam'`, 'that it is said');
+      const sam = await page.run(`[...left_.querySelectorAll('button.row')].find((r) => r.textContent.includes('Sam')).textContent`);
+      expect(!sam.includes('Give it away'), `the row leaving reads ${sam}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
     check('accounts a give that fails is said in the question, or names the account once that is shut', async () => {
       const page = await open(dev.address, phone);
       await openAccounts(page);
@@ -1047,6 +1064,83 @@ export default async function accounts({
         await page.run('budget.shut()');
         await page.until(`document.getElementById('sheet').hidden`, 'the sheet gone');
       }
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts renaming a move named by its account starts from the bank’s words', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ window.sent_ = []; const real = fetch; window.fetch = async (url, options) => {
+        if (options?.method === 'PATCH') { sent_.push(JSON.parse(options.body)); return new Response(null, { status: 204 }); }
+        const answer = await real(url, options);
+        if (!String(url).includes('/entries')) return answer;
+        const data = await answer.json();
+        data.entries = [{ ...data.entries[0], kind: 'move', private: false, merchant: 'To EUR', name: 'To Rainy day', moveName: 'To Rainy day' }];
+        return new Response(JSON.stringify(data), answer);
+      }; }`);
+      await openAccount(page, 'Budget');
+      await page.until(`!!top_().querySelector('button.buy')`, 'the row');
+      await page.run(`top_().querySelector('button.buy').click()`);
+      await page.until(`!!document.querySelector('#sheet .titlebtn')`, 'the sheet');
+      await page.settled();
+      const title = () => page.run(`document.getElementById('sheet-title').textContent`);
+      await page.run(`document.querySelector('#sheet .titlebtn').click()`);
+      const filled = await page.run(`document.querySelector('#sheet .titleedit').value`);
+      expect(filled === 'To EUR', `the field starts from ${filled}`);
+      await page.run(`document.querySelector('#sheet .titleedit').blur()`);
+      expect((await title()) === 'To Rainy day', `left as it was, the sheet is titled ${await title()}`);
+      await page.run(`document.querySelector('#sheet .titlebtn').click(); { const f = document.querySelector('#sheet .titleedit'); f.value = 'Holiday'; f.blur(); }`);
+      await page.until(`sent_.length > 0`, 'the save');
+      const sent = await page.run('sent_');
+      expect(sent.length === 1 && sent[0].name === 'Holiday' && sent[0].was === '' && sent[0].merchant === 'To EUR', JSON.stringify(sent));
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a shop name cleared on a move gives its account’s name back at once', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ const real = fetch; window.fetch = async (url, options) => {
+        if (options?.method === 'PATCH') return new Response(null, { status: 204 });
+        // The row as it reads once the household has named it, and as the server gives it with no name.
+        if (String(url).startsWith('/api/purchases/')) return Response.json({ purchases: [{ ...window.row_, name: 'To Rainy day', moveName: 'To Rainy day' }] });
+        const answer = await real(url, options);
+        if (!String(url).includes('/entries')) return answer;
+        const data = await answer.json();
+        window.row_ = { ...data.entries[0], kind: 'move', private: false, merchant: 'To EUR', name: 'Holiday' };
+        data.entries = [window.row_];
+        return new Response(JSON.stringify(data), answer);
+      }; }`);
+      await openAccount(page, 'Budget');
+      await page.until(`!!top_().querySelector('button.buy')`, 'the row');
+      await page.run(`top_().querySelector('button.buy').click()`);
+      await page.until(`!!document.querySelector('#sheet .titlebtn')`, 'the sheet');
+      await page.settled();
+      await page.run(`document.querySelector('#sheet .titlebtn').click(); { const f = document.querySelector('#sheet .titleedit'); f.value = ''; f.blur(); }`);
+      await page.until(`document.getElementById('sheet-title').textContent === 'To Rainy day'`, 'the account’s name');
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a move with no words of the bank’s offers no rename', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ const real = fetch; window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        if (!String(url).includes('/entries')) return answer;
+        const data = await answer.json();
+        data.entries = [{ ...data.entries[0], kind: 'move', private: false, merchant: '', name: 'To Rainy day', moveName: 'To Rainy day' }];
+        return new Response(JSON.stringify(data), answer);
+      }; }`);
+      await openAccount(page, 'Budget');
+      await page.until(`!!top_().querySelector('button.buy')`, 'the row');
+      await page.run(`top_().querySelector('button.buy').click()`);
+      await page.until(`document.getElementById('sheet-title')?.textContent === 'To Rainy day'`, 'the sheet');
+      expect(!(await page.run(`!!document.querySelector('#sheet .titlebtn')`)), 'the account’s name is offered for renaming');
       await finished(page);
     }),
   );
