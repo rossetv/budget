@@ -37,7 +37,7 @@ With reduced motion set on the device, it stands still.
 | choose whose card is whose | Settings, the person, **Cards**: a tick is saved at once, and a card another member holds is asked about first |
 | change your name, picture or time zone | Your profile; each change is saved as you make it |
 | share an account, or something kept by hand | open it in Accounts, **Who sees** |
-| hand an account over, or back | open it in Accounts, **Whose account it is**; the admin gives, only the new owner gives back |
+| hand an account over, or back | open it in Accounts, **Whose account it is**; the admin gives, only the new owner gives back. Its name, icon, categories, notes and receipts go with it |
 | save up for something | Goals, **New goal**: a name and a price are enough |
 | buy what you saved for | open the goal, **Bought**, and pick the purchase |
 | change the budget, the people or the banks | Settings, for the admin only |
