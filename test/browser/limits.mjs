@@ -684,6 +684,62 @@ export default async function limits({
     });
   });
 
+  // Holds the answer to the first save until release() lets it through. With broken_ set, the list cannot be read.
+  const holdFirst = (page) =>
+    page.run(`(() => {
+      const real = window.fetch;
+      let held = false;
+      window.fetch = async (url, init) => {
+        if (window.broken_ && String(url) === '/api/limits') return new Response('{}', { status: 500 });
+        const answer = await real(url, init);
+        if (!held && init?.method === 'PUT') {
+          held = true;
+          await new Promise((go) => (window.release_ = go));
+        }
+        return answer;
+      };
+    })()`);
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits say nothing of a failure when a limit is removed before its save is answered', async () => {
+      const page = await limitsPage(dev);
+      await holdFirst(page);
+      await openRow(page, 'Groceries');
+      await press(page, '.lim.open .lim-amount > button:last-child');
+      await press(page, saveButton);
+      await tap(page, '.lim-row', 'Groceries');
+      await page.until(`!top_().querySelector('.lim-fold')`, 'the row to fold');
+      await openRow(page, 'Groceries');
+      await press(page, '.lim.open .catdel');
+      await page.until(`document.getElementById('toast').textContent.includes('has no limit now')`, 'the removal');
+      await release(page);
+      await pause(600);
+      expect(!/Not saved/.test(await toastText(page)), `the toast reads ${await toastText(page)}`);
+      expect((await rowText(page, 'Groceries')).includes('Set a limit'), `Groceries reads ${await rowText(page, 'Groceries')}`);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits keep what is on the page when an overtaken answer cannot be read again', async () => {
+      const page = await limitsPage(dev);
+      await holdFirst(page);
+      await openRow(page, 'Groceries');
+      await press(page, '.lim.open .lim-amount > button:last-child');
+      await press(page, saveButton);
+      await openRow(page, 'Eating out');
+      await press(page, '.lim.open .lim-amount > button:last-child');
+      await press(page, saveButton);
+      await page.until(`byText_('.lim-row', 'Eating out', top_()).innerText.includes('€130')`, 'the second save');
+      await page.run(`window.broken_ = true`);
+      await release(page);
+      await page.until(`document.getElementById('toast').textContent.startsWith('Groceries')`, 'the first save');
+      await pause(600);
+      expect((await rowText(page, 'Eating out')).includes('€130'), `the older answer was drawn: ${await rowText(page, 'Eating out')}`);
+      await finished(page, ['status of 500']);
+    });
+  });
+
   await withState('limits', 'alex', async (dev) => {
     await check('limits keep the page where it is when an answer arrives as the next row opens', async () => {
       const page = await limitsPage(dev);

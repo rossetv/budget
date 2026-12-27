@@ -167,7 +167,7 @@
     async function ask(method, path, body) {
       const mine = ++sent;
       const answer = await api(method, path, body);
-      if (mine < latest) return ask('GET', '/api/limits').catch(() => answer);
+      if (mine < latest) return ask('GET', '/api/limits').catch(() => page);
       latest = mine;
       return answer;
     }
@@ -325,12 +325,15 @@
       async function send(method, body, done) {
         form.inert = true;
         label.textContent = method === 'PUT' ? 'Saving…' : label.textContent;
-        if (method === 'PUT') {
+        let counted = method === 'PUT';
+        if (counted) {
           saving++;
           p.isSaving = Date.now();
         }
+        // A failure after the answer comes through here a second time.
         const settled = () => {
-          if (method === 'PUT' && !--saving) p.isSaving = false;
+          if (counted && !--saving) p.isSaving = false;
+          counted = false;
         };
         try {
           const answer = await ask(method, `/api/limits/${id}`, body);
@@ -431,7 +434,8 @@
         if (save.disabled || form.inert) return;
         const limit = { amount: amount(), every };
         document.activeElement?.blur();
-        send('PUT', put(limit), (cleared) => toast(`${c.name}: ${money(rowOf(id).limit)} ${per[limit.every]}${cleared}`, true));
+        // The row may be gone by now: the limit removed meanwhile, or the list not read again.
+        send('PUT', put(limit), (cleared) => rowOf(id) && toast(`${c.name}: ${money(rowOf(id).limit)} ${per[limit.every]}${cleared}`, true));
       });
       show();
       if (said) {
