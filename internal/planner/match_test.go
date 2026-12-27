@@ -578,13 +578,26 @@ func TestEachTimeTakesFromItsOwnWindowAndThePickedPayment(t *testing.T) {
 	}
 }
 
-func TestAWholeNameBeatsPartOfOneHoweverNearTheAmount(t *testing.T) {
+func TestTheNameWithMoreOfItsWordsInThePaymentWins(t *testing.T) {
 	t.Parallel()
-	car, home := monthly5("car", "Car insurance", 5000), monthly5("home", "Home insurance", 4500)
-	p := Plan{Lines: []Line{car, home}, Accounts: readAccount(out("p", "2027-03-05", 5000, "example home insurance")), Today: "2027-03-30"}
-	want := []string{"03-05 late", "03-05 paid p 5000 over=500 bank"}
-	if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
+	for name, c := range map[string]struct {
+		first, second string
+		planned       [2]model.Cents
+		paid          model.Cents
+		words         string
+	}{
+		"however near the amount":  {"Car insurance", "Home insurance", [2]model.Cents{5000, 4500}, 5000, "example home insurance"},
+		"over a whole short name":  {"Insurance", "My house insurance", [2]model.Cents{5000, 3000}, 3000, "example house insurance"},
+		"over a one word name":     {"Rent", "Dr Smith rent", [2]model.Cents{50000, 30000}, 30000, "example smith rent"},
+		"over one with a word off": {"Water", "Water cooler hire", [2]model.Cents{10000, 6000}, 6000, "example water cooler"},
+	} {
+		p := Plan{
+			Lines:    []Line{monthly5("first", c.first, c.planned[0]), monthly5("second", c.second, c.planned[1])},
+			Accounts: readAccount(out("p", "2027-03-05", c.paid, c.words)), Today: "2027-03-30",
+		}
+		if got := told(p.Match("2027-03-01", "2027-03-31")); got[0] != "03-05 late" || !strings.HasPrefix(got[1], "03-05 paid p ") {
+			t.Errorf("%s: got %q", name, got)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package planner
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 	"unicode"
@@ -83,13 +84,11 @@ func (l Line) Fits(account string, p Payment) bool {
 	return ok
 }
 
-// How a payment's words speak for a line, best first.
+// How a payment's words speak for a line, the less the better: words it was taught beat its name, and a name
+// speaks the better the more of its words the payment has, noWords less their number.
 const (
-	learnedWords = iota
-	nameWords    // all of the name's words
-	longWords    // all of those that tell it apart, without a short one
-	partWords    // only some of those
-	noWords
+	learnedWords = 0
+	noWords      = math.MaxInt
 )
 
 // Fit is Fits, with how the payment's words speak for the line: the less, the better.
@@ -98,7 +97,7 @@ func (l Line) Fit(account string, p Payment) (words int, ok bool) {
 }
 
 // fit is Fit, with the line's wording of a payment's words given to it.
-func (l Line) fit(account string, p Payment, wording func(string) int) (words int, ok bool) {
+func (l Line) fit(account string, p Payment, wording func(string) (int, bool)) (words int, ok bool) {
 	if !l.takes(account, p) {
 		return noWords, false
 	}
@@ -108,7 +107,8 @@ func (l Line) fit(account string, p Payment, wording func(string) int) (words in
 		return noWords, false
 	}
 	// Words that tell the line apart allow half to double the planned amount.
-	if words = wording(p.Words); words <= longWords {
+	words, enough := wording(p.Words)
+	if enough {
 		return words, true
 	}
 	percent := model.Cents(1)
@@ -127,11 +127,14 @@ func (l Line) takes(account string, p Payment) bool {
 }
 
 // Learned says that a payment of these words is one the line was taught.
-func (l Line) Learned(words string) bool { return l.wording(words) == learnedWords }
+func (l Line) Learned(words string) bool {
+	how, _ := l.wording(words)
+	return how == learnedWords
+}
 
 // Named says that a payment of these words is found by the line's name, not by words it was taught.
 func (l Line) Named(words string) bool {
-	how := l.wording(words)
+	how, _ := l.wording(words)
 	return how != learnedWords && how != noWords
 }
 
@@ -141,18 +144,19 @@ var bankWords = []string{"bank", "card", "credit", "debit", "direct", "order", "
 // fillerWords are in too many names and payments to say what either is for.
 var fillerWords = []string{"and", "bill", "bills", "for", "from", "monthly", "payments", "that", "the", "this", "weekly", "with", "yearly", "your"}
 
-// wording says how a payment's words speak for the line: by the words learned for it, else by its name.
-func (l Line) wording(payment string) int {
+// wording says how a payment's words speak for the line: by the words learned for it, else by its name. enough
+// says that they tell the line apart, whatever the amount.
+func (l Line) wording(payment string) (words int, enough bool) {
 	have := fields(payment)
 	learned := telling(l.Words)
 	missing := func(from []string) func(string) bool {
 		return func(w string) bool { return !slices.Contains(from, w) }
 	}
 	// Short words are in too many payments, unless they are all this one says.
-	enough := slices.ContainsFunc(learned, func(w string) bool { return len([]rune(w)) >= 4 }) ||
+	telltale := slices.ContainsFunc(learned, func(w string) bool { return len([]rune(w)) >= 4 }) ||
 		!slices.ContainsFunc(telling(payment), missing(learned))
-	if len(learned) > 0 && enough && !slices.ContainsFunc(learned, missing(have)) {
-		return learnedWords
+	if len(learned) > 0 && telltale && !slices.ContainsFunc(learned, missing(have)) {
+		return learnedWords, true
 	}
 	return namedIn(fields(l.Name), have)
 }
@@ -165,10 +169,10 @@ func telling(text string) []string {
 	})
 }
 
-// namedIn says how far a name's words speak for a payment. Those that tell it apart are its words of 4 letters or
+// namedIn says how a name's words speak for a payment. Those that tell it apart are its words of 4 letters or
 // more, and for a name with none that long all of them, since a short one is in too many payments. A bank's own and
 // filler words tell nothing apart, and a word with a digit, such as a year, is not needed where others are left.
-func namedIn(name, have []string) int {
+func namedIn(name, have []string) (words int, enough bool) {
 	name = slices.DeleteFunc(name, func(w string) bool {
 		return slices.Contains(bankWords, w) || slices.Contains(fillerWords, w)
 	})
@@ -177,17 +181,20 @@ func namedIn(name, have []string) int {
 		name = slices.DeleteFunc(name, numbered)
 	}
 	missing := func(w string) bool { return !slices.Contains(have, w) }
-	if len(name) > 0 && !slices.ContainsFunc(name, missing) {
-		return nameWords
+	found := 0
+	for _, w := range name {
+		if !missing(w) {
+			found++
+		}
+	}
+	if found > 0 && found == len(name) {
+		return noWords - found, true
 	}
 	long := slices.DeleteFunc(slices.Clone(name), func(w string) bool { return len([]rune(w)) < 4 })
-	switch {
-	case len(long) == 0 || !slices.ContainsFunc(long, func(w string) bool { return !missing(w) }):
-		return noWords
-	case slices.ContainsFunc(long, missing):
-		return partWords
+	if !slices.ContainsFunc(long, func(w string) bool { return !missing(w) }) {
+		return noWords, false
 	}
-	return longWords
+	return noWords - found, !slices.ContainsFunc(long, missing)
 }
 
 var accents = func() *strings.Replacer {
@@ -271,15 +278,19 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		line  int
 		words string
 	}
-	readings := map[heard]int{}
-	wordingOf := func(line int) func(string) int {
-		return func(words string) int {
+	type reading struct {
+		words  int
+		enough bool
+	}
+	readings := map[heard]reading{}
+	wordingOf := func(line int) func(string) (int, bool) {
+		return func(words string) (int, bool) {
 			how, ok := readings[heard{line, words}]
 			if !ok {
-				how = p.Lines[line].wording(words)
+				how.words, how.enough = p.Lines[line].wording(words)
 				readings[heard{line, words}] = how
 			}
-			return how
+			return how.words, how.enough
 		}
 	}
 	// What the person gave an amount for is shared out first: it takes a payment of exactly that amount or none.
@@ -288,7 +299,8 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		if s.tick == nil || !s.tick.Paid || s.tick.Amount == nil || s.tick.Made != "" || !l.takes(account, pay) || abs(pay.Amount) != *s.tick.Amount {
 			return noWords, false
 		}
-		return wordingOf(s.line)(pay.Words), true
+		words, _ := wordingOf(s.line)(pay.Words)
+		return words, true
 	})
 	p.share(slots, byDay, used, func(s *slot, account string, pay Payment) (int, bool) {
 		if s.tick != nil && (!s.tick.Paid || s.tick.Amount != nil) || p.Lines[s.line].ByHand {
