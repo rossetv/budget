@@ -94,17 +94,17 @@
     function arrange(held) {
       const chosen = (el) => el.getAttribute('aria-pressed') === 'true';
       const all = [minChip, ...filters];
+      // A tap on an iPhone gives a button no focus, and taking it would put the keyboard away.
+      const focused = document.activeElement === held;
       const before = new Map([...chips.children].map((el) => [el, el.getBoundingClientRect()]));
       const some = all.some(chosen);
       // The amount's is first when nothing else is chosen, and follows the chosen ones when it is not one of them.
       chips.replaceChildren(
         ...[some && clear, ...filters.filter(chosen), minChip, ...filters.filter((el) => !chosen(el))].filter(Boolean),
       );
-      if (held) {
-        // Moving a button takes the focus off it.
-        held.focus({ preventScroll: true });
-        if (chosen(held)) chips.scrollLeft = 0;
-      }
+      // Moving a button takes the focus off it.
+      if (focused) held.focus({ preventScroll: true });
+      if (held && chosen(held)) chips.scrollLeft = 0;
       for (const el of chips.children) {
         const was = before.get(el);
         const is = el.getBoundingClientRect();
