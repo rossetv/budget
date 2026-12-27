@@ -113,6 +113,21 @@ export default async function people(helpers) {
       await server(page, 'gave 1111 to Sam', async () => (await ways(page))['1111'] === sam);
       await finished(page);
     });
+
+    await check('people the group over a page’s own cards keeps its name when one is unticked', async () => {
+      const page = await open(dev.address, phone);
+      const heading = () => page.run(`top_().querySelector('h2.lab').textContent`);
+      await cardsOf(page, 'Sam');
+      expect((await heading()) === 'Sam’s', `over Sam’s cards it reads ${await heading()}`);
+      await finished(page);
+      const own = await open(dev.address, phone);
+      await fromMenu(own, 'Accounts', 'Accounts');
+      await tap(own, 'button.reg', 'Your cards');
+      await own.until(`heading_() === 'Your cards' && !!${box('1111')}`, 'your cards');
+      const mine = () => own.run(`top_().querySelector('h2.lab').textContent`);
+      expect((await mine()) === 'Yours', `over your own it reads ${await mine()}`);
+      await finished(own);
+    });
   });
 
   await withState('usual', '', async (dev) => {

@@ -384,6 +384,27 @@ export default async function settings({
   });
 
   await withState('usual', '', async (dev) => {
+    await check('settings a bank’s page heads its accounts and says which only you see', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      const { banks } = await asJson(page, '/api/settings');
+      await tap(page, 'button.row', banks[0].name);
+      await page.until(`heading_() === ${quoted(banks[0].name)} && !!top_().querySelector('input[name=account]:checked')`, 'the bank');
+      expect((await screenText(page)).includes('Shared by everyone'), 'the list has no heading');
+      const hint = (on) => page.run(`top_().querySelector('input[name=account]${on ? ':checked' : ''}').closest('label').querySelector('.hint').textContent`);
+      expect(!(await hint(true)).includes('Only you'), `a ticked account says ${await hint(true)}`);
+      await page.run(`window.first_ = top_().querySelector('input[name=account]:checked'), first_.click()`);
+      const said = () => page.run(`first_.closest('label').querySelector('.hint').textContent`);
+      await page.until(`/Only you/.test(first_.closest('label').querySelector('.hint').textContent)`, 'an unticked account saying so');
+      await page.run(`first_.click()`);
+      expect(!(await said()).includes('Only you'), `ticked again it says ${await said()}`);
+      expect(/Until \d+ \w+/.test(await screenText(page)), 'access has no end date');
+      await snap(page, 'bank-page');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('settings a budget from now on does not begin after the one planned next', async () => {
       const page = await open(dev.address, phone);
       await put(page, '', 40000);

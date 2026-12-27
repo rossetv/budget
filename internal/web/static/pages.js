@@ -624,7 +624,7 @@
         ...(wanted
           ? [matching(), group('', held)]
           : [
-              group(who.admin && others.length > 1 ? 'Yours' : 'Ticked', [...cards.filter(on), ...shown.filter((way) => !isCard(way) && on(way))]),
+              group(who.id === view.page.me ? 'Yours' : `${who.name}’s`, [...cards.filter(on), ...shown.filter((way) => !isCard(way) && on(way))]),
               toGive(),
               group('Used most recently', cards.filter((way) => !on(way))),
               group('', shown.filter((way) => !isCard(way) && !on(way))),
@@ -1318,7 +1318,7 @@
             : hidden
               ? [
                   h('b', `${hidden.toLocaleString('en-IE')} older ${hidden === 1 ? 'purchase' : 'purchases'} will be hidden.`),
-                  ' Kept, just hidden.',
+                  ' Still kept.',
                 ]
               : [h('b', 'Nothing will be hidden.'), ' No purchase is older than this day.']),
         );
@@ -1338,11 +1338,7 @@
     }
     form.append(kit.field('First day', input), note, h('div', all));
     p.changed();
-    return page(
-      'Tracking from',
-      [h('p.hint.under', 'The app ignores everything before this day.'), form],
-      act,
-    );
+    return page('Tracking from', form, act);
   }
 
   const MOST_BUDGET = 1e12; // the most the server takes, in the currency's smallest unit
@@ -2062,6 +2058,7 @@
     });
     p.changed = () => {
       agreed = [];
+      sayWhoSees();
       marks(form, act, ticked().sort().join() !== [...was].sort().join());
     };
 
@@ -2080,6 +2077,7 @@
       // Of someone else's account only its name and whose it is are known here.
       const reason = account.owner ? whose(account) : why(account);
       const off = !account.counts && !!reason;
+      const hint = h('span.hint', reason || (account.ending ? `${kind} ending ${account.ending}` : kind));
       const input = h('input', {
         type: 'checkbox',
         name: 'account',
@@ -2093,14 +2091,23 @@
         h(
           'span.t',
           h('b', reason ? nameOfAccount(account) : account.name || kind),
-          h('span.hint', reason || (account.ending ? `${kind} ending ${account.ending}` : kind)),
+          hint,
         ),
         h('span.tickbox.square', icons.tick()),
       );
-      inputs.set(account.id, { input, row });
+      inputs.set(account.id, { input, row, hint, said: hint.textContent });
       return row;
     });
     form.append(h('.ways', rows));
+    // Which of your own only you see. One that never counted may be shown to some by name.
+    function sayWhoSees() {
+      for (const account of bank.accounts) {
+        const { input, hint, said } = inputs.get(account.id);
+        if (account.owner) continue;
+        const named = !account.counts && budget.seenWords(seen.get(account.id)?.viewers || []);
+        hint.textContent = input.checked ? said : `${said} · ${named || 'Only you'}`;
+      }
+    }
     // What was ticked and not saved when the page was drawn again, put back where it can still be ticked.
     const { kept } = p;
     delete p.kept;
@@ -2123,6 +2130,7 @@
           row.classList.remove('off');
           retick(account.id);
         }
+        sayWhoSees();
       },
       // Without it, nothing of another's can be ticked and each of the admin's own is asked about.
       () => {},
@@ -2133,19 +2141,14 @@
       return `${name}’s account${account.counts ? '' : '. It can count once everyone sees it.'}`;
     }
     const access = bank.connected
-      ? `Access lasts until ${longDay(bank.accessEnds)}, then you approve it again`
+      ? `Until ${longDay(bank.accessEnds)}`
       : bank.accessEnds
         ? 'Access has run out'
         : 'Not approved yet';
     return page(
       bank.name,
       [
-        h(
-          'p.hint.under',
-          `Ticked accounts count in the shared budget, and everyone in the household sees them. The others are ${
-            bank.accounts.some((account) => account.owner) ? 'private, in Accounts.' : 'private to you, in Accounts.'
-          }`,
-        ),
+        bank.accounts.length > 0 && h('h2.sec', 'Shared by everyone'),
         form,
         h('h2.sec', 'Access'),
         h(

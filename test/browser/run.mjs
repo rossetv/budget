@@ -2579,7 +2579,7 @@ try {
     await pickDay(page, 'button[name=from]', from);
     await page.until(`/\\d+ older purchases will be hidden/.test(top_().innerText)`, 'the count of purchases to hide');
     const note = await page.run(`top_().querySelector('.note').innerText`);
-    expect(/Kept, just hidden/.test(note), `the note says: ${note}`);
+    expect(/Still kept/.test(note), `the note says: ${note}`);
     await fits(page);
     await snap(page, 'tracking-from');
     await page.run(`top_().querySelector('button.save').click()`);
