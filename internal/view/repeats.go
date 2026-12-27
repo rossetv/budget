@@ -34,11 +34,11 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		return nil, err
 	}
 	today := s.money.rules.Today()
-	parts := map[string]bool{} // by Purchase.ID, the payments that a line takes as part of its amount
+	parts := map[string]int{} // by Purchase.ID, the line that takes the payment as part of its amount
 	for i, times := range plan.plan.Match(today.AddDays(-92), today.AddDays(31)) {
 		for _, t := range times {
 			for _, part := range t.Parts {
-				parts[plan.ids[plan.plan.Lines[i].Account+"\x00"+part.ID]] = true
+				parts[plan.ids[plan.plan.Lines[i].Account+"\x00"+part.ID]] = i
 			}
 		}
 	}
@@ -73,7 +73,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	}
 
 	out := []model.Repeat{}
-	inParts := map[model.Repeat]bool{} // those whose payments are parts of a line
+	inParts := map[model.Repeat]int{} // those whose payments are parts of a line, and that line
 	// No id of a stream is given out, so there is nothing to key with a secret.
 	for _, g := range rules.FindRegular(payments, today, nil) {
 		if g.Flag == model.RegularStopped {
@@ -108,10 +108,21 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		}
 		out = append(out, r)
 		// The latest may still wait for the rest of its bill.
-		inParts[r] = slices.ContainsFunc(g.Taken[max(0, len(g.Taken)-2):], func(paid rules.Purchase) bool { return parts[paid.ID] })
+		for _, paid := range g.Taken[max(0, len(g.Taken)-2):] {
+			if line, is := parts[paid.ID]; is {
+				inParts[r] = line
+			}
+		}
 	}
-	out = slices.DeleteFunc(uncovered(out, plan.stored.Lines), func(r model.Repeat) bool { return inParts[r] })
-	lookalikes(out, plan.stored.Lines)
+	out, covering := uncovered(out, plan.stored.Lines)
+	out = slices.DeleteFunc(out, func(r model.Repeat) bool {
+		line, is := inParts[r]
+		if is {
+			covering[line] = true
+		}
+		return is
+	})
+	lookalikes(out, plan.stored.Lines, covering)
 	_, convert, old, failed := s.planConverter(ctx, plan.stored.Lines, today)
 	for i := range out {
 		if out[i].AmountNow = worthNow(convert, out[i].Amount, out[i].Currency); out[i].AmountNow != nil {
@@ -133,14 +144,18 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 // lookalikeDays is how far from a line's day a payment may come and still look like the line's own.
 const lookalikeDays = 3
 
-// lookalikes names on the repeats, none of which a line covers, the line that may already be the payment: one in
+// lookalikes names on the repeats, none of which a line covers, the line that may already be the payment. Only a line
+// that covers none of its own, by its index not in covering, and that falls due often enough to be one is named: one in
 // its account whose words tell the payee apart though the amount is another, or else one on another account with the
 // same amount and rhythm on about its day. A line answers for one repeat, its payee first and then the nearest day.
 // Nothing is left out for it, since it cannot be told.
-func lookalikes(repeats []model.Repeat, lines []model.PlanLine) {
+func lookalikes(repeats []model.Repeat, lines []model.PlanLine, covering map[int]bool) {
 	type pair struct{ line, repeat, elsewhere, days int }
 	var pairs []pair
 	for i, l := range lines {
+		if covering[i] || l.Every == model.EveryOnce || l.Every == model.EveryYear {
+			continue
+		}
 		line := planner.Line{Incoming: l.Incoming, Name: l.Name, Amount: l.Amount, Varies: l.Varies, Words: l.Words}
 		for j, r := range repeats {
 			if r.Own || l.Incoming != r.Incoming || l.Currency != r.Currency {
@@ -209,9 +224,9 @@ func paidAs(g rules.Regular, p rules.Purchase) bool {
 	return len(day.Due(p.Day.AddDays(-4), p.Day.AddDays(4))) > 0
 }
 
-// uncovered leaves out the repeats that the plan covers. A line covers all the repeats of a payee that together make
+// uncovered leaves out the repeats that the plan covers, and tells by their index the lines that cover one. A line covers all the repeats of a payee that together make
 // its amount, as a rent in halves or by the week, and else one at most, the best match first, by words, then amount, account and day.
-func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
+func uncovered(repeats []model.Repeat, lines []model.PlanLine) ([]model.Repeat, map[int]bool) {
 	type pair struct {
 		line, repeat, words, elsewhere, days int
 		off                                  model.Cents
@@ -293,7 +308,7 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 			out = append(out, r)
 		}
 	}
-	return out
+	return out, used
 }
 
 // tellsApart says that the line's words tell the repeat's payee apart, in whatever account it is, and how well.

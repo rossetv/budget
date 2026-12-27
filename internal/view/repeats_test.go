@@ -378,3 +378,49 @@ func TestRepeatsSayWhichLineInItsAccountAnotherAmountBelongsTo(t *testing.T) {
 		t.Errorf("offered %q, want %q", got, want)
 	}
 }
+
+func TestRepeatsALineWithAPaymentOfItsOwnMakesNoOtherLookLikeIt(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, slices.Concat(
+		repeating("main", "Sample Films", 1000, false, monthly...),
+		repeating("main", "Corner Market", 2500, false, monthly...),
+		repeating("main", "Corner Market", 14000, false, "2026-09-05", "2026-10-05", "2026-11-05", "2026-12-05"),
+	), repeating("own", "Sample Gym", 1000, false, monthly...))
+	line := func(name string, amount model.Cents, day int) model.PlanLine {
+		return model.PlanLine{Name: name, Amount: amount, Currency: "EUR", Every: model.EveryMonth, Monthday: day, Account: "main"}
+	}
+	h.planLines(h.alex, line("Sample Films", 1000, 25), line("Corner Market", 2500, 25))
+	want := []string{"corner market 14000 like=", "sample gym 1000 like="}
+	if got := h.liked(h.alex); !slices.Equal(got, want) {
+		t.Errorf("offered %q, want %q", got, want)
+	}
+}
+
+func TestRepeatsAOneOffOrYearlyLineMakesNothingLookLikeIt(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, slices.Concat(
+		repeating("main", "Corner Market", 14000, false, monthly...),
+		repeating("main", "Harbour Bakery", 9000, false, monthly...),
+	), nil)
+	h.planLines(h.alex,
+		model.PlanLine{Name: "Corner Market", Amount: 2500, Currency: "EUR", Every: model.EveryOnce, Start: "2027-03-01", Account: "main"},
+		model.PlanLine{Name: "Harbour Bakery", Amount: 2000, Currency: "EUR", Every: model.EveryYear, Start: "2027-03-01", Account: "main"})
+
+	want := []string{"corner market 14000 like=", "harbour bakery 9000 like="}
+	if got := h.liked(h.alex); !slices.Equal(got, want) {
+		t.Errorf("offered %q, want %q", got, want)
+	}
+}
+
+func TestRepeatsALineThatTakesPartsMakesNoOtherLookLikeIt(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, slices.Concat(
+		repeating("main", "Sample Lettings", 60000, false, "2026-11-01", "2026-12-01"),
+		repeating("main", "Sample Lettings", 40000, false, "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15"),
+	), repeating("own", "Sample Store", 100000, false, "2026-10-01", "2026-11-01", "2026-12-01"))
+	h.planLines(h.alex, model.PlanLine{Name: "Lettings", Amount: 100000, Currency: "EUR", Every: model.EveryMonth, Monthday: 1, Account: "main"})
+
+	if got, want := h.liked(h.alex), []string{"sample store 100000 like="}; !slices.Equal(got, want) {
+		t.Errorf("offered %q, want %q", got, want)
+	}
+}

@@ -434,7 +434,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - Where the other account of such a move is known and seen, a `Repeat` and a `PlanPayment` are named `To <account>`
   (`From <account>` for money in), as the account's list has it, and a `maybe` by the account alone. A name the person
   gave the payee stays.
-- A `Repeat` that no line covers has `like`, the name of a line that may already be that payment: one of its
+- A `Repeat` that no line covers has `like`, the name of a line that may already be that payment. Only a line that
+  covers no repeat of its own, nor takes one as parts, and is not a one-off or yearly is named: one of its
   direction and currency which is in its account and tells its payee apart by name or taught words though the amount
   is another, or else one of its amount and rhythm on another account, on its day or within 3 days. A line is named
   on one `Repeat` at most: its payee first, then the nearest day. Such a `Repeat` is offered, and on the page it starts
