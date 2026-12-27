@@ -60,9 +60,11 @@
   color: var(--blue);
 }
 /* A sheet going back to a list that is being read again. */
-#sheet .panel[aria-busy='true'] > .sheet-body {
-  opacity: 0.55;
+#sheet .panel > .sheet-body > * {
   transition: opacity 0.2s;
+}
+#sheet .panel[aria-busy='true'] > .sheet-body > * {
+  opacity: 0.55;
 }
 .sx :is(.sx-row, .sx-buy) {
   transition: opacity 0.2s;

@@ -657,6 +657,18 @@ export default async function insightsSheets(shared) {
     await page.until(`!${panel}.querySelector('#exclude-switch') && ${panel}.querySelectorAll('.sx-buy').length === ${before - 1}`, 'the list without the purchase');
   });
 
+  await inTrends('a read that never answers lets the list up as it was, and Close works again', async (page) => {
+    await openList(page, await firstRow(page, 'category'));
+    await tapPurchase(page);
+    await page.run(`${panel}.querySelector('#exclude-switch').click()`);
+    await page.settled();
+    await hold(page, '*/api/insights/purchases*');
+    await pressKey(page, 'Escape');
+    await page.until(`!${panel}.querySelector('#exclude-switch') && !!${panel}.querySelector('.sx-buy')`, 'the list as it was');
+    await pressKey(page, 'Escape');
+    await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+  });
+
   await inTrends('a tap outside or a pull down closes the sheet from any level', async (page) => {
     for (const close of [`document.querySelector('#sheet .dim').click()`, `budget.drop(300, 0)`]) {
       await page.run(`top_().querySelector('[data-go="trends-categories/"]').click()`);
