@@ -133,7 +133,7 @@ func paidAs(g rules.Regular, p rules.Purchase) bool {
 }
 
 // uncovered leaves out the repeats that the plan covers. A line covers all the repeats of a payee that together make
-// its amount, as a rent in halves, and else one at most, the best match first, by words, then amount, account and day.
+// its amount, as a rent in halves or by the week, and else one at most, the best match first, by words, then amount, account and day.
 func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 	type pair struct {
 		line, repeat, words, elsewhere, days int
@@ -193,6 +193,13 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 		}
 		for _, payee := range order {
 			parts := payees[payee]
+			// A month holds four or five of a week's payments.
+			if j := slices.IndexFunc(parts, func(j int) bool {
+				r := repeats[j]
+				return !taken[j] && r.Every == model.EveryWeek && (about(4*r.Amount, l.Amount) || about(5*r.Amount, l.Amount))
+			}); j >= 0 && !used[i] && l.Every == model.EveryMonth {
+				used[i], taken[parts[j]] = true, true
+			}
 			if !used[i] && makeUp(repeats, parts, taken, l.Amount) {
 				used[i] = true
 				for _, j := range parts {
@@ -225,10 +232,15 @@ func makeUp(repeats []model.Repeat, parts []int, taken map[int]bool, amount mode
 	var sum model.Cents
 	for _, j := range parts {
 		r := repeats[j]
-		if taken[j] || 100*max(amount-r.Amount, r.Amount-amount) <= amount {
+		if taken[j] || about(r.Amount, amount) {
 			return false
 		}
 		sum += r.Amount
 	}
-	return len(parts) > 1 && 100*max(amount-sum, sum-amount) <= amount
+	return len(parts) > 1 && about(sum, amount)
+}
+
+// about says that a sum is the amount, within 1%.
+func about(sum, amount model.Cents) bool {
+	return 100*max(amount-sum, sum-amount) <= amount
 }
