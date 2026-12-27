@@ -590,6 +590,7 @@ func TestTheNameWithMoreOfItsWordsInThePaymentWins(t *testing.T) {
 		"over a whole short name":  {"Insurance", "My house insurance", [2]model.Cents{5000, 3000}, 3000, "example house insurance"},
 		"over a one word name":     {"Rent", "Dr Smith rent", [2]model.Cents{50000, 30000}, 30000, "example smith rent"},
 		"over one with a word off": {"Water", "Water cooler hire", [2]model.Cents{10000, 6000}, 6000, "example water cooler"},
+		"by a number":              {"Loan 1234", "Loan 5678", [2]model.Cents{20000, 20000}, 20000, "loan 5678"},
 	} {
 		p := Plan{
 			Lines:    []Line{monthly5("first", c.first, c.planned[0]), monthly5("second", c.second, c.planned[1])},

@@ -171,15 +171,13 @@ func telling(text string) []string {
 
 // namedIn says how a name's words speak for a payment. Those that tell it apart are its words of 4 letters or
 // more, and for a name with none that long all of them, since a short one is in too many payments. A bank's own and
-// filler words tell nothing apart, and a word with a digit, such as a year, is not needed where others are left.
+// filler words tell nothing apart, and a word with a digit, such as a year, is not needed where others are left,
+// though it is counted where the payment has it.
 func namedIn(name, have []string) (words int, enough bool) {
 	name = slices.DeleteFunc(name, func(w string) bool {
 		return slices.Contains(bankWords, w) || slices.Contains(fillerWords, w)
 	})
 	numbered := func(w string) bool { return strings.ContainsFunc(w, unicode.IsDigit) }
-	if slices.ContainsFunc(name, func(w string) bool { return !numbered(w) }) {
-		name = slices.DeleteFunc(name, numbered)
-	}
 	missing := func(w string) bool { return !slices.Contains(have, w) }
 	found := 0
 	for _, w := range name {
@@ -187,10 +185,14 @@ func namedIn(name, have []string) (words int, enough bool) {
 			found++
 		}
 	}
-	if found > 0 && found == len(name) {
+	needed := name
+	if slices.ContainsFunc(name, func(w string) bool { return !numbered(w) }) {
+		needed = slices.DeleteFunc(slices.Clone(name), numbered)
+	}
+	if len(needed) > 0 && !slices.ContainsFunc(needed, missing) {
 		return noWords - found, true
 	}
-	long := slices.DeleteFunc(slices.Clone(name), func(w string) bool { return len([]rune(w)) < 4 })
+	long := slices.DeleteFunc(slices.Clone(needed), func(w string) bool { return len([]rune(w)) < 4 })
 	if !slices.ContainsFunc(long, func(w string) bool { return !missing(w) }) {
 		return noWords, false
 	}
