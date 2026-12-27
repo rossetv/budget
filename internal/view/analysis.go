@@ -645,11 +645,19 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 			others, of[other] = append(others, other), ofTheirs[g.Key]
 		}
 	}
-	s.addUpSlots(s.once(mine), rows, of)
 	out.Total = s.once(mine)
 	if b != nil {
-		s.addUpSlots(s.once(theirs), others, of)
 		out.Other.Total = s.once(theirs)
+	}
+	switch by {
+	case ByCategory, ByMerchant:
+		s.addUpSlots(out.Total, rows, of)
+		if b != nil {
+			s.addUpSlots(out.Other.Total, others, of)
+		}
+	default:
+		// The page shows a week, month or period by itself, so here the rows do not give way to the total.
+		s.ownTotals(append(rows, others...), of)
 	}
 	for i := range out.Groups {
 		if g := &out.Groups[i]; g.Other != nil {
@@ -674,16 +682,20 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 	return out, nil
 }
 
-// addUpSlots gives each row with purchases what they come to, translated once, and makes the rows add up to total.
-func (s *sight) addUpSlots(total model.Cents, rows []*Slot, of map[*Slot][]model.Purchase) {
-	var figures []*model.Cents
+// ownTotals gives each row with purchases what they come to, translated once, and gives those figures.
+func (s *sight) ownTotals(rows []*Slot, of map[*Slot][]model.Purchase) (figures []*model.Cents) {
 	for _, r := range rows {
 		if r.Count > 0 {
 			r.Total = s.once(of[r])
 			figures = append(figures, &r.Total)
 		}
 	}
-	addUp(total, figures)
+	return figures
+}
+
+// addUpSlots is ownTotals with the rows then made to add up to total.
+func (s *sight) addUpSlots(total model.Cents, rows []*Slot, of map[*Slot][]model.Purchase) {
+	addUp(total, s.ownTotals(rows, of))
 }
 
 func (s *Slot) total() model.Cents {
@@ -781,6 +793,6 @@ func (v *View) IncomeTotals(ctx context.Context, p model.Person, from, to model.
 	}
 	out.Total = s.once(all)
 	s.addUpSlots(out.Total, categories, of)
-	s.addUpSlots(out.Total, byPeriod, of)
+	s.ownTotals(byPeriod, of) // as in Totals, a period reads its own amount
 	return out, nil
 }

@@ -143,6 +143,41 @@ func TestTranslatedRowsAddUpToTheTotalTranslatedOnce(t *testing.T) {
 	adds("trends", bar.Total, rows...)
 }
 
+func TestARowByTimeReadsItsOwnAmountWhateverTheRowsAddUpTo(t *testing.T) {
+	t.Parallel()
+	// Three weeks of 1.50 each, spent and received, at one tenge a euro: each reads 2 ₸, all together 5 ₸.
+	var entries []model.Entry
+	for _, day := range []model.Date{"2027-04-19", "2027-04-26", "2027-05-03"} {
+		in := purchaseAt(day, "Employer", "", 150)
+		in.Credit, in.Kind, in.Card = true, model.EntryTransfer, model.Card{}
+		entries = append(entries, purchaseAt(day, "Kestrel Market", "", 150), in)
+	}
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	h.weekly(40000)
+	h.currency(h.alex, "KZT")
+	h.with(oneRate(1))
+	all := Range{From: "2027-04-19", To: "2027-05-09"}
+	own := func(what string, total model.Cents, rows []Group) {
+		t.Helper()
+		if total != 5 || len(rows) == 0 {
+			t.Errorf("%s: total %d of %d rows", what, total, len(rows))
+		}
+		for _, g := range rows {
+			if g.Total != 2 || g.Other != nil && g.Other.Total != 2 {
+				t.Errorf("%s: %s reads %d, compared %+v", what, g.Key, g.Total, g.Other)
+			}
+		}
+	}
+	for _, by := range []Grouping{ByWeek, ByPeriod} {
+		sum, err := h.Totals(t.Context(), h.alex, by, all, &all)
+		h.must(err)
+		own(string(by), sum.Total, sum.Groups)
+	}
+	in, err := h.IncomeTotals(t.Context(), h.alex, all.From, all.To)
+	h.must(err)
+	own("income", in.Total, in.Periods)
+}
+
 // oneRate is a rate of every currency for every day.
 type oneRate float64
 
@@ -216,7 +251,7 @@ func TestNoTranslatedRowMovesByMoreThanOneUnitAndAMonthHasOneTotal(t *testing.T)
 				}
 				check("places", places.Total, listed, shops)
 
-				for by, from := range map[Grouping]map[string]model.Cents{ByMerchant: shops, ByCategory: of, ByWeek: nil, ByPeriod: nil} {
+				for by, from := range map[Grouping]map[string]model.Cents{ByMerchant: shops, ByCategory: of} {
 					sum, err := h.Totals(ctx, h.alex, by, may, nil)
 					h.must(err)
 					rows := map[string]model.Cents{}
