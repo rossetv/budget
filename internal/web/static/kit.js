@@ -708,32 +708,23 @@
     return true;
   }
 
-  const RUN_OUT = 'Your sign-in has run out';
-  // Whether a message saying so is up, which loading the page would take away unread. A faded one is not, nor
-  // one standing where a read failed.
-  const saidRunOut = () =>
-    $$('body *').some(
-      (el) =>
-        [...el.childNodes].some((n) => n.nodeType === 3 && n.data.includes(RUN_OUT)) &&
-        !el.closest('.none, #toast:not(.on)') &&
-        el.getClientRects().length,
-    );
-  // Writes with nothing typed or chosen in them, so loading the page over one loses nothing.
-  const LOSE_NOTHING = ['/api/refresh', '/api/push/check'];
-  let writing = 0; // the other writes not answered yet
+  // How long a message saying a write was refused is left to be read before a read may load the page over it.
+  const TIME_TO_READ = 8000;
+  let refused = 0; // when a write was last refused as signed out
+  let writing = 0; // the writes not answered yet
 
   // Gives the answer, or throws a Failure with the code the page has words for.
   async function api(method, path, body, headers) {
-    if (method === 'GET' || LOSE_NOTHING.includes(path)) return request(true, method, path, body, headers);
+    if (method === 'GET') return request(method, path, body, headers);
     writing++;
     try {
-      return await request(false, method, path, body, headers);
+      return await request(method, path, body, headers);
     } finally {
       writing--;
     }
   }
 
-  async function request(likeRead, method, path, body, headers) {
+  async function request(method, path, body, headers) {
     const isFile = body instanceof Blob;
     let response;
     try {
@@ -770,9 +761,11 @@
     if (!problem && response.status === 409 && said) throw new Failure('conflict', '', said);
     // A sign-in that has run out sends the request to another site; an empty 403 has no valid sign-in.
     if (response.type === 'opaqueredirect' || (!problem && [401, 403].includes(response.status))) {
-      // A write with something in it never loads the page: it would be lost without a word, as would what is typed.
-      const mayLoad = likeRead &&!writing && !$('form[data-changed]') && !saidRunOut();
+      // Only a read loads the page: a write would be lost without a word, as would what someone has typed.
+      const typed = $('form[data-changed], .titleedit[data-unsaved]');
+      const mayLoad = method === 'GET' && !writing && !typed && Date.now() - refused > TIME_TO_READ;
       if (mayLoad && signInAgain()) return new Promise(() => {});
+      if (method !== 'GET') refused = Date.now();
       throw new Failure('signed-out');
     }
     const { status } = response;
@@ -789,7 +782,7 @@
   };
   const WORDS = {
     offline: 'The site can’t be reached. Check your connection and try again.',
-    'signed-out': `${RUN_OUT}. Reload the page to sign in again.`,
+    'signed-out': 'Your sign-in has run out. Reload the page to sign in again.',
     forbidden: 'Only the admin can do that.',
     'not-found': 'That is no longer here. Go back and open it again.',
     'admin-fixed': 'The admin can’t be removed or given another address here.',
@@ -1192,6 +1185,8 @@
     shrink,
     Failure,
     api,
+    // For a press that answers the message: the next read loads the page at once.
+    readNow: () => (refused = 0),
     words,
     didNotLoad,
     field,

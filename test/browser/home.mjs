@@ -1,3 +1,5 @@
+import { canExpire, expire } from './expired.mjs';
+
 export default async function home(helpers) {
   const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet, ask, asJson, holdKey, openNewestPurchaseSheet, sheetOpen, inSettings, pickDay, dayFrom, pause } = helpers;
 
@@ -10,17 +12,36 @@ export default async function home(helpers) {
   });
 
   await withState('usual', '', async (dev) => {
-    await check('home pulled to refresh with the sign-in run out goes to sign in, once', async () => {
+    await check('home pulled to refresh while told the sign-in ran out goes to sign in, once', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
-      // The refresh alone is refused, so that no read can be what loads the page.
-      await page.run(`{ const send = window.fetch; window.fetch = (url, options) => (url === '/api/refresh' ? Promise.resolve(new Response('', { status: 403 })) : send(url, options)); }`);
+      await canExpire(page);
+      await expire(page, 'writes');
+      await page.run(`void kit.api('PATCH', '/api/people/1', {}).catch((failure) => kit.toast(kit.words(failure)))`);
+      await page.until(`!!document.querySelector('#toast.on')?.textContent.includes('sign-in has run out')`, 'the message');
+      await expire(page, 'all');
       const loads = page.loads;
-      // What a pull does: it asks the bank, which is a write with nothing in it to lose.
+      // What a pull does.
       await page.run(`document.querySelector('button.sync').click()`);
       await page.until(() => page.loads > loads, 'the page to load again');
       await pause(1500);
       expect(page.loads === loads + 1, `the page loaded ${page.loads - loads} times`);
+      await finished(page, ['403']);
+    });
+
+    await check('home does not load over and over where only the bank refresh is refused', async () => {
+      // Every page loaded finds its figures due, asks the bank for them and is refused.
+      const page = await open(dev.address, phone, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `{ const send = window.fetch; window.fetch = async (url, options) => {
+          if (url === '/api/refresh') return new Response('', { status: 403 });
+          const answer = await send(url, options);
+          if (!String(url).startsWith('/api/period')) return answer;
+          const body = await answer.json();
+          return new Response(JSON.stringify({ ...body, due: true, nextTry: undefined }), answer);
+        }; }`,
+      }));
+      await pause(3000);
+      expect(page.loads <= 2, `the page loaded ${page.loads} times`);
       await finished(page, ['403']);
     });
   });

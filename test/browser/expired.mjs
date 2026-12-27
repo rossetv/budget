@@ -11,8 +11,11 @@ const STUB = `(() => {
 
 export const expire = (page, what) => page.run(`sessionStorage.setItem('dead_', '${what}')`);
 
-// What was just done is told as not saved and the page stays; a read refused then leaves it there to be read;
-// once it has gone, a read leads to the sign-in, and once only.
+// Past the time a message is given to be read, without waiting for it.
+export const later = (page) => page.run(`{ const now = Date.now; Date.now = () => now() + 9000; }`);
+
+// What was just done is told as not saved and the page stays; a read refused at once leaves it there to be
+// read; some seconds on, a read leads to the sign-in, and once only.
 export async function toldThenSignsIn(page, { expect, pause, said }) {
   const loads = page.loads;
   await page.until(`[...document.querySelectorAll(${JSON.stringify(said)})].some((e) => e.getClientRects().length && e.textContent.includes('Your sign-in has run out'))`, 'it to say the sign-in has run out');
@@ -23,7 +26,7 @@ export async function toldThenSignsIn(page, { expect, pause, said }) {
   await page.run('void budget.reread()');
   await pause(700);
   expect(page.loads === loads, 'a read loaded the page over the message');
-  await page.run(`document.getElementById('toast').classList.remove('on'); for (const e of document.querySelectorAll('.wrong')) e.remove()`);
+  await later(page);
   await page.run('void budget.reread()');
   await page.until(() => page.loads > loads, 'a read to lead to the sign-in');
   await pause(1500);

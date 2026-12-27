@@ -1,5 +1,5 @@
 // Budgets, when tracking starts and the banks, as Settings has them.
-import { canExpire, expire, toldThenSignsIn } from './expired.mjs';
+import { canExpire, expire, later, toldThenSignsIn } from './expired.mjs';
 
 export default async function settings({
   withState, check, open, finished, phone, expect, tap, type, inSettings, ask, asJson, periods, snap, fits, quoted,
@@ -468,6 +468,30 @@ export default async function settings({
       const found = await page.run(`top_().querySelector('.found b').textContent`);
       expect(found === matchedRow.replace(/ (a \w+|every .+?)(?=€)/, ''), `the sheet says ${found}, the list ${matchedRow}`);
       await finished(page);
+    });
+
+    await check('settings a name that could not be saved is still there on coming back', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`heading_() === 'Your profile' && !!top_().querySelector('.row.edit button')`, 'the profile');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await page.run(`top_().querySelector('.row.edit button').click()`);
+      await type(page, 'input.titleedit', 'Robin');
+      await page.run(`top_().querySelector('input.titleedit').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+      await page.until(`!!top_().querySelector('input.titleedit[data-unsaved]')`, 'the name kept in its field');
+      const loads = page.loads;
+      // The message has been read and has faded.
+      await page.run(`document.getElementById('toast').classList.remove('on')`);
+      await later(page);
+      await expire(page, 'all');
+      await page.run('void budget.reread()');
+      await pause(1000);
+      // Over a name in its field the browser asks before it loads the page, where one that asks nothing just does.
+      const asked = await page.send('Page.handleJavaScriptDialog', { accept: false }).then(() => true, () => false);
+      expect(!asked && page.loads === loads, 'coming back loaded the page over the typed name');
+      expect((await page.run(`top_().querySelector('input.titleedit')?.value`)) === 'Robin', 'the typed name is gone');
+      await finished(page, ['403']);
     });
   });
 }
