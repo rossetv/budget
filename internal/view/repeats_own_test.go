@@ -65,3 +65,24 @@ func TestRepeatsOfferMoneyFromAnotherPersonsAccount(t *testing.T) {
 		t.Errorf("offered %q, want %q", got, want)
 	}
 }
+
+func TestRepeatsCountAnOwnMoveByThePaymentsOfItsOffer(t *testing.T) {
+	t.Parallel()
+	move := func(account string, amount model.Cents, in bool, days ...model.Date) []model.Entry {
+		out := repeating(account, "", amount, in, days...)
+		for i := range out {
+			out[i].Creditor, out[i].Debtor, out[i].Text = model.Party{}, model.Party{}, []string{"Transfer sample pot"}
+		}
+		return out
+	}
+	// Credits of the same words which no payment out matches.
+	h := twoAccounts(t, move("main", 180000, false, monthly...),
+		slices.Concat(move("own", 180000, true, monthly...), move("own", 700, true, "2026-10-09"),
+			move("own", 900, true, "2026-11-13"), move("own", 1100, true, "2026-12-04"),
+			move("own", 1300, true, "2026-09-11")))
+
+	want := []string{"main in=false 180000 own=true"}
+	if got := h.offered(h.alex); !slices.Equal(got, want) {
+		t.Errorf("offered %q, want %q", got, want)
+	}
+}

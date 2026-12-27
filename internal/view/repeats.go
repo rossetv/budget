@@ -47,7 +47,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		all.Entries = append(all.Entries, e.Entry)
 	}
 	moved := rules.Moves(all)
-	balance := map[string]int{}        // of a key, its own moves less its other payments
+	own := map[string]bool{}           // the payments that are own moves, by id
 	found := map[string]model.Repeat{} // what the payments of one key share
 	var payments []rules.Purchase
 	for _, e := range entries {
@@ -65,13 +65,11 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		}
 		// With no other side told, only the bank's own words for a move say it is one.
 		if other, is := moved[[2]string{e.Account, e.Key}]; is && (other == "" || owner[other] == owner[e.Account]) {
-			balance[key]++
-		} else {
-			balance[key]--
+			own[e.ID()] = true
 		}
 		found[key] = model.Repeat{Incoming: e.Credit, Currency: e.Currency, Words: words,
 			Account: model.RepeatAccount{ID: e.Account, Name: names[e.Account]}}
-		payments = append(payments, rules.Purchase{Key: key, Name: merchant, Day: e.Day(), Amount: e.Amount})
+		payments = append(payments, rules.Purchase{ID: e.ID(), Key: key, Name: merchant, Day: e.Day(), Amount: e.Amount})
 	}
 
 	out := []model.Repeat{}
@@ -82,7 +80,13 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		}
 		r := found[g.Key]
 		// One payment paired by chance does not make a payee an account of one's own.
-		if r.Own = balance[g.Key] > 0; r.Own && r.Incoming {
+		moves := 0
+		for _, paid := range g.Taken {
+			if own[paid.ID] {
+				moves++
+			}
+		}
+		if r.Own = 2*moves > len(g.Taken); r.Own && r.Incoming {
 			continue
 		}
 		name := []rune(g.Name)
