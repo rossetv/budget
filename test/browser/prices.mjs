@@ -51,7 +51,7 @@ export default async function prices(helpers) {
     await tap(page, 'button.backto', 'Settings');
     await page.until(`heading_() === 'Settings'`, 'Settings again');
     await tap(page, 'button.row', 'Example Bank');
-    await until(page, 'what ticking means', '/shared budget, and everyone in the household sees them/');
+    await until(page, 'what ticking means', '/Shared by everyone/');
     await fits(page);
     await snap(page, 'bank-page');
     await finished(page);
