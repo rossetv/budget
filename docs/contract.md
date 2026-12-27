@@ -439,9 +439,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   nothing off and is no part, nor are the parts of one time whose sum came back in one payment; one the person picked
   stays. Money that ticks off a line of its own, or moves between two accounts of one person, is not money back. A
   payment in the next window that completes a time is that time's, if it was made over 4 days before the next is due. A
-  time gathers no part when more than one other payment to its payee was left over in the window before, as at a shop.
-  An incomplete part is not told where the time
-  is `unknown`, where its window begins before what can be seen, or where a viewer may not know what the maker said of
+  time gathers no part when more than one other payment to its payee was left over in the window before, as at a shop;
+  those that fit under the amount together, with nothing else to tick the time off, are not counted as such.
+  An incomplete part is not told where the time is `unknown`, where its window begins before what can be seen, or where a viewer may not know what the maker said of
   the time. A viewer's has no `id`.
 - `payment` on a paid time is the `id` of its `PlanPayment`, for the maker alone.
 - A line knows its payee once it was taught words, a payment was picked for it or one was found by its name. A time

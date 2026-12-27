@@ -475,6 +475,16 @@ func TestABillPaidInPartsIsPaidOnceTheyAddUp(t *testing.T) {
 			payments: []Payment{paypal("a", "2027-02-10", 2400), paypal("b", "2027-02-14", 1900), paypal("p", "2027-03-03", 800), paypal("q", "2027-03-05", 500)},
 			want:     []string{"03-05 late"}, sums: "0 1299 -1299",
 		},
+		"halves after a month of two parts that do not add up": {
+			lines:    []Line{rent},
+			payments: []Payment{out("a", "2027-02-01", 60000, "rent"), out("b", "2027-02-08", 35000, "rent"), half, other},
+			want:     []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"unlike parts after a month of two small payments": {
+			lines:    []Line{rent},
+			payments: []Payment{out("a", "2027-02-01", 6000, "rent"), out("b", "2027-02-08", 3500, "rent"), march("p", 1, 60000), march("q", 8, 40000)},
+			want:     []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
 		"halves two months after such purchases": {
 			lines:    []Line{rent},
 			payments: []Payment{out("a", "2027-01-10", 60000, "rent"), out("b", "2027-01-12", 60000, "rent"), out("c", "2027-01-14", 60000, "rent"), out("d", "2027-02-03", 50000, "rent"), out("e", "2027-02-04", 50000, "rent"), half, other},

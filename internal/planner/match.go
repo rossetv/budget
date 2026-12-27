@@ -652,8 +652,9 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 			}
 		}
 		fill(func(*Payment) bool { return true })
+		first := parts
 		// Something else bought there may be among them, and leave no room for the rest.
-		for _, without := range slices.Clone(parts) {
+		for _, without := range first {
 			if whole() {
 				break
 			}
@@ -675,7 +676,8 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 			n--
 			continue
 		}
-		bought = s.tick == nil && len(own(s)) > 1
+		// What fits under the bill together may be an unfinished one, and is no sign of a shop.
+		bought = s.tick == nil && len(slices.DeleteFunc(own(s), func(pay *Payment) bool { return single == nil && slices.Contains(first, pay) })) > 1
 		// A person who may not see the rest is not told of a part.
 		if before || !whole() && (p.unpaid(l, s) == StateUnknown || p.beforeSight(l, s.due) || untold[Untold{l.ID, s.due}]) {
 			continue
