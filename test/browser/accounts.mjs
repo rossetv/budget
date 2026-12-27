@@ -1055,6 +1055,26 @@ export default async function accounts({
     });
   });
 
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a payment made in one’s own currency shows what was paid', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ const real = fetch; window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        if (!String(url).endsWith('/entries')) return answer;
+        const data = await answer.json();
+        data.entries = [{ ...data.entries[0], signed: -700, amount: 700, kind: 'purchase', worth: 3239, original: { currency: 'KZT', amount: '5000' } }];
+        data.entries[0].currency = undefined;
+        data.worth_in = { code: 'KZT', decimals: 0 };
+        return new Response(JSON.stringify(data), answer);
+      }; }`);
+      await openAccount(page, 'Budget');
+      await page.until(`!!top_().querySelector('.sum em')`, 'the row');
+      const [big, small] = await page.run(`[top_().querySelector('.sum em').textContent, top_().querySelector('.sum small')?.textContent]`);
+      expect(big.includes('5,000') && !big.includes('3,239') && small?.includes('7.00'), `the row reads ${big} over ${small}`);
+      await finished(page);
+    }),
+  );
 
   await withState('disconnected-unread-admin', '', (dev) =>
     check('accounts one never read at a bank that ended leads to renewing it, not to waiting', async () => {

@@ -737,7 +737,11 @@
     // The person's own currency first, as everywhere here; the bank's amount under it.
     if (entry.worth != null && into && into.code !== (entry.currency || currency).code) {
       const own = figure.textContent;
-      figure.textContent = `${own.startsWith('+') ? '+' : ''}${cash(Math.abs(entry.worth), into)}`;
+      const sign = own.startsWith('+') ? '+' : '';
+      // Paid in the person's own currency: what was paid, as the row has it, not the bank's amount converted back.
+      const paid = entry.original?.currency === into.code && entry.original.amount && button.querySelector('.sum small');
+      if (paid) figure.replaceChildren(sign, ...paid.childNodes);
+      else figure.textContent = `${sign}${cash(Math.abs(entry.worth), into)}`;
       button.querySelector('.sum small')?.remove();
       figure.after(h('small', own.replace(/^\+/, '')));
     }
