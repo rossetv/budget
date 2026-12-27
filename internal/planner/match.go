@@ -438,10 +438,7 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 	// isBack says that the one payment gives back money of the other: it is with the same payee, as far as their words
 	// tell, and no line of its own waits for it.
 	isBack := func(account string, back, pay Payment) bool {
-		if back.Own || pay.Own || slices.ContainsFunc(p.Lines, func(l Line) bool {
-			_, ticks := l.tickedBy(account, back, l.wording)
-			return ticks
-		}) {
+		if back.Own || pay.Own {
 			return false
 		}
 		same := back.Words == pay.Words && len(telling(fields(back.Words))) > 0
@@ -454,7 +451,15 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 				same = same || how == apart
 			}
 		}
-		return same
+		if !same {
+			return false
+		}
+		for i, l := range p.Lines {
+			if _, ticks := l.tickedBy(account, back, wordingOf(i)); ticks {
+				return false
+			}
+		}
+		return true
 	}
 	spent := takeBack(byDay, used, isBack)
 	p.share(slots, byDay, used, func(s *slot, account string, pay Payment) (int, bool) {
