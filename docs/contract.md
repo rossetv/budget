@@ -440,7 +440,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   direction and currency which is in its account and tells its payee apart by name or taught words though the amount
   is another, or else one of its amount and rhythm on another account, on its day or within 3 days. A line is named
   on one `Repeat` at most: its payee first, then the nearest day. Such a `Repeat` is offered, and on the page it starts
-  unticked and is in no count.
+  unticked and is in no count. Where only such ones are left to add, a plain row in the plan, and on a Regular
+  payments with none to show, leads to them.
 - A payment counts for a due time from 3 days before it to 4 after it (weekly, whose windows share a day: a payment
   on it goes to the nearer due day), or from 4 days before it (2 or 4 weeks) or 10 (monthly; 14 for money in) until the
   day before the next one's window opens; for one due in a month, from 10 days before the month to 45 days after it.

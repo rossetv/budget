@@ -780,6 +780,36 @@ export default async function plan(helpers) {
     });
   });
 
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan leads by a plain row to payments that are only like its lines', async () => {
+      // Two that look like lines, and a move between own accounts.
+      const page = await open(dev.address, { width: 360, height: 640 }, false, (p) =>
+        p.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const real = window.fetch;
+            window.fetch = async (...args) => {
+              const answer = await real(...args);
+              if (String(args[0]) !== '/api/plan/repeats') return answer;
+              const body = await answer.json();
+              const like = body.filter((r) => !r.own).slice(0, 2).map((r) => ({ ...r, like: 'Gym' }));
+              return new Response(JSON.stringify([...like, ...body.filter((r) => r.own)]), answer);
+            };
+          })()`,
+        }),
+      );
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await added(page, [byHand('Gym', 20)]);
+      await openPlan(page);
+      await says(page, '2 payments like ones in your plan Add to your plan');
+      expect(!(await page.run(`!!top_().querySelector('.acc-picked')`)), 'they are offered as missing from the plan');
+      await snap(page, 'plan-like-row');
+      await fits(page);
+      await tap(page, 'button', '2 payments like ones');
+      await page.until(`heading_() === 'Payments that repeat' && top_().querySelectorAll('.way input').length === 3`, 'the payments that repeat');
+      await finished(page);
+    });
+  });
+
   await withState('several-accounts', '', async (dev) => {
     await check('plan shows every amount in the person’s currency, with the line’s own beside it', async () => {
       // A line paid over its plan, by an amount the server gives in the person's currency.

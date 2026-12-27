@@ -529,6 +529,8 @@
     // The card holds the buttons; under a long list on a phone there is one more.
     if (!month.lines.length) return [found && [found.rows(), h('.plan-add', found.button('main'))], sharing(month, open)];
     const n = repeats.filter((r) => !unticked(r)).length;
+    // With none to add, those like a line are still to be looked at.
+    const likes = repeats.filter((r) => r.like).length;
     return [
       sections(month),
       n > 0 &&
@@ -540,6 +542,15 @@
             { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') },
             h('span', 'Look'),
           ),
+        ),
+      !n &&
+        likes > 0 &&
+        h(
+          'button.row.add',
+          { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') },
+          h('span.av.plus', icons.plus()),
+          h('span.t', h('b', likes === 1 ? '1 payment like one in your plan' : `${likes} payments like ones in your plan`)),
+          icons.arrow(),
         ),
       h(
         'button.row.add',

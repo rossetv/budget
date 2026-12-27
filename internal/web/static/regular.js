@@ -113,17 +113,23 @@
       );
     }
 
-    // In place of saying there are none, where the plan has payments that repeat to offer.
-    const offer = (n) =>
-      h(
-        '.acc-picked',
-        h('span.t', h('b', `${n} repeating ${n === 1 ? 'payment' : 'payments'} not in your plan`)),
-        h(
-          'button.btn',
-          { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') },
-          h('span', 'Look'),
-        ),
+    // In place of saying there are none, where the plan has payments that repeat to offer, or some like its lines.
+    function offer({ n, likes }) {
+      const go = { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') };
+      if (n)
+        return h(
+          '.acc-picked',
+          h('span.t', h('b', `${n} repeating ${n === 1 ? 'payment' : 'payments'} not in your plan`)),
+          h('button.btn', go, h('span', 'Look')),
+        );
+      return h(
+        'button.row.add',
+        go,
+        h('span.av.plus', icons.plus()),
+        h('span.t', h('b', likes === 1 ? '1 payment like one in your plan' : `${likes} payments like ones in your plan`)),
+        icons.arrow(),
       );
+    }
 
     function draw(next, offered, focus) {
       const first = !page;
@@ -154,7 +160,7 @@
             : [offered ? offer(offered) : h('.none', h('h3', 'No regular payments yet'), 'They show up once a payment has come three times.')]),
         );
       };
-      const moving = () => [body.parentElement, ...body.querySelectorAll('.reg-head, .reg, .none, .acc-picked'), ...figure.children, wide, ...legend.children];
+      const moving = () => [body.parentElement, ...body.querySelectorAll('.reg-head, .reg, .none, .acc-picked, .row'), ...figure.children, wide, ...legend.children];
       if (first) kit.swap(moving, fill, figure.closest('.deck-card'));
       else fill();
       if (focus) body.querySelector(`[data-stream="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
@@ -167,11 +173,13 @@
     async function read(focus) {
       const mine = ++asked;
       const answer = await api('GET', '/api/regular');
-      let offered = 0;
+      let offered = null;
       if (!answer.coming.length && !answer.later.length && !answer.stopped.length) {
         // Counted as the plan's banner counts them. Unread, there is nothing to lead to.
         const repeats = await api('GET', '/api/plan/repeats').catch(() => []);
-        offered = repeats.filter((r) => !r.own && !r.like).length;
+        const n = repeats.filter((r) => !r.own && !r.like).length;
+        const likes = repeats.filter((r) => r.like).length;
+        if (n || likes) offered = { n, likes };
       }
       if (mine === asked && !inflight) draw(answer, offered, focus);
     }
