@@ -52,14 +52,20 @@ type line struct {
 	directDebit   bool
 }
 
-// FindRegular finds the regular payments in purchases dated up to today. A payment out to one place, of one amount,
+// FindRegular finds the regular payments in purchases dated up to today, as FindRegularUntil does.
+func FindRegular(purchases []Purchase, today model.Date, secret []byte) []Regular {
+	return FindRegularUntil(purchases, today, today, secret)
+}
+
+// FindRegularUntil finds the regular payments in purchases dated up to until, which may lie after today: a payment
+// listed with a later date is paid already. A payment out to one place, of one amount,
 // that comes weekly on one weekday or monthly on one day at least three times is regular. The same payment at a new
 // amount on its exact day, where the usual one did not come that cycle, is the same payment at a new price.
 // Each one's ID is keyed with secret, so that a member cannot try dates against it.
-func FindRegular(purchases []Purchase, today model.Date, secret []byte) []Regular {
+func FindRegularUntil(purchases []Purchase, today, until model.Date, secret []byte) []Regular {
 	byKey := map[string][]Purchase{}
 	for _, p := range purchases {
-		if p.Day <= today {
+		if p.Day <= until {
 			byKey[p.Key] = append(byKey[p.Key], p)
 		}
 	}

@@ -25,10 +25,16 @@ func regularHome(t *testing.T) *home {
 	rows = append(rows, subscription("Cloudnest", "06", 5400, "02", "03", "04")...)
 	rows = append(rows, subscription("Old Gym", "12", 2500, "01", "02", "03")...)
 	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 100000, rows...)
-	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
-		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 20000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}}}, nil
-	}))
+	h.weeklyBudget(20000)
 	return h
+}
+
+// weeklyBudget sets a budget by hand for weeks that begin on a Monday.
+func (h *home) weeklyBudget(amount model.Cents) {
+	h.t.Helper()
+	h.must(h.store.ChangeBudgets(h.t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: amount, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}}}, nil
+	}))
 }
 
 func (h *home) regular(p model.Person) model.RegularPage {
@@ -228,5 +234,16 @@ func TestAMemberIsNotShownAnOldPriceFromBeforeTheirLookBack(t *testing.T) {
 	got := find(t, h.regular(h.sam).Later, "StreamBox")
 	if got.Previous != nil || got.Flag != model.RegularNone || got.Amount != 1399 {
 		t.Errorf("the old price from 28 March shows: %+v", got)
+	}
+}
+
+func TestAPaymentListedWithALaterDateInThePeriodIsNotStillToCome(t *testing.T) {
+	t.Parallel()
+	rows := subscription("Cloudnest", "06", 5400, "02", "03", "04", "05")
+	h, _ := oneAccount(t, "2027-05-05T12:00:00Z", 100000, rows...)
+	h.weeklyBudget(20000)
+	page := h.regular(h.alex)
+	if len(page.Coming) != 0 || page.ComingSum != 0 || free(page) != 14600 {
+		t.Errorf("coming %d (%d), free %d", len(page.Coming), page.ComingSum, free(page))
 	}
 }

@@ -42,7 +42,7 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 		Coming: []model.RegularPayment{}, Later: []model.RegularPayment{}, Stopped: []model.RegularPayment{},
 	}
 	count := 0
-	for _, g := range rules.FindRegular(s.counted(), r.Today(), secret) {
+	for _, g := range rules.FindRegularUntil(s.counted(), r.Today(), end, secret) {
 		pay := s.regularPayment(g, c, slices.Contains(left, g.ID))
 		amount := c.cents(g.Amount) // what it is, though a member is not shown it
 		switch {
