@@ -96,7 +96,7 @@ func TestAWayOfPayingHasOneOwner(t *testing.T) {
 	debit, rest := model.Way{Kind: model.WayDebit}, model.Way{Kind: model.WayOther}
 	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{Pays: []model.WayOwner{
 		{Way: card("2222"), Person: robin.ID}, {Way: card("3333"), Person: sam.ID}, {Way: debit, Person: sam.ID}, {Way: rest, Person: robin.ID},
-	}}))
+	}, Move: true}))
 	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, card("3333"): sam.ID, debit: sam.ID, rest: robin.ID})
 
 	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{Pays: []model.WayOwner{{Way: card("3333"), Person: alex.ID}}}))
@@ -208,4 +208,39 @@ func TestARemovedPersonsPrivateAccountsGoBackToTheAdminWithoutWhatTheyWrote(t *t
 	must(t, s.db.QueryRow(`SELECT count(*) FROM accounts WHERE owner IS NOT NULL`).Scan(&owned))
 	equal(t, owned, 0)
 	equal(t, find(t, s, main).Counts, true)
+}
+
+func TestACardLeavesAMemberOnlyWhenTheMoveIsAskedFor(t *testing.T) {
+	t.Parallel()
+	s, alex, sam := household(t)
+	robin := add(t, s, "Robin", "")
+	held := map[model.Way]int64{card("2222"): sam.ID}
+	name, lookBack := "Robyn", model.LookBackYear
+	change := model.PersonChange{Name: &name, LookBack: &lookBack, Pays: []model.WayOwner{
+		{Way: card("3333"), Person: robin.ID}, {Way: card("2222"), Person: robin.ID},
+	}}
+	wantTaken := func(err error) {
+		t.Helper()
+		var taken *model.CardTakenError
+		if !errors.As(err, &taken) {
+			t.Fatalf("got %v, want a taken card", err)
+		}
+		equal(t, *taken, model.CardTakenError{Holder: "Sam", Last4: "2222"})
+	}
+
+	wantTaken(s.ChangePerson(t.Context(), robin.ID, change))
+	_, err := s.AddPerson(t.Context(), model.NewPerson{Name: "Jamie", Email: "jamie@example.com", Last4: "2222"})
+	wantTaken(err)
+	// Nothing of either request was written.
+	equal(t, get[[]model.Person](t)(s.People(t.Context())), []model.Person{alex, sam, robin})
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), held)
+
+	// Their own card again asks nothing.
+	must(t, s.ChangePerson(t.Context(), sam.ID, model.PersonChange{Pays: []model.WayOwner{{Way: card("2222"), Person: sam.ID}}}))
+
+	change.Move = true
+	must(t, s.ChangePerson(t.Context(), robin.ID, change))
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, card("3333"): robin.ID})
+	jamie := get[model.Person](t)(s.AddPerson(t.Context(), model.NewPerson{Name: "Jamie", Email: "jamie@example.com", Last4: "2222", Move: true}))
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): jamie.ID, card("3333"): robin.ID})
 }

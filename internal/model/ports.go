@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+// CardTakenError refuses a card that another member holds. Its text names neither, as errors may be logged.
+type CardTakenError struct{ Holder, Last4 string }
+
+func (e *CardTakenError) Error() string { return "another member holds this card" }
+
 var (
 	ErrNotFound      = errors.New("not found")
 	ErrTickerFixed   = errors.New("the ticker and the currency stay while there are purchases or sales")

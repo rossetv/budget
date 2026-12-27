@@ -60,11 +60,11 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/insights/day?date=2027-03-03` | site | person | | `InsightsDay`; 400 `bad-request` with field `date` for anything but a real day; 404 for a day after the current week or before tracking begins |
 | `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
 | `GET /api/profile` | site | person | | `Profile`, and `pushKey`: the public half of the alert key, which the browser subscribes with |
-| `PATCH /api/people/{id}` | site | admin; a person for their own `name` and `currency` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own. Choosing a currency other than the account's calls `Rates.Wake` |
+| `PATCH /api/people/{id}` | site | admin; a person for their own `name` and `currency` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own. Choosing a currency other than the account's calls `Rates.Wake`. 409 `card-taken` for a card another member holds, without `move` |
 | `GET /api/people/{id}/picture` | site | person | | JPEG |
 | `PUT /api/people/{id}/picture` | site | admin, or the person | JPEG or PNG | 204 |
 | `DELETE /api/people/{id}/picture` | site | admin, or the person | | 204 |
-| `POST /api/people` | site | admin | `NewPerson` | 204 |
+| `POST /api/people` | site | admin | `NewPerson` | 204; 409 `card-taken` for a card a member holds, without `move` |
 | `DELETE /api/people/{id}` | site | admin | | 204 |
 | `GET /api/settings` | site | admin | | `Settings` |
 | `PATCH /api/settings` | site | admin | `SettingsChange` | 204 |
@@ -676,6 +676,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   each once, newest first, at most 50. Searching matches digits or any of `shops`.
 - A way that is not listed still belongs to its person. A `PersonChange.pays` never changes the owner of a way
   it does not name, so saving a list does not untick what the list did not show.
+- A card a member holds goes to another member only with `move`, a field of `NewPerson` and of `PersonChange`
+  (it covers every card in `pays`). Without it nothing of the request is saved and the answer is 409
+  `CardTakenProblem`: `{"code": "card-taken", "field": "", "holder": "Sam", "last4": "2222"}`. It names the first
+  such card only. A card nobody holds, one the person already holds and one given to the admin need no `move`.
 
 ## Each person's currency
 
