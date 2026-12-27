@@ -1,0 +1,174 @@
+// Regular payments: what is free once they are taken off, the groups, and the tick that leaves one out.
+// run.mjs calls this with what it shares between its checks.
+export default async function regular({ withState, check, open, finished, fits, expect, ask, asJson, fromMenu, snap, quoted, phone, computer, printsMissing, zeroMoney }) {
+  const DAY = '2027-05-04';
+  const small = { width: 360, height: 640 };
+
+  const rowsReady = (page) => page.until(`!!top_().querySelector('.reg')`, 'the payments');
+  const intoRegular = async (page) => {
+    await fromMenu(page, 'Regular payments', 'Regular payments');
+    await rowsReady(page);
+    await page.settled();
+  };
+  // The figure, the lines under it, and the groups with their rows.
+  const card = (page) =>
+    page.run(`({
+      title: top_().querySelector('.deck-head b').textContent,
+      big: top_().querySelector('.regular-fig .fig').textContent,
+      note: top_().querySelector('.regular-fig p')?.textContent || '',
+      lines: [...top_().querySelectorAll('.reg-legend > div')].map((d) => d.querySelector('span').textContent + ' ' + d.querySelector('b').textContent),
+    })`);
+  const cents = (text) => Math.round(Number(text.replace(/[^\d.]/g, '')) * 100) * (/^[−-]/.test(text) ? -1 : 1);
+  const amountOf = (line) => cents(line.match(/[−-]?€[\d,]+\.\d\d/)[0]);
+  const ticked = (page) => page.run(`top_().querySelectorAll('.reg-tick[aria-checked=true]').length`);
+  const idle = `!top_().querySelector('.reg-tick[aria-busy=true]')`;
+  const rowOf = (page, name) =>
+    page.run(`(() => {
+      const row = [...top_().querySelectorAll('.reg')].find((r) => r.querySelector('.reg-name').textContent === ${quoted(name)});
+      return row && { group: row.closest('section').querySelector('h2').textContent, out: row.classList.contains('out'), text: row.innerText.replace(/\\s+/g, ' ').trim() };
+    })()`);
+  // The figures of a case put in place of Home's own, and of what the payments page says is left of the budget.
+  const changing = (address, change, left, size = phone) =>
+    open(address, size, false, (page) =>
+      page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const ask = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await ask(...args);
+            const address = String(args[0]?.url || args[0]);
+            if (address.endsWith('/api/regular')) return new Response(JSON.stringify({ ...(await answer.json()), left: ${left} }), answer);
+            if (!address.includes('/api/period?ago=0')) return answer;
+            const body = await answer.json();
+            const period = body.period;
+            ${change};
+            return new Response(JSON.stringify(body), answer);
+          };
+        })()`,
+      }));
+  const figures = (left, extra, over = 0) =>
+    `period.spent = ${over ? `period.budget + ${over}` : 'period.spent'}; Object.assign(period.now, { budgetLeft: ${left}, extra: ${extra}, balance: ${left + extra} })`;
+
+  for (const size of [small, phone, computer]) {
+    await withState('regular', '', (dev) => check(`regular payments opens from Home's row, sorts what stopped apart and sums its card at ${size.width}`, async () => {
+      const page = await open(dev.address, size);
+      await page.until(`!!document.querySelector('.split .coming button')`, 'the row');
+      await page.run(`document.querySelector('.split .coming button').click()`);
+      await page.until(`heading_() === 'Regular payments'`, 'Regular payments');
+      await rowsReady(page);
+      await page.settled();
+      const heads = await page.run(`[...top_().querySelectorAll('.reg-head h2')].map((h) => h.textContent).join('|')`);
+      expect(heads === 'Still to come this week|Later|Stopped?', `the groups read ${heads}`);
+      const stopped = await rowOf(page, 'Pocket Reads');
+      expect(stopped.group === 'Stopped?' && /Last in [A-Z][a-z]+/.test(stopped.text), `the stopped payment reads ${quoted(stopped)}`);
+      expect(!printsMissing.test(await page.run(`top_().innerText`)), 'a missing value is printed');
+      const shown = await card(page);
+      const sum = shown.lines.reduce((total, line) => total + amountOf(line), 0);
+      expect(shown.title === 'Free to spend' && sum === cents(shown.big), `the card does not add up: ${quoted(shown)}`);
+      expect(shown.lines.some((line) => line.startsWith('Still to come by ')), `the sum says ${quoted(shown.lines)}`);
+      const tiny = await page.run(`[...top_().querySelectorAll('button')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.className)`);
+      expect(!tiny.length, `targets under 44px: ${tiny}`);
+      await fits(page);
+      await snap(page, 'regular-groups');
+      await finished(page);
+    }), DAY);
+  }
+
+  await withState('regular', '', async (dev) => {
+    await check('regular payments leaves a payment out by its tick, brings it back, and the figure follows', async () => {
+      const page = await open(dev.address, phone);
+      await intoRegular(page);
+      const name = 'Harbour Gym';
+      const tick = `[...top_().querySelectorAll('.reg')].find((r) => r.querySelector('.reg-name').textContent === ${quoted(name)}).querySelector('.reg-tick')`;
+      const before = await card(page);
+      const count = await ticked(page);
+      // The rest of the row does nothing.
+      await page.run(`${tick}.parentElement.querySelector('.reg-text').click()`);
+      expect((await ticked(page)) === count, 'a tap on the name changed it');
+      await page.run(`${tick}.click()`);
+      await page.until(`${tick}.getAttribute('aria-checked') === 'false' && ${idle} && top_().querySelector('.regular-fig .fig').textContent !== ${quoted(before.big)}`, 'the figure to follow');
+      const row = await rowOf(page, name);
+      expect(row.out && /Not counted/.test(row.text), `the row reads ${quoted(row)}`);
+      expect(cents((await card(page)).big) > cents(before.big), 'leaving one out did not free its amount');
+      await page.run(`${tick}.click()`);
+      await page.until(`${tick}.getAttribute('aria-checked') === 'true' && ${idle} && top_().querySelector('.regular-fig .fig').textContent === ${quoted(before.big)}`, 'the figure as it was');
+      await finished(page);
+    });
+
+    await check('regular payments puts the tick back and says so when saving it fails', async () => {
+      const page = await open(dev.address, phone);
+      await intoRegular(page);
+      const count = await ticked(page);
+      await page.run(`(() => { const f = window.fetch; window.fetch = (u, o) => (o && o.method === 'PUT' ? Promise.resolve(new Response('{}', { status: 500 })) : f(u, o)); })()`);
+      await page.run(`top_().querySelector('.reg-tick[aria-checked=true]').click()`);
+      await page.until(`!!document.getElementById('toast').textContent && ${idle}`, 'the message');
+      expect((await ticked(page)) === count && !(await page.run(`!!top_().querySelector('.reg.out .reg-tick[aria-checked=true]')`)), 'the tick stayed changed');
+      await finished(page, ['500']);
+    });
+
+    await check('regular payments takes quick ticks one after another, and every one holds', async () => {
+      const page = await open(dev.address, phone);
+      await intoRegular(page);
+      const count = await ticked(page);
+      await page.run(`[...top_().querySelectorAll('.reg-tick[aria-checked=true]')].slice(0, 3).forEach((b) => b.click())`);
+      await page.until(`top_().querySelectorAll('.reg-tick[aria-checked=true]').length === ${count - 3} && ${idle}`, 'three left out');
+      await finished(page);
+    });
+
+    // What Home holds decides the card: Extra is there to spend once the budget is gone, and short is only
+    // what neither covers.
+    for (const [name, left, extra, title] of [
+      ['never reads nothing left while Extra has money', 0, 100000, 'Free to spend'],
+      ['reads short by what the budget and Extra do not cover', 100, 100, 'Short by'],
+    ]) {
+      await check(`regular payments ${name}`, async () => {
+        const page = await changing(dev.address, figures(left, extra, left ? 0 : 5200), left);
+        await intoRegular(page);
+        const shown = await card(page);
+        expect(shown.lines.some((line) => line.startsWith('Still to come')), `the card reads ${quoted(shown)}`);
+        const owed = -amountOf(shown.lines.find((line) => line.startsWith('Still to come')));
+        const free = Math.abs(left + extra - owed);
+        expect(shown.title === title && cents(shown.big) === free, `the card reads ${quoted(shown)}`);
+        await finished(page);
+      });
+    }
+  }, DAY);
+
+  await withState('regular', 'alex', async (dev) => {
+    await check('regular payments counts a weekly payment each time it falls before the end of a month’s budget', async () => {
+      const page = await open(dev.address, phone);
+      const { today } = await asJson(page, '/api/period?ago=0');
+      const [saved] = await ask(page, 'POST', '/api/budgets', { first: today, amount: 120000, every: 'month', day: Number(today.slice(8)) });
+      expect(saved === 204, `a monthly budget answered ${saved}`);
+      await intoRegular(page);
+      const gym = await rowOf(page, 'Harbour Gym');
+      expect(/€12\.00 ×5 Thu 6 May/.test(gym.text), `the weekly payment reads ${gym.text}`);
+      const sum = await page.run(`top_().querySelector('.reg-head span').textContent`);
+      expect(sum === '€97.99', `what is still to come reads ${sum}`);
+      await finished(page);
+    });
+  }, DAY);
+
+  // With no budget all the money is outside one, and the figure is still there.
+  await withState('no-budget', 'sam', (dev) => check('regular payments with no budget gives the balance less what is to come', async () => {
+    const page = await open(dev.address, small);
+    await fromMenu(page, 'Regular payments', 'Regular payments');
+    await page.until(`!!top_().querySelector('.regular-fig .fig') && !top_().querySelector('.bones')`, 'the card');
+    await page.settled();
+    const { period } = await asJson(page, '/api/period?ago=0');
+    const shown = await card(page);
+    const free = period.now.balance - (period.stillToCome?.amount || 0) - (period.now.saved || 0);
+    expect(shown.title === 'Free to spend' && cents(shown.big) === free, `the card reads ${quoted(shown)} of ${free}`);
+    expect(!printsMissing.test(await page.run(`top_().innerText`)), 'a missing value is printed');
+    await fits(page);
+    await finished(page);
+  }));
+
+  await withState('regular-member', 'sam', (dev) => check('regular payments shows a member no amount of 0.00', async () => {
+    const page = await open(dev.address, small);
+    await intoRegular(page);
+    const rows = await page.run(`[...top_().querySelectorAll('.reg')].map((r) => r.innerText).join(' ')`);
+    expect(!zeroMoney.test(rows), `a hidden amount shows as 0.00: ${rows}`);
+    await fits(page);
+    await finished(page);
+  }), DAY);
+}

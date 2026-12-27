@@ -353,6 +353,13 @@
 }
 .bar i + i {
   background: var(--extra);
+  border-radius: 0 7px 7px 0;
+}
+.bar.ground {
+  height: 2px;
+}
+.bar.ground:after {
+  display: none;
 }
 .bar:after {
   content: '';
@@ -375,25 +382,81 @@
   gap: 9px;
 }
 .split > div {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 24px;
 }
-.split dt {
-  flex: 1;
-}
+/* each part has its mark, as it has in the bar */
 .split dt:before {
   content: '';
-  display: inline-block;
+  flex: none;
   width: 11px;
   height: 11px;
   border-radius: 4px;
   background: #fff;
   margin-right: 10px;
 }
-.split .x dt:before {
+.split .extra dt:before {
   background: var(--extra);
+}
+/* what is not in the bar: a budget that is gone or has not come, and what goals hold */
+.split .drained dt:before,
+.split .saved dt:before,
+.split .awaited dt:before {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px #fff;
+}
+.split .coming dt:before {
+  background: repeating-linear-gradient(135deg, var(--extra) 0 3px, rgb(255 209 102/0.45) 3px 5px);
+}
+.split .whole dt:before,
+.split .bare dt:before {
+  display: none;
+}
+.split .awaited {
+  opacity: 0.8;
+}
+.split .awaited.late dd > .n:after {
+  content: ',';
+}
+/* above the line the balance, part by part; under it what is still to go out of it or come in */
+.split .apart {
+  margin-top: 3px;
+  padding-top: 11px;
+  border-top: 1px solid rgb(255 255 255/0.2);
+}
+.golabel {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.golabel svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  rotate: 180deg;
+}
+/* the whole row is pressed, and is as tall as a finger */
+.golabel:after {
+  content: '';
+  position: absolute;
+  inset: -4px -8px;
+  border-radius: 12px;
+}
+.golabel:active:after {
+  background: rgb(255 255 255/0.12);
+}
+.golabel:focus-visible {
+  outline: 0;
+}
+.golabel:focus-visible:after {
+  outline: 3px solid #fff;
+  outline-offset: -3px;
 }
 .split dd {
   display: flex;
@@ -406,16 +469,32 @@
   font-weight: 500;
   opacity: 0.8;
 }
-/* a budget that has not arrived yet: a hollow marker, and nothing to spend */
-.split > .due {
-  opacity: 0.7;
+.split dd > .of:empty {
+  display: none;
 }
-.split > .due dt:before {
-  background: none;
-  box-shadow: inset 0 0 0 1.5px #fff;
+/* where the admin sets a budget when there is none */
+.setit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 8px 12px 8px 18px;
+  border: 0;
+  border-radius: 22px;
+  background: rgb(255 255 255/0.16);
+  color: #fff;
+  font-weight: 500;
 }
-.split > .late dd > .n:after {
-  content: ',';
+.setit[hidden] {
+  display: none;
+}
+.setit:active {
+  background: rgb(255 255 255/0.26);
+}
+.setit svg {
+  flex: none;
+  rotate: 180deg;
 }
 
 /* the sheet of paper the list is on */
@@ -1421,6 +1500,29 @@ button.row:hover > svg {
 .blank .paper {
   visibility: hidden;
 }
+/* an earlier period that did not load, and a bank with no balance yet: no shape of a figure to wait for */
+.broke .big,
+.unread .big {
+  visibility: hidden;
+}
+.unread .hero {
+  padding-top: 86px;
+}
+.unread .listtop {
+  visibility: hidden;
+}
+.broke .stay {
+  min-height: 0;
+}
+.norate {
+  margin: 0 0 6px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--mute);
+}
+.norate[hidden] {
+  display: none;
+}
 /* no figures after several tries: the line above says how to go on */
 .stuck .sync {
   opacity: 0.84;
@@ -1441,11 +1543,12 @@ button.row:hover > svg {
   max-width: calc(100% - 100px);
 }
 .split > div {
-  height: auto;
   min-height: 24px;
   flex-wrap: wrap;
 }
 .split dt {
+  display: flex;
+  align-items: center;
   flex: 1 0 auto;
 }
 .split dd {

@@ -241,7 +241,7 @@ export default async function goals(helpers) {
       const others = await page.run(`[...document.querySelectorAll('.week button, .week a')]
         .filter((e) => e.offsetParent && !e.closest('.acct') && /goal/i.test(e.getAttribute('aria-label') + e.textContent)).length`);
       expect(others === 0, 'the main page has a way to Goals outside the menu');
-      expect(!(await page.run(`!!byText_('.due.next', 'budget')`)), 'next week has a line though it is as this week');
+      expect(!(await page.run(`!!byText_('.awaited.next', 'budget')`)), 'next week has a line though it is as this week');
 
       await press(page, '.acct .me');
       await page.until(`!!byText_('.acct .menu .goals', 'Goals')`, 'the menu');
@@ -261,8 +261,8 @@ export default async function goals(helpers) {
     await check('goals the main page says next week’s budget while saving will lower it', async () => {
       const page = await mainPage(dev);
       const { nextBudget } = await server(dev);
-      await shows(page, '.due.next', 'Next week’s budget');
-      const after = await page.run(`document.querySelector('.due.next').textContent`);
+      await shows(page, '.awaited.next', 'Next week’s budget');
+      const after = await page.run(`document.querySelector('.awaited.next').textContent`);
       expect(nextBudget === 10285 && after.includes('€102.85'), `the line reads ${after} with ${nextBudget} next week`);
       await finished(page);
     });
@@ -272,7 +272,7 @@ export default async function goals(helpers) {
     await check('goals with none yet shows Extra and one way to add one, with no dot and no line for next week', async () => {
       const page = await mainPage(dev);
       expect(!(await count(page, '.acct.waiting')), 'a dot shows with nothing waiting');
-      expect(!(await page.run(`!!byText_('.due.next', 'budget')`)), 'next week’s budget has a line with nothing to take from it');
+      expect(!(await page.run(`!!byText_('.awaited.next', 'budget')`)), 'next week’s budget has a line with nothing to take from it');
       await toGoals(page);
       const { extra } = await server(dev);
       const money = await leading(page, extra);
@@ -598,7 +598,7 @@ export default async function goals(helpers) {
       const after = await week(dev);
       expect(quoted([after.period.budget, after.period.now.budgetLeft]) === quoted([before.period.budget, before.period.now.budgetLeft]), 'this week’s budget changed');
       await press(page, '.gl-back');
-      await shows(page, '.due.next', '€115');
+      await shows(page, '.awaited.next', '€115');
       await finished(page);
     });
   });

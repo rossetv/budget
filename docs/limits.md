@@ -16,7 +16,7 @@ What budget cannot do, or does in a way that may surprise you.
 | Card repayments | They count as spending, as does any transfer to someone with your own name. Exclude them by hand. |
 | Own transfers | One between two of your accounts looks like spending until both banks show it. |
 | Declined payments | They show only if the bank reports them. Many do not. |
-| Payments abroad | The original amount is worked out from the rate. A tilde (~₸1,900) marks a best guess. |
+| Payments abroad | Where the bank gives no original amount and it could only be worked out, a row names the currency instead. |
 | Regular payments | Only weekly and monthly ones are found, after three times. |
 | Plan | A bill whose amount varies a lot may not be ticked off. Tick it by hand. A plan holds 200 lines. |
 | Goals | Saved money stays in the bank. If you move it to an account that does not count, take it out of the goal too. |

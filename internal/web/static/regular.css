@@ -1,13 +1,6 @@
-/* The Regular payments screen, and the line it has on the home card. */
-.regular section {
-  margin-top: 18px;
-}
-.reg-note {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.4;
-  color: var(--mute);
-  text-wrap: pretty;
+/* The Regular payments screen, and what is still to come on the home card's bar. */
+.regular section + section {
+  margin-top: 26px;
 }
 .reg-head {
   display: flex;
@@ -27,30 +20,42 @@
 .reg {
   display: flex;
   align-items: center;
-  gap: 14px;
-  width: 100%;
+  gap: 6px;
   min-height: 68px;
   padding: 10px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  transition: opacity 0.2s;
 }
-.reg:disabled {
-  opacity: 0.6;
+.reg + .reg {
+  border-top: 1px solid var(--line);
 }
-.reg-icon {
+/* Counted or not is a tick, which says by itself how to take it back. */
+.reg-tick {
   flex: none;
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
+  margin-left: -9px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  background: var(--well);
-  color: var(--blue);
+  background: none;
+}
+.reg-tick[aria-checked='true'] .tickbox {
+  background: #1d3fd1;
+  color: #fff;
+  box-shadow: none;
+}
+.reg-tick:active .tickbox {
+  scale: 0.9;
+}
+.reg .tickbox {
+  transition:
+    background 0.2s,
+    box-shadow 0.2s,
+    scale 0.2s var(--ease);
+}
+.reg-tick[aria-busy='true'] {
+  opacity: 0.6;
 }
 .reg-text {
   flex: 1;
@@ -96,50 +101,16 @@
   font-size: 16px;
   font-variant-numeric: tabular-nums;
 }
-.reg[aria-pressed='true'] .reg-icon,
-.reg[aria-pressed='true'] .reg-text {
-  opacity: 0.45;
+.reg-text,
+.reg-end {
+  transition: opacity 0.2s;
 }
-.reg[aria-pressed='true'] .reg-name,
-.reg[aria-pressed='true'] .reg-end b {
+.reg.out .reg-text,
+.reg.out .reg-end {
+  opacity: 0.55;
+}
+.reg.out .reg-end b {
   text-decoration: line-through;
-  opacity: 0.45;
-}
-
-/* the line under the pace on the home card */
-.still {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  min-height: 44px;
-  margin-top: 8px;
-  padding: 8px 14px;
-  border: 0;
-  border-radius: 22px;
-  background: rgb(255 255 255/0.16);
-  color: #fff;
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.3;
-  text-align: left;
-}
-.still[hidden] {
-  display: none;
-}
-.still > span {
-  min-width: 0;
-  text-wrap: pretty;
-}
-.still > svg {
-  flex: none;
-}
-.still b {
-  font-weight: 600;
-}
-.still > svg:last-child {
-  flex: none;
-  rotate: 180deg;
 }
 .bar i.due {
   background: repeating-linear-gradient(135deg, var(--extra) 0 5px, rgb(255 209 102/0.6) 5px 9px);
@@ -149,72 +120,66 @@
   font-weight: 500;
   color: var(--mute);
 }
-/* The card's bar and legend, and the sentence that goes with them, are for a computer's wide card. */
-.reg-wide,
-.reg-wide-text {
+/* The card's bar is for a computer's wide card; the sum under it is on both. */
+.reg-wide {
   display: none;
 }
-.reg-bar {
-  display: flex;
-  height: 16px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: rgb(255 255 255/0.18);
-}
-.reg-bar i {
-  height: 100%;
-  background: #fff;
-  transition: width 0.4s var(--soft);
-}
-.reg-bar i.due {
-  background: repeating-linear-gradient(135deg, var(--extra) 0 5px, rgb(255 209 102/0.6) 5px 9px);
+.bar.reg-bar {
+  margin: 0;
 }
 .reg-legend {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 16px;
-  font-size: 15px;
+  font-size: 14px;
+}
+.reg-legend.tight {
+  font-size: 13px;
+}
+.regular-fig .fig {
+  white-space: nowrap;
+}
+.reg-legend:empty {
+  display: none;
 }
 .reg-legend div {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.reg-legend span {
+.reg-legend div > span {
   flex: 1;
+}
+.reg-legend .reg-of {
+  font-weight: 500;
+  opacity: 0.8;
 }
 .reg-legend i {
   flex: none;
   width: 11px;
   height: 11px;
-  border-radius: 3px;
+  border-radius: 4px;
   background: #fff;
 }
-.reg-legend i.due {
+.reg-legend i.extra {
   background: var(--extra);
 }
-.reg-legend i.spent {
-  background: rgb(255 255 255/0.18);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255/0.5);
+.reg-legend i.drained {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px #fff;
+}
+.reg-legend i.due {
+  background: repeating-linear-gradient(135deg, var(--extra) 0 3px, rgb(255 209 102/0.45) 3px 5px);
 }
 @container app (min-width:760px) and (min-height:560px) {
+  .reg-legend,
+  .reg-legend.tight {
+    font-size: 15px;
+  }
   .reg-wide {
     display: block;
   }
   .reg-wide[hidden] {
     display: none;
-  }
-  .reg-phone {
-    display: none;
-  }
-  .reg-wide-text {
-    display: inline;
-    font-size: 16px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .reg-bar i {
-    transition: none;
   }
 }
