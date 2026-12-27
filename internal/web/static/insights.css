@@ -247,6 +247,10 @@
   font-weight: 400;
   line-height: 16px;
 }
+/* It keeps its line while the next figures are on their way, so that nothing below it moves. */
+.ip-vs:empty::before {
+  content: '\200b';
+}
 .ip-list {
   min-height: var(--keep, 232px);
 }
