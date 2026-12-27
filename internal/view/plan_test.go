@@ -173,14 +173,14 @@ func TestPlanAViewerLearnsNothingOfAnAccountThatIsNotTheirsToSee(t *testing.T) {
 	got := h.planOf(h.sam, h.alex)
 	day, byBank, counts, three := model.Date("2027-04-03"), "bank", model.Cents(650), model.Cents(300)
 	line := func(id, name string, amount model.Cents) model.PlanMonthLine {
-		return model.PlanMonthLine{ID: id, Name: name, Amount: amount, Currency: "EUR", Every: model.EveryMonth, Monthday: 1}
+		return model.PlanMonthLine{ID: id, Name: name, Amount: amount, AmountNow: &amount, Currency: "EUR", Every: model.EveryMonth, Monthday: 1}
 	}
 	gym := line(ids[0], "Gym", 650)
 	gym.CountsNow, gym.Status, gym.Times = &counts, "unknown", []model.PlanTime{{Due: "2027-04-01", State: "unknown"}}
 	// The maker's own pot: its payment is used, its name is not given.
 	paper := line(ids[1], "Paper", 300)
 	paper.CountsNow, paper.Status = &three, "paid"
-	paper.Times = []model.PlanTime{{Due: "2027-04-01", State: "paid", Day: &day, Amount: &three, By: &byBank}}
+	paper.Times = []model.PlanTime{{Due: "2027-04-01", State: "paid", Day: &day, Amount: &three, AmountNow: &three, By: &byBank}}
 	want := model.PlanMonth{Month: "2027-04", Today: "2027-04-20", Currency: mine.Currency, Owner: h.alex.ID,
 		Left: -950, Out: 950, Paid: 300, ToPay: 650, LeftOut: []string{}, Lines: []model.PlanMonthLine{gym, paper}}
 	if !reflect.DeepEqual(got, want) {
@@ -756,5 +756,59 @@ func TestPlanAOneOffPaidLongAgoIsNotShownAsOwed(t *testing.T) {
 	h.change(ids[0], dearer)
 	if got := h.planOf(h.alex, h.alex).Lines[0].LateBefore; len(got) != 0 {
 		t.Errorf("after a change: %+v", got)
+	}
+}
+
+// The page shows every amount in the looking person's currency, so each comes converted beside the bank's.
+func TestPlanAmountsComeInThePersonsCurrencyToo(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.with(dayRates{day: "2027-04-10"})
+	many := account("many", "Travel account", "IE29AIBK93115212342222")
+	many.Currency = "XXX"
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), many)
+	dollars := paidOut("many", "1", "2027-04-01", 1301, model.Party{Name: "Corner Gym"})
+	dollars.Currency = "USD"
+	h.read(conn, leftOut("many", dollars))
+	line := func(name, account, currency string, amount model.Cents) model.PlanLine {
+		l := monthlyLine(name, account, 1, amount)
+		l.Currency = currency
+		return l
+	}
+	later := line("Later", "", "USD", 1000)
+	later.Every, later.Monthday, later.Start = model.EveryOnce, 0, "2027-09-01"
+	ids := h.planLines(h.alex, line("Gym", "many", "USD", 1000), line("Choir", "", "USD", 1000), line("Francs", "", "CHF", 100), later)
+	paid, amount := true, model.Cents(1250)
+	// Said of the choir while its line was in euros, so these are euros.
+	euros := line("Choir", "", "EUR", 1000)
+	euros.ID = ids[1]
+	h.must(h.store.ChangePlanLine(t.Context(), h.alex, euros))
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[1], "2027-04-01", &paid, &amount, "", ""))
+	back := line("Choir", "", "USD", 1000)
+	back.ID = ids[1]
+	h.must(h.store.ChangePlanLine(t.Context(), h.alex, back))
+
+	got := h.planOf(h.alex, h.alex)
+	is := func(c *model.Cents, want model.Cents) bool { return c != nil && *c == want }
+	// Dollars are 450/500 euros: 10.00 are 9.00 and 13.01 are 11.71.
+	gym := got.Lines[0]
+	if !is(gym.AmountNow, 900) || !is(gym.Times[0].AmountNow, 1171) || !is(gym.Times[0].OverNow, 271) || !is(gym.CountsNow, 1171) {
+		t.Errorf("gym: %+v %+v", gym, gym.Times[0])
+	}
+	// What was paid in euros is those euros, not by way of the line's dollars.
+	if choir := got.Lines[1]; !is(choir.Times[0].AmountNow, 1250) || !is(choir.Times[0].OverNow, 350) {
+		t.Errorf("choir: %+v", choir.Times[0])
+	}
+	if francs := got.Lines[2]; francs.AmountNow != nil {
+		t.Errorf("francs: %d", *francs.AmountNow)
+	}
+	// A line that counts nothing this month still stands on the rate.
+	if l := got.Lines[3]; !is(l.AmountNow, 900) || l.RateDay != "2027-04-10" {
+		t.Errorf("later: %+v", l)
+	}
+	payments, err := h.PlanPayments(t.Context(), h.alex, ids[0], "2027-04-01")
+	h.must(err)
+	if len(payments) != 1 || !is(payments[0].AmountNow, 1171) {
+		t.Errorf("payments: %+v", payments)
 	}
 }

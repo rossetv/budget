@@ -20,7 +20,8 @@ type PlanView interface {
 	PlanFoundByWords(ctx context.Context, p Person, line string, due Date) (bool, error)
 }
 
-// PlanMonth is a plan's current month. Its sums are in Currency, the looking person's own; a line's amounts are in its own.
+// PlanMonth is a plan's current month. Its sums are in Currency, the looking person's own; a line's amounts are in
+// its own, and those ending in Now are the same in Currency, nil without a rate.
 type PlanMonth struct {
 	Month    string   `json:"month"` // 2006-01
 	Today    Date     `json:"today"`
@@ -65,6 +66,7 @@ type PlanMonthLine struct {
 	Account      *PlanAccount `json:"account"`
 	ByHand       bool         `json:"by_hand"`
 	AccountGone  bool         `json:"account_gone"`
+	AmountNow    *Cents       `json:"amount_now"`         // Amount in PlanMonth.Currency
 	CountsNow    *Cents       `json:"counts_now"`         // in PlanMonth.Currency; nil without a rate
 	RateDay      Date         `json:"rate_day,omitempty"` // as PlanMonth.RateDay, for this line's figures
 	Status       string       `json:"status"`             // paid, due, late, aside, unknown or other-month
@@ -83,6 +85,9 @@ type PlanTime struct {
 	Amount *Cents  `json:"amount"` // the real amount once paid
 	By     *string `json:"by"`     // bank or hand once paid; hand too when someone said it was not
 	Over   *Cents  `json:"over"`
+	// AmountNow and OverNow are in PlanMonth.Currency; what was paid in another currency is converted from that.
+	AmountNow *Cents `json:"amount_now"`
+	OverNow   *Cents `json:"over_now"`
 }
 
 // PlanPayment is a payment that can be picked for a due time.
@@ -91,6 +96,8 @@ type PlanPayment struct {
 	Day    Date   `json:"day"`
 	Name   string `json:"name"`
 	Amount Cents  `json:"amount"` // above 0 in either direction
+	// AmountNow is Amount in the looking person's currency, nil without a rate.
+	AmountNow *Cents `json:"amount_now"`
 	// TicksOff is the name of the other line of the plan that this payment ticks off now, or empty.
 	TicksOff string `json:"ticks_off,omitempty"`
 	Words    string `json:"-"` // what the line learns when this one is picked

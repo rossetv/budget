@@ -216,30 +216,8 @@ func (v *View) Plan(ctx context.Context, p model.Person, of int64) (model.PlanMo
 	if err != nil {
 		return model.PlanMonth{}, err
 	}
-	currencies := make([]model.Asset, len(f.stored.Lines))
-	for i, l := range f.stored.Lines {
-		currencies[i].Currency = l.Currency
-	}
-	in := f.s.assetCurrency(currencies)
-	var rateErr error
-	old := map[string]model.Date{} // the currencies converted at an old rate, with its day
-	month := f.plan.Month(func(amount model.Cents, currency string) (model.Cents, bool) {
-		if in.Code == "" {
-			return 0, false
-		}
-		worth, day, err := f.s.worthIn(ctx, amount, model.CurrencyOf(currency), in, f.plan.Today)
-		if day != "" {
-			old[currency] = day
-		}
-		if err != nil && !errors.Is(err, model.ErrNoRate) && !errors.Is(err, errTooLarge) {
-			rateErr = err
-		}
-		return worth, err == nil
-	})
-	if rateErr != nil {
-		return model.PlanMonth{}, rateErr
-	}
-
+	in, convert, old, failed := f.converter(ctx)
+	month := f.plan.Month(convert)
 	out := model.PlanMonth{
 		Month: string(f.plan.Today[:7]), Today: f.plan.Today, Currency: in, Mine: of == f.s.me.ID, Owner: f.stored.Owner,
 		Left: month.Left, In: month.In, Out: month.Out, Paid: month.Paid, ToPay: month.ToPay, ToArrive: month.ToArrive,
@@ -254,20 +232,54 @@ func (v *View) Plan(ctx context.Context, p model.Person, of int64) (model.PlanMo
 		out.Shared = append([]int64{}, shared...)
 	}
 	for i, l := range f.stored.Lines {
-		line := f.line(l, month.Lines[i])
-		line.RateDay = f.rateDay(l, month.Lines[i], old)
+		line := f.line(l, month.Lines[i], convert)
+		line.RateDay = f.rateDay(line, month.Lines[i], old)
 		out.RateDay = oldest(out.RateDay, line.RateDay)
 		if !out.Mine {
 			line.LateBefore = nil
 		}
 		out.Lines = append(out.Lines, line)
 	}
-	return out, nil
+	return out, failed()
+}
+
+// converter turns amounts into the looking person's currency, which it gives too. old takes the currencies
+// converted at an old rate, with its day; failed says what went wrong other than there being no rate.
+func (f planFeed) converter(ctx context.Context) (in model.Currency, convert planner.Convert, old map[string]model.Date, failed func() error) {
+	currencies := make([]model.Asset, len(f.stored.Lines))
+	for i, l := range f.stored.Lines {
+		currencies[i].Currency = l.Currency
+	}
+	in = f.s.assetCurrency(currencies)
+	var rateErr error
+	old = map[string]model.Date{}
+	convert = func(amount model.Cents, currency string) (model.Cents, bool) {
+		if in.Code == "" {
+			return 0, false
+		}
+		worth, day, err := f.s.worthIn(ctx, amount, model.CurrencyOf(currency), in, f.plan.Today)
+		if day != "" {
+			old[currency] = day
+		}
+		if err != nil && !errors.Is(err, model.ErrNoRate) && !errors.Is(err, errTooLarge) {
+			rateErr = err
+		}
+		return worth, err == nil
+	}
+	return in, convert, old, func() error { return rateErr }
+}
+
+// worthNow is the amount converted, or nil without a rate.
+func worthNow(convert planner.Convert, amount model.Cents, currency string) *model.Cents {
+	if worth, ok := convert(amount, currency); ok {
+		return &worth
+	}
+	return nil
 }
 
 // rateDay is the day of the oldest old rate a figure of the line stands on, or empty.
-func (f planFeed) rateDay(l model.PlanLine, m planner.LineMonth, old map[string]model.Date) (day model.Date) {
-	if m.CountsNow != nil && m.Counts != 0 {
+func (f planFeed) rateDay(l model.PlanMonthLine, m planner.LineMonth, old map[string]model.Date) (day model.Date) {
+	if l.AmountNow != nil {
 		day = old[l.Currency]
 	}
 	for _, t := range m.Times {
@@ -287,11 +299,11 @@ func oldest(a, b model.Date) model.Date {
 }
 
 // line is one line as the person looking may be told of it.
-func (f planFeed) line(l model.PlanLine, m planner.LineMonth) model.PlanMonthLine {
+func (f planFeed) line(l model.PlanLine, m planner.LineMonth, convert planner.Convert) model.PlanMonthLine {
 	out := model.PlanMonthLine{
 		ID: l.ID, Incoming: l.Incoming, Name: l.Name, Section: l.Section, Group: l.Group, Amount: l.Amount, Currency: l.Currency,
 		Varies: l.Varies, Every: l.Every, Weekday: l.Weekday, Monthday: l.Monthday, Start: l.Start, ByHand: l.ByHand,
-		AccountGone: m.AccountGone, CountsNow: m.CountsNow, Status: string(m.State), Times: []model.PlanTime{},
+		AccountGone: m.AccountGone, AmountNow: worthNow(convert, l.Amount, l.Currency), CountsNow: m.CountsNow, Status: string(m.State), Times: []model.PlanTime{},
 	}
 	if a, ok := f.accounts[l.Account]; ok {
 		name, _ := f.s.called(a.Account, shortName(a.Account))
@@ -307,10 +319,10 @@ func (f planFeed) line(l model.PlanLine, m planner.LineMonth) model.PlanMonthLin
 			t.State, unsure = planner.StateUnknown, true
 		}
 		late = late || t.State == planner.StateLate
-		out.Times = append(out.Times, f.time(l.ID, t))
+		out.Times = append(out.Times, f.time(out, t, convert))
 	}
 	for _, t := range m.LateBefore {
-		out.LateBefore = append(out.LateBefore, f.time(l.ID, t))
+		out.LateBefore = append(out.LateBefore, f.time(out, t, convert))
 	}
 	if unsure && !late {
 		out.Status = string(planner.StateUnknown)
@@ -318,14 +330,25 @@ func (f planFeed) line(l model.PlanLine, m planner.LineMonth) model.PlanMonthLin
 	return out
 }
 
-func (f planFeed) time(line string, t planner.Time) model.PlanTime {
+func (f planFeed) time(line model.PlanMonthLine, t planner.Time, convert planner.Convert) model.PlanTime {
 	one := model.PlanTime{Due: t.Due, State: string(t.State), Amount: t.Amount, Over: t.Over}
+	switch {
+	case t.Made != nil:
+		one.AmountNow = worthNow(convert, *t.Made.Amount, t.Made.Made)
+	case t.Amount != nil:
+		one.AmountNow = worthNow(convert, *t.Amount, line.Currency)
+	}
+	// The difference of the two figures shown, so that they add up.
+	if t.Over != nil && one.AmountNow != nil && line.AmountNow != nil {
+		over := *one.AmountNow - *line.AmountNow
+		one.OverNow = &over
+	}
 	if t.Day != "" {
 		one.Day = &t.Day
 	}
 	by := string(t.By)
 	// Said "not paid" by hand: the page offers to take that back.
-	if slices.ContainsFunc(f.plan.Ticks, func(k planner.Tick) bool { return k.Line == line && k.Due == t.Due && !k.Paid }) {
+	if slices.ContainsFunc(f.plan.Ticks, func(k planner.Tick) bool { return k.Line == line.ID && k.Due == t.Due && !k.Paid }) {
 		by = string(planner.ByHand)
 	}
 	if by != "" {
@@ -432,18 +455,20 @@ func (v *View) PlanPayments(ctx context.Context, p model.Person, line string, du
 		}
 	}
 	out := []model.PlanPayment{}
+	_, convert, _, failed := f.converter(ctx)
 	for _, pay := range f.plan.Accounts[l.Account].Payments {
 		if pay.Day < from || pay.Day > to || pay.Amount == 0 || (pay.Amount > 0) != l.Incoming ||
 			// One picked now would be booked as another, perhaps of another amount.
 			f.pending[l.Account+"\x00"+pay.ID] {
 			continue
 		}
+		amount := max(pay.Amount, -pay.Amount)
 		out = append(out, model.PlanPayment{ID: pay.ID, Day: pay.Day, Name: f.names[l.Account+"\x00"+pay.ID],
-			Amount: max(pay.Amount, -pay.Amount), Words: pay.Words, Account: account, TicksOff: taken[pay.ID], Holder: holders[pay.ID]})
+			Amount: amount, AmountNow: worthNow(convert, amount, l.Currency), Words: pay.Words, Account: account, TicksOff: taken[pay.ID], Holder: holders[pay.ID]})
 	}
 	// The free ones first.
 	slices.SortStableFunc(out, func(a, b model.PlanPayment) int { return min(len(a.TicksOff), 1) - min(len(b.TicksOff), 1) })
-	return out, nil
+	return out, failed()
 }
 
 func (v *View) LatePlanLines(ctx context.Context, p model.Person) ([]model.LatePlanLine, error) {
