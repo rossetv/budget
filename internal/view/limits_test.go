@@ -383,3 +383,32 @@ func deref(c *model.Cents) model.Cents {
 	}
 	return *c
 }
+
+func TestTheUsualSpendingCountsNoWindowFromBeforeTheFirstPurchase(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-20T11:30:00Z", 100000, cafe("2027-05-18", 100), cafe("2027-04-01", 900))
+	h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+	h.runsBy(model.Rhythm{Every: model.Monthly, Day: 1})
+	h.setLimit(model.CategoryEatingOut, 5000, model.LimitMonth)
+
+	// April is the only whole month since the first purchase, so it is the average by itself.
+	if got := eatingOut(t, h.limits(h.alex)).Usual.Month; deref(got) != 900 {
+		t.Errorf("month %d, want 900", deref(got))
+	}
+}
+
+func TestALimitAboveWhatTheAppCanHoldIsNotToldToBeAboveNothing(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000)
+	said := func(amount model.Cents) string {
+		var field *model.FieldError
+		err := h.SetLimit(t.Context(), h.alex, model.CategoryEatingOut, model.LimitInput{Amount: amount, Every: model.LimitMonth})
+		if !errors.As(err, &field) || field.Field != "amount" {
+			t.Fatalf("%d: %v", amount, err)
+		}
+		return field.Message
+	}
+	if nothing, huge := said(0), said(model.MaxBudget+1); nothing == huge {
+		t.Errorf("both told %q", huge)
+	}
+}

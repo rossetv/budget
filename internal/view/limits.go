@@ -192,8 +192,11 @@ func (v *View) SetLimit(ctx context.Context, p model.Person, category int64, in 
 			own = s.meant(in.Amount, own, l.Amount)
 		}
 	}
-	if own <= 0 || own > model.MaxBudget {
+	if own <= 0 {
 		return &model.FieldError{Field: "amount", Message: "Give an amount above nothing."}
+	}
+	if own > model.MaxBudget {
+		return &model.FieldError{Field: "amount", Message: "That amount is more than the app can hold."}
 	}
 	return v.store.SetLimit(ctx, model.CategoryLimit{Category: category, Amount: own, Every: in.Every})
 }
