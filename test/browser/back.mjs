@@ -44,6 +44,8 @@ export default async function back({
         return send(url, options);
       };
     })()`);
+  const tapAlert = (page, address) =>
+    page.run(`navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: location.origin + ${quoted(address)} } }))`);
 
   await withState('usual', '', async (dev) => {
     await check('back goes one page at a time, and forward comes in again', async () => {
@@ -138,23 +140,6 @@ export default async function back({
       }
     });
 
-    await check('back a change is not offered for discarding while it is being saved', async () => {
-      const page = await opened(dev);
-      await toNewBudget(page);
-      await change(page);
-      await hold(page, 'POST', '/api/budgets');
-      await page.until(`!top_().querySelector('.save').disabled`, 'Add to be ready');
-      await page.run(`top_().querySelector('form').requestSubmit(); top_().querySelector('.sure .btn')?.click()`);
-      await page.until('!!window.held_', 'the save to be out');
-      await goBack(page);
-      await pause(300);
-      await shows(page, 'settings/budgets/budget:new');
-      await page.run('held_()');
-      await shows(page, 'settings/budgets');
-      expect(!(await sheetOpen(page)), 'a question is up over what was saved');
-      await finished(page);
-    });
-
     await check('back closing the app over changes asks first', async () => {
       const page = await opened(dev);
       const isGuarded = () =>
@@ -168,19 +153,17 @@ export default async function back({
 
     await check('back a tapped alert opens its page, asking first about changes', async () => {
       const page = await opened(dev);
-      const tapAlert = (address) =>
-        page.run(`navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: location.origin + ${quoted(address)} } }))`);
-      await tapAlert('/#/limits');
+      await tapAlert(page, '/#/limits');
       await shows(page, 'limits');
-      await tapAlert('/#/');
+      await tapAlert(page, '/#/');
       await shows(page, '');
       await toNewBudget(page);
       await change(page);
-      await tapAlert('/#/regular');
+      await tapAlert(page, '/#/regular');
       await asked(page);
       await tap(page, 'button', 'Keep editing', 'document');
       await shows(page, 'settings/budgets/budget:new');
-      await tapAlert('/#/regular');
+      await tapAlert(page, '/#/regular');
       await asked(page);
       await tap(page, 'button', 'Discard changes', 'document');
       await shows(page, 'regular');
@@ -210,6 +193,25 @@ export default async function back({
       await page.until(`!document.querySelector('.sunk') && getComputedStyle(budget.home).transform === 'none'`, 'the page in full');
       await page.run('budget.shut()');
       await page.until(`document.getElementById('sheet').hidden && getComputedStyle(budget.home).transform === 'none'`, 'the sheet to go');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('back a change is not offered for discarding while it is being saved', async () => {
+      const page = await opened(dev);
+      await toNewBudget(page);
+      await change(page);
+      await hold(page, 'POST', '/api/budgets');
+      await page.until(`!top_().querySelector('.save').disabled`, 'Add to be ready');
+      await page.run(`top_().querySelector('form').requestSubmit(); top_().querySelector('.sure .btn')?.click()`);
+      await page.until('!!window.held_', 'the save to be out');
+      await goBack(page);
+      await pause(300);
+      await shows(page, 'settings/budgets/budget:new');
+      await page.run('held_()');
+      await shows(page, 'settings/budgets');
+      expect(!(await sheetOpen(page)), 'a question is up over what was saved');
       await finished(page);
     });
   });
