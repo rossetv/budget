@@ -277,6 +277,22 @@ export default async function people(helpers) {
     });
   });
 
+  await withState('setup-people', '', async (dev) => {
+    await check('people setup leaves a card that has moved since with whoever has it', async () => {
+      const page = await open(dev.address, phone);
+      await tap(page, 'button.row', 'Sam', 'document');
+      await page.until(`!!document.querySelector('input[name=last4]')?.value`, 'Sam’s card');
+      const [status] = await ask(page, 'POST', '/api/people', { name: 'Kim', email: 'kim@example.com', lookBack: 'period', last4: '2222', move: true });
+      expect(status === 204, `adding Kim answered ${status}`);
+      await page.run(`(() => { const i = document.querySelector('input[name=last4]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit(); })()`);
+      await page.until(`!document.querySelector('input[name=last4]')`, 'the form to be saved');
+      const { people, ways } = (await asJson(page, '/api/setup')).settings;
+      const kim = people.find((one) => one.name === 'Kim').id;
+      expect(ways.find((way) => way.last4 === '2222').person === kim, 'the card left Kim');
+      await finished(page, ['409 (Conflict)', '409 ']);
+    });
+  });
+
   await withState('no-rate', '', async (dev) => {
     await check('people with no rate the profile says amounts stay as they are', async () => {
       const page = await open(dev.address, phone);

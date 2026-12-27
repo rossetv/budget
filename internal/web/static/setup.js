@@ -573,7 +573,13 @@
       if (card && agreed === card) change.move = true;
       await busy(button, async () => {
         try {
-          await api('PATCH', `/api/people/${person.id}`, change);
+          const send = () => api('PATCH', `/api/people/${person.id}`, change);
+          await send().catch((failure) => {
+            // The card they had has been moved since, so there is nothing of theirs to give back.
+            if (failure.code !== 'card-taken' || failure.problem.last4 === card) throw failure;
+            change.pays = pays.filter((pay) => pay.last4 === card);
+            return send();
+          });
           saved(form);
           await reread();
         } catch (failure) {
