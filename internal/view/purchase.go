@@ -247,7 +247,7 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 					continue
 				}
 				p.Private, p.AccountID = true, a.Hash
-				p.Account, _ = s.called(a.Account, shortName(a.Account))
+				p.Account, _ = s.called(a.Account, s.short(a.Account))
 				// Only a card says who paid; any other way of paying here is the account owner's.
 				card, known := s.owners[b.Way]
 				known = known && b.Way.Kind == model.WayCard &&

@@ -45,7 +45,7 @@ func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage
 	}
 	for _, a := range seen {
 		if leftByRenewal(a) {
-			name, _ := s.called(a.Account, shortName(a.Account))
+			name, _ := s.called(a.Account, s.short(a.Account))
 			page.LeftOut = append(page.LeftOut, model.LeftOut{ID: a.Hash, Name: name, Why: model.WhyGone})
 			continue
 		}
@@ -160,7 +160,7 @@ func shortName(a model.Account) string {
 }
 
 func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency) (model.AccountRow, error) {
-	name, look := s.called(a.Account, shortName(a.Account))
+	name, look := s.called(a.Account, s.short(a.Account))
 	read := cmp.Or(a.ShownRead, a.LastRead)
 	// The balance may have been read without the entries. Their time is shown until the balance is itself old.
 	without := a.ShownRead.After(a.LastRead) && s.at.Sub(a.ShownRead) <= oldBalance
@@ -296,7 +296,7 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 		return model.AccountEntries{}, err
 	}
 	for _, row := range kept {
-		row.Account, _ = s.called(account.Account, shortName(account.Account))
+		row.Account, _ = s.called(account.Account, s.short(account.Account))
 		row.Theirs = s.theirs(row, id)
 		out.Entries = append(out.Entries, model.AccountEntry{Purchase: row, Signed: -row.Amount, PlanLine: lines[row.ID]})
 	}

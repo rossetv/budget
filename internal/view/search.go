@@ -109,12 +109,13 @@ func (v *View) Search(ctx context.Context, p model.Person, q model.SearchQuery) 
 }
 
 // searchNames gives what a search calls each account, by its hash: the owner's name as they typed it, else the
-// short name, with the ending where two share it, and the whole label where even that does not tell them apart.
+// short name, with the ending where two share it, the whole label where even that does not tell them apart, and
+// then the bank's name, as for one account at each of two banks.
 func (s *sight) searchNames(accounts []seenAccount) map[string]string {
-	short, ended := map[string]int{}, map[string]int{}
+	short, ended, whole := map[string]int{}, map[string]int{}, map[string]int{}
 	names := make([]string, len(accounts))
 	for i, a := range accounts {
-		names[i], _ = s.called(a.Account, shortName(a.Account))
+		names[i], _ = s.called(a.Account, s.short(a.Account))
 		short[names[i]]++
 	}
 	for i, a := range accounts {
@@ -123,10 +124,16 @@ func (s *sight) searchNames(accounts []seenAccount) map[string]string {
 		}
 		ended[names[i]]++
 	}
-	byHash := map[string]string{}
 	for i, a := range accounts {
 		if a.Given == "" && ended[names[i]] > 1 {
 			names[i] = a.Name
+		}
+		whole[names[i]]++
+	}
+	byHash := map[string]string{}
+	for i, a := range accounts {
+		if a.Given == "" && whole[names[i]] > 1 {
+			names[i] += " (" + a.Approval.Bank.Name + ")"
 		}
 		byHash[a.Hash] = names[i]
 	}

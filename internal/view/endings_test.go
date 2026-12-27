@@ -41,7 +41,7 @@ func TestABanksOwnIDEndsNoNameAndAccountsAreStillToldApart(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"Savings", "Savings", "Savings (2)"}; !slices.Equal(names, want) {
+	if want := []string{"Savings (EUR)", "Savings (EUR) (2)", "Savings (USD)"}; !slices.Equal(names, want) {
 		t.Errorf("listed as %q", names)
 	}
 	s, err := h.look(t.Context(), h.alex)
@@ -59,5 +59,77 @@ func TestABanksOwnIDEndsNoNameAndAccountsAreStillToldApart(t *testing.T) {
 	}
 	if len(in) != 2 || in[0] == in[1] || strings.Contains(strings.Join(in, ""), "ending") {
 		t.Errorf("found in %q", in)
+	}
+}
+
+// namesOf is what the page of all accounts calls each one but the main account, by its hash.
+func namesOf(h *home, p model.Person) map[string]string {
+	page, err := h.Accounts(h.t.Context(), p)
+	h.must(err)
+	names := map[string]string{}
+	for _, a := range page.Accounts {
+		if a.ID != "main" {
+			names[a.ID] = a.Name
+		}
+	}
+	return names
+}
+
+func TestAccountsOfOneNameAndNoNumberKeepTheirCurrency(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 1000)
+	held := func(hash, currency string) model.Account {
+		a := account(hash, "Savings, "+currency, "")
+		a.Currency = currency
+		return a
+	}
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), held("eur", "EUR"), held("usd", "USD"))
+	h.count("main", "eur")
+	h.read(conn, counted("eur", 1))
+
+	if got, want := namesOf(h, h.alex), map[string]string{"eur": "Savings (EUR)", "usd": "Savings (USD)"}; !maps.Equal(got, want) {
+		t.Errorf("the admin reads %q", got)
+	}
+	settings, err := h.Settings(t.Context())
+	h.must(err)
+	offered := []string{}
+	for _, bank := range settings.Banks {
+		for _, a := range bank.Accounts {
+			if a.ID != "main" {
+				offered = append(offered, a.Name)
+			}
+		}
+	}
+	slices.Sort(offered)
+	if want := []string{"Savings (EUR)", "Savings (USD)"}; !slices.Equal(offered, want) {
+		t.Errorf("Settings offers %q", offered)
+	}
+	// Sam sees the one that counts alone, and nothing in its name tells of the other.
+	if got, want := namesOf(h, h.sam), map[string]string{"eur": "Savings"}; !maps.Equal(got, want) {
+		t.Errorf("a member reads %q", got)
+	}
+}
+
+func TestSearchNamesTheBankOfTwoAccountsNothingElseTellsApart(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, tuesday)
+	one := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("one", "Savings, EUR", ""))
+	two := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("two", "Savings, EUR", ""))
+	at := func(account string, amount model.Cents) model.Entry {
+		e := bought("2027-05-02", "1111", amount)
+		e.Account = account
+		return e
+	}
+	h.count("one")
+	h.read(one, counted("one", 1, at("one", 100)))
+	h.read(two, leftOut("two", at("two", 200)))
+	h.setUp()
+
+	got := map[model.Cents]string{}
+	for _, p := range h.search(h.alex, model.SearchQuery{}).Rows {
+		got[p.Amount] = p.Account
+	}
+	if want := map[model.Cents]string{100: "Savings, EUR (Example Bank)", 200: "Savings, EUR (Sample Bank)"}; !maps.Equal(got, want) {
+		t.Errorf("found in %v", got)
 	}
 }

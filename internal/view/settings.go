@@ -171,7 +171,7 @@ func (s *sight) bank(c model.Connection) model.BankStatus {
 			}
 			continue
 		}
-		name, look := s.called(a, shortName(a))
+		name, look := s.called(a, s.short(a))
 		out.Accounts = append(out.Accounts, model.AccountChoice{
 			ID: a.Hash, Name: name, AccountLook: look, Kind: a.Kind, Ending: a.Ending(),
 			Currency: a.Currency, State: a.State, Counts: a.Counts,
