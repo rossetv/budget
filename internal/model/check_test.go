@@ -158,6 +158,9 @@ func TestANoteLosesWhatDoesNotShow(t *testing.T) {
 		"milk\teggs\u2028bread\u0085tea\r\n":  "milk eggs bread tea",
 		"\U0001f468\u200d\U0001f373 a\u200cb": "\U0001f468\u200d\U0001f373 a\u200cb",
 		"\u202e \x07":                         "",
+		// A flag spelt out in tag characters, and the marks that right-to-left text is ordered by.
+		"\U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f": "\U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f",
+		"\u06dd\u0661 a\u200e(b)\u200f":                                          "\u06dd\u0661 a\u200e(b)\u200f",
 	} {
 		if got, err := CheckNote(&in); err != nil || got != want {
 			t.Errorf("CheckNote(%q) = %q, %v; want %q", in, got, err, want)

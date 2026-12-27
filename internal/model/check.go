@@ -33,11 +33,17 @@ func Seen(r rune) bool {
 	return unicode.IsGraphic(r) && !unicode.IsSpace(r) && !unicode.Is(unicode.Mn, r) && !unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
 }
 
+// written holds the format characters that text is written with: the joiners of emoji and some scripts, the
+// Arabic end of verse, the marks that order right-to-left text, and the tags some flags are spelt in.
+var written = &unicode.RangeTable{
+	R16: []unicode.Range16{{Lo: 0x06dd, Hi: 0x06dd, Stride: 1}, {Lo: 0x200c, Hi: 0x200f, Stride: 1}},
+	R32: []unicode.Range32{{Lo: 0xe0020, Hi: 0xe007f, Stride: 1}},
+}
+
 // Unformatted leaves out the control and format characters, which can turn around or garble the text beside them.
 func Unformatted(text string) string {
 	return strings.Map(func(r rune) rune {
-		// The joiners are format characters too, but emoji and some scripts are written with them.
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d' {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && !unicode.Is(written, r) {
 			return -1
 		}
 		return r
