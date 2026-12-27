@@ -218,12 +218,32 @@ export default async function setup({ withState, check, open, finished, reload, 
         `${GO}.closest('.foot').getBoundingClientRect().bottom >= innerHeight - 1`,
         'no rows under the button',
       );
-      await page.run(`kit.toast('Not saved. Try again.')`);
-      await has(page, clear('.over .foot .btn'), 'the message clear of the button');
       await fits(page);
       await finished(page);
     }),
   );
+
+  const sizes = [phone, { width: 390, height: 780 }, { width: 430, height: 932 }, { width: 1280, height: 800 }];
+  await withState('usual', '', async (dev) => {
+    for (const size of sizes) {
+      await check(`setup a message on the way to another bank covers no button at ${size.width}x${size.height}`, async () => {
+        const page = await open(new URL('/', dev.address).href, size);
+        await page.settled();
+        await page.run(`document.querySelector('button.me').click()`);
+        await tap(page, '[role=menuitem]', 'Settings', 'document');
+        await tap(page, 'button.row', 'Connect another bank');
+        await has(page, `!!top_().querySelector('input[name=bank]')`, 'the banks');
+        const said = async (list) => {
+          await page.run(`kit.toast('Not approved. Nothing has changed.')`);
+          await has(page, clear('.over .foot .btn, .over .backto'), `the message clear of the button and the way back, ${list}`);
+        };
+        await said('with the long list');
+        await type(page, 'input.search', 'no such bank');
+        await said('with an empty list');
+        await finished(page);
+      });
+    }
+  });
 
   await inState('setup-accounts', 'another bank starts with none ticked', async (dev) => {
     const page = await open(dev.address, phone);

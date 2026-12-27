@@ -1039,12 +1039,16 @@ input.switch:checked::after {
   bottom: calc(80px + env(safe-area-inset-bottom));
 }
 /* the blue screen on Home ends in its button, which a message stands clear of */
-#app:has(> #home.new) > #toast {
+#app:has(> #home.new):not(:has(> .over)) > #toast {
   bottom: calc(96px + env(safe-area-inset-bottom));
 }
-/* so is the button that stays under a long list */
+/* The button at the foot of a list stands higher under a short one, so a message comes in from the top, under the way back. */
 #app:has(> .over .foot) > #toast {
-  bottom: calc(92px + env(safe-area-inset-bottom));
+  top: calc(70px + env(safe-area-inset-top));
+  bottom: auto;
+}
+#app:has(> .over .foot) > #toast:not(.on) {
+  transform: translate(-50%, -40px) scale(0.92);
 }
 /* On a computer the blue screen's button stands in the middle of the window, so a message comes in from the top. */
 @container app (min-width:760px) and (min-height:560px) {
@@ -1054,6 +1058,10 @@ input.switch:checked::after {
   }
   #app:has(> #home.new):not(:has(> .over)) > #toast:not(.on) {
     transform: translate(-50%, -40px) scale(0.92);
+  }
+  /* a page stands further down on a computer, its way back with it */
+  #app:has(> .over .foot) > #toast {
+    top: calc(92px + env(safe-area-inset-top));
   }
 }
 #toast button {
