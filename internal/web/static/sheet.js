@@ -622,7 +622,7 @@
     // What the sheet shows of the merchant name and the category, changed as the server takes each change.
     const state = {
       name: p.name,
-      merchant: p.merchant || p.name,
+      merchant: p.merchant || (p.moveName ? '' : p.name),
       category: p.category || '',
       categoryId: p.categoryId || 0,
     };

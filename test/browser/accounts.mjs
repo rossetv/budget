@@ -1125,6 +1125,26 @@ export default async function accounts({
     }),
   );
 
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a move with no words of the bank’s offers no rename', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ const real = fetch; window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        if (!String(url).includes('/entries')) return answer;
+        const data = await answer.json();
+        data.entries = [{ ...data.entries[0], kind: 'move', private: false, merchant: '', name: 'To Rainy day', moveName: 'To Rainy day' }];
+        return new Response(JSON.stringify(data), answer);
+      }; }`);
+      await openAccount(page, 'Budget');
+      await page.until(`!!top_().querySelector('button.buy')`, 'the row');
+      await page.run(`top_().querySelector('button.buy').click()`);
+      await page.until(`document.getElementById('sheet-title')?.textContent === 'To Rainy day'`, 'the sheet');
+      expect(!(await page.run(`!!document.querySelector('#sheet .titlebtn')`)), 'the account’s name is offered for renaming');
+      await finished(page);
+    }),
+  );
+
   await withState('disconnected-unread-admin', '', (dev) =>
     check('accounts one never read at a bank that ended leads to renewing it, not to waiting', async () => {
       const page = await open(dev.address, phone);
