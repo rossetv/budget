@@ -683,12 +683,84 @@ export default async function receipts(helpers) {
       await finished(page);
     });
 
-    await check('receipts a file whose purchase has gone is told by its name and deleted', async () => {
-      await left('gone', { purchase: '0'.repeat(32) });
-      const page = await open(dev.address, phone);
-      await says(page, 'The receipt for Pantry Lane is not added. It was removed');
-      await waitsOnDevice(page, 0);
+    // A purchase the server does not know: removed, or booked from pending since before it restarted.
+    const unknown = { purchase: '0'.repeat(32), pending: true };
+    const offer = `document.querySelector('#sheet [role=alertdialog]')`;
+    const offered = (page) => page.until(`!!${offer} && ${offer}.textContent.includes('Not added') && ${offer}.textContent.includes('Pantry Lane')`, 'the file to be offered');
+    const answer = (page, words) => page.run(`byText_('#sheet [role=alertdialog] button', ${quoted(words)}, document).click()`);
+    const shut = (page) => page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+
+    await check('receipts a file whose purchase is not found stays, and is offered once each time the app opens', async () => {
+      await left('not found', unknown);
+      let page = await open(dev.address, phone);
+      await offered(page);
+      await waitsOnDevice(page, 1);
+      await snap(page, 'not-found');
+      await fits(page);
+      await closeSheet(page);
+      await back(page);
+      await page.run(`void document.dispatchEvent(new Event('visibilitychange'))`);
+      await page.settled();
+      expect(await page.run(`document.getElementById('sheet').hidden`), 'it is offered again while the app is open');
       await finished(page, ['404']);
+
+      page = await open(dev.address, phone);
+      await offered(page);
+      // A share sheet that is dismissed takes nothing.
+      await page.run(`navigator.canShare = () => true;
+        navigator.share = () => Promise.reject(new DOMException('dismissed', 'AbortError'))`);
+      await answer(page, 'Save the PDF');
+      await page.settled();
+      await offered(page);
+      await waitsOnDevice(page, 1);
+      await page.run(`navigator.share = async ({ files }) => void (window.shared_ = files[0].name)`);
+      await answer(page, 'Save the PDF');
+      await shut(page);
+      await waitsOnDevice(page, 0);
+      expect((await page.run('shared_')) === 'not found.pdf', 'another file was shared');
+      await finished(page, ['404']);
+    });
+
+    await check('receipts a file not found can be downloaded where there is no share sheet, or discarded', async () => {
+      for (const words of ['Save the PDF', 'Discard']) {
+        await left(words, unknown);
+        const page = await open(dev.address, phone);
+        await offered(page);
+        await page.run(`navigator.canShare = undefined;
+          window.saved_ = '';
+          HTMLAnchorElement.prototype.click = function () { saved_ = this.download; }`);
+        await answer(page, words);
+        await shut(page);
+        await waitsOnDevice(page, 0);
+        expect((await page.run('saved_')) === (words === 'Discard' ? '' : `${words}.pdf`), `${words} downloaded “${await page.run('saved_')}”`);
+        await finished(page, ['404']);
+      }
+    });
+
+    await check('receipts a file of a pending purchase that booked meanwhile shows on the booked one', async () => {
+      const old = 'f'.repeat(32);
+      let page = await opened();
+      const [{ id }] = await purchasesOf(page, 'Pantry Lane');
+      await finished(page);
+      const before = await left('booked', { purchase: old, pending: true });
+      // The server answers for the old id with the booked purchase. Nothing is added under it here.
+      page = await open(dev.address, phone, false, (p) =>
+        p.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `const real = window.fetch;
+            window.fetch = async (url, options) => {
+              if (!String(url).includes('${old}')) return real(url, options);
+              if (options?.method === 'POST') throw new TypeError('offline');
+              return real(String(url).replace('${old}', '${id}'), options);
+            };`,
+        }),
+      );
+      await page.settled();
+      await reopen(page);
+      await lineSays(page, 'Not added');
+      await inLine(page, 'Try again');
+      await waitsOnDevice(page, 0);
+      expect((await pantry(page)) === before + 1, 'it was not added to the booked purchase');
+      await finished(page);
     });
 
     await check('receipts a sign-in that ran out leaves the file on the device, and the page may load again', async () => {

@@ -109,6 +109,43 @@
     else kit.toast(words);
   }
 
+  // The share sheet where there is one, else a download.
+  async function give(u) {
+    const ending = u.body.type === 'application/pdf' ? 'pdf' : 'jpg';
+    const copy = new File([u.body], `${decodeURIComponent(u.name)}.${ending}`, { type: u.body.type });
+    if (navigator.canShare?.({ files: [copy] })) return navigator.share({ files: [copy] });
+    const link = h('a', { href: URL.createObjectURL(copy), download: copy.name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  }
+
+  // A file whose purchase is not found may be the only copy, so it is handed to the person. Never over a sheet that
+  // is up: it comes once that has closed.
+  function offer() {
+    const u = [...uploads].find((u) => u.lost && !u.offered);
+    if (!u || !budget.sheet.hidden) return;
+    u.offered = true;
+    const done = () => {
+      drop(u);
+      // Another sheet may be up by the time the share sheet is done with.
+      if (save.isConnected && !save.closest('[data-leaving]')) budget.shut();
+    };
+    const save = h(
+      'button.btn.wide.main',
+      { onclick: () => give(u).then(done, () => {}) },
+      h('span', u.body.type === 'application/pdf' ? 'Save the PDF' : 'Save the photo'),
+    );
+    budget.raise(
+      [
+        h('h2', { id: 'sheet-title' }, 'Not added'),
+        h('p.ask', `The receipt for ${u.merchant}.`),
+        save,
+        h('button.btn.wide.keep', { onclick: done }, h('span', 'Discard')),
+      ],
+      { role: 'alertdialog' },
+    );
+  }
+
   // What another try would not change, so the file is let go.
   function turnedAway(u, failure) {
     drop(u);
@@ -134,11 +171,22 @@
         if (failure.code === 'receipts-full') await partFor(u)?.refill();
         return;
       }
-      if (['not-found', 'out-of-reach'].includes(failure.code)) {
+      if (failure.code === 'out-of-reach') {
         drop(u);
         partFor(u)?.draw();
         tell(`The receipt for ${u.merchant} is not added. It was removed, or isn’t shared with you any more.`);
         budget.reread();
+        return;
+      }
+      // A server restarted since a pending purchase booked no longer knows its old id.
+      if (failure.code === 'not-found') {
+        u.saved ||= await save(u);
+        Object.assign(u, { failure, lost: true });
+        holdPage();
+        partFor(u)?.draw();
+        budget.reread();
+        if (budget.sheet.hidden) offer();
+        else tell(`The receipt for ${u.merchant} is not added`);
         return;
       }
       const noAnswer = ['offline', 'signed-out'].includes(failure.code) || failure.status >= 500;
@@ -162,7 +210,7 @@
       if (tooOld(u)) {
         drop(u);
         partFor(u)?.draw();
-      } else if (!u.retried) {
+      } else if (!u.retried && !u.lost) {
         u.retried = true;
         send(u);
       }
@@ -171,7 +219,11 @@
   }
   addEventListener('online', catchUp);
   document.addEventListener('visibilitychange', catchUp);
-  restore();
+  // The sheet is made by a script that runs after this one.
+  addEventListener('DOMContentLoaded', () => {
+    new MutationObserver(offer).observe(budget.sheet, { attributeFilter: ['hidden'] });
+    restore();
+  });
 
   // refused says why a change did not happen, as the rest of the sheet does.
   // followed takes the id an answer carries, which a purchase booked since it was opened has changed.
@@ -181,7 +233,7 @@
     let list = [...(p.receipts || [])];
     // A pending purchase can book under an open sheet, which changes the id of this one object.
     const has = (u) => u.p === p || u.p.id === p.id;
-    const waiting = () => [...uploads].filter(has);
+    const waiting = () => [...uploads].filter((u) => has(u) && !u.lost);
     const isAdding = () => waiting().some((u) => !u.failure);
     // With several receipts "Adding…" is inside the list.
     let unfolded = isAdding();
@@ -318,7 +370,7 @@
 
     // A pending purchase booked while a file waited has a new id, which the server still gives for the old one.
     for (const u of uploads) {
-      if (!u.p.pending || has(u)) continue;
+      if (!u.p.pending || u.lost || has(u)) continue;
       kit.api('GET', `/api/purchases/${encodeURIComponent(u.p.id)}`).then(
         ({ purchases }) => {
           if (purchases[0].id !== p.id || !uploads.has(u)) return;
