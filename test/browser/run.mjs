@@ -548,7 +548,7 @@ try {
               const answer = await send(url, options);
               if (!String(url).endsWith('/api/setup')) return answer;
               const setup = await answer.json();
-              setup.settings.banks[0].accounts.at(-1).state = 'closed';
+              Object.assign(setup.settings.banks[0].accounts.at(-1), { state: 'closed', ending: '0003' });
               return new Response(JSON.stringify(setup), answer);
             };
           })()`,
