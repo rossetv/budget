@@ -300,7 +300,11 @@ func problemOf(err error) problem {
 		return problem{Code: ProblemAdminOnly, Message: "Only the admin can change this."}
 	case errors.As(err, &twin):
 		// The other rule's words are what somebody typed, so list_category_rules alone gives them, under untrusted.
-		return problem{Code: model.ProblemRuleExists, Field: "contains", Message: fmt.Sprintf("The rule with id %d already takes these.", twin.Rule)}
+		said := "The rule with id %d already takes these."
+		if twin.Later {
+			said = "The rule with id %d would never match."
+		}
+		return problem{Code: model.ProblemRuleExists, Field: "contains", Message: fmt.Sprintf(said, twin.Rule)}
 	case errors.Is(err, model.ErrNameTaken):
 		return problem{Code: model.ProblemNameTaken, Message: "Another category already has that name."}
 	case errors.Is(err, model.ErrOnlyBudget):

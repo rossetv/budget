@@ -537,3 +537,16 @@ func TestARulesAmountLeftAsShownStaysAsStored(t *testing.T) {
 		t.Errorf("shown as %d, stored %d, want 9", *d.Amount, *got.Amount)
 	}
 }
+
+func TestATrimmedPreviewWithNothingInOneListGivesItAsEmpty(t *testing.T) {
+	t.Parallel()
+	many := previewRows + 1
+	for name, p := range map[string]model.RulePreview{
+		"none change": {Stays: make([]model.RuleStay, many)},
+		"none stay":   {Changes: make([]model.RuleChange, many)},
+	} {
+		if got := trimPreview(p); got.Changes == nil || got.Stays == nil {
+			t.Errorf("%s: a list is sent as null", name)
+		}
+	}
+}

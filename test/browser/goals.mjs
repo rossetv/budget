@@ -226,12 +226,13 @@ export default async function goals(helpers) {
   const atFocus = (page, selector, what) => page.until(`!!document.activeElement?.matches(${quoted(selector)})`, `focus on ${what}`);
   const focusedKey = (page) => page.run(`document.activeElement?.dataset.key || document.activeElement?.tagName`);
 
-  // What the goal's sheet says it saves each period: the figure in the field, or that it is paused.
+  // What the goal's sheet says it saves each period: the figure in the field, or that it is paused. A figure typed
+  // there is in the field before it is saved, so its button has to be gone too: until then another press is refused.
   const saves = (page, words) =>
     page.until(
       words === 'Paused'
         ? `!!document.querySelector('#sheet .gl-dstatus')?.textContent.includes('Paused')`
-        : `document.querySelector('#sheet input[name=saving]')?.value === ${quoted(words.replace(/[–€]/g, ''))} && !document.querySelector('#sheet .gl-dstatus')?.textContent.includes('Paused')`,
+        : `document.querySelector('#sheet input[name=saving]')?.value === ${quoted(words.replace(/[–€]/g, ''))} && !document.querySelector('#sheet .gl-dstatus')?.textContent.includes('Paused') && !document.querySelector('${KEEP}:not([hidden])')`,
       `${words} a week on the sheet`,
     );
 
@@ -277,6 +278,25 @@ export default async function goals(helpers) {
       await drawn(page);
       await press(page, '.backto');
       await page.until(`!document.querySelector('.gl-frame') && !!document.activeElement?.matches('.acct .me')`, 'the main page, with focus on the picture');
+      await finished(page);
+    });
+  });
+
+  // WebKit places the cursor when the button comes up, which would undo the selecting of the figure on focus.
+  await household('goals-usual', async (dev) => {
+    await check('goals the press that gives the weekly figure the focus leaves it selected, and the next one does not', async () => {
+      const page = await goalsPage(dev, computer);
+      await openGoal(page, await named(dev, 'Washing machine'));
+      await page.run(`(() => {
+        window.ups_ = [];
+        document.addEventListener('mouseup', (e) => e.target.matches(${quoted(EACH)}) && ups_.push(e.defaultPrevented));
+      })()`);
+      await press(page, EACH);
+      // A second press close on the first would be a double one.
+      await pause(600);
+      await press(page, EACH);
+      const ups = await page.run(`ups_.join()`);
+      expect(ups === 'true,false', `the button coming up was stopped: ${ups}`);
       await finished(page);
     });
   });
@@ -933,8 +953,9 @@ export default async function goals(helpers) {
       expect(!(await page.run(`!!byText_('${KEEP}', '')`)), 'a button to save shows with nothing changed');
       await typeInto(page, EACH, '20');
       await press(page, KEEP, 'Save €20 a week from 28 Dec');
-      // The field reads 20 from the typing on, so what is waited for is what is said once it is saved.
       await page.until(`document.getElementById('toast').textContent === 'Washing machine · €20 a week from 28 Dec'`, 'the change to be said');
+      // It is said before the sheet takes another press.
+      await saves(page, '€20');
       expect((await of()) === '[2000,0]', `changed is ${await of()}`);
       await typeInto(page, EACH, '0');
       await press(page, KEEP, 'Stop saving from 28 Dec');

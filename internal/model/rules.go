@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -62,8 +63,9 @@ func (r CategoryRule) sameTest(o CategoryRule) bool {
 	return r.Key == o.Key && r.Band == o.Band && (r.Amount == nil) == (o.Amount == nil) && (r.Amount == nil || *r.Amount == *o.Amount)
 }
 
-// Shadowing refuses r, at its position among others: identical to another in words and amount, or left with
-// nothing to take by an earlier one. A rule saved as it already stands among others is not refused.
+// Shadowing refuses r, at its position among others: identical to another in words and amount, left with nothing
+// to take by an earlier one, or leaving a later one so where it was not. A rule saved as it already stands among
+// others is not refused.
 func Shadowing(others []CategoryRule, r CategoryRule) error {
 	for _, o := range others {
 		if o.ID == r.ID && r.ID != 0 && o.sameTest(r) && o.Category == r.Category {
@@ -73,6 +75,12 @@ func Shadowing(others []CategoryRule, r CategoryRule) error {
 	for _, o := range others {
 		if (r.ID == 0 || o.ID != r.ID) && (o.sameTest(r) || o.Position < r.Position && o.covers(r)) {
 			return &RuleExistsError{Rule: o.ID, Position: o.Position, Contains: o.Contains, Category: o.Category}
+		}
+	}
+	for _, o := range others {
+		taken := func(p CategoryRule) bool { return p.Position < o.Position && p.covers(o) }
+		if o.ID != r.ID && o.Position > r.Position && r.covers(o) && !slices.ContainsFunc(others, taken) {
+			return &RuleExistsError{Rule: o.ID, Position: o.Position, Contains: o.Contains, Category: o.Category, Later: true}
 		}
 	}
 	return nil
@@ -85,9 +93,14 @@ type RuleExistsError struct {
 	Position int
 	Contains string
 	Category int64
+	// Later says that the other rule comes after the one refused, which would leave it nothing to take.
+	Later bool
 }
 
 func (e *RuleExistsError) Error() string {
+	if e.Later {
+		return fmt.Sprintf("Rule %d, %q, would never match.", e.Position, e.Contains)
+	}
 	return fmt.Sprintf("Rule %d, %q, already takes these.", e.Position, e.Contains)
 }
 
