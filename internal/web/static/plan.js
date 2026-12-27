@@ -440,17 +440,21 @@
     };
   }
 
-  // The payments that repeat, each to tick, and the buttons that add the ticked ones. left holds the names of those
-  // unticked, so that the list drawn again keeps them. added is called once they are in the plan.
+  // The payments that repeat, each to tick, and the buttons that add the ticked ones. A move between own accounts
+  // starts unticked and is not counted. left holds the names of those the person ticked otherwise, so that the list
+  // drawn again keeps them. added is called once they are in the plan.
   function finder(repeats, currency, left, added) {
     const keyOf = (r) => [r.account.id, r.name, r.amount, r.every, r.weekday, r.monthday, r.incoming].join('|');
-    const picked = () => repeats.filter((r) => !left.has(keyOf(r)));
+    const ticked = (r) => left.has(keyOf(r)) === r.own;
+    const picked = () => repeats.filter(ticked);
+    const count = repeats.filter((r) => !r.own).length;
     const buttons = [];
     let adding = false;
     const say = () => {
       const n = picked().length;
+      const all = n === repeats.length || (n > 0 && n === count && !picked().some((r) => r.own));
       for (const button of buttons) {
-        button.firstChild.textContent = repeats.length === 1 ? 'Add it' : n === repeats.length ? `Add all ${n}` : `Add ${n}`;
+        button.firstChild.textContent = repeats.length === 1 ? 'Add it' : all && n > 1 ? `Add all ${n}` : `Add ${n}`;
         button.disabled = adding || !n;
       }
     };
@@ -459,7 +463,7 @@
       adding = true;
       say();
       // What was worked out for the page is no part of a line.
-      const lines = picked().map(({ account, amount_now, rate_day, ...repeat }) => ({ ...repeat, account: account.id }));
+      const lines = picked().map(({ account, amount_now, rate_day, own: move, ...repeat }) => ({ ...repeat, account: account.id }));
       try {
         await write('POST', '/api/plan/lines', lines);
       } catch (failure) {
@@ -478,16 +482,21 @@
         h('input', {
           type: 'checkbox',
           'data-key': `found/${repeats.indexOf(repeat)}`,
-          checked: !left.has(keyOf(repeat)),
+          checked: ticked(repeat),
           onchange: (e) => {
-            left[e.target.checked ? 'delete' : 'add'](keyOf(repeat));
+            left[e.target.checked === repeat.own ? 'add' : 'delete'](keyOf(repeat));
             say();
           },
         }),
         h(
           'span.t',
           h('b', repeat.name),
-          h('span.hint', `${rhythm(repeat)}, ${repeat.account.name}${repeat.rate_day ? `, rate of ${shortDay(repeat.rate_day)}` : ''}`),
+          h(
+            'span.hint',
+            [rhythm(repeat), repeat.account.name, repeat.own && 'between your accounts', repeat.rate_day && `rate of ${shortDay(repeat.rate_day)}`]
+              .filter(Boolean)
+              .join(', '),
+          ),
         ),
         repeat.amount_now != null && currency.code && currency.code !== repeat.currency
           ? pair(wholeCash(repeat.amount_now, currency), own(repeat.amount, repeat.currency))
@@ -499,7 +508,7 @@
       return these.length > 0 && h('section', h('.reg-head', h('h2', title)), h('.ways', these.map(row)));
     };
     return {
-      count: repeats.length,
+      count,
       button(tone) {
         const button = h(`button.btn.wide.${tone}`, { type: 'button', 'data-key': `add/${tone}`, onclick: add }, h('span'), icons.tick());
         buttons.push(button);
@@ -514,7 +523,7 @@
     if (!month.mine) return month.lines.length ? sections(month) : [];
     // The card holds the buttons; under a long list on a phone there is one more.
     if (!month.lines.length) return [found && [found.rows(), h('.plan-add', found.button('main'))], sharing(month, open)];
-    const n = repeats.length;
+    const n = repeats.filter((r) => !r.own).length;
     return [
       sections(month),
       n > 0 &&
