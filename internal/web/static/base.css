@@ -1178,7 +1178,8 @@ mark.hit {
 }
 .over .foot {
   position: sticky;
-  bottom: 0;
+  /* Sticking is measured inside the page's own padding, which the foot reaches across. */
+  bottom: -34px;
   z-index: 3;
   margin: auto -24px -34px;
   padding: 26px 24px calc(22px + env(safe-area-inset-bottom));
