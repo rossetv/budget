@@ -91,12 +91,30 @@ type PlanTime struct {
 	Amount *Cents  `json:"amount"` // the real amount once paid
 	By     *string `json:"by"`     // bank or hand once paid; hand too when someone said it was not
 	Over   *Cents  `json:"over"`
+	// Payment is the id of the one that paid it, as PlanPayment.ID; only for the plan's maker.
+	Payment string `json:"payment,omitempty"`
+	// Part is what smaller payments have paid of it so far, while it is not paid, or all of it once they add up.
+	Part *PlanPart `json:"part,omitempty"`
 	// AmountNow and OverNow are in PlanMonth.Currency; what was paid in another currency is converted from that.
 	AmountNow *Cents `json:"amount_now"`
 	OverNow   *Cents `json:"over_now"`
-	// Maybe is a payment that may be the one, of a payee the line does not know yet: the time is then due, not
-	// late, until the person says. Only for the plan's maker: the name could tell a viewer of an account of the maker's.
+	// Maybe is a payment that may be the one. The time is then due, not late, until the person says, unless the
+	// payment is far from the planned amount: that leaves it late. Only for the plan's maker: the name could tell a
+	// viewer of an account of the maker's.
 	Maybe *PlanMaybe `json:"maybe,omitempty"`
+}
+
+// PlanPart is what a due time was paid in more than one payment.
+type PlanPart struct {
+	Amount    Cents             `json:"amount"`     // in the line's currency
+	AmountNow *Cents            `json:"amount_now"` // in PlanMonth.Currency, nil without a rate
+	Payments  []PlanPartPayment `json:"payments"`   // the earliest first
+}
+
+// PlanPartPayment is one of them.
+type PlanPartPayment struct {
+	ID  string `json:"id,omitempty"` // as PlanTime.Payment
+	Day Date   `json:"day"`
 }
 
 // PlanMaybe is the payment a time is asked about.

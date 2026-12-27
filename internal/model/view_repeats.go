@@ -16,6 +16,8 @@ type Repeat struct {
 	Weekday   int           `json:"weekday"`  // weekly only, 1 is Monday
 	Monthday  int           `json:"monthday"` // monthly only, 31 is the last day
 	Words     string        `json:"words"`    // the merchant key, which a line keeps to find later payments
+	// Own says that the payments move money between two accounts of one person, which only money out is offered for.
+	Own bool `json:"own"`
 }
 
 // RepeatAccount is the account the payments of a Repeat are in.

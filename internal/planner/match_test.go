@@ -23,13 +23,19 @@ func out(id string, day model.Date, amount model.Cents, words string) Payment {
 
 func cents(n model.Cents) *model.Cents { return &n }
 
-// told writes each line's times as "due state payment amount over by", a line per entry.
+// told writes each line's times as "due state payment +part part= amount over by maybe", a line per entry.
 func told(times [][]Time) []string {
 	var all []string
 	for _, line := range times {
 		var s []string
 		for _, t := range line {
 			words := []string{string(t.Due[5:]), string(t.State), t.Payment}
+			for _, pay := range t.Parts {
+				words = append(words, "+"+pay.ID)
+			}
+			if t.State != StatePaid && len(t.Parts) > 0 {
+				words = append(words, fmt.Sprintf("part=%d", t.Part()))
+			}
 			if t.Amount != nil {
 				words = append(words, fmt.Sprint(*t.Amount))
 			}
@@ -92,28 +98,28 @@ func TestMatching(t *testing.T) {
 			payments: []Payment{out("p", "2027-03-05", 7000, "example gas")},
 			want:     []string{"03-05 paid p 7000 over=1000 bank"},
 		},
-		"without words a fixed line allows 1% and no more": {
+		"without words a fixed line is ticked within 1% and no more": {
 			lines:    []Line{rent},
 			payments: []Payment{out("p", "2027-03-05", 116151, "Example Lettings")},
-			want:     []string{"03-05 late"},
+			want:     []string{"03-05 late maybe=p"},
 		},
-		"words allow half the amount": {
-			lines:    []Line{rent},
+		"words allow half the amount on a line that varies": {
+			lines:    []Line{varies(rent)},
 			payments: []Payment{out("p", "2027-03-05", 57500, "RENT, flat 2")},
 			want:     []string{"03-05 paid p 57500 over=-57500 bank"},
 		},
 		"words do not allow less than half": {
-			lines:    []Line{rent},
+			lines:    []Line{varies(rent)},
 			payments: []Payment{out("p", "2027-03-05", 57499, "rent")},
 			want:     []string{"03-05 late"},
 		},
 		"a name is found in whole words only, whatever their case and accents": {
-			lines:    []Line{monthly5("g", "Électricité", 5000), monthly5("r", "Car", 9000)},
+			lines:    []Line{varies(monthly5("g", "Électricité", 5000)), monthly5("r", "Car", 9000)},
 			payments: []Payment{out("p", "2027-03-05", 8000, "ELECTRICITE co"), out("q", "2027-03-05", 12000, "Card shop")},
 			want:     []string{"03-05 paid p 8000 over=3000 bank", "03-05 late"},
 		},
 		"an accent written after its letter is no break in the word": {
-			lines:    []Line{monthly5("g", "Électricité", 5000)},
+			lines:    []Line{varies(monthly5("g", "Électricité", 5000))},
 			payments: []Payment{out("p", "2027-03-05", 8000, "E\u0301lectricite\u0301")},
 			want:     []string{"03-05 paid p 8000 over=3000 bank"},
 		},
@@ -608,7 +614,7 @@ func TestTheNameWithMoreOfItsWordsInThePaymentWins(t *testing.T) {
 		"over a one word name":     {"Rent", "Dr Smith rent", [2]model.Cents{50000, 30000}, 30000, "example smith rent"},
 		"over one with a word off": {"Water", "Water cooler hire", [2]model.Cents{10000, 6000}, 6000, "example water cooler"},
 		"by a number":              {"Loan 1234", "Loan 5678", [2]model.Cents{20000, 20000}, 20000, "loan 5678"},
-		"a word over a number":     {"Rent 2027", "Flat rent", [2]model.Cents{50000, 30000}, 50000, "example flat rent 2027"},
+		"a word over a number":     {"Rent 2027", "Flat rent", [2]model.Cents{50000, 45000}, 50000, "example flat rent 2027"},
 	} {
 		p := Plan{
 			Lines:    []Line{monthly5("first", c.first, c.planned[0]), monthly5("second", c.second, c.planned[1])},
@@ -646,7 +652,9 @@ func TestAPaymentWithNoWordOfALineTicksItOnlyByItsOwnAmount(t *testing.T) {
 	shop.Varies = true
 	taught := monthly5("taught", "Films", 12000)
 	taught.Words = "soundbox"
-	elsewhere := shop
+	named := shop
+	named.Name = "Soundbox"
+	elsewhere := named
 	elsewhere.Account = "b"
 	typed := []Tick{{Line: "heating", Due: "2027-03-05", Paid: true, Amount: cents(6400)}}
 	picked := []Tick{{Line: "heating", Due: "2027-03-05", Paid: true, Amount: cents(6400), Day: "2027-03-06"}}
@@ -670,11 +678,12 @@ func TestAPaymentWithNoWordOfALineTicksItOnlyByItsOwnAmount(t *testing.T) {
 			[]Line{monthly5("r", "Rent", 80000), monthly5("s", "Soundbox Family", 1240)},
 			[]Payment{out("p", "2027-03-05", 80000, "smith family trust")}, nil, []string{"03-05 paid p 80000 bank"},
 		},
-		"not one that names another line":          {[]Line{heating, shop}, two, nil, []string{"03-05 late"}},
-		"not one another line was taught":          {[]Line{heating, taught}, two, nil, []string{"03-05 late"}},
-		"one that names a line of another account": {[]Line{heating, elsewhere}, two, nil, []string{"03-05 paid q 6400 bank"}},
-		"not another's for a typed amount":         {[]Line{heating, shop}, two, typed, []string{"03-05 paid 6400 hand"}},
-		"another's where it was picked":            {[]Line{heating, shop}, two, picked, []string{"03-05 paid q 6400 hand"}},
+		"a word of another line, far from its amount": {[]Line{heating, shop}, two, nil, []string{"03-05 paid q 6400 bank"}},
+		"not one that names another line":             {[]Line{heating, named}, two, nil, []string{"03-05 late"}},
+		"not one another line was taught":             {[]Line{heating, taught}, two, nil, []string{"03-05 late"}},
+		"one that names a line of another account":    {[]Line{heating, elsewhere}, two, nil, []string{"03-05 paid q 6400 bank"}},
+		"not another's for a typed amount":            {[]Line{heating, named}, two, typed, []string{"03-05 paid 6400 hand"}},
+		"another's where it was picked":               {[]Line{heating, named}, two, picked, []string{"03-05 paid q 6400 hand"}},
 	}
 	for name, c := range cases {
 		p := Plan{Lines: c.lines, Accounts: readAccount(c.payments...), Ticks: c.ticks, Today: "2027-03-30"}
@@ -703,9 +712,10 @@ func TestAPayeeNotYetKnownIsAskedAboutInsteadOfCalledLate(t *testing.T) {
 	}{
 		"a quarter off on a line that varies": {[]Line{broadband}, []Payment{paid("p", "2027-03-06", 5800)}, nil, []string{"03-05 due maybe=p"}},
 		"the nearest":                         {[]Line{broadband}, []Payment{paid("p", "2027-03-05", 6400), paid("q", "2027-03-09", 5500)}, nil, []string{"03-05 due maybe=q"}},
-		"not more than a quarter off":         {[]Line{broadband}, []Payment{paid("p", "2027-03-06", 6600)}, nil, []string{"03-05 late"}},
+		"more than a quarter off":             {[]Line{broadband}, []Payment{paid("p", "2027-03-06", 6600)}, nil, []string{"03-05 late maybe=p"}},
+		"not more than half off":              {[]Line{broadband}, []Payment{paid("p", "2027-03-06", 7801)}, nil, []string{"03-05 late"}},
 		"one per cent off on a fixed line":    {[]Line{allotment}, []Payment{society}, nil, []string{"03-05 paid s 3720 over=20 bank"}},
-		"no more than that on a fixed one":    {[]Line{allotment}, []Payment{paid("p", "2027-03-06", 4100)}, nil, []string{"03-05 late"}},
+		"more than that on a fixed one":       {[]Line{allotment}, []Payment{paid("p", "2027-03-06", 4100)}, nil, []string{"03-05 late maybe=p"}},
 		"a payee that was taught":             {[]Line{taught}, []Payment{paid("p", "2027-03-06", 5800)}, nil, []string{"03-05 late"}},
 		"a payee found by its name before":    {[]Line{broadband}, []Payment{out("o", "2027-02-05", 5200, "northwind broadband"), paid("p", "2027-03-06", 5800)}, nil, []string{"03-05 late"}},
 		"a payee picked before":               {[]Line{broadband}, []Payment{paid("p", "2027-03-06", 5800)}, []Tick{{Line: "broadband", Due: "2027-02-05", Paid: true, Amount: cents(5300), Day: "2027-02-06"}}, []string{"03-05 late"}},

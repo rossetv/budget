@@ -59,7 +59,8 @@ func (l Line) Window(due model.Date) (from, to model.Date, ok bool) {
 	var early int
 	switch l.Every {
 	case model.EveryWeek:
-		early = 2
+		// Late over a long weekend or early before one: the days shared by two weeks go to the nearer day.
+		return due.AddDays(-3), due.AddDays(4), true
 	case model.EveryTwoWeeks, model.EveryFourWeeks:
 		early = 4
 	case model.EveryMonth:

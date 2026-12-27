@@ -42,6 +42,7 @@ type planFeed struct {
 	oldTicks map[planDue]model.Date
 	// known are the accounts the maker may see: only their numbers may change what a payment is called.
 	known []model.Account
+	own   map[string]bool // by Purchase.ID, the payments that move money between two accounts of one person
 }
 
 type planDue struct {
@@ -80,15 +81,17 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 	}
 	f := planFeed{s: s, stored: stored, accounts: map[string]seenAccount{}, hidden: map[string]bool{}, withheld: map[planDue]bool{}, names: map[string]string{}, pending: map[string]bool{}, ids: map[string]string{}, oldTicks: map[planDue]model.Date{},
 		plan: planner.Plan{Accounts: map[string]planner.Account{}, Today: s.money.rules.Today()}}
+	owner := map[string]int64{} // of each of the known accounts, by id
 	for _, a := range seen {
 		f.accounts[a.Hash] = a
 		if of == s.me.ID {
 			f.known = append(f.known, a.Account)
+			owner[a.Hash] = a.Owner
 		}
 	}
 
 	// The maker's own accounts that the person looking does not see are used, and never named.
-	var maker model.Person
+	maker := s.me
 	makers := map[string]seenAccount{}
 	if i := slices.IndexFunc(s.people, func(one model.Person) bool { return one.ID == of }); of != s.me.ID && i >= 0 {
 		maker = s.people[i]
@@ -98,11 +101,23 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 		}
 		for _, a := range theirs {
 			f.known = append(f.known, a.Account)
+			owner[a.Hash] = a.Owner
 			if _, ok := f.accounts[a.Hash]; a.Mine && !ok {
 				makers[a.Hash] = seenAccount{SeenAccount: a, Since: s.money.since}
 			}
 		}
 	}
+
+	// A move is told by its two sides, whichever accounts the lines are in, and is one for whoever looks.
+	var all []model.AccountSpan
+	for _, a := range f.known {
+		all = append(all, model.AccountSpan{Account: a.Hash})
+	}
+	entries, err := v.store.SeenEntries(ctx, maker, all)
+	if err != nil {
+		return planFeed{}, err
+	}
+	f.own = movesOfOnesOwn(entries, f.known, owner)
 
 	var mine, others []model.AccountSpan
 	for _, l := range stored.Lines {
@@ -150,6 +165,7 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 		// A picked amount is of its payment's account and day, whatever the line names now.
 		case of != s.me.ID && t.Account != "" && (!seen || t.Day < a.Since):
 			f.withheld[planDue{t.Line, t.Due}] = true
+			f.plan.Untold = append(f.plan.Untold, planner.Untold{Line: t.Line, Due: t.Due})
 		default:
 			tick := planner.Tick{Line: t.Line, Due: t.Due, Paid: t.Paid, Amount: t.Amount, Day: t.Day}
 			if t.Amount != nil && t.Currency != lines[t.Line] {
@@ -227,7 +243,7 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 		merchant := model.MerchantOf(e.Entry, f.known)
 		// One still pending cannot be picked yet.
 		account.Payments = append(account.Payments, planner.Payment{ID: e.Key, Day: e.Day(), Amount: amount, Words: model.MerchantKey(merchant),
-			NotOffered: unasked || e.Status == model.StatusPending})
+			NotOffered: unasked || e.Status == model.StatusPending, Own: f.own[e.ID()]})
 		f.plan.Accounts[key] = account
 		f.names[key+"\x00"+e.Key], f.pending[key+"\x00"+e.Key] = merchant, e.Status == model.StatusPending
 		f.ids[key+"\x00"+e.Key] = e.ID()
@@ -402,6 +418,20 @@ func (f planFeed) untold(line string, t planner.Time) bool {
 
 func (f planFeed) time(line model.PlanMonthLine, t planner.Time, convert planner.Convert, account string) model.PlanTime {
 	one := model.PlanTime{Due: t.Due, State: string(t.State), Amount: t.Amount, Over: t.Over}
+	mine := f.stored.Owner == f.s.me.ID
+	if mine {
+		one.Payment = t.Payment
+	}
+	if len(t.Parts) > 0 {
+		one.Part = &model.PlanPart{Amount: t.Part(), AmountNow: worthNow(convert, t.Part(), line.Currency)}
+		for _, pay := range t.Parts {
+			part := model.PlanPartPayment{Day: pay.Day}
+			if mine {
+				part.ID = pay.ID
+			}
+			one.Part.Payments = append(one.Part.Payments, part)
+		}
+	}
 	if t.Maybe != nil {
 		amount := max(t.Maybe.Amount, -t.Maybe.Amount)
 		one.Maybe = &model.PlanMaybe{ID: t.Maybe.ID, Day: t.Maybe.Day, Name: f.names[account+"\x00"+t.Maybe.ID],
@@ -462,20 +492,24 @@ func (v *View) PlanFound(ctx context.Context, p model.Person, to model.PlanLine)
 	lastMonth := model.DateOf(f.s.at.AddDate(0, 0, -f.s.at.Day()))[:8] + "01"
 	var last model.Date
 	for _, t := range f.recent()[i] {
-		pay, ok := payments[t.Payment]
+		ids := t.Payments()
 		// A pending one may be dropped, or booked as another amount and in other words.
-		if !ok || f.pending[l.Account+"\x00"+pay.ID] {
+		if len(ids) == 0 || slices.ContainsFunc(ids, func(id string) bool { return f.pending[l.Account+"\x00"+id] }) {
 			continue
 		}
-		// One found by its amount alone may be a stranger's.
-		if teaches && pay.Day > last && l.Named(pay.Words) {
-			words, last = pay.Words, pay.Day
+		var amount model.Cents
+		for _, id := range ids {
+			pay := payments[id]
+			amount += max(pay.Amount, -pay.Amount)
+			// One found by its amount alone may be a stranger's.
+			if teaches && pay.Day > last && l.Named(pay.Words) {
+				words, last = pay.Words, pay.Day
+			}
 		}
 		// A past one-off is looked for however old, so what paid it is kept too.
 		_, oneOff := l.PastOneOff(f.plan.Today)
 		if t.By == planner.ByBank && (t.Due >= lastMonth || oneOff) {
-			amount := max(pay.Amount, -pay.Amount)
-			ticks = append(ticks, model.PlanTick{Line: l.ID, Due: t.Due, Paid: true, Amount: &amount, Currency: stored.Currency, Account: stored.Account, Day: pay.Day})
+			ticks = append(ticks, model.PlanTick{Line: l.ID, Due: t.Due, Paid: true, Amount: &amount, Currency: stored.Currency, Account: stored.Account, Day: t.Day})
 		}
 	}
 	return words, ticks, nil
@@ -493,7 +527,7 @@ func (v *View) PlanFoundByWords(ctx context.Context, p model.Person, line string
 	l := f.plan.Lines[i]
 	for _, t := range f.plan.Match(due, due)[i] {
 		for _, pay := range f.plan.Accounts[l.Account].Payments {
-			if t.By == planner.ByBank && pay.ID == t.Payment {
+			if t.By == planner.ByBank && slices.Contains(t.Payments(), pay.ID) {
 				return l.Learned(pay.Words), nil
 			}
 		}
@@ -521,8 +555,10 @@ func (v *View) PlanPayments(ctx context.Context, p model.Person, line string, du
 	holders := map[string]*model.PlanTick{}
 	for j, times := range f.recent() {
 		for _, t := range times {
-			if j != i && f.plan.Lines[j].Account == l.Account && t.Payment != "" {
-				taken[t.Payment] = f.plan.Lines[j].Name
+			if j != i && f.plan.Lines[j].Account == l.Account {
+				for _, id := range t.Payments() {
+					taken[id] = f.plan.Lines[j].Name
+				}
 			}
 			if f.plan.Lines[j].Account == l.Account && t.Payment != "" && (j != i || t.Due != due) && slices.ContainsFunc(f.plan.Ticks, func(k planner.Tick) bool {
 				return k.Line == f.plan.Lines[j].ID && k.Due == t.Due && k.Day == t.Day

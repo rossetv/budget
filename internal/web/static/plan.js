@@ -42,17 +42,26 @@
   // Only the maker is told why something cannot be told: to someone else it would speak of an account.
   const unexplained = (line, month) => !month.mine && line.status === 'unknown' && !line.account;
 
+  // A payment of about the amount is asked about in place of what would be said of its time; for one further off the
+  // time is still late.
+  const onlyAsked = (t) => t.maybe && t.state !== 'late';
+
+  // What smaller payments have paid of a time so far.
+  const partly = (line, month, { part }) =>
+    `${inTheirs(line, month, part.amount_now, part.amount)} of ${inTheirs(line, month, line.amount_now, line.amount)}`;
+
   // What is late from before this month.
   function lateFlag(line, month) {
-    const late = (line.late_before || []).filter((t) => !t.maybe);
+    const late = (line.late_before || []).filter((t) => !onlyAsked(t));
     if (!late.length) return null;
-    const [{ due, state }] = late;
+    const [{ due, state, part }] = late;
     if (past(line, month)) {
       const when = day(due, { month: 'long', ...yearOf(due, month.today) });
       // Whoever may not see how it was paid is not told that it was not.
       return state === 'unknown' ? flag(`Can’t tell, ${when}`, 'caution') : flag(`Not paid, ${when}`, 'problem');
     }
     if (late.length > 1) return flag(`${late.length} late since ${shortDay(due)}`, 'problem');
+    if (part) return flag(`${partly(line, month, late[0])}, due ${shortDay(due)}`, 'problem');
     return flag(`Late, due ${inMonth(line) ? monthName(due) : shortDay(due)}`, 'problem');
   }
 
@@ -60,7 +69,7 @@
   function flags(line, month) {
     const late = lateFlag(line, month);
     // The question under them stands for what would be said of the one time it is about.
-    const asked = line.times.length === 1 && line.times[0].maybe;
+    const asked = line.times.length === 1 && onlyAsked(line.times[0]);
     if (!late) return [!asked && status(line, month), oldRate(line)];
     const waits = !line.times.length || (line.times.length === 1 && line.times[0].state === 'due');
     return [late, !waits && status(line, month), oldRate(line)];
@@ -92,6 +101,7 @@
       if (t.over_now) return flag(`${word}, ${wholeCash(Math.abs(t.over_now), month.currency)} ${t.over_now > 0 ? 'over' : 'under'}`, 'acc-good');
       return flag(`${word} ${t.day ? shortDay(t.day) : 'by hand'}`, 'acc-good');
     }
+    if (t.part) return flag(partly(line, month, t), t.state === 'late' ? 'problem' : '');
     if (t.state === 'late') return flag(inMonth(line) ? 'Late' : `Late, due ${dueDay(t.due)}`, 'problem');
     if (t.state === 'unknown') return flag('Can’t tell', 'caution');
     return flag(inMonth(line) ? 'Due this month' : `Due ${dueDay(t.due)}`);
@@ -161,9 +171,11 @@
   // One line: a row of its own, or one of a group. Only the maker can open it or tick it off.
   function lineRow(line, month, grouped) {
     const byHand = line.by_hand || line.account_gone;
-    const toTick =
-      month.mine && (byHand || past(line, month)) && [...(line.late_before || []), ...line.times].find((t) => t.state !== 'paid');
-    const ticked = !!line.ticked_before || (byHand && !toTick && line.times.length > 0 && line.times.every((t) => t.by === 'hand'));
+    const often = line.times.length + (line.late_before || []).length + (line.done_before || []).length > 1;
+    const open = month.mine && (byHand || past(line, month)) ? [...(line.late_before || []), ...line.times].filter((t) => t.state !== 'paid') : [];
+    // Of several in this month only one that is due already: the next tap must not tick off a day still to come.
+    const toTick = open.find((t) => line.times.length < 2 || t.due <= month.today);
+    const ticked = !!line.ticked_before || (byHand && !open.length && line.times.length > 0 && line.times.every((t) => t.by === 'hand'));
     const tick =
       toTick &&
       h(
@@ -171,14 +183,14 @@
         {
           type: 'button',
           'data-key': `tick/${line.id}`,
-          title: 'Tick off',
-          'aria-label': `Tick off ${line.name}`,
+          title: often ? `Tick off ${shortDay(toTick.due)}` : 'Tick off',
+          'aria-label': `Tick off ${line.name}${often ? `, ${shortDay(toTick.due)}` : ''}`,
           onclick: (e) => tickOff(e.currentTarget, line, toTick.due),
         },
         h('span.tickbox', icons.tick()),
       );
     // Where a line is ticked off by hand, its box stands in the place of the drawing.
-    const mark = tick || (ticked && h('span.plan-tick.on', { 'aria-hidden': 'true' }, h('span.tickbox', icons.tick())));
+    const mark = tick || ((ticked || open.length > 0) && h(`span.plan-tick${ticked ? '.on' : ''}`, { 'aria-hidden': 'true' }, h('span.tickbox', icons.tick())));
     const asked = [...(line.late_before || []), ...line.times].find((t) => t.maybe);
     const reply = (text, was, label) =>
       h(
@@ -195,7 +207,7 @@
       asked &&
       h(
         'span.plan-ask',
-        h('small', `${line.incoming ? 'Arrived from' : 'Paid to'} ${asked.maybe.name}, ${inTheirs(line, month, asked.maybe.amount_now, asked.maybe.amount)}?`),
+        h('small', `${line.incoming ? 'Arrived from' : 'Paid to'} ${asked.maybe.name}${often ? ` on ${shortDay(asked.maybe.day)}` : ''}, ${inTheirs(line, month, asked.maybe.amount_now, asked.maybe.amount)}?`),
         h('span.plan-answers', reply('Yes', true, line.incoming ? 'arrived' : 'was paid'), reply('No', false, line.incoming ? 'did not arrive' : 'was not paid')),
       );
     const reason = why(line, month);
@@ -209,8 +221,8 @@
       return box('.plan-sub', mark, h('span.plan-what', name('span.plan-name'), flags(line, month), question, reason && h('small', reason)), amounts(line, month));
     }
     // A flag names the month of a one-off, and the drawing in front says what is ticked off by hand.
-    const often = line.every === 'once' ? 'Once' : rhythm(line);
-    const said = line.by_hand && !mark && line.status !== 'aside' ? `${often}, by hand` : often;
+    const every = line.every === 'once' ? 'Once' : rhythm(line);
+    const said = line.by_hand && !mark && line.status !== 'aside' ? `${every}, by hand` : every;
     // Set aside for, it says its share of a month, which is what the sums count.
     const share = spread(line) && line.counts_now !== null && month.currency.code && `${wholeCash(line.counts_now, month.currency)} a month`;
     return box(
@@ -428,17 +440,21 @@
     };
   }
 
-  // The payments that repeat, each to tick, and the buttons that add the ticked ones. left holds the names of those
-  // unticked, so that the list drawn again keeps them. added is called once they are in the plan.
-  function finder(repeats, currency, left, added) {
-    const keyOf = (r) => [r.account.id, r.name, r.amount, r.every, r.weekday, r.monthday, r.incoming].join('|');
-    const picked = () => repeats.filter((r) => !left.has(keyOf(r)));
+  // The payments that repeat, each to tick, and the buttons that add the ticked ones. A move between own accounts
+  // starts unticked and is not counted. left holds the names of those the person ticked otherwise, so that the list
+  // drawn again keeps them. added is called once they are in the plan.
+  function finder(repeats, currency, left, added, reload) {
+    const keyOf = (r) => [r.account.id, r.name, r.amount, r.every, r.weekday, r.monthday, r.incoming, r.own].join('|');
+    const ticked = (r) => left.has(keyOf(r)) === r.own;
+    const picked = () => repeats.filter(ticked);
+    const count = repeats.filter((r) => !r.own).length;
     const buttons = [];
     let adding = false;
     const say = () => {
       const n = picked().length;
+      const all = n === repeats.length || (n > 0 && n === count && !picked().some((r) => r.own));
       for (const button of buttons) {
-        button.firstChild.textContent = repeats.length === 1 ? 'Add it' : n === repeats.length ? `Add all ${n}` : `Add ${n}`;
+        button.firstChild.textContent = repeats.length === 1 ? 'Add it' : all && n > 1 ? `Add all ${n}` : `Add ${n}`;
         button.disabled = adding || !n;
       }
     };
@@ -447,13 +463,13 @@
       adding = true;
       say();
       // What was worked out for the page is no part of a line.
-      const lines = picked().map(({ account, amount_now, rate_day, ...repeat }) => ({ ...repeat, account: account.id }));
+      const lines = picked().map(({ account, amount_now, rate_day, own: move, ...repeat }) => ({ ...repeat, account: account.id }));
       try {
         await write('POST', '/api/plan/lines', lines);
       } catch (failure) {
-        adding = false;
-        say();
+        // The lines may have been kept all the same, so the button stays off until this is drawn again from a new read.
         toast(words(failure));
+        reload();
         return;
       }
       button.classList.add('done');
@@ -466,16 +482,21 @@
         h('input', {
           type: 'checkbox',
           'data-key': `found/${repeats.indexOf(repeat)}`,
-          checked: !left.has(keyOf(repeat)),
+          checked: ticked(repeat),
           onchange: (e) => {
-            left[e.target.checked ? 'delete' : 'add'](keyOf(repeat));
+            left[e.target.checked === repeat.own ? 'add' : 'delete'](keyOf(repeat));
             say();
           },
         }),
         h(
           'span.t',
           h('b', repeat.name),
-          h('span.hint', `${rhythm(repeat)}, ${repeat.account.name}${repeat.rate_day ? `, rate of ${shortDay(repeat.rate_day)}` : ''}`),
+          h(
+            'span.hint',
+            [rhythm(repeat), repeat.account.name, repeat.own && 'between your accounts', repeat.rate_day && `rate of ${shortDay(repeat.rate_day)}`]
+              .filter(Boolean)
+              .join(', '),
+          ),
         ),
         repeat.amount_now != null && currency.code && currency.code !== repeat.currency
           ? pair(wholeCash(repeat.amount_now, currency), own(repeat.amount, repeat.currency))
@@ -487,7 +508,7 @@
       return these.length > 0 && h('section', h('.reg-head', h('h2', title)), h('.ways', these.map(row)));
     };
     return {
-      count: repeats.length,
+      count,
       button(tone) {
         const button = h(`button.btn.wide.${tone}`, { type: 'button', 'data-key': `add/${tone}`, onclick: add }, h('span'), icons.tick());
         buttons.push(button);
@@ -502,7 +523,7 @@
     if (!month.mine) return month.lines.length ? sections(month) : [];
     // The card holds the buttons; under a long list on a phone there is one more.
     if (!month.lines.length) return [found && [found.rows(), h('.plan-add', found.button('main'))], sharing(month, open)];
-    const n = repeats.length;
+    const n = repeats.filter((r) => !r.own).length;
     return [
       sections(month),
       n > 0 &&
@@ -568,7 +589,7 @@
     function draw(month, repeats) {
       const filled = kept && !kept.month.lines.length && month.lines.length > 0;
       kept = { month, repeats };
-      const found = month.mine && !month.lines.length && repeats.length ? finder(repeats, month.currency, left, () => budget.reread()) : null;
+      const found = month.mine && !month.lines.length && repeats.length ? finder(repeats, month.currency, left, () => budget.reread(), startAgain) : null;
       const next = card(month, found);
       const { scrollTop } = p.el;
       // The card of an empty plan holds buttons too.
@@ -614,10 +635,19 @@
           shown = true;
         } else if (!shown) {
           // A plan already on the screen stays as it is: what reads it again is not something the person asked for.
+          // Whether there is a plan is not known after an adding that failed.
+          if (kept) head.replaceChildren(h('b', title));
           figure.replaceChildren();
+          foot.hidden = true;
           list.replaceChildren(didNotLoad(failure, () => (list.replaceChildren(...bones()), load())));
         }
       }
+    }
+
+    // Unlike a page read again unasked, this one says so where it could not be read.
+    function startAgain() {
+      shown = false;
+      budget.reread();
     }
 
     p.again = load;
@@ -627,15 +657,17 @@
 
   budget.register('plan-found', (p) => {
     const list = h('.acc-list.plan', bones());
+    const left = new Set(); // the found payments that were unticked
 
     function draw(repeats, currency) {
       if (!repeats.length) return list.replaceChildren(h('p.hint', 'All added'));
-      const found = finder(repeats, currency, new Set(), async () => {
+      const added = async () => {
         // The plan under this page is read again first, so that it stands filled where this page leaves it.
         await budget.stack[budget.stack.indexOf(p) - 1]?.again?.();
         budget.reread();
         if (budget.stack.at(-1) === p) budget.leave();
-      });
+      };
+      const found = finder(repeats, currency, left, added, () => (budget.reread(), load()));
       list.replaceChildren(...found.rows().filter(Boolean), found.button('main'));
     }
 
