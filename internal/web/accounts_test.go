@@ -251,3 +251,45 @@ func TestTheAccountsAreAnswered(t *testing.T) {
 		}
 	}
 }
+
+func TestAMemberGivesAnAccountBackToTheAdminAndToNobodyElse(t *testing.T) {
+	t.Parallel()
+	s, _ := accountSite(t)
+	jamie, err := s.store.AddPerson(t.Context(), model.NewPerson{Name: "Jamie", Email: "jamie@example.com", LookBack: model.LookBackMonth})
+	must(t, err)
+	give := func(who string, to int64) int {
+		return s.do(t, "PUT", "/api/accounts/own/owner", who, fmt.Sprintf(`{"person":%d}`, to)).Code
+	}
+	giveTo := func(who string) string {
+		var page struct {
+			GiveTo []model.Face `json:"give_to"`
+		}
+		w := s.do(t, "GET", "/api/accounts/own", who, "")
+		must(t, json.Unmarshal(w.Body.Bytes(), &page))
+		var names []string
+		for _, f := range page.GiveTo {
+			names = append(names, f.Name)
+		}
+		return strings.Join(names, ",")
+	}
+	if got := give(alex, s.sam.ID); got != http.StatusNoContent {
+		t.Fatalf("giving: %d", got)
+	}
+	if got := giveTo(sam); got != "Alex" {
+		t.Errorf("Sam may give it to %q", got)
+	}
+	for who, to := range map[string]int64{alex: s.alex.ID, sam: jamie.ID} {
+		if got := give(who, to); got != http.StatusNotFound {
+			t.Errorf("%s giving it to %d: %d", who, to, got)
+		}
+	}
+	if got := give(sam, s.alex.ID); got != http.StatusNoContent {
+		t.Fatalf("giving back: %d", got)
+	}
+	if got := seenBy(t, s, s.sam); got["own"] != "" {
+		t.Errorf("Sam still sees it: %v", got)
+	}
+	if got := giveTo(alex); got != "Sam,Jamie" {
+		t.Errorf("Alex may give it to %q", got)
+	}
+}

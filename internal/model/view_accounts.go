@@ -71,6 +71,9 @@ type AccountPage struct {
 	AccountRow
 	WorthIn Currency `json:"worth_in"`        // the currency of Worth
 	People  []Face   `json:"people,omitzero"` // everyone, for the ticks; only when Mine
+	// GiveTo are those the person may make the owner: the members for the admin, the admin for a member.
+	// Only when Mine.
+	GiveTo []Face `json:"give_to,omitzero"`
 }
 
 // AccountEntry is a line of one account's statement. It is Private when the account does not count.

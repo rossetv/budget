@@ -102,12 +102,12 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/rules/order` | site | person | `{"ids": [...]}`, every rule once | `RulesPage`; 400 with field `ids` |
 | `DELETE /api/rules/{id}` | site | person | | `RulesPage` as it now stands; 404 |
 | `GET /api/accounts` | site | person | | `AccountsPage`: the accounts and things kept by hand the person may see, and their total |
-| `GET /api/accounts/{id}` | site | person | | `AccountPage`; 404 |
+| `GET /api/accounts/{id}` | site | person | | `AccountPage`; for the account's owner only, `people` and `give_to`, whom they may make the owner; 404 |
 | `GET /api/accounts/{id}/entries?before=2027-01-04` | site | person | | `AccountEntries`: whole days, newest first, older than `before` when given; a row may carry `plan_line` (the line of the reader's own plan it ticks) and `theirs` (a `move` with neither side known to be the reader's own); 400 with field `before`; 404 |
 | `PUT /api/accounts/{id}/viewers` | site | the account's owner | `{"people": [ids], "was": [ids], "counted": bool, "counts": bool}` | 204; 400 with field `people`, `was`, `counted` or `counts` when missing; 404 for an account that is not the person's, or for ticking themselves or nobody; 409 `changed`, `counts`, `not-shared`, or as `PUT /api/accounts`; 403 for a member making one count. See [Who sees what](#who-sees-what) |
 | `PATCH /api/accounts/{id}` | site | the account's owner | `{"name", "icon"}`, either or both | 204; 400 `bad-request` with field `name` or `icon`, or an empty field with neither; 404 for an account that is not the person's. See [Names and icons](#names-and-icons) |
 | `PATCH /api/cards/{last4}` | site | admin | `{"name"}` | 204; 400 with field `last4` for anything but four digits, or `name` |
-| `PUT /api/accounts/{id}/owner` | site | admin | `{"person": id}` | 204; 400 with field `person`; 404 unless the account is the admin's and the person a member |
+| `PUT /api/accounts/{id}/owner` | site | the account's owner | `{"person": id}` | 204; 400 with field `person`; 404 unless the account is the asker's and, of the asker and the person, one is the admin and the other a member |
 | `GET /api/currencies` | site | person | | the codes a thing kept by hand can be offered in: those of the newest rates kept, `KZT` and the person's own |
 | `POST /api/assets` | site | person | `AssetInput` | `{"id"}`; 400 with field `name`, `kind`, `currency` (no rate for it), `amount`, `units`, `price`, `symbol` or `exchange` |
 | `PUT /api/assets/{id}` | site | the owner | `AssetInput` | 204; 400 as for `POST`; 404; 409 `units-fixed` or `ticker-fixed`, see [Shares](#shares) |
@@ -273,9 +273,10 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   their limit, and who it is shared with by name can from the day their limit starts. All this holds too while the
   bank has dropped a pending purchase that may still be booked. What a goal holds is always whole.
 - Every account and thing kept by hand has one owner. An account is the admin's when its bank is linked. The
-  admin, asked to confirm by the page, can give one of their own to a member (`GiveAccount`), which unticks
-  everyone; its notes, receipts and categories go with it. Settings then tells the admin its name, whether it
-  counts and whose it is, and nothing else.
+  admin, asked to confirm by the page, can give one of their own to a member (`GiveAccount`), and only that
+  member can give it back; nobody takes one. Either way everyone is unticked, and its name, icon, notes, receipts
+  and categories go with it. While a member has it, Settings tells the admin its name, whether it counts and whose
+  it is, and nothing else.
 - Only the owner sees it until they tick people by name. An account that counts is seen by everyone, people
   added later included. `store.SightStore` is the only way to what is in an account that does not count: it
   takes who is asking.

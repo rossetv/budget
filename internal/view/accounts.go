@@ -87,6 +87,12 @@ func (v *View) Account(ctx context.Context, p model.Person, id string) (model.Ac
 	page := model.AccountPage{AccountRow: row, WorthIn: in}
 	if row.Mine {
 		page.People = faces(s.people)
+		// An account passes between the admin and a member only.
+		for _, other := range s.people {
+			if other.Admin != s.me.Admin {
+				page.GiveTo = append(page.GiveTo, face(other))
+			}
+		}
 	}
 	return page, nil
 }

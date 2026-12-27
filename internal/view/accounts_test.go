@@ -498,3 +498,26 @@ func TestARowSaysWhichLineOfOnesOwnPlanItTicks(t *testing.T) {
 		t.Errorf("Sam's rows tick %q", got)
 	}
 }
+
+func TestAnAccountSaysWhomItMayBeGivenTo(t *testing.T) {
+	t.Parallel()
+	h, _ := manyAccounts(t)
+	to := func(p model.Person, id string) (ids []int64) {
+		a, err := h.Account(t.Context(), p, id)
+		h.must(err)
+		for _, f := range a.GiveTo {
+			ids = append(ids, f.ID)
+		}
+		return ids
+	}
+	if got := to(h.alex, "saved"); !slices.Equal(got, []int64{h.sam.ID}) {
+		t.Errorf("the admin may give it to %v", got)
+	}
+	if got := to(h.sam, "main"); got != nil {
+		t.Errorf("one who does not own it may give it to %v", got)
+	}
+	h.must(h.store.GiveAccount(t.Context(), h.alex, "saved", h.sam.ID))
+	if got := to(h.sam, "saved"); !slices.Equal(got, []int64{h.alex.ID}) {
+		t.Errorf("the member may give it to %v", got)
+	}
+}
