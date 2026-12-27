@@ -221,9 +221,9 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 		return left(why)
 	}
 	switch {
-	case a.Kind == model.AccountCard:
+	case a.Kind == model.AccountCard && !never:
 		return uncounted(model.WhyCard)
-	case a.Kind == model.AccountLoan:
+	case a.Kind == model.AccountLoan && !never:
 		return uncounted(model.WhyLoan)
 	case a.Currency == "" || in.Code == "":
 		return left(model.WhyCurrencies)

@@ -99,8 +99,26 @@
 .mv-days[hidden] {
   display: none;
 }
-.mv-another {
+.mv-more {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
   margin-top: 4px;
+}
+.mv-more .quiet {
+  margin: 0;
+}
+.mv-box {
+  min-width: 0;
+}
+/* The line over the rows names them. */
+.mv-box > span {
+  display: none;
+}
+.mv-own {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--mute);
 }
 .mv-sum {
   margin: 16px 0;
@@ -112,7 +130,7 @@
   display: block;
   font-weight: 600;
 }
-.mv-sum span {
+.mv-sum > span {
   display: block;
   font-size: 14px;
   color: var(--mute);
@@ -230,10 +248,17 @@
     grid-column: 1;
   }
   .mv-row.mv-top {
-    row-gap: 0;
+    display: none;
+  }
+  .mv-box > span {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 13px;
+    color: var(--mute);
   }
   .mv-row .mv-out {
     grid-column: 3;
     grid-row: 1;
+    align-self: end;
   }
 }

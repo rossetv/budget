@@ -301,6 +301,11 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - Money moved between two accounts the person may see is, on an account's page and in Search, a row of kind
   `move`, excluded by the app unless somebody set its switch. Rows are matched among those the person sees and no
   others, so a private account's row whose other side they do not see stays as the statement has it.
+- A move whose other account is known and may be seen by the person is named by it: `Purchase.Name` is
+  `To <account>` or `From <account>`, given again as `moveName`, on every page and in Claude's answers. A
+  account is the one the row's own number names, else the matched one, and none where a row on a third
+  account could be the other side as well. A place in Insights keeps the shop's name. A custom name of the household wins, and `customName` and the rename field are never the account's name. Accounts
+  of one name are told apart among those the person sees, as elsewhere.
 - The details of a row of a private account are its shared row's: category, note, receipts. A category or note
   there never changes a shop's name or default, a rule or a limit. The household's names, defaults and rules
   show a category there.
@@ -309,7 +314,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   Limits, Regular payments, Category rules) cover the accounts that count only.
 - A total in Accounts is in the person's currency, else the shared budget's, else the one all share. A card, a loan,
   an account with no balance or no rate and a thing with no price or rate are listed and left out of it, with the
-  reason (`card`, `loan` or `currencies` first; else `not-read` for an account never read from the bank, or
+  reason (`card` or `loan` once read, or `currencies`, first; else `not-read` for an account never read from the bank, or
   `no-balance` for one read with none); a card's or a loan's balance is still given in that currency, as
   `converted`. A looked-up price over 5 days old is marked old, and a balance read over 24 hours ago.
 
@@ -352,6 +357,13 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   10 days before it, or when it has ended and its last close is over 10 days before its end.
 - `AssetRow.growth` is only in the owner's answers, and null without dated units.
 - Anybody else gets the closes and each period's `change`, never its `money`, and `own` null.
+- Where the list's currency is not the holding's and has a rate, the owner's answers also carry `theirs`: their
+  money in the list's currency, every amount at the rate of `AssetRow.worth` and translated on its own, each `grown`
+  being the shown worth less the shown `paid`, and `undated_worth` what those two leave of the shown `worth`. The page's is `{currency, own, years, months, bought}`, `bought` the
+  cost of each year's purchases; a change's `{currency, own, changed_sales, added}`, `added` the sums of the
+  purchases it adds. Each move of those has `in_all`, what changed hands. `price` and `fee` stay the holding's, as
+  does everything outside `theirs`, which Claude's answers are made from. There is no `theirs` where an amount of it
+  would be too large.
 
 | Refusal | When |
 |---|---|

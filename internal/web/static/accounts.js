@@ -621,17 +621,19 @@
           try {
             await api('PUT', `/api/accounts/${encodeURIComponent(a.id)}/owner`, { person: person.id });
           } catch (failure) {
+            giving.delete(a.id);
+            repaint();
             if (failure.code === 'not-found') return changedUnder();
             if (asking()) throw failure;
             return toast(`${a.name} was not given to ${to}. ${words(failure)}`);
-          } finally {
-            giving.delete(a.id);
-            repaint();
           }
           known.delete(a.id);
           // One that does not count is out of sight from now, so its pages go too; whatever else has been opened
           // since stays.
           while (budget.stack.length && isOf(budget.stack.at(-1), a.id) && !(a.counts && budget.stack.at(-1).name === 'account')) budget.pop();
+          // Freed only now, so that the page sliding away does not offer the give again.
+          giving.delete(a.id);
+          repaint();
           toast(`Given ${admin ? '' : 'back '}to ${to}`, true);
           budget.reread();
         },

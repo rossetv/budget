@@ -126,7 +126,16 @@ func TestMoneyFromAnAccountCarriesTheOwnersNameForWhoMaySeeIt(t *testing.T) {
 		}
 		from = append(from, s.Budgets.Current.Source, s.Budgets.Entries[0].Source)
 		s.Budgets.Current.Source, s.Budgets.Entries[0].Source = "", ""
-		return from, asJSON(t, []any{s.Budget, s.Budgets, h.period(h.alex, 0).Period})
+		period := h.period(h.alex, 0).Period
+		// A move is named by its account, so that name follows the account's.
+		for _, day := range period.Days {
+			for i, p := range day.Purchases {
+				if p.MoveName != "" {
+					day.Purchases[i].Name, day.Purchases[i].MoveName = "", ""
+				}
+			}
+		}
+		return from, asJSON(t, []any{s.Budget, s.Budgets, period})
 	}
 	want := func(when string, names ...string) {
 		t.Helper()

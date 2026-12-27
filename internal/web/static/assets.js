@@ -477,6 +477,13 @@
     let controls = null;
     let reading = 0;
     let saving = Promise.resolve();
+    // What is typed and is no number is never saved, and its field goes with the page, so it is said then.
+    p.unread ||= new MutationObserver(() => {
+      if (budget.stack.includes(p)) return;
+      const said = [...p.el.querySelectorAll('input')].map((input) => input.unread?.()).find(Boolean);
+      if (said) kit.toast(said);
+    });
+    p.unread.observe(p.el, { attributeFilter: ['inert'] });
 
     function card() {
       naming();
@@ -556,6 +563,11 @@
         if (now.currency !== typedIn || (key === 'price' && now.symbol && !instead)) throw new kit.Failure('changed');
         await kit.api('PUT', `/api/assets/${p.id}`, { ...input(now), ...instead, [key]: value });
       }
+      field.input.unread = () => {
+        const typed = field.input.value.trim();
+        if (!typed || field.value() !== null) return null;
+        return notNumber(typed, digits) || `${typed} is not ${key === 'units' ? 'a number' : 'an amount'}`;
+      };
       let failed = false;
       function save() {
         const value = field.value();
