@@ -969,7 +969,7 @@
       const theirs =
         !a.mine &&
         holder &&
-        h('.row', face(holder), h('span.t', h('b', `${holder.name}’s account`), h('span.hint', a.counts ? 'Everyone sees it' : `${holder.name} decides who sees it`)));
+        h('.row', face(holder), h('span.t', h('b', `${holder.name}’s account`), a.counts && h('span.hint', 'Everyone sees it')));
       const older =
         more &&
         h(

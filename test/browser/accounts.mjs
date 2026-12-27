@@ -535,7 +535,7 @@ export default async function accounts({
       expect(heads.includes('Shared by Sam'), `the groups read ${heads.join('|')}`);
       await openAccount(page, 'Current account');
       const shown = await text(page);
-      expect(shown.includes('Sam’s account') && !shown.includes('Whose account'), `Alex reads ${shown}`);
+      expect(shown.includes('Sam’s account') && !shown.includes('Whose account') && !shown.includes('decides who sees'), `Alex reads ${shown}`);
       await finished(page);
     });
   });
