@@ -37,6 +37,8 @@
     // The requests that answer with rules, numbered as they are sent.
     let sent = 0;
     let latest = 0;
+    let saving = 0; // the saves that are out
+    const out = new Map(); // rule id -> the fields of a save that is out
 
     // Escape closes what is open under a row, and not the page.
     list.addEventListener('keydown', (e) => {
@@ -295,23 +297,27 @@
         if (missing) return tell(new Failure('bad-request', missing));
         if (refused) return kit.shake(contains);
         const had = form.contains(document.activeElement) && document.activeElement;
-        const sentState = JSON.stringify(state);
         save.disabled = true;
         form.inert = true;
         label.textContent = 'Saving…';
         // A preview still waiting would be asked after the save, and judge the rule against itself.
         clearTimeout(timer);
+        saving++;
         p.isSaving = Date.now();
+        if (rule) out.set(rule.id, form.parentElement);
+        const settled = () => {
+          if (rule) out.delete(rule.id);
+          if (!--saving) p.isSaving = false;
+        };
         const mine = ++sent;
         try {
           const { id: _, ...draftSent } = d;
           const made = await (rule ? api('PUT', `/api/rules/${rule.id}`, draftSent) : api('POST', '/api/rules', draftSent));
           delete form.dataset.changed;
-          p.isSaving = false;
-          budget.saveDone();
+          settled();
+          if (!saving) budget.saveDone();
           asked++;
-          // What was typed in the row opened again meanwhile stays.
-          if (rule && JSON.stringify(typed.get(rule.id)?.state) === sentState) forget(rule.id);
+          if (rule) forget(rule.id);
           take(mine, { rules: made.rules });
           saved();
           toast(
@@ -321,7 +327,7 @@
             true,
           );
         } catch (failure) {
-          p.isSaving = false;
+          settled();
           budget.saveFailed();
           form.inert = false;
           save.disabled = false;
@@ -490,14 +496,8 @@
     // Before the rules move about it.
     const shutOf = (id) => (open?.id === id ? shut() : Promise.resolve());
 
-    function toggle(rule, li, kept) {
-      if (open) {
-        const same = open.id === rule.id;
-        shut();
-        if (same) return;
-      }
-      const row = li.querySelector('.rl-open');
-      li.querySelector('.rl-fold')?.remove();
+    // The fields of a rule in its row, with the past purchases they match.
+    function fieldsOf(rule, kept) {
       const found = h('.rl-hits', { hidden: true });
       const close = () => {
         forget(rule.id);
@@ -523,7 +523,19 @@
           h('button.quiet.cancel', { type: 'button', onclick: close }, 'Cancel'),
         ],
       });
-      const box = h('.rl-fold', { hidden: true }, form, found);
+      return h('.rl-fold', { hidden: true }, form, found);
+    }
+
+    function toggle(rule, li, kept) {
+      if (open) {
+        const same = open.id === rule.id;
+        shut();
+        if (same) return;
+      }
+      const row = li.querySelector('.rl-open');
+      li.querySelector('.rl-fold')?.remove();
+      // While its save is out a row opens as it was left, so that the answer lands on what is on show.
+      const box = out.get(rule.id) || fieldsOf(rule, kept);
       li.append(box);
       li.classList.add('open');
       row.setAttribute('aria-expanded', 'true');

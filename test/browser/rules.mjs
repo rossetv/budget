@@ -126,6 +126,55 @@ export default async function rulesChecks({ withState, check, open, finished, ex
   });
 
   await withState('rules', 'alex', async (dev) => {
+    await check('rules with two saves out stay until both are answered', async () => {
+      const page = await onRules(dev);
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.held_ = [];
+        window.fetch = async (url, init) => {
+          const answer = await real(url, init);
+          if (init?.method === 'PUT') await new Promise((go) => window.held_.push(go));
+          return answer;
+        };
+      })()`);
+      for (const [at, name] of [[0, 'cafes'], [1, 'fuels']]) {
+        await openRule(page, at);
+        await type(page, nameField, name);
+        await save(page);
+        await page.until(`window.held_.length === ${at + 1}`, 'the answer to be held');
+      }
+      await page.run(`window.held_[0]()`);
+      await page.until(`document.getElementById('toast').textContent.includes('Rule saved')`, 'the first save');
+      await press(page, 'button.backto');
+      await pause(600);
+      expect(!(await page.run(`!!byText_('button', 'Keep editing', document)`)), 'asked to discard what was being saved');
+      expect((await page.run(`heading_()`)) === 'Category rules', 'the page closed with a save out');
+      await page.run(`window.held_[1]()`);
+      await shut(page);
+      await finished(page);
+    });
+  });
+
+  await withState('rules', 'alex', async (dev) => {
+    await check('rules opened again during their save take no typing until the answer', async () => {
+      const page = await onRules(dev);
+      await hold(page, 'PUT', '/api/rules/');
+      await openRule(page, 0);
+      await type(page, nameField, 'cafes');
+      await save(page);
+      await held(page);
+      await press(page, '.rl-rule:first-child .rl-open');
+      await shut(page);
+      await openRule(page, 0);
+      const [inert, label, name] = await page.run(`[top_().querySelector('.rl-rule.open form').inert, top_().querySelector('.rl-rule.open button[type=submit]').textContent.trim(), top_().querySelector(${quoted(nameField)}).value]`);
+      expect(inert && label === 'Saving…' && name === 'cafes', `the form is ${inert ? '' : 'not '}inert, its button reads ${label} and its name ${name}`);
+      await release(page);
+      await shut(page);
+      await finished(page);
+    });
+  });
+
+  await withState('rules', 'alex', async (dev) => {
     await check('rules keep what was typed in one while another is open, and ask before leaving it', async () => {
       const page = await onRules(dev);
       const asked = () => page.run(`!!byText_('button', 'Keep editing', document)`);
