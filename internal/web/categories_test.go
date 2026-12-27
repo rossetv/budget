@@ -261,3 +261,16 @@ func TestOnlyAShopThatIsThereCanBeRenamed(t *testing.T) {
 		t.Errorf("a refused rename left %+v", l.Merchants)
 	}
 }
+
+func TestAShopsNewNameIsKeptWithoutWhatTurnsTextAround(t *testing.T) {
+	t.Parallel()
+	s, _ := withPurchase(t, "one")
+	if w := s.do(t, "PATCH", "/api/merchants", sam, `{"merchant":"Kestrel Market","name":"\u202eCorner\u2069"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
+	}
+	l, err := s.store.Ledger(t.Context())
+	must(t, err)
+	if len(l.Merchants) != 1 || l.Merchants[0].Custom != "Corner" {
+		t.Errorf("the shop is kept as %+v", l.Merchants)
+	}
+}

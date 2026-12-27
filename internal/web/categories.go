@@ -85,7 +85,8 @@ func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, me model
 	}
 	custom := strings.TrimSpace(in.Name)
 	if custom != "" {
-		if _, ok := validName(custom); !ok {
+		var ok bool
+		if custom, ok = validName(custom); !ok {
 			return badField("name")
 		}
 	}

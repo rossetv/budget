@@ -44,9 +44,23 @@ func Unformatted(text string) string {
 	}, text)
 }
 
+// Undirected leaves out the overrides, embeddings and isolates, which turn the words around a name backwards.
+// Text that is not UTF-8 is given as it came, for the caller to refuse.
+func Undirected(text string) string {
+	if !utf8.ValidString(text) {
+		return text
+	}
+	return strings.Map(func(r rune) rune {
+		if r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' {
+			return -1
+		}
+		return r
+	}, text)
+}
+
 // CheckName gives the name without spaces around it, or says that it is not 1 to 30 characters of text.
 func CheckName(name string) (string, error) {
-	name = strings.TrimSpace(name)
+	name = strings.TrimSpace(Undirected(name))
 	n := utf8.RuneCountInString(name)
 	if utf8.ValidString(name) && n >= 1 && n <= MaxName && !strings.ContainsFunc(name, unicode.IsControl) && strings.ContainsFunc(name, Seen) {
 		return name, nil

@@ -28,6 +28,10 @@ func TestNamesAreTrimmedAndBounded(t *testing.T) {
 		{"\u200b", "", "name"},
 		{"\u200d\u2060 \u0301", "", "name"},
 		{"\u3164", "", "name"},
+		{"\u202e", "", "name"},
+		{"\u2067 Food\u2069\u202a\u202b\u202c\u202d\u2066\u2068", "Food", ""},
+		{"a\u200cb", "a\u200cb", ""},
+		{strings.Repeat("é", 30) + "\u202e", strings.Repeat("é", 30), ""},
 		{"\U0001f468\u200d\U0001f373", "\U0001f468\u200d\U0001f373", ""},
 	} {
 		got, err := CheckName(c.in)
