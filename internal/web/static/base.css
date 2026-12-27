@@ -350,15 +350,11 @@ h2 {
   font-weight: 600;
 }
 .backto svg {
+  flex: none;
   transition: translate 0.3s var(--pop);
 }
 .backto:hover svg {
   translate: -3px 0;
-}
-.over h1 {
-  font-size: 32px;
-  line-height: 1.2;
-  margin: 0 0 14px;
 }
 .sec {
   font-size: 17px;

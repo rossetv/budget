@@ -148,11 +148,9 @@ export default async function smooth({
   await withState('several-accounts', '', async (dev) => {
     await check('smooth: the Accounts placeholder gives way to the accounts without a jump', async () => {
       const page = await start(dev);
-      await fromMenu(page, 'Your profile', 'Your profile');
-      await page.until(`!!top_().querySelector('.holds [data-go^="accounts/"]')`, 'the way to Accounts');
       await hold(page, '/api/accounts');
-      await page.run(`top_().querySelector('.holds [data-go^="accounts/"]').click()`);
-      await page.until(`heading_() === 'Accounts' && !!top_().querySelector('.bones')`, 'the placeholder');
+      await fromMenu(page, 'Accounts', 'Accounts');
+      await page.until(`!!top_().querySelector('.bones')`, 'the placeholder');
       await rest(page);
       even(await follow(page, body, release, `!!top_().querySelector('.acc-list')`), 'the body');
       await leftNothing(page, drawn);

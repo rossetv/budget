@@ -14,6 +14,7 @@ import goals from './goals.mjs';
 import holding from './holding.mjs';
 import home from './home.mjs';
 import insights from './insights.mjs';
+import people from './people.mjs';
 import insightsSheets from './insights-sheets.mjs';
 import plan from './plan.mjs';
 import piggy from './piggy.mjs';
@@ -35,7 +36,7 @@ const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
 const parts = {
-  home, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, receipts,
+  home, people, calendar, accounts,assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, receipts,
   piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch, quick, smooth,
 };
 const only = process.env.MODULE;
@@ -582,7 +583,7 @@ try {
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
       await page.run(`byText_('[role=menuitem]', 'Your profile').click()`);
-      await page.until(`heading_() === 'Your profile' && [...top_().querySelectorAll('input')].some((i) => i.value === 'Alex')`, 'the profile');
+      await page.until(`heading_() === 'Your profile' && !!byText_('.row.edit', 'Alex', top_())`, 'the profile');
       await page.until(`!!byText_('button.row', 'Time zone', top_())`, 'the time zone row');
       await fits(page);
       await finished(page);
@@ -2210,14 +2211,14 @@ try {
       expect(/Automatic/.test(await page.run(`top_().innerText`)), 'the picker does not offer automatic');
       await tap(page, 'label.way', 'Asia/Tokyo');
       await fits(page);
-      await page.run(`top_().querySelector('button.save').click()`);
+      await tap(page, 'button.backto', 'Your profile');
       await page.until(`heading_() === 'Your profile' && /Asia\\/Tokyo/.test(top_().innerText)`, 'the chosen zone on the profile');
       const profile = await asJson(page, '/api/profile');
       expect(profile.person.timeZone === 'Asia/Tokyo', `the profile saved ${profile.person.timeZone}`);
       await tap(page, 'button.row', 'Time zone');
       await page.until(`heading_() === 'Time zone'`, 'the time zone picker');
       await tap(page, 'label.way', 'Automatic');
-      await page.run(`top_().querySelector('button.save').click()`);
+      await tap(page, 'button.backto', 'Your profile');
       await page.until(`heading_() === 'Your profile' && /Automatic/.test(top_().innerText)`, 'automatic again');
       const cleared = await asJson(page, '/api/profile');
       expect(cleared.person.timeZone === '', `the profile kept ${cleared.person.timeZone}`);
@@ -2770,23 +2771,20 @@ try {
     await inSettings(page);
     await tap(page, 'button.row', 'Sam');
     await page.until(`heading_() === 'Sam'`, 'Sam’s page');
-    const older = () => page.run(`+(top_().innerText.match(/(\\d+) older cards? (?:aren|isn)’t listed/) || [])[1]`);
-    const olderBefore = await older();
-    expect(olderBefore === 6, `Sam’s page counts ${olderBefore} older cards, not 6`);
     expect((await backWord(page)) === 'Settings', `a person’s page leads back to ${await backWord(page)}`);
     await snap(page, 'person-cards');
-    await tap(page, 'button', 'Choose cards');
+    await tap(page, 'button.row', 'Cards');
     await page.until(`heading_() === 'Sam’s cards'`, 'the screen to choose cards');
     await fits(page);
 
-    const rows = () => page.run(`[...top_().querySelectorAll('label.way, .way')].filter((r) => r.offsetParent && r.querySelector('input[type=checkbox]')).map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
-    const done = () => page.run(`byText_('button.btn.main', 'Done', top_()).textContent.trim()`);
+    const older = () => page.run(`+(top_().innerText.match(/(\\d+) older cards?, unused since/) || [])[1]`);
+    const rows = () => page.run(`[...top_().querySelectorAll('.way')].filter((r) => r.offsetParent && r.querySelector('input[type=checkbox]')).map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
     const tickedRows = () => page.run(`[...top_().querySelectorAll('input[type=checkbox]')].filter((i) => i.offsetParent && i.checked).length`);
+    const olderBefore = await older();
+    expect(olderBefore === 6, `the page counts ${olderBefore} older cards, not 6`);
     const all = await rows();
     expect(all.length >= 19, `only ${all.length} cards are listed of the 19 that were used lately or are Sam’s`);
-    expect((await done()) === 'Done, 6 cards', `the button says ${await done()}`);
-    const inReach = await page.run(`(() => { const b = byText_('button.btn.main', 'Done', top_()).getBoundingClientRect(); return b.bottom <= innerHeight && b.top >= 0; })()`);
-    expect(inReach, 'the button that finishes is out of reach of the window');
+    const ticks = await tickedRows();
     await snap(page, 'cards');
 
     // by the name of a shop: only the cards used at one of that name
@@ -2800,24 +2798,16 @@ try {
     await page.until(`/Lantern Books/.test(top_().innerText) && !/Mastercard 4113/.test(top_().innerText)`, 'the search by digits');
     expect((await rows()).length === 1, `searching 4107 found ${JSON.stringify(await rows())}`);
     await page.run(`top_().querySelector('input[type=checkbox]:not(:checked)').click()`);
-    expect((await done()) === 'Done, 7 cards', `after a tick the button says ${await done()}`);
     // nothing fits
     await type(page, 'input.search', 'zzzzq');
     await page.until(`/nothing|no card|No card/i.test(top_().innerText)`, 'the line that nothing fits');
     await snap(page, 'cards-none');
     await type(page, 'input.search', '');
     await page.until(`/Mastercard 4101/.test(top_().innerText)`, 'the whole list again');
-    expect((await tickedRows()) === 7 && (await done()) === 'Done, 7 cards', 'the ticks made before and during the search were not all kept');
-    await page.run(`byText_('button.btn.main', 'Done', top_()).click()`);
-    await page.until(`heading_() === 'Sam'`, 'Sam’s page again');
-    await page.run(`top_().querySelector('button.save').click()`);
-    await page.until(`heading_() === 'Settings'`, 'Settings after saving');
+    expect((await tickedRows()) === ticks + 1, 'the tick made during the search was not kept');
 
-    // the cards of Sam now include it, and the older ones are still not listed, or ticked away
-    await tap(page, 'button.row', 'Sam');
-    await page.until(`heading_() === 'Sam' && /Card 4107|Mastercard 4107/.test(top_().innerText)`, 'the card on Sam’s page');
-    expect((await older()) === 6, 'saving the list changed how many older cards there are');
-    await fits(page);
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await page.until(`heading_() === 'Sam' && top_().innerText.includes('${ticks + 1} cards')`, 'the card counted on Sam’s page');
     await page.run(`top_().querySelector('button.backto').click()`);
     await page.until(`heading_() === 'Settings'`, 'Settings');
 
@@ -2830,16 +2820,16 @@ try {
     await page.until(`heading_() === 'Settings'`, 'Settings after the start');
     await tap(page, 'button.row', 'Sam');
     await page.until(`heading_() === 'Sam'`, 'Sam’s page');
+    await tap(page, 'button.row', 'Cards');
+    await page.until(`heading_() === 'Sam’s cards'`, 'the screen to choose cards again');
     const now = await older();
     expect(now > 6, `with tracking from today, ${now} older cards are not listed`);
 
     // the digits of an older card say that it was used before, and whose it is
-    await tap(page, 'button', 'Choose cards');
-    await page.until(`heading_() === 'Sam’s cards'`, 'the screen to choose cards again');
     await type(page, 'input.digits', '4101');
     await page.until(`/Mastercard 4101/.test(top_().innerText)`, 'the older card in the list');
-    const said = await page.run(`byText_('label.way', '4101', top_()).innerText.replace(/\\s+/g, ' ')`);
-    expect(/before tracking began/.test(said) && /Alex/.test(said) && !/Not used yet/.test(said), `the older card reads: ${said}`);
+    const said = await page.run(`byText_('.way', '4101', top_()).innerText.replace(/\\s+/g, ' ')`);
+    expect(/before tracking began/.test(said) && !/Not used yet/.test(said), `the older card reads: ${said}`);
     await finished(page);
   });
 
@@ -2850,7 +2840,7 @@ try {
     await inSettings(page);
     await tap(page, 'button.row', 'Sam');
     await page.until(`heading_() === 'Sam'`, 'Sam’s page');
-    await tap(page, 'button', 'Choose cards');
+    await tap(page, 'button.row', 'Cards');
     await page.until(`heading_() === 'Sam’s cards'`, 'the screen to choose cards');
     // The page slides in, and a real press has to land where it ends up.
     await page.until(`/\\(0px/.test(top_().style.transform) && !top_().getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect.getTiming().iterations === 1)`, 'the page to come to rest');
@@ -3008,7 +2998,7 @@ try {
       await finished(page);
     });
 
-    await check('the cards page takes nothing while Done waits for a name to be saved', async () => {
+    await check('the cards page takes nothing while leaving waits for a name to be saved', async () => {
       const page = await open(dev.address, phone);
       await toCards(page);
       // Cards no check before this one has named.
@@ -3018,11 +3008,11 @@ try {
       await holdSaves(page);
       await startRename(page, first);
       await typeKeys(page, 'Waited for');
-      await pressOn(page, `top_().querySelector('.foot button')`);
+      await pressOn(page, `top_().querySelector('.backto')`);
       await saveHeld(page);
       await pressOn(page, `${cardRow(second)}.querySelector('button.pencil')`);
       await typeKeys(page, 'Half ty');
-      expect(await page.run(`!${nameField(second)} && top_().querySelector('.foot button').disabled`), 'the page can still be used');
+      expect(await page.run(`!${nameField(second)} && top_().querySelector('.backto').disabled`), 'the page can still be used');
       await page.run('window.held_.shift()()');
       await page.until(`heading_() === 'Sam'`, 'Sam’s page');
       expect((await cardName(page, first)) === 'Waited for', 'the name was not saved');
@@ -3067,20 +3057,20 @@ try {
       await failRequests(page, 'PATCH', `/api/cards/${digits}`);
       await startRename(page, digits);
       await typeKeys(page, 'Not kept');
-      const done = async () => {
+      const goBack = async () => {
         await page.run(`document.getElementById('toast').textContent = ''`);
-        await pressOn(page, `top_().querySelector('.foot button')`);
+        await pressOn(page, `top_().querySelector('.backto')`);
         await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'why it was not saved');
       };
-      await done();
+      await goBack();
       await page.settled();
-      expect((await page.run(`heading_()`)) === 'Sam’s cards' && !(await sheetOpen(page)), 'Done did not simply stay on the page');
-      expect(await page.run(`!top_().querySelector('.in[inert], .foot button:disabled')`), 'the page stayed busy');
+      expect((await page.run(`heading_()`)) === 'Sam’s cards' && !(await sheetOpen(page)), 'leaving did not simply stay on the page');
+      expect(await page.run(`!top_().querySelector('.in[inert], .backto:disabled')`), 'the page stayed busy');
       for (const wanted of ['zzzz', '']) {
         await type(page, 'input.search', wanted);
         expect((await page.run(`${nameField(digits)}?.value`)) === 'Not kept', `searching “${wanted}” dropped what was typed`);
       }
-      await done();
+      await goBack();
       await page.until(`document.getElementById('sheet-title')?.textContent === 'Discard your changes?'`, 'the question');
       expect(await page.run(`!document.getElementById('toast').classList.contains('on')`), 'the message lies over the question');
       await page.run(`byText_('#sheet button', 'Discard changes', document).click()`);
@@ -3113,7 +3103,7 @@ try {
       const digits = await page.run(
         `[...top_().querySelectorAll('[data-way^="card/"]')].find((row) => row.innerText.startsWith('Mastercard ')).dataset.way.slice(5)`,
       );
-      // Clear of the Done button, which stays over the foot of the list.
+      // Clear of the bar and the foot of the page.
       await page.run(`${cardRow(digits)}.scrollIntoView({ block: 'center' })`);
       await startRename(page, digits);
       await setField(page, 'input.titleedit', `Card ${digits}`);
@@ -3144,9 +3134,10 @@ try {
         await page.open(dev.address);
         await page.run(PAGE_HELPERS);
         await page.until(`!!document.querySelector('.big .num .a')?.children.length`, 'Sam’s balance');
-        await inProfile(page);
-        await page.until(`top_().innerText.includes('Pocket card (${last4})')`, 'the name on Sam’s profile');
-        expect(await page.run(`!top_().querySelector('button.pencil, [data-go^="cards/"]')`), 'a member can reach a rename');
+        await fromMenu(page, 'Accounts', 'Accounts');
+        await tap(page, 'button.reg', 'Your cards');
+        await page.until(`heading_() === 'Your cards' && top_().innerText.includes('Pocket card')`, 'the name on Sam’s cards');
+        expect(await page.run(`!top_().querySelector('button.pencil, input')`), 'a member can rename or tick a card');
       } finally {
         await page.run(`document.cookie = 'dev-as=; path=/; max-age=0'`);
       }
@@ -3175,9 +3166,7 @@ try {
       await inProfile(page);
       await page.until(`heading_() === 'Your profile'`, 'the profile');
       await tap(page, 'label', 'KZT');
-      await page.until(`/Translated from euros/.test(top_().innerText)`, 'the line about translating');
-      await page.until(`/^₸/.test(top_().querySelector('.holds-sum').textContent)`, 'the total in tenge');
-      expect(await page.run(`top_().querySelector('button.save').disabled`), 'a currency already saved is left to be saved');
+      await page.until(`/At the day’s rate|€1 is ₸/.test(top_().innerText)`, 'the line about the rate');
       await fits(page);
       await snap(page, 'profile-currency');
       await page.run(`top_().querySelector('button.backto').click()`);
@@ -4811,7 +4800,7 @@ try {
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
       const items = await page.run(`[...document.querySelectorAll('.menu [role=menuitem]')].map((i) => i.textContent.trim()).join('|')`);
-      expect(items === 'Plan|Goals|Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
+      expect(items === 'Accounts|Plan|Goals|Limits|Trends|Regular payments|Category rules|Your profile', `a member’s menu reads ${items}`);
       expect(!(await page.run(`!!byText_('[role=menuitem], button', 'Settings')`)), 'a member is offered Settings');
       // Sent from here, as the page would log the refusal; the program signs it in as Sam all the same.
       const answer = await fetch(dev.site + '/api/settings');

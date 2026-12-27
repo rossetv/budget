@@ -760,6 +760,7 @@
   const words = (failure) =>
     failure.message_ ||
     (failure.code === 'short-sale' && failure.problem?.sale && shortSale(failure.problem)) ||
+    (failure.code === 'card-taken' && `Card ${failure.problem.last4} is ${failure.problem.holder}’s.`) ||
     // A 413 is a picture too large to send; a 400, figures too large to add up.
     (failure.code === 'too-large' && failure.status === 400 && 'Those figures are too large to add up. Check them.') ||
     (failure.code === 'bad-request' && FIELDS[failure.field]) ||
@@ -830,6 +831,7 @@
 
   // Says what went wrong beside the field at fault, or at the bottom when it is none of them.
   function explain(failure, form) {
+    if (failure.quiet) return;
     const name = failure.code === 'email-taken' ? 'email' : failure.field;
     const input = name && form.elements[name];
     if (!input?.closest) return toast(`Not saved. ${words(failure)}`);
@@ -931,7 +933,7 @@
   // promise. back gives the control that opened the field, which may have been drawn again since.
   // A good save puts what was there back, so save must show the new name in it or draw holder again.
   // A field the page itself takes out saves nothing.
-  function editInPlace({ holder, value, own, label, save, back }) {
+  function editInPlace({ holder, value, own, label, save, back, what, check, aside }) {
     // A second field would take the first for what to put back.
     if (holder.querySelector('.titleedit')) return;
     const was = [...holder.childNodes];
@@ -942,8 +944,11 @@
       enterkeyhint: 'done',
       'aria-label': label,
       placeholder: own,
+      ...what,
     });
     input.value = value;
+    const wrong = h('small.wrong', { role: 'alert' });
+    input.addEventListener('input', () => wrong.remove());
     let open = true;
     let saving = null; // the save on its way
     // Focus that has gone somewhere else stays there.
@@ -983,6 +988,14 @@
         close();
         return Promise.resolve(true);
       }
+      const why = check?.(typed);
+      if (why) {
+        input.dataset.unsaved = '';
+        wrong.textContent = why;
+        input.after(wrong);
+        shake(input);
+        return Promise.resolve(false);
+      }
       return (saving = send(name).finally(() => (saving = null)));
     }
     input.commit = commit;
@@ -998,7 +1011,7 @@
       giveBack();
     });
     input.addEventListener('blur', () => released().then(() => input.isConnected && commit()));
-    holder.replaceChildren(input);
+    holder.replaceChildren(input, ...(aside ? [h('small', aside)] : []));
     input.focus();
     input.select();
   }

@@ -433,9 +433,57 @@
     );
   }
 
+  // The name of the member who holds a card, if it is not the person with this id who does.
+  function holderOf(card, id) {
+    const way = house().ways.find((one) => one.kind === 'card' && one.last4 === card && one.person !== id);
+    const holder = way && house().people.find((one) => one.id === way.person);
+    return holder && !holder.admin ? holder.name : '';
+  }
+
+  // A card another member holds is asked about first, in the form, as what it paid for goes with it.
+  function askToMove(form, card, from, to, yes) {
+    const button = $('button.btn.main.wide', form);
+    // Already up.
+    if (button.hidden) return;
+    const shut = () => {
+      asked.remove();
+      button.hidden = false;
+    };
+    const asked = h(
+      '.note.sure',
+      h('b', `Move ${card} to ${to}?`),
+      ` It is ${from}’s now. Its purchases move too.`,
+      h(
+        '.pair',
+        h('button.btn', { type: 'button', onclick: shut }, h('span', `Keep it ${from}’s`)),
+        h('button.btn.main', { type: 'button', onclick: () => (shut(), yes()) }, h('span', 'Move it')),
+      ),
+    );
+    button.hidden = true;
+    button.before(asked);
+    $('.btn.main', asked).focus();
+    form.addEventListener('input', shut, { once: true });
+  }
+
   function addPerson() {
+    let agreed = '';
     const form = personForm(async (person) => {
-      await api('POST', '/api/people', person);
+      const ask = (holder) => {
+        askToMove(form, person.last4, holder, person.name, () => {
+          agreed = person.last4;
+          form.requestSubmit();
+        });
+        throw Object.assign(new Error(), { quiet: true });
+      };
+      const move = agreed !== '' && agreed === person.last4;
+      const holder = !move && holderOf(person.last4, 0);
+      if (holder) ask(holder);
+      try {
+        await api('POST', '/api/people', { ...person, ...(move && { move }) });
+      } catch (failure) {
+        if (failure.code !== 'card-taken') throw failure;
+        ask(failure.problem.holder);
+      }
       await reread();
       toast(`${person.name} added. Allow their address in Cloudflare Access too.`, true);
       await wait(calm() ? 0 : 700);
@@ -495,9 +543,12 @@
       });
     }
 
+    let agreed = '';
     async function send(e) {
       e.preventDefault();
       const form = e.currentTarget;
+      // Its question is already up.
+      if (button.hidden) return;
       const change = {
         name: name.value.trim(),
         email: email.value.trim(),
@@ -512,13 +563,21 @@
       if (card !== owned && card) pays.push({ kind: 'card', last4: card, person: person.id });
       if (card !== owned && owned) pays.push({ kind: 'card', last4: owned, person: admin().id });
       if (pays.length) change.pays = pays;
+      const ask = (holder) =>
+        askToMove(form, card, holder, change.name, () => {
+          agreed = card;
+          form.requestSubmit();
+        });
+      const taken = card !== owned && holderOf(card, person.id);
+      if (taken && agreed !== card) return ask(taken);
+      if (card && agreed === card) change.move = true;
       await busy(button, async () => {
         try {
           await api('PATCH', `/api/people/${person.id}`, change);
           saved(form);
           await reread();
         } catch (failure) {
-          return explain(failure, form);
+          return failure.code === 'card-taken' ? ask(failure.problem.holder) : explain(failure, form);
         }
         button.classList.add('done');
         await wait(calm() ? 0 : 600);
