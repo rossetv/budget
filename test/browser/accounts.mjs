@@ -1007,6 +1007,23 @@ export default async function accounts({
     });
   });
 
+  // Another connection to the same bank, whose access has ended.
+  const endedToo = (page, bank) =>
+    page.run(`budget.view.page.access = [...(budget.view.page.access || []), { connection: 'second', bank: ${quoted(bank)}, ended: true }]`);
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a working account says nothing of another connection that ended at its bank', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const { bank } = (await asJson(page, '/api/accounts')).accounts.find((a) => a.name === 'Current account');
+      await endedToo(page, bank);
+      await openAccount(page, 'Current account');
+      expect(!(await text(page)).includes('needs reconnecting'), `the account reads ${await text(page)}`);
+      await finished(page);
+    }),
+  );
+
+
   await withState('disconnected-unread-admin', '', (dev) =>
     check('accounts one never read at a bank that ended leads to renewing it, not to waiting', async () => {
       const page = await open(dev.address, phone);

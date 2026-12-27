@@ -357,8 +357,7 @@
   function bankBoxes(accounts) {
     const { admin } = budget.me();
     const ended = (budget.view.page.access || []).filter((one) => one.ended);
-    // Accounts never read say nothing of their bank, which the admin's own list still knows.
-    const names = [...new Set(accounts.filter((a) => a.trouble === 'ended' || ended.some((one) => one.bank === a.bank)).map((a) => a.bank))];
+    const names = [...new Set(accounts.filter((a) => a.trouble === 'ended').map((a) => a.bank))];
     return names.map((name) => {
       const access = ended.find((one) => one.bank === name);
       return h(
