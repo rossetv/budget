@@ -220,7 +220,6 @@
 .gl-side {
   display: grid;
   align-content: start;
-  min-height: 118px;
 }
 .gl-side small {
   padding-left: 2px;
@@ -311,34 +310,27 @@
   height: 18px;
   color: var(--mute);
 }
-/* The finish goes whole to a line of its own where the first has no room for it, and leaves its dot behind. */
-.gl-side .gl-count {
+/* What follows from the two above. */
+.gl-fin {
   display: flex;
   flex-wrap: wrap;
-  margin-left: -12px;
-  clip-path: inset(0 0 0 12px);
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 12px 2px 0;
+  font-size: 15px;
 }
-.gl-count > :first-child {
-  padding-left: 12px;
+.gl-fin b {
+  font: 600 17px/24px var(--head);
+  font-variant-numeric: tabular-nums;
 }
-.gl-count i {
-  display: inline-block;
-  width: 12px;
-  font-style: normal;
-  text-align: right;
-  white-space: pre;
+.gl-fin small {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--mute);
 }
-.gl-count > * {
-  white-space: nowrap;
-}
-.gl-side small.gl-behind {
+.gl-fin.gl-behind small {
   color: var(--gl-late);
-}
-.gl-due svg {
-  width: 14px;
-  height: 14px;
-  margin: 0 3px 0 -2px;
-  vertical-align: -2px;
+  font-weight: 600;
 }
 /* A phone too narrow to show a day with its year, or a long figure, at their full size. */
 @media (max-width: 385px) {
@@ -485,6 +477,7 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 }
 .gl-fromextra .gl-upto {
   grid-column: 1 / -1;
+  order: 1;
   margin: 0;
 }
 .gl-rest {
@@ -498,16 +491,8 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   font: 600 16px/22px var(--head);
   font-variant-numeric: tabular-nums;
 }
-.gl-only {
-  margin-top: 6px;
-  padding-right: 8px;
-}
-.gl-only b {
-  margin-left: auto;
-}
-.gl-only .btn {
-  min-height: 44px;
-  padding: 0 16px;
+.gl-sheet .gl-only {
+  margin: 2px 0 0;
 }
 
 /* ---- one goal */
@@ -568,35 +553,25 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   background: color-mix(in srgb, var(--blue) 45%, var(--paper));
 }
 .gl-dstatus {
+  margin-top: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   min-height: 28px;
 }
-.gl-facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 14px 0 0;
+.gl-dwanted {
+  margin: 12px 0 0;
 }
-.gl-facts > div {
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--well);
+.gl-dwanted .gl-wanted {
+  font-size: 15px;
 }
-.gl-facts dt {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--mute);
+.gl-dhead + .btn.wide,
+.gl-dstatus + .btn.wide {
+  margin-top: 14px;
 }
-.gl-facts dd {
-  margin: 2px 0 0;
-  overflow-wrap: anywhere;
-  font: 600 17px/1.2 var(--head);
-}
-.gl-facts .late dd {
-  color: var(--gl-late);
+.gl-rest-in {
+  margin-top: 10px;
 }
 .gl-acts {
   display: grid;
@@ -901,9 +876,12 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 .gl-prev .gl-meter {
   margin: 14px 0 8px;
 }
+.gl-prevline:empty {
+  display: none;
+}
 .gl-prevline {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   flex-wrap: wrap;
   font: 500 16px var(--head);
@@ -915,32 +893,37 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 .gl-prevline .gl-pill {
   margin-left: auto;
 }
-.gl-src {
+/* a sum, and what it becomes */
+.gl-flow {
   display: flex;
-  align-items: center;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 12px;
-  margin-top: 14px;
-  padding: 10px 14px 10px 10px;
-  border-radius: 16px;
-  background: var(--well);
+  min-height: 32px;
+  padding-top: 6px;
 }
-.gl-srcico {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  background: var(--paper);
-  color: var(--mute);
+.gl-flow[hidden] {
+  display: none;
 }
-.gl-src .t {
-  flex: 1;
-  font-weight: 500;
-}
-.gl-src b {
+.gl-flow b {
   font: 600 17px var(--head);
   font-variant-numeric: tabular-nums;
+}
+.gl-dotted > span::before {
+  content: '';
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 8px;
+  border-radius: 4px;
+  background: var(--extra);
+}
+.gl-amtform .btn.wide {
+  margin-top: 16px;
+}
+.gl-surplus {
+  margin: 8px 0 0;
+  font-weight: 600;
 }
 
 /* ---- bought: which payment it was */
@@ -952,13 +935,36 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   margin-top: 8px;
 }
 /* As far out as the sheet's own edge room, no further, or the list scrolls sideways. */
+.gl-ask-which {
+  display: grid;
+  margin: 4px 0 0;
+}
+.gl-ask-which small {
+  font-size: 14px;
+  color: var(--mute);
+}
+.gl-sheet .gl-pick h3 {
+  margin: 16px 0 2px;
+  font: 600 15px var(--head);
+  color: var(--mute);
+}
 .gl-pick .way {
   margin-inline: -6px;
 }
 .gl-pick .way b {
   overflow-wrap: anywhere;
 }
-/* In reach at the end of a long list. */
+/* What becomes of the savings, and the button, in reach at the end of a long list. */
+.gl-buy > .gl-flow {
+  position: sticky;
+  bottom: 48px;
+  z-index: 1;
+  padding: 12px 0 18px;
+  background: light-dark(#fff, #171a22);
+}
+.gl-sheet .gl-buy > .btn.main {
+  z-index: 2;
+}
 .gl-sheet .gl-buy > .btn.main {
   position: sticky;
   bottom: 0;

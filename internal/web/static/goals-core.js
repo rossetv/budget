@@ -37,7 +37,11 @@
 //   priceOver(price)           the most a price may be, where this one is more, else 0
 //   typed(amount)  keeps(goal, amount)   a typed price, and a typed saving, as the server holds them, in the budget's
 //     currency: compared with a row's own figures, as those read back in another can differ by a digit
-//   person(id)  category(id)  catTile(goal, cls)  ring(key, share, options)  pill(goal) -> elements  owners(goal, size)
+//   person(id)  category(id)  catTile(goal, cls)  ring(key, share, options)  owners(goal, size)
+//   far(day)                   a finish however far off: past five years, in how many
+//   wanted(goal)               the day a goal is wanted by, with the flag that marks it on its lane
+//   pill(goal)                 the state of a goal whose saving does not say it, or nothing
+//   whyNoRoom()                why nothing more can be saved each period
 {
   const { h, vars, icons, catIcon, face, api, words, cash, day, addDays, daysBetween, toast, wait, Failure } = kit;
 
@@ -229,7 +233,7 @@
     'take-out': 'Take out',
     leftover: 'Leftover',
     edit: 'Edit',
-    saving: 'Pace',
+    saving: 'Saving',
     pause: 'Pause',
     resume: 'Resume',
     bought: 'Bought',
@@ -244,9 +248,11 @@
   // asked is the amount or the saving that was typed, which others may have left less room for, and code its currency.
   function storedSaid({ kind, name, amount, saving, every, from, currency }, asked = 0, code = '') {
     const upTo = (got) => `${code === currency.code && typed(asked) - typed(got) > 1 ? 'Up to ' : ''}${money(got, false, currency)}`;
-    if (saving) return `${name} · ${upTo(saving)} a ${every} from ${date(from)}`;
+    if (saving) return `${name} · ${upTo(even(saving, currency))} a ${every} from ${date(from)}`;
     if (kind === 'saving' && from) return `${name} · Stops ${date(from)}`;
-    if (DONE[kind]) return `${DONE[kind]} · ${name}`;
+    // A lower price takes back what the goal held above it.
+    const back = kind === 'edit' && amount ? ` · ${money(amount, false, currency)} back to Extra` : '';
+    if (DONE[kind]) return `${DONE[kind]} · ${name}${back}`;
     if (!amount) return name;
     const verb = kind === 'put-in' || kind === 'take-out' ? `${KINDS[kind]} ` : '';
     return `${verb}${upTo(amount)} · ${name}`;
@@ -266,6 +272,10 @@
   // Amounts are in the minor unit of the person's currency, a dormant goal's in its own, which its row names.
   const money = (amount, whole = false, currency = data.currency) =>
     cash(amount, currency, whole || amount % 10 ** currency.decimals === 0);
+  // A price or a saving somebody typed, as it is shown. Money that moved is never rounded so, and a goal in another
+  // currency than the page's has no rate here.
+  const even = (amount, currency = data.currency) =>
+    currency.code === data.currency.code ? kit.even(amount, data.rate) : amount;
   // Near days by the day; one most of a year or more away by its month.
   const date = (of, long = false) => {
     if (!of) return '–';
@@ -275,6 +285,8 @@
   // The day itself however far off, for one a person picked.
   const fullDate = (of) =>
     Math.abs(daysBetween(data.today, of)) < 330 ? date(of) : day(of, { day: 'numeric', month: 'short', year: 'numeric' });
+  const yearsOff = (of) => daysBetween(data.today, of) / 365.25;
+  const far = (of) => (yearsOff(of) > 99 ? 'in 99 yr+' : yearsOff(of) > 5 ? `in ${Math.round(yearsOff(of))} yr` : date(of));
   const unit = () => ({ day: 'day', week: 'wk', month: 'mo' })[data.every];
   // So many periods: days are the one unit whose short word has a plural.
   const count = (periods) => `${periods} ${data.every === 'day' && periods !== 1 ? 'days' : unit()}`;
@@ -308,10 +320,10 @@
   const priceOver = (price) => (typed(price) > MOST_PRICE ? shown(MOST_PRICE) : 0);
   function savingSaid(goal, asked) {
     const when = date(data.first);
-    if (!goal.saving) return asked ? 'No room' : `Stops ${when}`;
+    if (!goal.saving) return `${goal.name} · ${asked ? whyNoRoom() : `Stops ${when}`}`;
     // A unit apart is only the rate's rounding.
     const less = typed(asked) - (goal.own || goal).saving > 1;
-    return `${less ? 'Up to ' : ''}${money(goal.saving)} a ${data.every} from ${when}`;
+    return `${goal.name} · ${less ? 'Up to ' : ''}${money(even(goal.saving))} a ${data.every} from ${when}`;
   }
   // What the server takes an amount to mean: a limit it is shown as, else its worth.
   const meant = (amount, ...limits) => {
@@ -460,25 +472,30 @@
     '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7.5 5v10M12.5 5v10"></path></svg>',
   );
 
-  // A goal's state in a word or two, as one or two pills.
+  const flag = kit.drawing(
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 17V3.5M5.5 4h9l-2.2 3 2.2 3h-9"></path></svg>',
+  );
+  const isLate = (goal) => goal.state === 'late' || goal.state === 'over-date';
+  // How late it is stands on the goal's own sheet, and here only for a screen reader: the dates say it to the eye.
+  function wanted(goal) {
+    if (!goal.target) return null;
+    const off = isLate(goal) && goal.off > 0 && h('span.sr', `, ${apart(goal.off)} late`);
+    return h(`span.gl-wanted${isLate(goal) ? '.gl-behind' : ''}`, flag(), h('span', h('i', 'Wanted '), fullDate(goal.target)), off);
+  }
+  const whyNoRoom = () => (data.budget == null ? 'No budget to save from' : 'Other goals take the whole budget');
+
+  // What the dates do not say of a goal, in a word or two.
   function pill(goal) {
     const tag = (cls, ...words_) => h(`span.gl-pill.${cls}`, ...words_);
-    if (goal.state === 'bought') return [tag('gl-good', icons.tick(), 'Bought')];
-    if (goal.state === 'done') return [tag('gl-good', icons.tick(), 'Done')];
-    // Extra could pay for it today: said beside how it is going, never instead of it.
-    const ready = goal.ready ? [tag('gl-ready', 'Ready')] : [];
-    const off = apart(goal.off);
-    const state = {
-      'on-track': () => tag('gl-on', 'On track'),
-      early: () => tag('gl-good', `${off} early`),
-      late: () => tag('gl-late', `${off} late`),
-      'over-date': () => tag('gl-late.gl-strong', `${off} over`),
+    return {
+      bought: () => tag('gl-good', icons.tick(), 'Bought'),
+      done: () => tag('gl-good', icons.tick(), 'All saved'),
       paused: () => tag('gl-quiet', pause(), 'Paused'),
       'no-room': () => tag('gl-quiet', 'No room'),
-      'no-plan': () => (ready.length || goal.dormant ? null : tag('gl-quiet', 'No plan')),
-    }[goal.state];
-    return [state?.(), ...ready].filter(Boolean);
+    }[goal.state]?.();
   }
+  // Extra holds all that a goal still needs.
+  const covered = () => h('span.gl-pill.gl-ready', 'Extra covers it');
 
   budget.goals = {
     data: () => data,
@@ -513,8 +530,14 @@
     person,
     category,
     catTile,
+    even,
     ring,
     pill,
+    covered,
+    wanted,
+    isLate,
+    far,
+    whyNoRoom,
     owners,
     // The page's own: reading without the week, what its last read failed with, and being told of a new answer.
     read,
