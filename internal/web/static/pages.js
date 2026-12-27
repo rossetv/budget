@@ -494,15 +494,20 @@
         detail.replaceChildren(...[theirs && h('b.whose', theirs), way.lastShop ? [`${used}, `, marked(way.lastShop, wanted)] : used].flat().filter(Boolean));
       };
       sayWhose();
+      // Settings may have been read again since the row was drawn, so what becomes of a way goes into every entry of it.
+      const entries = () => [way, ...house.ways, ...p.added].filter((one) => keyOf(one) === key);
+      const set = (what) => entries().forEach((one) => Object.assign(one, what));
       function put(id) {
-        way.person = id;
+        set({ person: id });
+        // A row drawn over since is not the one on screen.
+        if (!input.isConnected) return draw();
         input.checked = isTheirs(way);
         card.replaceChildren(mini(way, personOf(id)));
         sayWhose();
       }
       // agreed: the person has said yes to taking it from another member.
       async function give(owner, agreed) {
-        way.kept ??= way.person;
+        set({ kept: entries().find((one) => one.kept !== undefined)?.kept ?? way.person });
         const last = newest(key);
         put(owner.id);
         move(
@@ -512,12 +517,12 @@
         );
         try {
           await saveOf(who, { pays: [{ kind: way.kind, last4: way.last4, person: owner.id }], ...(agreed && { move: true }) });
-          way.kept = owner.id;
+          set({ kept: owner.id });
         } catch (failure) {
           if (!last()) return;
           if (failure.code !== 'card-taken') return put(way.kept);
           const { holder } = failure.problem;
-          way.kept = house.people.find((one) => one.name === holder)?.id ?? way.kept;
+          set({ kept: house.people.find((one) => one.name === holder)?.id ?? way.kept });
           put(way.kept);
           if (top() !== p) return toast(`Not saved. ${words(failure)}`);
           askToMove(way, holder, owner, async () => void give(owner, true));

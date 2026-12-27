@@ -151,6 +151,54 @@ export default async function people(helpers) {
     });
   });
 
+  const find = (page, text) =>
+    page.run(`(() => { const s = top_().querySelector('input.search'); s.value = ${quoted(text)}; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+
+  await withState('usual', '', async (dev) => {
+    await check('people a list drawn again while a tick is saved shows what became of it', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Sam');
+      await watch(page);
+      await hold(page);
+      await page.run(`window.refuse_ = 1; ${box('3333')}.click()`);
+      await find(page, '3333');
+      await page.run(`letGo_()`);
+      await page.until(`!${box('3333')}.checked`, 'the tick to be taken off the row drawn again');
+
+      await find(page, '');
+      const jamie = await idOf(page, 'Jamie');
+      expect((await ask(page, 'PATCH', `/api/people/${jamie}`, { pays: [{ kind: 'card', last4: '1111', person: jamie }] }))[0] === 204, 'Jamie did not get 1111');
+      await hold(page);
+      await page.run(`${box('1111')}.click()`);
+      await find(page, '1111');
+      await page.run(`letGo_()`);
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) h2')`, 'the question');
+      await press(page, 'Keep it Jamie’s');
+      await page.settled();
+      expect(!(await ticked(page, '1111')), 'Jamie’s card stayed ticked after a no');
+      await finished(page, ['409 (Conflict)', '409 ']);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people a list drawn again after Settings was read again keeps the newest tick', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Sam');
+      await watch(page);
+      const sam = await idOf(page, 'Sam');
+      await page.run(`${box('1111')}.click()`);
+      await server(page, 'gave 1111 to Sam', async () => (await ways(page))['1111'] === sam);
+      await page.settled();
+      await hold(page);
+      await page.run(`${box('3333')}.click()`);
+      await find(page, '3333');
+      expect(await ticked(page, '3333'), '3333 is drawn unticked');
+      await page.run(`letGo_()`);
+      await server(page, 'gave 3333 to Sam', async () => (await ways(page))['3333'] === sam);
+      await finished(page);
+    });
+  });
+
   await withState('usual', '', async (dev) => {
     await check('people a quick second pick is not undone by the first one failing', async () => {
       const page = await open(dev.address, phone);
