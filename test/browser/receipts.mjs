@@ -815,7 +815,10 @@ export default async function receipts(helpers) {
         window.fetch = async (url, options) => ((options?.method || 'GET') === 'GET' ? new Response('', { status: 403 }) : send(url, options));
       })()`);
       await pick(page, 'g.pdf', 'application/pdf', pdf('signed out'));
-      // Loaded again, the page has lost what stood in the way, and sends the file.
+      await lineSays(page, 'Not added');
+      await waitsOnDevice(page, 1);
+      // A press answers it. Loaded again, the page has lost what stood in the way, and sends the file.
+      await inLine(page, 'Try again');
       await page.until(`window.net_ === undefined && document.readyState === 'complete'`, 'the page to load again');
       await waitsOnDevice(page, 0);
       expect((await pantry(page)) === before + 1, 'the file was not sent after signing in');

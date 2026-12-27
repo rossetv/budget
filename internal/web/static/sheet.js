@@ -584,6 +584,56 @@
   addEventListener('online', catchUp);
   document.addEventListener('visibilitychange', catchUp);
 
+  // ---- notes carried over a sign-in, which loads the page again
+
+  const CARRIED = 'notes-to-send';
+  const noteWrites = (d) => ({
+    put: (text, was) => kit.api('PUT', `/api/purchases/${encodeURIComponent(d.id)}/note`, { note: text, was }),
+    other: (failure) => failure.answer.note,
+  });
+  let leaving = false; // a press has let the page go, to sign in
+
+  // Only where notes are all that holds the page: whatever else is typed would be lost.
+  function signIn() {
+    if (typing?.isConnected || ![...drafts.values()].every((d) => d.key.startsWith('note:') && d.problem === 'failed')) return;
+    leaving = true;
+    holding.removeAttribute('data-changed');
+    kit.readNow();
+    budget.reread();
+    // Still here by then, the page holds what is typed again.
+    setTimeout(() => {
+      leaving = false;
+      holdPage();
+    }, 3000);
+  }
+  // Written only as the page goes, so that nothing old is left behind where it stays.
+  addEventListener('pagehide', () => {
+    if (!leaving) return;
+    const notes = [...drafts.values()].map(({ id, was, text, about, pending }) => ({ id, was, text, about, pending }));
+    try {
+      sessionStorage.setItem(CARRIED, JSON.stringify({ person: view.page.me, notes }));
+    } catch {}
+  });
+
+  // Sent once the page is back, for the person who typed them alone.
+  async function sendCarried() {
+    const left = JSON.parse(sessionStorage.getItem(CARRIED));
+    if (!left) return;
+    const { me } = await kit.api('GET', '/api/period?ago=0');
+    sessionStorage.removeItem(CARRIED);
+    if (me !== left.person) return;
+    for (const { id, ...note } of left.notes) {
+      const d = draft(`note:${id}`, { ...note, id, on: id, what: 'Your note', stored: () => budget.reread() });
+      send(Object.assign(d, noteWrites(d)));
+    }
+  }
+
+  // A press answers the message, so a note refused for the sign-in leads to it.
+  async function tryAgain(d) {
+    if (!d.put) return d.again();
+    if (!(await send(d)) && d.failure?.code === 'signed-out' && d.key.startsWith('note:')) signIn();
+  }
+
   // The line under a field whose text is not stored, which folds away when there is nothing to say.
   const unsavedLine = () => h('.unsaved', { hidden: true, role: 'status' });
   function paintLine(el, d, theirs) {
@@ -602,7 +652,7 @@
           : '';
     const parts = {
       moved: () => [`Not saved · ${d.about}`],
-      failed: () => [h('span', `Not saved${why}`), act('Try again', () => (d.put ? send(d) : d.again()))],
+      failed: () => [h('span', `Not saved${why}`), act('Try again', () => tryAgain(d))],
       changed: () => [
         h('span', theirs(d.theirs)),
         act('Keep mine', () => {
@@ -1433,10 +1483,8 @@
     const noteLine = unsavedLine();
     const noteKey = () => `note:${p.id}`;
     function watchNote(d) {
-      return Object.assign(d, {
+      return Object.assign(d, noteWrites(d), {
         on: p.id,
-        put: (text, was) => kit.api('PUT', `/api/purchases/${encodeURIComponent(d.id)}/note`, { note: text, was }),
-        other: (failure) => failure.answer.note,
         stored: (text) => {
           p.note = text;
           budget.reread();
@@ -1704,4 +1752,6 @@
   }
 
   Object.assign(budget, { sheet, raise, details, openPurchase, latestTap, ask, shut, drag, drop });
+  // Without an answer they stay where they are, for the next load.
+  sendCarried().catch(() => {});
 }

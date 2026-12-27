@@ -451,6 +451,25 @@ export default async function purchase({
     await finished(page);
   });
 
+  await alone('Try again on a note after the sign-in ran out leads to the sign-in, and the note is still there', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    // Signed out until the page is loaded again, which loses this.
+    await page.run(`(() => {
+      window.fetch = (url, options) => Promise.resolve(new Response('', { status: 403 }));
+    })()`);
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out');
+    const loads = page.loads;
+    await press(page, '#sheet .edits > .unsaved button', 'Try again');
+    await page.until(() => page.loads > loads, 'the page to load again, to sign in');
+    await page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === 'Milk')))`,
+      'the note to be saved after signing in',
+    );
+    await finished(page);
+  });
+
   await alone('a category picked after the sign-in ran out is told, not lost', async (dev) => {
     const page = await up(dev, 'City Trams');
     await openList(page);

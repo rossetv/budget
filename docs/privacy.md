@@ -27,6 +27,9 @@ where it is refused as soon as you pick it. One that has waited and then cannot 
 not found or no longer yours to see, is offered to you to save, and so is one still failing after 14 days. On a shared
 device, another person's is deleted when someone else has the app open after 14 days.
 
+A note refused because your sign-in had run out, once you press Try again, is held in the browser's tab while you sign in,
+then sent as yours and removed from there.
+
 A note or receipt that found no booked purchase stays in the database and in its daily copies, where the app neither
 shows it nor lets you remove it.
 
