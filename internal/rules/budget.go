@@ -79,6 +79,11 @@ func newRules(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 	all, moves := r.sorter.sort(l, now.Location())
 	r.moves = moves
 	for _, x := range all {
+		a := r.sorter.accounts[x.Account]
+		// Own transfers and money in are not spending, and another currency has no amount to take off.
+		if a.Booked && a.InFigures() && a.Currency == r.currency.Code && x.Status == model.StatusPending && x.kind == kindSpending {
+			r.balance.Pending += x.Amount
+		}
 		s := model.Spending{
 			Entry: x.Entry, Way: r.sorter.wayOf(x.Entry), Other: r.sorter.otherSide(x.Entry), At: x.at,
 			Kind: x.row, As: x.Flow(),
@@ -216,7 +221,7 @@ func (r *Rules) Now() model.Now {
 	now.Saved = r.marked()
 	// What can be spent of the balance, which the pace goes by too.
 	free := now
-	free.Balance -= now.Saved
+	free.Balance -= now.Saved + now.Pending
 	free.BudgetLeft = budgetLeft(r.periods[len(r.periods)-1].budget, sum.Saving+sum.Spent, free.Balance)
 	now.BudgetLeft = free.BudgetLeft
 	now.Extra = free.Balance - free.BudgetLeft

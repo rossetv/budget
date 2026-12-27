@@ -53,7 +53,9 @@ func (c *Client) Balance(ctx context.Context, a model.Account, v *model.Visitor)
 			if err != nil {
 				return model.Balance{}, fmt.Errorf("the balance is not a readable amount: %w", model.ErrUnavailable)
 			}
-			return model.Balance{Amount: n, Booked: !slices.Contains(availableOrder, want)}, nil
+			// The expected balance, though no available one, has what is pending taken off already.
+			booked := want != "XPCD" && !slices.Contains(availableOrder, want)
+			return model.Balance{Amount: n, Booked: booked}, nil
 		}
 	}
 	return model.Balance{}, fmt.Errorf("the bank gave no balance the app can use: %w", model.ErrUnavailable)

@@ -7,6 +7,9 @@
   margin: 0;
   font: 500 17px/24px var(--text);
 }
+.ip-sub:empty {
+  display: none;
+}
 .ip-sub {
   min-height: 22px;
   font-size: 14px;
@@ -37,6 +40,9 @@
   gap: 8px;
   min-height: 36px;
   margin-top: 14px;
+}
+.ip-rings[hidden] {
+  display: none;
 }
 .ip-ring {
   width: 100%;
@@ -75,13 +81,32 @@
 .ip-lines {
   display: grid;
   gap: 9px;
-  min-height: 57px;
+  min-height: var(--keep, 90px);
   margin: 16px 0 0;
 }
 .ip-lines > div {
   display: flex;
   align-items: center;
-  height: 24px;
+  gap: 8px;
+  min-height: 24px;
+}
+.ip-lines.tight dt {
+  font-size: 14px;
+}
+.ip-lines.tight dd {
+  font-size: 15px;
+}
+/* On a narrow phone the label says enough of the budget's line: what it is out of is left off. */
+@media (max-width: 380px) {
+  .ip-lines.tight > div:first-child .ip-of {
+    display: none;
+  }
+}
+.ip-lines small {
+  display: block;
+  font-size: 14px;
+  line-height: 1.3;
+  color: #dbe3ff;
 }
 .ip-lines dt {
   flex: 1;

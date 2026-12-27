@@ -147,10 +147,15 @@ func TestClaudeIsNeverGivenWhatTrackingLeavesOut(t *testing.T) {
 // alsoRead adds entries to what the household has read.
 func (h *home) alsoRead(entries ...model.Entry) {
 	h.t.Helper()
+	h.readWith(50000, entries...)
+}
+
+func (h *home) readWith(balance model.Cents, entries ...model.Entry) {
+	h.t.Helper()
 	l, err := h.store.Ledger(h.t.Context())
 	h.must(err)
 	h.must(noKeys(h.store.SaveRead(h.t.Context(), model.Read{Connection: l.Connections[0].ID, At: noon.Add(-time.Minute), Accounts: []model.AccountRead{{
-		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 50000}, Entries: entries,
+		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: balance}, Entries: entries,
 	}}})))
 }
 

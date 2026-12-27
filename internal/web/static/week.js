@@ -33,10 +33,11 @@
   new ResizeObserver(() => cap.classList.toggle('wraps', age.offsetHeight > 30)).observe(age);
   const say = h('p.say', { 'aria-live': 'polite' });
   const bar = h('.bar', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i.due'));
-  const still = h('button.still', { onclick: () => budget.push('regular') });
   const split = h('dl.split');
+  // With no budget, the admin is led to where one is set.
+  const setIt = h('button.setit', { hidden: true, onclick: () => budget.push('budgets') }, h('span', 'Set a budget'), icons.arrow());
   const foot = h('.foot', bar, split);
-  const hero = h('header.hero', sky(), h('.stay', say, still, foot));
+  const hero = h('header.hero', sky(), h('.stay', say, setIt, foot));
   const notice = h('.notice');
   const earlier = h('button', { onclick: () => step(1) }, icons.arrow());
   const later = h('button', { onclick: () => step(-1) }, icons.arrow());
@@ -44,9 +45,11 @@
   const steps = h('.step', earlier, which, later);
   const lookup = h('button.lookup', { 'aria-label': 'Search', onclick: () => view.page && budget.push('search') }, icons.search());
   const listtop = h('.listtop', steps, lookup);
+  // Said where a person's own currency gives way to the bank's.
+  const norate = h('p.norate', { hidden: true });
   const edge = h('p.edge', 'This is as far back as you can see');
   const pager = h('.pager');
-  const paper = h('.paper', notice, listtop, edge, pager);
+  const paper = h('.paper', notice, listtop, norate, edge, pager);
   const week = h('.week.blank', { 'data-tone': 'ok' }, cap, hero, paper);
   const first = h('.first', { 'data-tone': 'ok' });
   const home = h('.screen', { id: 'home' }, week, first);
@@ -69,6 +72,8 @@
   const earlierPeriods = new Map();
   const asking = new Map();
   const gone = new Set();
+  // The earlier periods whose last read failed.
+  const broken = new Set();
   let answers = 0;
   let tries = 0;
   let stuck = false;
@@ -162,6 +167,7 @@
       .then((answer) => {
         if (!key.startsWith(`${answers}/`)) return;
         if (!answer.period) throw new kit.Failure('internal');
+        broken.delete(ago);
         const changed =
           JSON.stringify([answer.period, answer.rate, answer.currency]) !==
           JSON.stringify([known?.period, known?.rate, known?.currency]);
@@ -175,7 +181,10 @@
           gone.add(ago);
           return reread();
         }
-        if (!known) for (const list of listsOf(ago)) list.replaceChildren(failed(ago));
+        if (known) return;
+        broken.add(ago);
+        for (const list of listsOf(ago)) list.replaceChildren(failed(ago));
+        if (ago === view.ago) paint();
       })
       .finally(() => asking.delete(key));
     asking.set(key, asked);
@@ -370,13 +379,13 @@
     if (ahead <= 6 && every !== 'month') return weekday(date);
     return day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
   }
-  // What a date is "before": today, tomorrow, a weekday up to six days off, and further off the date.
-  function beforeDay(date) {
+  // The last day something can come on, that day included.
+  function byDay(date) {
     const ahead = daysBetween(view.page.today, date);
     if (ahead <= 0) return 'today';
-    if (ahead === 1) return 'before tomorrow';
-    if (ahead <= 6) return `before ${weekday(date)}`;
-    return `before ${day(date, { day: 'numeric', month: 'short', ...yearOf(date, view.page.today) })}`;
+    if (ahead === 1) return 'by tomorrow';
+    if (ahead <= 6) return `by ${weekday(date)}`;
+    return `by ${day(date, { day: 'numeric', month: 'short', ...yearOf(date, view.page.today) })}`;
   }
   const on = (date, every) => (daysBetween(view.page.today, date) <= 1 ? '' : 'on ') + dayCalled(date, every);
 
@@ -414,14 +423,37 @@
     return [bold(cash(period.leftOver, false, period.ago)), ' was left over'];
   }
 
-  // The line under the pace: what regular payments still take before the period ends.
-  function paintStill(coming) {
-    still.hidden = !coming;
-    if (!coming) return;
-    const by = beforeDay(coming.by);
-    const amount = cash(coming.amount);
-    still.setAttribute('aria-label', `${amount} still to come ${by}. Open regular payments`);
-    still.replaceChildren(icons.regular(), h('span', h('b', amount), ` still to come ${by}`), icons.arrow());
+  // A budget that is awaited, or that there is none of, leaves only what the bank holds to speak of.
+  const hasBudget = (period) => period.budget !== null && !period.now?.expected;
+
+  // Where the household's money stands, for every page that says it. All of the balance but what goals hold can
+  // be spent: what is left of the budget, and Extra. free is that, once what is still to come is taken off it, and
+  // short what is missing for it. over is what was spent beyond the budget.
+  function spending(period = view.page.period, coming = period.stillToCome?.amount || 0, left = period.now.budgetLeft, extra = period.now.extra) {
+    const after = left + extra - coming;
+    const over = hasBudget(period) ? Math.max(0, period.spent - period.budget) : 0;
+    return { left, extra, coming, over, paidFromExtra: over > 0 && extra > 0, free: Math.max(0, after), short: Math.max(0, -after) };
+  }
+
+  // The rows the balance is made of, which add up to it. Home and Regular payments say them alike.
+  function partsOf(period, s = spending(period)) {
+    const { now, budget } = period;
+    const money = (amount) => cash(amount, false, 0);
+    const label = named(period).budget;
+    const rows = [];
+    if (hasBudget(period)) {
+      const whole = kit.wholeCash(budget, view.page.currency);
+      if (s.over > 0) rows.push({ name: 'budget.drained', label, amount: money(s.over), of: `over ${whole}` });
+      else if (s.left <= 0 && period.spent >= budget) rows.push({ name: 'budget.drained', label, amount: whole, of: 'used up' });
+      else rows.push({ name: 'budget', label, amount: money(s.left), of: `of ${whole}` });
+    }
+    if (hasBudget(period) || now.expected) {
+      if (s.extra) rows.push({ name: 'extra', label: s.extra > 0 ? 'Extra, on top of the budget' : 'Extra', amount: money(s.extra) });
+    } else if (now.saved > 0) rows.push({ name: 'extra', label: 'Outside goals', amount: money(s.extra) });
+    if (now.saved > 0) rows.push({ name: 'saved', label: 'In goals', amount: money(now.saved), press: () => window.budget.push('goals') });
+    // A bank that gives only its booked balance has yet to take off what is pending.
+    if (now.pending) rows.push({ name: 'pending', label: 'Pending', amount: money(now.pending) });
+    return rows;
   }
 
   // The day a budget is due: "today", a weekday within a week of today, or the date.
@@ -432,41 +464,42 @@
     return day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
   }
 
-  function dueWords(period) {
-    const { expected } = period.now;
-    const said = named(period);
-    if (!expected.late) return `${said.budget} hasn’t arrived yet. It’s due ${dueDay(expected)}.`;
-    const late = daysBetween(expected.on, view.page.today);
-    return `${said.budget} is ${late === 1 ? 'a day' : `${late} days`} late. It was due ${dueDay(expected)}.`;
-  }
-
   // Only a budget matched with a transfer speaks of a top-up.
   function paceWords(period) {
-    if (!period.now.pace) return '';
-    const { kind, runsOut, daysBefore, amount } = period.now.pace;
+    const s = spending(period);
+    const { kind, amount } = period.now.pace || {};
     const unit = period.every;
     const said = named(period);
     // A budget that ends in the middle of a period is followed by another, of its own length.
     const after = period.nextEvery || unit;
     const next = dayCalled(period.next, after);
     const topUp = period.nextEvery ? period.nextTopUp : period.topUp;
+    // Going over the budget comes first, and with it what pays for it. One just used up is said by its row.
+    const gone = s.over > 0 ? [bold(cash(s.over)), said.over, ...(s.paidFromExtra ? [', paid from Extra'] : [])] : null;
     if (kind === 'spent') {
       // What goals hold is still in the bank, so it has not been spent.
-      const spent = period.now.saved > 0 ? 'Everything but what is saved is spent' : 'Everything is spent';
-      if (topUp) return `${spent}. The next top-up is ${on(period.next, after)}`;
-      return after === 'day' ? spent : `${spent}. The new ${after} starts ${on(period.next, after)}`;
+      const spent = s.over > 0 ? gone : [period.now.saved > 0 ? 'Everything but what is saved is spent' : 'Everything is spent'];
+      if (topUp) return [...spent, `. The next top-up is ${on(period.next, after)}`];
+      return after === 'day' ? spent : [...spent, `. The new ${after} starts ${on(period.next, after)}`];
     }
-    if (kind === 'new-period') return said.started;
-    if (kind === 'budget-gone') return `${said.budget} is used up`;
+    if (s.short > 0) return ['Short by ', bold(cash(s.short))];
     if (kind === 'runs-out') {
+      const { runsOut, daysBefore } = period.now.pace;
+      if (gone) return [...gone, '. The money runs out ', bold(on(runsOut)), ' at this pace'];
       const days = `${daysBefore} ${daysBefore === 1 ? 'day' : 'days'} before`;
       const topUpDay = /\d/.test(next) ? `the top-up on ${next}` : `${next}’s top-up`;
       const before = topUp ? `${days} ${topUpDay}` : `${days} the new ${after} starts`;
       return ['At this pace, the money runs out ', bold(on(runsOut)), `, ${before}`];
     }
-    const about = bold(cash(amount, true));
-    if (kind === 'use-extra') return ['At this pace, you’ll use about ', about, ` of the extra by ${next}`];
-    return ['At this pace, about ', about, ` will be left ${on(period.next, after)}`];
+    if (kind === 'use-extra') {
+      if (s.over > 0) return [...gone, '. At this pace, about ', bold(cash(s.over + amount, true)), ` over by ${next}`];
+      const lead = gone ? [...gone, '. At this pace'] : ['At this pace'];
+      return [...lead, ', you’ll use about ', bold(cash(amount, true)), ` of Extra by ${next}`];
+    }
+    if (gone) return gone;
+    if (kind === 'new-period') return said.started;
+    if (kind !== 'left') return '';
+    return ['At this pace, about ', bold(cash(amount, true)), ` will be left ${on(period.next, after)}${period.now.saved > 0 ? ', besides goals' : ''}`];
   }
 
   const isOld = () => view.page?.state === 'disconnected';
@@ -481,6 +514,7 @@
     if (view.ago) return 'past';
     if (isOld()) return 'old';
     if (period.now.expected?.late) return 'fast';
+    if (hasBudget(period) && spending(period).short > 0) return 'fast';
     return ['spent', 'runs-out'].includes(period.now.pace?.kind) ? 'fast' : 'ok';
   }
   function tint(tone) {
@@ -503,48 +537,88 @@
   home.addEventListener('scroll', scrolled, { passive: true });
   addEventListener('resize', fit);
 
-  // The shares of the bar. The whole is what the week began with: its budget and the extra from before.
-  function shares(period) {
+  // The shares of the bar. The whole is what the period began with: its budget and the extra from before. What is
+  // still to come is cut from the end of what is left, and past that from Extra, so it never grows past its whole.
+  // An earlier period's whole is its budget: what was left over, and at the far end what went over it.
+  function shares(period, s = !view.ago && spending(period)) {
     const budget = period.budget || 0;
+    const parts = (whole, free, extra, due, at) => {
+      const part = (amount) => (whole > 0 ? (amount / whole) * 100 : 0);
+      return { free: part(free), extra: part(extra), due: part(due), at: part(at) };
+    };
+    if (!s) {
+      const over = Math.max(0, period.spent - budget);
+      return parts(budget + over, Math.max(0, period.leftOver ?? 0), over, 0, budget);
+    }
     // Goals can take the whole of a budget, and what is then spent of it is still over it.
     const budgeted = budget > 0 || (period.budget !== null && !!period.saving);
-    if (view.ago) return [budgeted && period.spent > 0 ? Math.min(100, (period.spent / budget) * 100) : 0, 0, 0];
-    const { budgetLeft, extra } = period.now;
-    const begun = budget + Math.max(0, extra + (budgeted ? Math.max(0, period.spent - budget) : 0));
-    if (!begun) return [0, 0, 0];
-    const left = (budgetLeft / begun) * 100;
-    const extras = (Math.max(0, extra) / begun) * 100;
-    // What is still to come is cut from the end of what is left, so the bar never grows past its whole.
-    const owed = Math.min(((period.stillToCome?.amount || 0) / begun) * 100, Math.max(0, left));
-    return [Math.max(0, left) - owed, extras, owed];
+    const begun = budget + Math.max(0, s.extra + (budgeted ? Math.max(0, period.spent - budget) : 0));
+    const left = Math.max(0, s.left);
+    const extra = Math.max(0, s.extra);
+    const owed = Math.min(s.coming, left + extra);
+    const free = left - Math.min(owed, left);
+    return parts(begun, free, extra - Math.max(0, owed - left), owed, free + owed);
+  }
+  function fillBar(el, { free, extra, due, at }) {
+    el.classList.toggle('two', free > 0 && extra + due > 0);
+    vars(el.children[0], { '--v': `${free}%` });
+    vars(el.children[1], { '--l': `${at}%`, '--v': `${extra}%` });
+    vars(el.children[2], { '--l': `${free}%`, '--v': `${due}%` });
   }
 
-  function rowsOfSplit(kind, said, still, next) {
-    const key = [kind, said.budget, next].join();
-    if (split.kind === key) return;
-    split.kind = key;
-    const row = (name, label) =>
-      h(`div${name}`, h('dt', label), h('dd', h('span.n'), name ? null : h('span.of')));
-    const rows = {
-      past: [row('', said.pastBudget)],
-      budget: [row('', said.budget), row('.x', 'Extra')],
-      extra: [row('.x', 'Extra')],
-    }[kind];
-    if (next) rows.push(row('.due.next', next));
-    split.replaceChildren(...rows);
-    if (still) return;
-    rows.forEach((el, i) =>
-      move(
-        el,
-        [
-          { opacity: 0, transform: 'translateY(8px)' },
-          { opacity: 1, transform: 'none' },
-        ],
-        {
-          delay: 80 + i * 50,
-        },
-      ),
-    );
+  // The rows under the bar: each has a name, a label, an amount, and what follows it. A row that stays keeps its
+  // element, so that its figure rolls.
+  function rowsOfSplit(rows, still) {
+    const key = rows.map((row) => row.name).join();
+    if (split.key !== key) {
+      const had = new Map([...split.children].map((el) => [el.name, el]));
+      split.key = key;
+      split.replaceChildren(
+        ...rows.map(({ name, press }) => {
+          const kept = had.get(name);
+          if (kept) return kept;
+          const label = press ? h('button.golabel', { onclick: press }, h('span'), icons.arrow()) : h('span');
+          const el = h(`div.${name}`, h('dt', label), h('dd', h('span.n'), h('span.of')));
+          el.name = name;
+          if (!still) move(el, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { delay: 80 });
+          return el;
+        }),
+      );
+    }
+    rows.forEach(({ label, amount, of = '' }, i) => {
+      const el = split.children[i];
+      $('dt span', el).textContent = label;
+      if (amount) roll($('.n', el), amount, still);
+      $('.of', el).textContent = of;
+    });
+  }
+
+  // Whether a row's figures are too long to stand beside its label on a phone.
+  const isTight = (rows, most = 34) => rows.some(({ label, amount, of }) => (label + amount + (of || '')).length > (of ? most : most + 3));
+
+  // First the balance, part by part. Under the line, what comes in or goes out of it.
+  function rowsOf(w, past) {
+    const said = named(w);
+    if (past) return [{ name: 'whole', label: said.pastBudget, amount: round(w.budget || 0) }];
+    const { now } = w;
+    const parts = partsOf(w);
+    const rows = [];
+    if (now.expected) {
+      const { amount, late } = now.expected;
+      rows.push({ name: late ? 'awaited.late' : 'awaited', label: said.budget, amount: cash(amount), of: `${late ? 'was due' : 'due'} ${dueDay(now.expected)}` });
+    }
+    if (w.budget === null && !now.expected) rows.push({ name: 'bare', label: said.spent, amount: cash(w.spent) });
+    if (w.stillToCome) {
+      const { amount, by } = w.stillToCome;
+      rows.push({ name: 'coming', label: `Still to come ${byDay(by)}`, amount: cash(amount), press: () => budget.push('regular') });
+    }
+    if (now.nextBudget !== undefined) {
+      // A budget that ends in the middle of a period is followed by one of another length.
+      const unit = w.nextEvery || w.every;
+      rows.push({ name: 'awaited.next', label: unit === 'day' ? 'Tomorrow’s budget' : `Next ${unit}’s budget`, amount: cash(now.nextBudget) });
+    }
+    if (parts.length && rows.length) rows[0].name += '.apart';
+    return [...parts, ...rows];
   }
 
   // still changes at once; dir is where another period comes from.
@@ -557,7 +631,11 @@
     const top = paper.getBoundingClientRect().top;
     const tone = toneOf(w);
     week.dataset.tone = tone;
-    week.classList.toggle('wait', !known);
+    const broke = !known && broken.has(ago);
+    const has = !past && hasBudget(w);
+    week.classList.toggle('wait', !known && !broke);
+    week.classList.toggle('broke', broke);
+    week.classList.remove('unread');
     text(
       title,
       past ? spentIn(w) : isOld() ? 'Last known amount' : w.now.booked ? 'Booked balance' : 'Balance',
@@ -579,42 +657,26 @@
         : isOld()
           ? `Not updated since ${when(page.updated)}. The real amount may be lower.`
           : w.now.expected
-            ? dueWords(w)
-            : paceWords(w);
+            ? ''
+            : has
+              ? paceWords(w)
+              : 'No budget yet';
     // A day has no pace to tell, and then nothing stands between the amount and the bar.
     say.classList.toggle('empty', !sentence);
     text(say, sentence || ' ', 0, 8, still);
 
-    const [budget, extra, due] = shares(w);
-    foot.hidden = past && w.budget === null;
-    bar.classList.toggle('two', (extra > 0 || due > 0) && budget > 0);
-    vars(bar.children[0], { '--v': `${budget}%` });
-    vars(bar.children[1], { '--l': `${budget + due}%`, '--v': `${extra}%` });
-    vars(bar.children[2], { '--l': `${budget}%`, '--v': `${due}%` });
-    paintStill(past ? null : w.stillToCome);
-    const nextBudget = past ? undefined : w.now.nextBudget;
-    // A budget that ends in the middle of a period is followed by one of another length.
-    const unit = w.nextEvery || w.every;
-    const nextName = unit === 'day' ? 'Tomorrow’s budget' : `Next ${unit}’s budget`;
-    const kind = past ? 'past' : w.budget === null && !w.now.expected ? 'extra' : 'budget';
-    rowsOfSplit(kind, named(w), still, nextBudget !== undefined && nextName);
-    const figures = $$('.n', split);
-    if (past) roll(figures[0], round(w.budget || 0), still);
-    else {
-      const coming = w.now.expected;
-      split.firstElementChild.classList.toggle('due', !!coming);
-      split.firstElementChild.classList.toggle('late', !!coming?.late);
-      if (coming || w.budget !== null) {
-        const left = cash(coming ? coming.amount : w.now.budgetLeft);
-        roll(figures[0], left, still);
-        const of = coming ? `due ${dueDay(coming)}` : `of ${round(w.budget)}`;
-        $('.of', split).textContent = of;
-        // Longer figures, as in yen or past a thousand, still fit on one line on a phone.
-        split.classList.toggle('tight', left.length + of.length > 13);
-      }
-      roll($('.x .n', split), cash(w.now.extra), still);
-      if (nextBudget !== undefined) roll($('.next .n', split), cash(nextBudget), still);
-    }
+    setIt.hidden = past || has || !!w.now.expected || !me().admin;
+    foot.hidden = (past && w.budget === null) || broke;
+    // With no budget there is nothing to share out, and the line is only the ground the rows stand under.
+    bar.classList.toggle('ground', !past && w.budget === null && !w.now.expected);
+    fillBar(bar, bar.classList.contains('ground') ? { free: 0, extra: 0, due: 0, at: 0 } : shares(w));
+    const rows = rowsOf(w, past);
+    rowsOfSplit(rows, still);
+    // Longer figures, as in yen or past a thousand, still fit on one line on a phone.
+    split.classList.toggle('tight', isTight(rows));
+    const { rate } = answerAt(ago);
+    norate.hidden = !known || !rate?.why;
+    if (rate?.why) norate.textContent = `No ${rate.to.code} rate for ${past ? `that ${said.unit}` : said.now.toLowerCase()}`;
 
     warn(still);
     steps.hidden = !page.oldest;
@@ -907,40 +969,40 @@
   }
   const keysOf = (period) => period.days.flatMap((d) => d.purchases).map((p) => keys.get(p));
 
-  // A worked-out original carries a tilde before the figure.
+  // An original that was only worked out is no figure to show: its currency is.
   const paidAs = ({ currency, amount, approximate }) =>
-    amount
-      ? [
-          approximate && h('span.approx', '~'),
-          money(currency, approximate ? amount.replace(/\.0+$/, '') : amount, view.page.currency.code),
-        ]
-      : `in ${currency}`;
+    amount && !approximate ? money(currency, amount, view.page.currency.code) : `in ${currency}`;
 
   // The pair a purchase shows: the large figure and the small one under it. With the person's own currency
   // being the one it was paid in, the original leads and what the account paid follows.
   function amounts(p, listed) {
     // An amount with no rate to the answer's currency stays in its own, which it names.
     const own = p.currency || listed;
+    // Naming only the currency already on show would say nothing.
+    const under = (shown) => {
+      const o = p.original;
+      return o && !(o.currency === shown && (o.approximate || !o.amount)) ? paidAs(o) : '';
+    };
     if (own) {
       // An account's statement also says what a row is worth in the person's own currency, which then leads.
       const into = p.into;
       if (into && into.code !== own.code && p.kind !== 'foreign') {
-        const asPaid = p.original?.currency === into.code && p.original.amount;
+        const asPaid = p.original?.currency === into.code && p.original.amount && !p.original.approximate;
         if (asPaid || p.worth != null) {
           const big = asPaid ? paidAs(p.original) : kit.cash(Math.abs(p.worth), into);
           return { big, small: kit.cash(Math.abs(p.amount), own) };
         }
       }
-      return { big: kit.cash(Math.abs(p.amount), own), small: p.original && paidAs(p.original) };
+      return { big: kit.cash(Math.abs(p.amount), own), small: under(own.code) };
     }
     const ago = agoOf.get(p);
     const { rate, currency } = answerAt(ago);
     const asPaid =
-      p.original?.amount && p.paid != null && rate && !rate.why && currency.code === p.original.currency;
+      p.original?.amount && !p.original.approximate && p.paid != null && rate && !rate.why && currency.code === p.original.currency;
     if (asPaid) {
       return { big: paidAs(p.original), small: kit.cash(Math.abs(p.paid), rate.from) };
     }
-    return { big: cash(Math.abs(p.amount), false, ago), small: p.original && paidAs(p.original) };
+    return { big: cash(Math.abs(p.amount), false, ago), small: under(currency.code) };
   }
 
   const categoryOf = (p) => (view.page.categories || []).find((c) => c.id === p.categoryId);
@@ -1005,7 +1067,7 @@
           h('b', p.name),
           h(
             'small',
-            capital([dated ? stamp(p) : p.time, how, kindWord(p)].filter(Boolean).join(', ')) +
+            capital([dated ? stamp(p) : p.time, how, kindWord(p), p.pending && !rowKind(p) && 'pending'].filter(Boolean).join(', ')) +
               (dated && p.category && !(p.topUp && (!cat || cat.allowance)) ? ` · ${p.category}` : ''),
           ),
           named && p.account && h('small.from', kit.accIcon(p.accountIcon), h('span', p.account)),
@@ -1028,7 +1090,9 @@
     const isWeekday = period.ago ? period.every === 'week' : ago < 7;
     if (!period.ago && ago === 0) return 'Today';
     if (!period.ago && ago === 1) return 'Yesterday';
-    return isWeekday ? weekday(date) : day(date, { weekday: 'long', day: 'numeric' });
+    // Two months in one list are told apart.
+    const spans = period.first.slice(0, 7) !== period.last.slice(0, 7);
+    return isWeekday ? weekday(date) : day(date, { weekday: 'long', day: 'numeric', ...(spans && { month: 'short' }) });
   }
 
   function sections(ago) {
@@ -1077,13 +1141,15 @@
   const failed = (ago) =>
     h(
       '.none',
-      h('h3', named(view.page.period).failed),
+      h('h3', named(view.page.period)[ago ? 'failedPast' : 'failed']),
       'Check your connection and try again.',
       h(
         'button.btn',
         {
           onclick: () => {
+            broken.delete(ago);
             for (const list of listsOf(ago)) list.replaceChildren(...bones());
+            if (ago === view.ago) paint();
             load(ago);
           },
         },
@@ -1182,10 +1248,12 @@
 
   // ---- the whole page
 
-  // The opening: the colour is there, then the amount counts, the bar fills and the purchases come in.
+  // The opening: the colour is there, then the figures, as they are from the first moment, and the purchases come in.
   function open() {
     view.settle?.();
     view.ago = 0;
+    // Where the list stands under the shape of the page, when that was on show.
+    const waited = !week.matches('.blank') && week.matches('.wait, .unread') && paper.getBoundingClientRect().top;
     week.classList.remove('blank', 'stuck');
     home.classList.remove('new');
     pager.replaceChildren(listEl(0));
@@ -1193,17 +1261,6 @@
     home.scrollTop = 0;
     scrolled();
     if (calm()) return;
-    const total = big.value;
-    const figures = $$('.split .n').map((el) => [el, el.value]);
-    const parts = [...bar.children].map((el) => [el, el.style.cssText]);
-    const zeros = (value) => value.replace(/\d/g, '0');
-    roll(big, zeros(total), true);
-    figures.forEach(([el, value]) => roll(el, zeros(value), true));
-    parts.forEach(([el]) => (el.style.cssText = '--l:0%;--v:0%;transition:none'));
-    bar.offsetWidth;
-    parts.forEach(([el, css]) => (el.style.cssText = css));
-    roll(big, total);
-    figures.forEach(([el, value]) => roll(el, value));
     bar.classList.remove('shine');
     bar.offsetWidth;
     bar.classList.add('shine');
@@ -1222,34 +1279,42 @@
         delay: 160,
       },
     );
-    move(paper, [{ translate: '0 60px' }, { translate: '0 0' }], { duration: 750 });
+    // The list goes on from where it stood, and comes from below only where none was on show.
+    const from = waited ? waited - paper.getBoundingClientRect().top : 60;
+    move(paper, [{ translate: `0 ${from}px` }, { translate: '0 0' }], { duration: 750 });
     enter();
   }
 
-  // The shape of the page while there are no figures. It is also the very first thing there is, unseen.
+  // The shape of the page while there are no figures. It is also the very first thing there is, unseen. Once the
+  // bank has been asked and has given no balance, it says so and shows no shapes: nothing is on its way by itself.
   function placeholder() {
     view.settle?.();
     view.ago = 0;
     home.classList.remove('new');
     week.dataset.tone = 'ok';
     tint('ok');
-    week.classList.add('wait');
+    week.classList.toggle('wait', !stuck);
+    week.classList.toggle('unread', stuck);
     week.classList.toggle('stuck', stuck);
+    week.classList.remove('broke');
     cap.classList.remove('bare');
     text(title, 'Balance', 0, 6, true);
     say.classList.remove('empty');
-    text(say, ' ', 0, 8, true);
+    text(say, stuck && view.page ? `No balance from ${view.page.banks.length > 1 ? 'your banks' : view.page.banks[0] || 'the bank'} yet` : ' ', 0, 8, true);
     age.hidden = !stuck;
-    foot.hidden = false;
+    setIt.hidden = true;
+    norate.hidden = true;
+    foot.hidden = stuck;
     for (const part of bar.children) vars(part, { '--l': '0%', '--v': '0%' });
-    rowsOfSplit('budget', named(view.page?.period), true);
+    // As tall as the two rows there usually are, so that the list below does not move when they come.
+    rowsOfSplit([{ name: 'budget', label: named(view.page?.period).budget }, { name: 'extra', label: 'Extra, on top of the budget' }], true);
     pill.classList.remove('on');
     if (view.page) {
       warn(true);
       account();
       if (stuck) sayAge(true);
     }
-    pager.replaceChildren(h('.list', bones()));
+    pager.replaceChildren(h('.list', stuck ? [] : bones()));
     home.scrollTop = 0;
     fit();
   }
@@ -1292,6 +1357,18 @@
       });
     }
     const chosen = view.page.banks[0];
+    // Connected, and no account ticked yet: what is missing is the choice, not the bank.
+    if (view.page.unticked) {
+      return screen({
+        heading: isAdmin ? 'Choose the accounts you spend from' : 'Nearly ready',
+        body: isAdmin
+          ? `${capital(chosen || 'the bank')} is connected.`
+          : `${admin().name} still has to choose the accounts you spend from.`,
+        button: isAdmin && h('button.btn.white.wide', { onclick: (e) => firstBank(e.currentTarget) }, h('span', 'Choose accounts')),
+        withAccount: true,
+        bare: true,
+      });
+    }
     const connectIt = `Connect ${chosen || 'your bank'}`;
     screen({
       heading: isAdmin ? `${connectIt} to start` : 'Nearly ready',
@@ -1805,7 +1882,12 @@
     pulled: () => Y,
     farPulled: () => Y > PULL + 10,
     reread,
-    beforeDay,
+    byDay,
+    spending,
+    partsOf,
+    isTight,
+    shares,
+    fillBar,
     apply,
     connect,
     start,

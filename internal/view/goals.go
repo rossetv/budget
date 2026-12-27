@@ -83,6 +83,20 @@ func (s goalSight) meant(typed, own model.Cents, limits ...model.Cents) model.Ce
 	return own
 }
 
+// meantExtra is meant for an amount that can come out of Extra. Extra shows as what the balance's other parts
+// leave, which can be a digit off its own translation: all that shows is all it holds, and less is never more.
+func (s goalSight) meantExtra(typed, own model.Cents, now model.Now, limits ...model.Cents) model.Cents {
+	shown := s.conv.balance(now).Extra
+	if typed == shown {
+		own = now.Extra
+	}
+	amount := s.meant(typed, own, limits...)
+	if typed <= shown {
+		amount = min(amount, now.Extra)
+	}
+	return amount
+}
+
 // readsAs refuses amounts typed in another currency than they would be read in: a rate has come or gone, or the
 // person chose anew, since the page was drawn. An empty code takes them as they come.
 func (s goalSight) readsAs(code string) error {
@@ -373,7 +387,7 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 	page := model.GoalsPage{
 		Currency: c.currency(s.own), Rate: c.line, Me: s.me.ID, People: faces(s.people), Categories: s.categoryList(),
 		Today: s.goalRules.Today(), Every: every, First: start, Then: then, Budget: c.maybe(budget), NextBudget: c.maybe(spendable), NextWhole: c.maybe(whole),
-		Extra: c.cents(now.Extra), Saved: c.cents(now.Saved), Room: c.cents(r.Room(0)),
+		Extra: c.balance(now).Extra, Saved: c.cents(now.Saved), Room: c.cents(r.Room(0)),
 		Presets: []model.GoalPreset{}, Goals: []model.GoalRow{},
 	}
 	page.Presets = append(page.Presets, r.Presets(0, model.MaxBudget, s.money.from(), page.Currency, c.cents)...)
@@ -561,11 +575,12 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 	}
 	r, c := s.goalRules.GoalsDay(), s.conv
 	start, every, budget := r.NextSaving()
-	extra, room := r.Now().Extra, min(r.Room(0), price)
+	now := r.Now()
+	extra, room := now.Extra, min(r.Room(0), price)
 	out := model.GoalSuggestion{
 		Currency: c.currency(s.own), Category: s.category(categoryRules, name, price), Every: every, First: start,
-		Budget: c.maybe(budget), Room: c.cents(room), Extra: c.cents(extra),
-		BuyNow: s.meant(ask.Price, price, extra) <= extra, Options: []model.GoalOption{},
+		Budget: c.maybe(budget), Room: c.cents(room), Extra: c.balance(now).Extra,
+		BuyNow: s.meantExtra(ask.Price, price, now) <= extra, Options: []model.GoalOption{},
 	}
 	add := func(kind model.GoalPresetKind, shown model.Cents) error {
 		o, err := s.option(kind, shown, price, room)
@@ -745,8 +760,9 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 		w := model.GoalWrites{Add: &model.Goal{GoalDetails: details, Currency: s.own.Code, Added: g.At}}
 		remaining := details.Price
 		if in.First > 0 {
-			extra := r.Now().Extra
-			amount := s.meant(in.First, putIn, extra, details.Price)
+			now := r.Now()
+			extra := now.Extra
+			amount := s.meantExtra(in.First, putIn, now, details.Price)
 			if amount <= 0 || amount > extra || amount > details.Price {
 				return w, model.ErrNotEnough
 			}
@@ -1018,17 +1034,18 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 		move := model.GoalMove{Goal: id, Day: r.Today(), Person: s.me.ID, Name: actorName(s.me)}
 		switch in.Kind {
 		case model.AskPutIn:
-			extra := r.Now().Extra
-			limits := []model.Cents{extra, remaining}
+			now := r.Now()
+			extra := now.Extra
+			limits := []model.Cents{remaining}
 			// The leftover's figure means here what it means on its offer.
 			if offer := offered(r, seen); offer != nil {
 				limits = append(limits, offer.Amount)
 			}
-			move.Kind, move.Amount = model.MovePutIn, s.meant(in.Amount, typed, limits...)
+			move.Kind, move.Amount = model.MovePutIn, s.meantExtra(in.Amount, typed, now, limits...)
 			if asNeeded {
 				move.Amount = remaining
 				// What remains can be a few cents more than an Extra that shows as enough for it.
-				if in.Amount <= s.conv.cents(extra) {
+				if in.Amount <= s.conv.balance(now).Extra {
 					move.Amount = min(extra, remaining)
 				}
 			}

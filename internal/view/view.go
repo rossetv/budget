@@ -99,6 +99,7 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 	unusable := func(a model.Account) bool { return s.me.Admin && a.State != model.AccountOpen }
 	page := model.PeriodPage{
 		State:      s.state(),
+		Unticked:   s.unticked(),
 		Banks:      s.banks(),
 		Accounts:   s.countingNames(every, s.told),
 		Missing:    s.countingNames(missing, s.told),

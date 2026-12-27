@@ -1,5 +1,6 @@
 {
   "state": "live",
+  "unticked": false,
   "banks": [
     "Example Bank",
     "Sample Savings"

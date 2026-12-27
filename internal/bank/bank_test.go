@@ -687,6 +687,7 @@ func TestBalanceIsTheAvailableOne(t *testing.T) {
 		"interim wins":                 {balances([2]string{"CLBD", "1.00"}, [2]string{"FWAV", "2.00"}, [2]string{"ITAV", "-3.50"}), model.Balance{Amount: -350}, false},
 		"closing available":            {balances([2]string{"OPBD", "1.00"}, [2]string{"CLAV", "4.25"}), model.Balance{Amount: 425}, false},
 		"else the booked one":          {balances([2]string{"XPCD", "2.00"}, [2]string{"CLBD", "1.00"}), model.Balance{Amount: 100, Booked: true}, false},
+		"expected is not booked":       {balances([2]string{"OPBD", "1.00"}, [2]string{"XPCD", "2.00"}), model.Balance{Amount: 200}, false},
 		"interim booked before none":   {balances([2]string{"INFO", "9.00"}, [2]string{"ITBD", "3.00"}), model.Balance{Amount: 300, Booked: true}, false},
 		"only information is an error": {balances([2]string{"INFO", "1.00"}, [2]string{"OTHR", "2.00"}), model.Balance{}, true},
 		"empty is an error":            {balances(), model.Balance{}, true},
