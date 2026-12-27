@@ -1742,9 +1742,11 @@ try {
                   // A list row draws its ring inside itself, so the list's edge cannot cut it.
                   expect(stop.outline[0] === 'solid' && Math.abs(stop.outline[1] - 3) < 0.01, `${label} has outline ${JSON.stringify(stop.outline)}, not a 3px solid ring`);
                 } else {
+                  // The title's ring lies just inside its button, clear of the line under it.
+                  const offset = kind === 'title' ? -3 : 2;
                   expect(
-                    stop.outline[0] === 'solid' && Math.abs(stop.outline[1] - 3) < 0.01 && Math.abs(stop.outline[2] - 2) < 0.01,
-                    `${label} has outline ${JSON.stringify(stop.outline)}, not 3px solid with 2px offset`,
+                    stop.outline[0] === 'solid' && Math.abs(stop.outline[1] - 3) < 0.01 && Math.abs(stop.outline[2] - offset) < 0.01,
+                    `${label} has outline ${JSON.stringify(stop.outline)}, not 3px solid with ${offset}px offset`,
                   );
                 }
                 const [left, right, top, bottom] = stop.box;
