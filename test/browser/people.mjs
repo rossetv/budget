@@ -284,6 +284,23 @@ export default async function people(helpers) {
       expect((await ask(page, 'GET', '/api/settings'))[0] === 403, 'a member reads Settings');
       await finished(page, ['403 (Forbidden)', '403 ']);
     });
+
+    await check('people a member’s card with no use within their look-back says nothing of when it was used', async () => {
+      const page = await open(dev.address, phone);
+      // Cookies are not kept apart by port, so it is taken off again for the checks that follow.
+      const signIn = (cookie) => page.run(`document.cookie = 'dev-as=${cookie}; path=/'`);
+      await signIn('alex@example.com');
+      const sam = await idOf(page, 'Sam');
+      const [status] = await ask(page, 'PATCH', `/api/people/${sam}`, { pays: [{ kind: 'card', last4: '4444', person: sam }] });
+      expect(status === 204, `giving 4444 to Sam answered ${status}`);
+      await signIn('; max-age=0');
+      await fromMenu(page, 'Accounts', 'Accounts');
+      await tap(page, 'button.reg', 'Your cards');
+      await page.until(`heading_() === 'Your cards' && top_().innerText.includes('4444')`, 'the cards');
+      const text = await page.run(`top_().innerText`);
+      expect(!text.includes('Not used yet'), `the cards page reads ${text}`);
+      await finished(page);
+    });
   });
 
   await withState('usual', '', async (dev) => {

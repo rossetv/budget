@@ -320,10 +320,7 @@
     if (date === view.page.today) return 'today';
     return date === addDays(view.page.today, -1) ? 'yesterday' : longDay(date);
   }
-  const lastUsed = (way) =>
-    way.lastUsed
-      ? `Last used ${lastDay(way.lastUsed)}${way.lastShop ? ` at ${way.lastShop}` : ''}`
-      : 'Not used yet';
+  const lastUsed = (way) => `Last used ${lastDay(way.lastUsed)}${way.lastShop ? ` at ${way.lastShop}` : ''}`;
   const recent = (a, b) => isCard(b) - isCard(a) || (b.lastUsed || '').localeCompare(a.lastUsed || '');
 
   // ---- one thing about a person, saved as it is changed
@@ -397,7 +394,12 @@
           h(
             '.row',
             mini(way, who),
-            h('span.t', h('b', nameOf(way)), way.name && h('span.hint', bankNameOf(way)), h('span.hint', lastUsed(way))),
+            h(
+              'span.t',
+              h('b', nameOf(way)),
+              way.name && h('span.hint', bankNameOf(way)),
+              way.lastUsed && h('span.hint', lastUsed(way)),
+            ),
           ),
         ),
       ),
