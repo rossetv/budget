@@ -355,6 +355,35 @@ export default async function settings({
   }, '2026-10-14');
 
   await withState('usual', '', async (dev) => {
+    await check('settings leaving is possible while a budget saves, and the question goes when it has', async () => {
+      const page = await open(dev.address, phone);
+      await openBudgets(page);
+      await tap(page, 'button', 'Add a budget');
+      await page.until(`heading_() === 'New budget'`, 'the new budget');
+      await type(page, 'input[name=amount]', '300');
+      await noted(page);
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          if (options?.method === 'POST' && String(url).endsWith('/api/budgets')) await new Promise((go) => (window.letGo_ = go));
+          return send(url, options);
+        };
+      })()`);
+      await save(page);
+      await page.until(`!!window.letGo_`, 'the save on its way');
+      // Long enough with no answer for leaving to ask.
+      await page.run(`void (() => { const now = Date.now; Date.now = () => now() + 20000; })()`);
+      expect(!(await page.run(`!!top_().querySelector('button.backto').closest('[inert]')`)), 'the way back is inert');
+      await page.run(`top_().querySelector('button.backto').click()`);
+      await page.until(`(document.getElementById('sheet-title')?.textContent || '') === 'Discard your changes?' && !document.getElementById('sheet').hidden`, 'the question');
+      await page.run(`letGo_()`);
+      await saved(page);
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+      await finished(page, ['status of 404']);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('settings a budget from now on does not begin after the one planned next', async () => {
       const page = await open(dev.address, phone);
       await put(page, '', 40000);

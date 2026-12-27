@@ -142,6 +142,7 @@
           pop();
         },
       });
+      p.asked = $('#sheet-title');
     };
     // A name still in its field is saved first. One that cannot be keeps the page open, and if it had
     // failed before, it can be left behind: with no connection it would hold the page for ever.
@@ -1102,15 +1103,19 @@
       e.preventDefault();
       if (button.disabled || !check()) return;
       const focused = document.activeElement;
+      // The way back stays live, so a save with no answer does not hold the person here.
+      const shutOff = (on) => {
+        for (const part of p.el.firstElementChild.children) part.inert = on && !part.matches('.lead');
+      };
       button.disabled = true;
-      p.el.firstElementChild.inert = true;
+      shutOff(true);
       p.isSaving = Date.now();
       try {
         await save();
       } catch (failure) {
         p.isSaving = false;
         budget.saveFailed();
-        p.el.firstElementChild.inert = false;
+        shutOff(false);
         p.changed();
         focused?.focus({ preventScroll: true });
         refuse(failure, form);
@@ -1128,6 +1133,8 @@
       p.isSaving = false;
       form.removeAttribute('data-changed');
       button.classList.add('done');
+      // Nothing is left to discard.
+      if (p.asked?.isConnected) budget.shut();
       await Promise.all([readAgain(), wait(620)]);
       if (top() === p) pop();
     });
