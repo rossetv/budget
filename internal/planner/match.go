@@ -151,8 +151,10 @@ func (l Line) Named(words string) bool {
 // bankWords are written on any payment, so they tell none apart.
 var bankWords = []string{"bank", "card", "credit", "debit", "direct", "order", "payment", "purchase", "reference", "sepa", "standing", "transfer"}
 
-// fillerWords are in too many names and payments to say what either is for.
-var fillerWords = []string{"and", "bill", "bills", "for", "from", "monthly", "payments", "that", "the", "this", "weekly", "with", "yearly", "your"}
+// fillerWords are in too many names and payments to say what either is for, a company's and a web address's endings
+// among them.
+var fillerWords = []string{"and", "bill", "bills", "com", "corp", "for", "from", "gmbh", "inc", "limited", "llc", "ltd", "monthly",
+	"payments", "plc", "pty", "sarl", "that", "the", "this", "weekly", "with", "www", "yearly", "your"}
 
 // wording says how a payment's words speak for the line: by the words learned for it, else by its name.
 func (l Line) wording(payment string) (words int, how tie) {

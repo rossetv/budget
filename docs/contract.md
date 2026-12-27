@@ -360,7 +360,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   45 days after it.
 - It must be booked or pending, in the line's account and go its way. With words that speak for the line (those
   learned from a payment picked by hand, else the line's name) it may be half to double the amount. In a name, a
-  bank's own words ("card", "bank") and filler ("from", "monthly", "bill") do not speak, and a word with a digit
+  bank's own words ("card", "bank") and filler ("from", "monthly", "bill", "com", "Ltd") do not speak, and a word with a digit
   is not needed beside others. A payment with some of the name's words of 3 letters or more,
   too few to speak for it, has to be within 25%; one with none within 1%, on a line that varies too, and it is not taken if its words speak for another line in that account and direction whose amount it is half to double. A payment goes to the
   line with the most of its name's words in it, one with a digit counting half. One payment ticks off one time only: the one the person picked goes
