@@ -305,3 +305,52 @@ func TestAWeekReadsOneFigureInItsListAndInAStrip(t *testing.T) {
 		}
 	}
 }
+
+func TestARowOfOnePurchaseReadsAsThatPurchaseWhereAnotherCanMove(t *testing.T) {
+	t.Parallel()
+	// 1.50 and 1.50 at one tenge a euro read 2 ₸ each and 3 ₸ together. The first by name is one purchase.
+	h, _ := oneAccount(t, tuesday, 100000,
+		purchaseAt("2027-05-03", "Aspen Books", "", 150),
+		purchaseAt("2027-05-03", "Kestrel Market", "", 100),
+		purchaseAt("2027-05-04", "Kestrel Market", "", 50),
+	)
+	h.weekly(40000)
+	h.spendIn("Aspen Books", model.CategoryEatingOut)
+	h.spendIn("Kestrel Market", model.CategoryGroceries)
+	h.currency(h.alex, "KZT")
+	h.with(fakeRates{"2027-04-01": 1})
+	week := Range{From: "2027-05-03", To: "2027-05-09"}
+	reads := func(what string, rows map[string]model.Cents, one, two string) {
+		t.Helper()
+		if rows[one] != 2 || rows[two] != 1 {
+			t.Errorf("%s: %v, want the single purchase's row at 2", what, rows)
+		}
+	}
+
+	places, err := h.InsightsPlaces(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	rows := map[string]model.Cents{}
+	for _, p := range places.Places {
+		rows[p.Name] = p.Amount
+	}
+	reads("places", rows, "Aspen Books", "Kestrel Market")
+
+	totalled, err := h.Totals(t.Context(), h.alex, ByMerchant, week, nil)
+	h.must(err)
+	rows = map[string]model.Cents{}
+	for _, g := range totalled.Groups {
+		rows[g.Label] = g.Total
+	}
+	reads("totals", rows, "Aspen Books", "Kestrel Market")
+
+	list, err := h.InsightsCategories(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	rows = map[string]model.Cents{}
+	for _, c := range list.Categories {
+		rows[c.Name] = c.Amount
+		if last := c.Trend[len(c.Trend)-1]; last == nil || *last != c.Amount {
+			t.Errorf("%s: %d in the list, %v in its strip", c.Name, c.Amount, last)
+		}
+	}
+	reads("categories", rows, "Eating out", "Groceries")
+}

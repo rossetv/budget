@@ -88,7 +88,8 @@ func (s *sight) once(ps []model.Purchase) model.Cents {
 
 // addUp hands out what rounded rows are short of their total, or over it, one unit each to the largest, so that
 // they add up to it. The first of equals goes first: rows given in the order of their names settle alike everywhere.
-func addUp(total model.Cents, rows []*model.Cents) {
+// The lone rows, those of a single purchase, move only after the rest, so that each reads as its purchase does.
+func addUp(total model.Cents, rows []*model.Cents, lone ...*model.Cents) {
 	if len(rows) == 0 {
 		return
 	}
@@ -96,7 +97,13 @@ func addUp(total model.Cents, rows []*model.Cents) {
 		total -= *r
 	}
 	largest := slices.Clone(rows)
-	slices.SortStableFunc(largest, func(a, b *model.Cents) int { return cmp.Compare(abs(int64(*b)), abs(int64(*a))) })
+	last := map[*model.Cents]int{}
+	for _, r := range lone {
+		last[r] = 1
+	}
+	slices.SortStableFunc(largest, func(a, b *model.Cents) int {
+		return cmp.Or(cmp.Compare(last[a], last[b]), cmp.Compare(abs(int64(*b)), abs(int64(*a))))
+	})
 	unit := model.Cents(cmp.Compare(total, 0))
 	for i := 0; total != 0; i, total = i+1, total-unit {
 		*largest[i%len(largest)] += unit

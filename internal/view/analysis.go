@@ -695,7 +695,13 @@ func (s *sight) ownTotals(rows []*Slot, of map[*Slot][]model.Purchase) (figures 
 
 // addUpSlots is ownTotals with the rows then made to add up to total.
 func (s *sight) addUpSlots(total model.Cents, rows []*Slot, of map[*Slot][]model.Purchase) {
-	addUp(total, s.ownTotals(rows, of))
+	var lone []*model.Cents
+	for _, r := range rows {
+		if len(of[r]) == 1 {
+			lone = append(lone, &r.Total)
+		}
+	}
+	addUp(total, s.ownTotals(rows, of), lone...)
 }
 
 func (s *Slot) total() model.Cents {

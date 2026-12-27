@@ -246,14 +246,18 @@ func (in insights) tallies(by func(model.Purchase) (key, name string)) []*tally 
 	// A week's rows add up as the list of that week's do, those with nothing in the range among them.
 	for w, span := range in.f.weeks {
 		rows := make([]*model.Cents, 0, len(out))
+		var lone []*model.Cents
 		for _, t := range out {
 			t.weekly[w] = in.once(t.inWeek[w])
 			if len(t.inWeek[w]) > 0 {
 				rows = append(rows, &t.weekly[w])
 			}
+			if len(t.inWeek[w]) == 1 {
+				lone = append(lone, &t.weekly[w])
+			}
 		}
 		if total, ok := in.weekTotals[span]; ok {
-			addUp(total, rows)
+			addUp(total, rows, lone...)
 		}
 	}
 	out = slices.DeleteFunc(out, func(t *tally) bool { return t.here == 0 })
@@ -261,10 +265,14 @@ func (in insights) tallies(by func(model.Purchase) (key, name string)) []*tally 
 		t.cur = in.once(t.mine)
 	}
 	rows := make([]*model.Cents, len(out))
+	var lone []*model.Cents
 	for i, t := range out {
 		rows[i] = &t.cur
+		if t.here == 1 {
+			lone = append(lone, &t.cur)
+		}
 	}
-	addUp(in.spent, rows)
+	addUp(in.spent, rows, lone...)
 	slices.SortStableFunc(out, func(a, b *tally) int { return cmp.Compare(b.cur, a.cur) })
 	for _, t := range out {
 		if i := slices.Index(in.f.weeks, in.f.period); i >= 0 {
