@@ -475,6 +475,45 @@ export default async function purchase({
     await finished(page);
   });
 
+  await alone('a purchase shown in the currency it was paid in opens, exact or with no figure of its own', async (dev) => {
+    const page = await up(dev);
+    await page.run(`
+      budget.view.page.rate = { from: budget.view.page.currency };
+      for (const d of budget.view.page.period.days) for (const p of d.purchases) {
+        if (p.name === 'Corner Grocer') Object.assign(p, { paid: 2235, original: { currency: budget.view.page.currency.code, amount: '22.35' } });
+        if (p.name === 'City Trams') Object.assign(p, { kind: 'foreign', amount: 0, original: { currency: 'GBP', amount: '5.00' } });
+      }
+    `);
+    for (const name of ['Corner Grocer', 'City Trams']) {
+      await openPurchaseSheet(page, name);
+      expect(!!(await value(page, NOTE)) || (await value(page, NOTE)) === '', `${name} did not open whole`);
+      await close(page);
+    }
+    await finished(page);
+  });
+
+  await alone('a new category’s name stays while it is being added and the list is folded', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await openList(page);
+    await setField(page, '#sheet .catpick .search', 'Garden');
+    await press(page, '#sheet .catadd');
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = (url, options) =>
+        options?.method === 'POST' && String(url).endsWith('/api/categories')
+          ? new Promise((answer) => (window.refuse_ = () => answer(new Response('{"code":"internal"}', { status: 500 }))))
+          : send(url, options);
+    })()`);
+    await press(page, '#sheet .catsave');
+    await press(page, '#sheet .catbox .catbtn');
+    await pause(500);
+    await page.run(`refuse_()`);
+    await pause(500);
+    await press(page, '#sheet .catbox .catbtn');
+    await page.until(`document.querySelector('#sheet input.catname')?.value === 'Garden'`, 'the name');
+    await finished(page);
+  });
+
   await withState('several-accounts', 'alex', async (dev) => {
     await check('purchase a private purchase’s pick claims nothing about the shop', async () => {
       const page = await up(dev);

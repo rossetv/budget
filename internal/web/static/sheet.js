@@ -569,7 +569,7 @@
     let { big, small } = budget.amounts(p, currency);
     // A row in another currency has no figure of its own in the account's, only its original.
     if (p.kind === 'foreign' && p.amount === 0 && small) [big, small] = [small, null];
-    const amount = [big].flat().map((part) => part.textContent ?? part).join('');
+    const amount = [big].flat().filter(Boolean).map((part) => part.textContent ?? part).join('');
     // What the sheet shows of the merchant name and the category, changed as the server takes each change.
     const state = {
       name: p.name,
@@ -914,6 +914,11 @@
           if (!paint()) tell(d);
         },
         changed: note,
+        // Tried from here on, so folding the list while it is saved keeps the name.
+        pressed: () => {
+          const d = drafts.get(newKey());
+          if (d) d.tried = true;
+        },
         cancelled: () => {
           drop();
           close();

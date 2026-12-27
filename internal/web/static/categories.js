@@ -54,7 +54,7 @@
     };
   }
 
-  function addForm({ typed, icon = 'tag', income, changed, saved, cancelled, refused }) {
+  function addForm({ typed, icon = 'tag', income, changed, pressed, saved, cancelled, refused }) {
     const preview = h('span.caticon', kit.catIcon(icon));
     const name = h('input.catname', {
       type: 'text',
@@ -92,6 +92,7 @@
     const save = () => {
       const body = { name: name.value.trim(), icon };
       if (!body.name) return shake(name);
+      pressed();
       return send(async () => {
         await api('POST', '/api/categories', income ? { ...body, income: true } : body);
         await saved(body);
