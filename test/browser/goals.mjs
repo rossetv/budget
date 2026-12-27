@@ -185,8 +185,8 @@ export default async function goals(helpers) {
   const value = (page, selector) => page.run(`document.querySelector(${quoted(selector)}).value`);
   const count = (page, selector) => page.run(`document.querySelectorAll(${quoted(selector)}).length`);
   const toast = (page) => page.run(`document.getElementById('toast').textContent`);
-  // The figure at the top of the page keeps its cents, whole or not.
-  const leading = (page, amount) => page.run(`kit.cash(${amount}, budget.goals.data().currency)`);
+  // The figure at the top of the page has cents only where there are some, as every amount of a goal.
+  const leading = (page, amount) => page.run(`kit.wholeCash(${amount}, budget.goals.data().currency)`);
   const day = (page, iso) => page.run(`budget.goals.date(${quoted(iso)})`);
   const shows = (page, selector, words) =>
     // Whatever the capitals: some labels are set in them by their looks.
@@ -3982,12 +3982,12 @@ export default async function goals(helpers) {
       const { extra } = await server(dev);
       await top(`body.goals.forEach((g) => (${DORMANT}))`, 'Extra, on top of the budget');
       await low(extra);
-      await top(`body.goals.forEach((g) => (${DORMANT})); body.extra = -2500`, 'Extra, on top of the budget');
+      await top(`body.goals.forEach((g) => (${DORMANT})); body.extra = -2500`, 'Extra');
       await low(-2500);
       await top(`body.goals.forEach((g) => (g.state = 'bought'))`, 'Extra, on top of the budget');
       await low(extra);
       await top(`const g = body.goals[2]; ${DORMANT}`, 'Saved for goals');
-      await shows(page, '.gl-lines', 'of €760');
+      await shows(page, '.gl-big', 'of €760');
       await finished(page);
     });
   });

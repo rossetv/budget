@@ -443,7 +443,7 @@
     const saved = counted.reduce((sum, g) => sum + G.even(g.saved), 0);
     // With no goal there is nothing saved: what could go into one today.
     if (!price) {
-      return [h('.deck-head', h('b', 'Extra, on top of the budget')), h(`.gl-big${d.extra < 0 ? '.gl-neg' : ''}`, h('span', bigMoney(d.extra)))];
+      return [h('.deck-head', h('b', d.extra < 0 ? 'Extra' : 'Extra, on top of the budget')), h(`.gl-big${d.extra < 0 ? '.gl-neg' : ''}`, h('span', bigMoney(d.extra)))];
     }
     const line = (label, value, cls = '') => h(`div${cls}`, h('dt', label), h('dd', value));
     const part = Math.min(1, d.saved / price);
