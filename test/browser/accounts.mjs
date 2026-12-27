@@ -1023,6 +1023,19 @@ export default async function accounts({
     }),
   );
 
+  await withState('several-stale', '', async (dev) => {
+    await check('accounts with two connections to one bank ended, Reconnect opens Settings', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const { bank } = (await asJson(page, '/api/accounts')).accounts.find((a) => a.name === 'Current account');
+      await endedToo(page, bank);
+      await openAccount(page, 'Current account');
+      await tap(page, '.acc-bank button', 'Reconnect');
+      await page.until(`heading_() === 'Settings'`, 'Settings');
+      await finished(page);
+    });
+  });
+
 
   await withState('disconnected-unread-admin', '', (dev) =>
     check('accounts one never read at a bank that ended leads to renewing it, not to waiting', async () => {

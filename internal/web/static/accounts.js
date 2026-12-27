@@ -359,7 +359,9 @@
     const ended = (budget.view.page.access || []).filter((one) => one.ended);
     const names = [...new Set(accounts.filter((a) => a.trouble === 'ended').map((a) => a.bank))];
     return names.map((name) => {
-      const access = ended.find((one) => one.bank === name);
+      // With more than one ended under the name, there is no telling which this is: Settings lists each.
+      const matches = ended.filter((one) => one.bank === name);
+      const access = matches.length === 1 && matches[0];
       return h(
         '.warn.lean.acc-bank',
         h('div', h('b', `${kit.capital(name)} needs reconnecting`), !admin && h('p', `Ask ${budget.admin().name}`)),
