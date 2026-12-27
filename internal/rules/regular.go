@@ -59,8 +59,9 @@ func FindRegular(purchases []Purchase, today model.Date, secret []byte) []Regula
 
 // FindRegularUntil finds the regular payments in purchases dated up to until, which may lie after today: a payment
 // listed with a later date is paid already. A payment out to one place, of one amount,
-// that comes weekly on one weekday or monthly on one day at least three times is regular. The same payment at a new
-// amount on its exact day, where the usual one did not come that cycle, is the same payment at a new price.
+// that comes weekly on one weekday or monthly on one day at least three times is regular. Another amount where the
+// usual one did not come that cycle is the same payment at a new price: on its exact day, or else within the days'
+// allowance when nothing else there since the last payment could be it.
 // Each one's ID is keyed with secret, so that a member cannot try dates against it.
 func FindRegularUntil(purchases []Purchase, today, until model.Date, secret []byte) []Regular {
 	byKey := map[string][]Purchase{}
@@ -102,6 +103,12 @@ func regularsOf(key string, all []Purchase, today model.Date, secret []byte) []R
 			since[r.Rhythm][amount] = r.since
 		}
 	}
+	regular := map[model.Cents]bool{}
+	for _, starts := range since {
+		for amount := range starts {
+			regular[amount] = true
+		}
+	}
 	type found struct {
 		l *line
 		r model.Rhythm
@@ -111,7 +118,7 @@ func regularsOf(key string, all []Purchase, today model.Date, secret []byte) []R
 	}
 	var streams []found
 	for r, starts := range since {
-		for _, l := range readLines(r, starts, all) {
+		for _, l := range readLines(r, starts, regular, all) {
 			g, ok := l.regular(key, r, today)
 			streams = append(streams, found{l, r, g, ok})
 		}
@@ -140,8 +147,9 @@ func cadenceOf(r model.Rhythm) model.Cadence {
 	return model.CadenceWeekly
 }
 
-// readLines goes through the purchases that fit a rhythm, one cycle at a time.
-func readLines(r model.Rhythm, starts map[model.Cents]model.Date, all []Purchase) []*line {
+// readLines goes through the purchases that fit a rhythm, one cycle at a time. regular are the amounts that come
+// regularly in any rhythm.
+func readLines(r model.Rhythm, starts map[model.Cents]model.Date, regular map[model.Cents]bool, all []Purchase) []*line {
 	bySlot := map[model.Date][]Purchase{}
 	var slots []model.Date
 	for _, p := range all {
@@ -165,12 +173,17 @@ func readLines(r model.Rhythm, starts map[model.Cents]model.Date, all []Purchase
 				left = append(left, p)
 			}
 		}
+		// One on the exact day is the likeliest new price, so it is taken first.
+		slices.SortStableFunc(left, func(a, b Purchase) int { return cmp.Compare(boolInt(a.Day != slot), boolInt(b.Day != slot)) })
 		for _, p := range left {
 			if l := holding(lines, p.Amount); l != nil { // another payment of an amount a line just took
 				l.pay(slot, p, false)
 				continue
 			}
-			if i := slices.IndexFunc(lines, func(l *line) bool { return !paid[l] }); i >= 0 && p.Day == slot {
+			_, ownRhythm := starts[p.Amount]
+			i := slices.IndexFunc(lines, func(l *line) bool { return !paid[l] })
+			if i >= 0 && (p.Day == slot || (ownRhythm || !regular[p.Amount]) &&
+				!anotherSince(all, p, lines, regular, lines[i].day, slot.AddDays(shift(r.Every)))) {
 				l := lines[i]
 				l.previous, l.previousDay, l.amount = l.amount, l.day, p.Amount
 				l.pay(slot, p, true)
@@ -184,6 +197,21 @@ func readLines(r model.Rhythm, starts map[model.Cents]model.Date, all []Purchase
 		}
 	}
 	return lines
+}
+
+// anotherSince says whether there is, after after and up to until, a purchase other than p that no regular payment
+// accounts for: at a place bought from like that, p is as likely to be one more of them as a new price.
+func anotherSince(all []Purchase, p Purchase, lines []*line, regular map[model.Cents]bool, after, until model.Date) bool {
+	return slices.ContainsFunc(all, func(q Purchase) bool {
+		return q != p && q.Day > after && q.Day <= until && !regular[q.Amount] && holding(lines, q.Amount) == nil
+	})
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func holding(lines []*line, amount model.Cents) *line {

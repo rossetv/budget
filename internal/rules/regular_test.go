@@ -224,3 +224,43 @@ func TestTheSplitPutsWhatIsExpectedByTheEndFirst(t *testing.T) {
 		t.Fatalf("got %+v", c)
 	}
 }
+
+func TestANewPriceWithinItsAllowanceKeepsTheStream(t *testing.T) {
+	usual := buy("gym", 2500, "2026-09-07", "2026-10-07", "2026-11-07")
+	for _, day := range []model.Date{"2026-12-03", "2026-12-08", "2026-12-11"} {
+		g := only(t, FindRegular(join(usual, buy("gym", 2900, day)), monday, secret))
+		if g.Flag != model.RegularUp || g.Amount != 2900 || g.LastSeen != day || g.Next != "2027-01-07" {
+			t.Errorf("taken %s: got %+v", day, g)
+		}
+	}
+	g := only(t, FindRegular(join(usual, buy("gym", 2900, "2026-12-12")), monday, secret))
+	if g.Amount != 2500 {
+		t.Errorf("past the allowance: got %+v", g)
+	}
+}
+
+func TestAnOrdinaryPurchaseNearTheDayIsNotTakenForANewPrice(t *testing.T) {
+	usual := buy("shop", 1199, "2026-09-15", "2026-10-15", "2026-11-15")
+	// The usual one has not come yet this month.
+	cases := map[string][]Purchase{
+		"at a shop bought from since":       join(buy("shop", 700, "2026-12-02"), buy("shop", 2500, "2026-12-13")),
+		"two of them":                       join(buy("shop", 700, "2026-12-13"), buy("shop", 2500, "2026-12-14")),
+		"one before and one on a day after": join(buy("shop", 2500, "2026-12-16"), buy("shop", 700, "2026-12-17")),
+	}
+	for name, extra := range cases {
+		g := only(t, FindRegular(join(usual, extra), "2026-12-18", secret))
+		if g.Flag != model.RegularNone || g.Amount != 1199 {
+			t.Errorf("%s: got %+v", name, g)
+		}
+	}
+}
+
+func TestAnotherSubscriptionNearTheDayIsNotTakenForANewPrice(t *testing.T) {
+	first := buy("cloud", 300, "2026-09-15", "2026-10-15", "2026-11-15")
+	second := buy("cloud", 900, "2026-09-17", "2026-10-17", "2026-11-17", "2026-12-17")
+	for _, g := range FindRegular(join(first, second), "2026-12-18", secret) {
+		if g.Flag != model.RegularNone {
+			t.Errorf("got %+v", g)
+		}
+	}
+}
