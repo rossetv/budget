@@ -166,6 +166,7 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 		ids[[2]string{e.Account, e.Key}] = e.ID()
 	}
 	moved := rules.Moves(seenRows)
+	named := rules.MoveNamer(seenRows)
 	s.moved, s.own = map[string]string{}, map[string]bool{}
 	for row, other := range moved {
 		s.moved[ids[row]] = other
@@ -261,7 +262,7 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 			}
 			row := [2]string{b.Account, b.Key}
 			if other, isMove := moved[row]; isMove {
-				b.Kind, b.Moved = model.KindMove, other
+				b.Kind, b.Moved = model.KindMove, named(b.Entry, other)
 				if _, chosen := l.Exclusions[row]; !chosen {
 					b.Excluded, b.ExcludedBy = true, model.ExcludedApp
 				}

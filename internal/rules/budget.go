@@ -78,6 +78,7 @@ func newRules(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 	r.sorter = newSorter(l, r.currency.Code)
 	all, moves := r.sorter.sort(l, now.Location())
 	r.moves = moves
+	named := r.sorter.namer(l)
 	for _, x := range all {
 		a := r.sorter.accounts[x.Account]
 		// Own transfers and money in are not spending, and another currency has no amount to take off.
@@ -86,7 +87,7 @@ func newRules(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 		}
 		s := model.Spending{
 			Entry: x.Entry, Way: r.sorter.wayOf(x.Entry), Other: r.sorter.otherSide(x.Entry), At: x.at,
-			Kind: x.row, As: x.Flow(), Moved: x.other,
+			Kind: x.row, As: x.Flow(),
 		}
 		if x.row == model.KindForeign {
 			s.Original = ownAmount(x.Entry)
@@ -96,6 +97,9 @@ func newRules(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 				s.Cost = -s.Cost
 			}
 			s.Original = paidIn(x.Entry, r.currency, days)
+		}
+		if x.row == model.KindMove {
+			s.Moved = named(x.Entry, x.other)
 		}
 		s.Excluded, s.ExcludedBy, s.Locked = r.exclusion(s)
 		r.all = append(r.all, s)
@@ -319,3 +323,68 @@ func (r *Rules) known() bool {
 }
 
 var errNoAmount = errors.New("rules: a budget set by hand needs an amount")
+
+// MoveNamer gives, for a move of the ledger and the account it was matched with, the account it may be named
+// by: the one the row's own number names, else the matched one, or "" where that is a guess.
+func MoveNamer(l model.Ledger) func(e model.Entry, matched string) string {
+	s := newSorter(l, "")
+	s.private = true
+	return s.namer(l)
+}
+
+// namer counts a match as a guess when a row on another account is as near in days as any on the matched one.
+func (s *sorter) namer(l model.Ledger) func(e model.Entry, matched string) string {
+	type sum struct {
+		amount   model.Cents
+		currency string
+		credit   bool
+	}
+	type at struct {
+		account string
+		day     model.Date
+	}
+	var alike map[sum][]at
+	// index holds the rows that could be the other side of a move.
+	index := func() {
+		alike = map[sum][]at{}
+		for _, e := range l.Entries {
+			mine := !s.someoneElse(e) || s.private && s.otherSide(e).Number() == "" && s.holder(s.otherSide(e).Name)
+			if counted(e) && canPair(e) && mine {
+				k := sum{e.Amount, e.Currency, e.Credit}
+				alike[k] = append(alike[k], at{e.Account, e.Day()})
+			}
+		}
+		for _, t := range l.Traces {
+			if t.Named != model.NamedSomeone {
+				k := sum{t.Amount, t.Currency, t.Credit}
+				alike[k] = append(alike[k], at{t.Account, t.Day})
+			}
+		}
+	}
+	return func(e model.Entry, matched string) string {
+		if hash, ok := s.accountNumbered(s.otherSide(e).Number()); ok {
+			return hash
+		}
+		if matched == "" {
+			return ""
+		}
+		if alike == nil {
+			index()
+		}
+		near, sure := pairDays+1, true
+		for _, o := range alike[sum{e.Amount, e.Currency, !e.Credit}] {
+			days := abs(e.Day().DaysTo(o.day))
+			if o.account == e.Account || days > near {
+				continue
+			}
+			if days < near {
+				near, sure = days, true
+			}
+			sure = sure && o.account == matched
+		}
+		if !sure {
+			return ""
+		}
+		return matched
+	}
+}

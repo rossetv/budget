@@ -769,3 +769,81 @@ func TestAMoveTellsApartAccountsNamedAlikeOnlyAmongThoseSeen(t *testing.T) {
 		}
 	}
 }
+
+// Two equal transfers on one day are matched by amount and day alone, which says nothing of which went where.
+func TestAMoveIsNamedByItsOwnNumberOrNotGuessed(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		numbered bool
+		want     map[string]string
+	}{
+		{"numbered", true, map[string]string{"first": "To Trips", "second": "To Spare"}},
+		{"not numbered", false, map[string]string{"first": "first", "second": "second"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h, main := oneAccount(t, "2027-04-20T12:00:00Z", 100000)
+			conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90),
+				account("trips", "Trips", "IE29AIBK93115212340002"), account("spare", "Spare", "IE29AIBK93115212340003"))
+			out := func(text, iban string) model.Entry {
+				other := model.Party{}
+				if c.numbered {
+					other = model.Party{Name: holder, IBAN: iban}
+				}
+				e := sent("main", "2027-04-19", 5000, text, other)
+				e.Reference = text
+				return e
+			}
+			h.read(main, counted("main", 100000, out("first", "IE29AIBK93115212340002"), out("second", "IE29AIBK93115212340003")))
+			h.read(conn, counted("trips", 1, sent("trips", "2027-04-19", -5000, "in", model.Party{})),
+				counted("spare", 1, sent("spare", "2027-04-19", -5000, "in", model.Party{})))
+			statement, err := h.AccountEntries(t.Context(), h.alex, "main", "")
+			h.must(err)
+			rows := []model.Purchase{}
+			for _, e := range statement.Entries {
+				rows = append(rows, e.Purchase)
+			}
+			for _, day := range h.period(h.alex, 0).Period.Days {
+				rows = append(rows, day.Purchases...)
+			}
+			if len(rows) != 4 {
+				t.Fatalf("%d rows", len(rows))
+			}
+			for _, row := range rows {
+				if row.Name != c.want[row.Merchant] {
+					t.Errorf("%q reads %q, want %q", row.Merchant, row.Name, c.want[row.Merchant])
+				}
+			}
+			// What comes in has one account it can be from.
+			for _, pocket := range []string{"trips", "spare"} {
+				got, err := h.AccountEntries(t.Context(), h.alex, pocket, "")
+				h.must(err)
+				if got.Entries[0].Name != "From Main account" {
+					t.Errorf("%s reads %q", pocket, got.Entries[0].Name)
+				}
+			}
+		})
+	}
+}
+
+// A move somebody counts is spending, and one shop's moves may go to different accounts.
+func TestAPlaceOfMovesIsNotNamedByOneOfTheirAccounts(t *testing.T) {
+	t.Parallel()
+	h, main := oneAccount(t, "2027-04-20T12:00:00Z", 100000)
+	h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90),
+		account("trips", "Trips", "IE29AIBK93115212340002"), account("spare", "Spare", "IE29AIBK93115212340003"))
+	h.read(main, counted("main", 100000,
+		sent("main", "2027-04-19", 500, "Put by", model.Party{Name: holder, IBAN: "IE29AIBK93115212340002"}),
+		sent("main", "2027-04-20", 300, "Put by", model.Party{Name: holder, IBAN: "IE29AIBK93115212340003"})))
+	statement, err := h.AccountEntries(t.Context(), h.alex, "main", "")
+	h.must(err)
+	for _, e := range statement.Entries {
+		h.must(h.store.SetExcluded(t.Context(), e.ID, false))
+	}
+	places, err := h.InsightsPlaces(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	if len(places.Places) != 1 || places.Places[0].Name != "Put by" {
+		t.Errorf("places %+v", places.Places)
+	}
+}
