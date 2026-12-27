@@ -649,6 +649,18 @@ export default async function accounts({
   });
 
   await withState('several-accounts', '', (dev) =>
+    check('accounts with nobody else in the household, one that counts is under Only you', async () => {
+      const current = await account(dev, 'Current account');
+      for (const id of [current.sam, current.jamie]) await did(dev, 'alex', `/api/people/${id}`, 'DELETE');
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const heads = await groups(page);
+      expect(heads.join('|') === 'Only you|Kept by hand', `the groups read ${heads.join('|')}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
     check('accounts giving one to a person since removed reads the people again', async () => {
       const current = await account(dev, 'Current account');
       const page = await open(dev.address, phone);

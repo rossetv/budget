@@ -424,7 +424,7 @@
     // A card or a loan is in no total by its nature, which its row says.
     const without = data.left_out.filter((one) => !['gone', 'card', 'loan'].includes(one.why)).map((one) => one.name);
     // Mine that others see, mine that nobody does, then those of each other person.
-    const seen = (a) => a.counts || a.viewers?.length > 0;
+    const seen = (a) => a.viewers?.length > 0 || (a.counts && people().length > 1);
     const groups = new Map([['Shared by you', accounts.filter((a) => a.mine && seen(a))], ['Only you', accounts.filter((a) => a.mine && !seen(a))]]);
     for (const a of accounts.filter((one) => !one.mine)) {
       const title = nameOf(a.owner) ? `Shared by ${nameOf(a.owner)}` : 'Shared budget';
