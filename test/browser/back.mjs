@@ -169,6 +169,16 @@ export default async function back({
       await finished(page);
     });
 
+    await check('back an alert tapped over an open calendar closes it and goes to its page', async () => {
+      const page = await opened(dev);
+      await toNewBudget(page);
+      await page.run(`top_().querySelector('[aria-haspopup=dialog]').click()`);
+      await page.until(`!!top_().querySelector('[aria-haspopup=dialog][aria-expanded=true]')`, 'the calendar');
+      await tapAlert(page, '/#/regular');
+      await shows(page, 'regular');
+      await finished(page);
+    });
+
     await check('back closing the app over changes asks first', async () => {
       const page = await opened(dev);
       const isGuarded = () =>

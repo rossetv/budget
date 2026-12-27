@@ -136,12 +136,14 @@
     });
   }
 
+  // The way out of a calendar or a receipt's picture, which lie over the pages without being one of them.
+  const cover = () =>
+    ($('[aria-haspopup=dialog][aria-expanded=true]', app) && $('.cal .cal-shut', app)) || $('.viewer .rx-close', sheet);
+
   // One step back, as the app itself takes it. at once is for a page the browser has already slid away.
   function back(atOnce) {
-    const calendar = $('[aria-haspopup=dialog][aria-expanded=true]', app) && $('.cal .cal-shut', app);
-    const picture = $('.viewer .rx-close', sheet);
-    if (calendar) calendar.click();
-    else if (picture) picture.click();
+    const over = cover();
+    if (over) over.click();
     else if (sheetUp()) budget.shut({ atOnce });
     else budget.leave(0, atOnce);
   }
@@ -169,6 +171,8 @@
     const isOpen = (page, i) => stack[i]?.name === page.name && (stack[i].id ?? undefined) === page.id;
     const other = path.findIndex((page, i) => !isOpen(page, i));
     const kept = other < 0 ? path.length : other;
+    // What lies over the pages is closed on the way to another, and is not a step back of its own.
+    if (kept < path.length || kept < depth()) cover()?.click();
     if (!backTo(kept, true)) {
       held = { path, over: stack.length, asked: false };
       return settle();
