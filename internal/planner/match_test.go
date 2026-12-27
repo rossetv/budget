@@ -514,3 +514,32 @@ func TestATickOnADayTheLineIsNotDueSaysNothing(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestAWordThatManyPaymentsShareDoesNotTickALine(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		name, payment string
+		amount, paid  model.Cents
+		want          bool
+	}{
+		"a filler word":      {"Rent from a tenant", "refund from example shop", 50000, 30000, false},
+		"a word banks write": {"Bank loan", "sample bank atm", 20000, 12000, false},
+		"card":               {"Card fees", "card purchase grocer", 2000, 2500, false},
+		"one of two telling words, amount far off": {"School fees", "music school", 30000, 16000, false},
+		"one of two telling words, amount as said": {"School fees", "example school", 30000, 30300, true},
+		"one of two telling words, 2% off":         {"School fees", "example school", 30000, 30600, false},
+		"all the telling words":                    {"School fees", "school fees autumn", 30000, 16000, true},
+		"filler beside the one telling word":       {"Monthly water bill", "example water co", 3000, 5500, true},
+		"a name of filler alone":                   {"Bills", "example bills", 3000, 5500, false},
+	}
+	for name, c := range cases {
+		if got := monthly5("l", c.name, c.amount).Fits("a", out("p", "2027-03-05", c.paid, c.payment)); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+	varying := monthly5("l", "School fees", 30000)
+	varying.Varies = true
+	if !varying.Fits("a", out("p", "2027-03-05", 36000, "example school")) {
+		t.Error("one telling word of two and 20% off a line that varies: not taken")
+	}
+}

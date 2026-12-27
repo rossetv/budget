@@ -360,7 +360,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   45 days after it.
 - It must be booked or pending, in the line's account and go its way. With words that speak for the line (those
   learned from a payment picked by hand, else the line's name) it may be half to double the amount; without them
-  within 1%, or 25% on a line that varies. One payment ticks off one time only: the one the person picked goes
+  within 1%, or 25% on a line that varies. In a name, a bank's own words ("card", "bank") and filler ("from",
+  "monthly", "bill") do not speak, and where it has several words that do, a payment with only some of them has to
+  be within the 1% or 25% too. One payment ticks off one time only: the one the person picked goes
   first, then the best fit. `ticks_off` on a `PlanPayment` names the other line it ticks off now; only booked
   ones are offered, and picking one takes it from the time that kept it.
 - A time is `paid`, `due`, `late` (from the day after, or after the month) or `unknown`, when the account was not

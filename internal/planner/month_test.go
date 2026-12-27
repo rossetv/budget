@@ -85,7 +85,7 @@ func TestTheMonthsSums(t *testing.T) {
 		Lines: []Line{line("rent", false, 115000, "EUR"), salary, weekly, line("pounds", false, 700, "GBP"), once},
 		Accounts: readAccount(
 			out("r", "2027-03-05", 115210, ""),
-			out("a", "2027-03-01", 1000, ""), out("b", "2027-03-08", 1200, "pocket"),
+			out("a", "2027-03-01", 1000, ""), out("b", "2027-03-08", 1200, "pocket money"),
 		),
 		Today: "2027-03-16",
 	}
