@@ -125,7 +125,7 @@ func knownTool(name string) string {
 }
 
 func (t *tools) register(s *sdk.Server) {
-	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra (the balance beyond what is left of the budget and what is saved in goals and pending), what is pending and not yet off a booked balance (pending), and the pace. With goals, also what is saved in them (saved), what they took from this period's budget (saving) and what can be spent of the next one (nextBudget). For the admin it also lists the budgets over time (first day, whole amount before what goals save, rhythm, matched, pick and source). For how the week or month is going, use spending_overview.", t.budget)
+	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra (the balance beyond what is left of the budget and what is saved in goals and pending), what is pending and not yet off a booked balance (pending), and the pace. With goals, also what is saved in them (saved), what they took from this period's budget (saving) and what can be spent of the next one (nextBudget). For the admin it also lists the budgets over time (first day, whole amount before what goals save, rhythm, matched, pick and source; an earlier one's amount is in this person's currency with inAccount, at the rate of the first period it was used in). For how the week or month is going, use spending_overview.", t.budget)
 	read(s, "get_period", "One period's figures and every transaction of the shared budget in it, by day (excluded ones are listed, and are in no total); amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
 	read(s, "list_purchases", "Every transaction of the shared budget between two days, newest first (the person's other accounts are not in it: list_account_transactions gives those): purchases, refunds, income, and the rows the figures leave out (each says its kind, as, excluded and excludedBy). The total adds up only what counts as spending, refunds included; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
 	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (categorySource: person chose it, claude chose it, rule a category rule put it, frozen pinned for the shop's other purchases, shop the shop's default, none uncategorised), its note, and the bank's own name for the shop when a custom name is shown. One with private true is on an account (accountId) that does not count, so it is in no budget figure. hasReceipt says whether it has receipts and receiptCount how many; receipts lists each with its id, kind (photo or pdf), size in bytes, the day it was added, who added it and, under untrusted, its name. No receipt's contents come unasked: pass one's id as receipt to get them, a photo as an image, and a PDF embedded when small enough, else the text says it is too large to show here.", t.purchase)
@@ -391,7 +391,7 @@ type figures struct {
 	NextBudget *money          `json:"nextBudget,omitempty"` // what of the next period's budget can be spent, when goals make it differ
 	Pace       *pace           `json:"pace,omitempty"`
 	Access     []bankAccess    `json:"access"`
-	Budgets    []budgetRow     `json:"budgets,omitempty"` // only for the admin, in get_budget: every budget, newest first, as change_budget takes them
+	Budgets    []budgetRow     `json:"budgets,omitempty"` // only for the admin, in get_budget: every budget, newest first
 	Reach      reach           `json:"reach"`
 	Days       []day           `json:"days,omitzero"`
 	Truncated  bool            `json:"truncated,omitempty"`
@@ -447,8 +447,18 @@ func (t *tools) budget(ctx context.Context, _ struct{}) (any, string, error) {
 	}
 	f, said := t.figures(ctx, page, false)
 	if t.me.Admin {
-		if f.Budgets, _, err = t.budgetRows(ctx); err != nil {
+		entries, _, err := t.budgetEntries(ctx)
+		if err != nil {
 			return nil, "", err
+		}
+		for _, e := range entries {
+			row := budgetRowOf(e)
+			if e.Translated != nil {
+				m := both(*e.Translated, e.Rate.To, e.Amount, e.Currency)
+				m.Approximate = true
+				row.Amount = &m
+			}
+			f.Budgets = append(f.Budgets, row)
 		}
 	}
 	return f, said, nil

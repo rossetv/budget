@@ -1,4 +1,6 @@
-export default async function assets({ withState, check, open, phone, finished, expect, asJson, ask, tap, type, fits, snap, everyLook, zeroMoney, toastText }) {
+import { canExpire, expire, toldThenSignsIn } from './expired.mjs';
+
+export default async function assets({ withState, check, open, phone, finished, expect, asJson, ask, tap, type, fits, snap, everyLook, zeroMoney, toastText, pause }) {
   // The page of a name, over Accounts as a person gets to it.
   async function on(page, name, id) {
     await page.until(`!!document.querySelector('button.me') && !!budget.view.page`, 'the app');
@@ -465,6 +467,31 @@ export default async function assets({ withState, check, open, phone, finished, 
       await page.run('held_.shift()()');
       await said(page, 'A bicycle was not added.');
       await finished(page);
+    });
+
+    await check('assets something added and left as the sign-in runs out is told, not lost', async () => {
+      const page = await open(dev.address, phone);
+      await on(page, 'add-asset');
+      await tap(page, 'label', 'Other');
+      await type(page, 'input[name=name]', 'A kayak');
+      await type(page, 'input[name=amount]', '200');
+      await canExpire(page);
+      // Held, and then answered, where holdSaves would lose the line.
+      await page.run(`(() => { const send = window.fetch; window.held_ = [];
+        window.fetch = (url, options) => options?.method === 'POST' ? new Promise((go) => held_.push(go)).then(() => send(url, options)) : send(url, options); })()`);
+      await tap(page, 'button', 'Add it');
+      await page.until('window.held_.length === 1', 'the add on its way');
+      await page.run('budget.leave()');
+      await page.until(`heading_() === 'Accounts' && document.getElementById('sheet').hidden`, 'left');
+      const loads = page.loads;
+      // The reads are refused first: the add is still on its way.
+      await expire(page, 'all');
+      await page.run('budget.reread()');
+      await pause(700);
+      expect(page.loads === loads, 'a read loaded the page with the add on its way');
+      await page.run('held_.shift()()');
+      await toldThenSignsIn(page, { expect, pause, said: '#toast.on' });
+      await finished(page, ['403']);
     });
 
     await check('assets something added once the sign-in has run out keeps what was typed and says so', async () => {

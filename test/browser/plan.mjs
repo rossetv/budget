@@ -774,6 +774,19 @@ export default async function plan(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
+    await check('plan says a day that passed without being late was due, not is', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      // Made after its day, which nobody could have ticked.
+      await added(page, [byHand('Dentist', 2)]);
+      await openPlan(page);
+      await says(page, 'Was due 2 Feb');
+      expect(!(await text(page)).includes('Due Tue 2'), 'a day that passed is still said as to come');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
     await check('plan keeps a one-off that was not paid until it is ticked, and the ticked one to be taken back', async () => {
       const page = await open(dev.address, phone);
       await page.until(`!!document.querySelector('button.me')`, 'the page');

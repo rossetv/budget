@@ -319,6 +319,11 @@ type BudgetEntry struct {
 	Currency Currency    `json:"currency"`
 	Rhythm
 	Periods int `json:"periods"` // how many periods it has covered so far, cut short ones included; 0 for a later one
+	// Translated is Amount in the reader's currency at Rate, the rate of the first period the budget was used
+	// in, since today's would move the past. Both are null but for an earlier budget that can be translated:
+	// the current and later ones go at Settings.Rate.
+	Translated *Cents    `json:"translated"`
+	Rate       *RateLine `json:"rate"`
 }
 
 // BudgetList is every budget, newest first, with the two the Settings row names. Both are null when none is.

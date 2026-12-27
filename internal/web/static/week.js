@@ -1616,7 +1616,7 @@
       budget.piggy?.check?.(false, isFresh);
       if (isFresh && before.period && before.period.first === page.period?.first) {
         tellNews(before.period, page.period, justNow ? 'the last check' : when(before.updated));
-      } else if (failure) toast(words(failure));
+      } else if (failure && failure.code !== 'signed-out') toast(words(failure));
       if (isFresh) ring.dataset.s = 'done';
       else ringOff();
       setTimeout(() => toY(0, ringOff), isFresh ? 520 : 120);
@@ -1624,6 +1624,14 @@
     if (page) whenStill(() => apply(page, covered));
     else if (before.period) sayAge();
     else placeholder();
+    // The pull answers the message that says to reload, which a Home Screen has no button for: a read signs in.
+    if (byPerson && failure?.code === 'signed-out') {
+      $('#toast').classList.remove('on');
+      kit.readNow();
+      await reread();
+      // Still here, so something typed holds the page.
+      toast(words(failure));
+    }
   }
 
   function tellNews(old, fresh, since) {

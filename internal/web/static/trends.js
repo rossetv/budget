@@ -10,12 +10,12 @@
     let picked = -1;
     let data = null;
     let asked = 0;
+    let running = null; // the label of the bar still running, and what to call it
     const names = new Map();
 
     const top = budget.insights();
     const compare = h('.tr-compare');
     const chart = h('.tr-chart', { tabindex: '-1' });
-    const note = h('p.tr-note');
     const chips = h('.chips', { role: 'group', 'aria-label': 'Category' });
     const segment = h(
       '.segment',
@@ -74,9 +74,7 @@
       chart.removeAttribute('aria-label');
       chart.classList.remove('crowded');
       chart.replaceChildren(h('.tr-plot.waiting', h('p', 'Loading…')));
-      note.hidden = true;
-      // A fold still under way would show it again.
-      note.textContent = '';
+      running = null;
       compare.removeAttribute('aria-live');
       compare.replaceChildren();
     }
@@ -109,9 +107,7 @@
           ),
         );
         chart.removeAttribute('aria-busy');
-        note.hidden = true;
-        // A fold still under way would show it again.
-        note.textContent = '';
+        running = null;
       }
     }
 
@@ -149,16 +145,19 @@
         const before = data.bars[i - 1]?.label.split(' ')[1];
         return data.by === 'week' && month && i > 0 && month === before ? day : bar.label;
       };
+      running = null;
       const plot = h(
         '.tr-plot',
         data.bars.map((bar, i) => {
           const spoken = [`${when(bar)}: ${money(bar.total)}`, bar.soFar && 'so far', bar.over && (budgets ? 'over budget' : 'over average'), budgets && bar.line != null && `budget ${money(bar.line)}`];
+          const label = h('span.tr-lab', { 'aria-hidden': 'true' }, shown(bar, i));
+          if (bar.soFar) running = { label, name: { week: 'This week', month: 'This month' }[unit()] || 'So far' };
           return h(
             'button.tr-bar',
             { type: 'button', 'data-go': `trends-bar/${bar.first}`, 'aria-pressed': String(i === picked), 'aria-label': spoken.filter(Boolean).join(', '), onclick: () => pick(i) },
             h('span.tr-amt', { 'aria-hidden': 'true' }, amounts[i]),
             vars(h('span', { class: `tr-fill${bar.soFar ? ' sofar' : ''}${bar.over ? ' above' : ''}` }), { '--v': String(Math.max(0, bar.total) / top) }),
-            h('span.tr-lab', { 'aria-hidden': 'true' }, shown(bar, i)),
+            label,
             budgets && bar.line != null && tick(bar, top),
           );
         }),
@@ -174,10 +173,17 @@
       chart.setAttribute('role', 'group');
       chart.setAttribute('aria-label', `Spending by ${unit()}`);
       chart.removeAttribute('aria-busy');
-      const over = data.bars.some((bar) => bar.over);
-      note.hidden = false;
-      note.textContent = `Counted spending only.${data.bars.some((bar) => bar.soFar) ? ' The striped bar is the period so far.' : ''}${over ? ` ▲ marks a period over the ${data.line}.` : ''} Tap a bar to compare it.`;
+      nameRunning();
     }
+
+    // The bar still running is named as the page calls it, where its narrow column has the room.
+    function nameRunning() {
+      if (!running?.label.clientWidth) return;
+      const { label, name } = running;
+      label.textContent = name;
+      if (label.scrollWidth > label.clientWidth) label.textContent = 'So far';
+    }
+    new ResizeObserver(nameRunning).observe(chart);
 
     function pick(i) {
       picked = i;
@@ -237,10 +243,8 @@
       compare.removeAttribute('aria-live');
       drawCompare();
       if (!arriving) return;
-      for (const part of [note, compare]) {
-        part.hidden = true;
-        kit.fold(part, true);
-      }
+      compare.hidden = true;
+      kit.fold(compare, true);
     }
 
     // The two parts load apart, so that one that fails leaves the other working.
@@ -253,7 +257,7 @@
     p.again = read;
     read();
 
-    const over = h('section.tr-over', heading, chips, chart, note, compare);
+    const over = h('section.tr-over', heading, chips, chart, compare);
     const el = budget.screen({ title: 'Trends', card: top.card, body: [...top.sections, over] });
     el.classList.add('trends');
     // The switch stands above the card, as it governs the card too.

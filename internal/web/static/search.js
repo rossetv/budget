@@ -7,6 +7,7 @@
   const WAIT = 250;
   const NEEDLE_MAX = 200;
   const PAGE = 100;
+  const NOBODY = 'Nobody’s';
 
   // A purchase edited in the sheet is read again by budget.reread; the open search follows, if it is on screen.
   let refresh = null;
@@ -129,17 +130,29 @@
     more.hidden = true;
     const box = h('.srch-results', { 'aria-live': 'polite' }, list, status, more);
 
+    // Who the total was spent by, adding up to it: what is left after the people has no payer.
+    function split() {
+      const parts = result.persons
+        .map((s) => ({ one: personOf(s.person), total: s.total }))
+        .filter((s) => s.one && s.total);
+      const rest = parts.reduce((left, s) => left - s.total, result.total);
+      return rest ? [...parts, { one: null, total: rest }] : parts;
+    }
+
     function totals() {
       figure.textContent = cash(result.total, result.currency);
       const found = `${result.count} ${result.count === 1 ? 'transaction' : 'transactions'}`;
       count.textContent = `spent · ${found}`;
+      const parts = split();
       shares.replaceChildren(
-        ...result.persons
-          .filter((s) => personOf(s.person) && s.total > 0)
-          .map((s) => {
-            const one = personOf(s.person);
-            return h('.srch-share', face(one), h('span', one.name), h('b', cash(s.total, result.currency)));
-          }),
+        ...parts.map(({ one, total }) =>
+          h(
+            '.srch-share',
+            one ? face(one) : h('span.srch-noface'),
+            h('span', one ? one.name : NOBODY),
+            h('b', cash(total, result.currency)),
+          ),
+        ),
       );
       olderToo ||= result.older;
       if (olderToo) since.textContent = 'Every transaction you can see';
@@ -148,9 +161,7 @@
       line.firstChild.textContent = cash(result.total, result.currency);
       line.children[1].textContent = ` spent · ${found}${from}`;
       line.lastChild.replaceChildren(
-        ...result.persons
-          .filter((s) => personOf(s.person) && s.total > 0)
-          .map((s) => h('span', `${personOf(s.person).name} ${cash(s.total, result.currency)}`)),
+        ...parts.map(({ one, total }) => h('span', `${one ? one.name : NOBODY} ${cash(total, result.currency)}`)),
       );
       line.hidden = false;
       minChip.firstChild.textContent = minLabel();
