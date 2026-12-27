@@ -652,6 +652,37 @@ export default async function limits({
   });
 
   await withState('limits', 'alex', async (dev) => {
+    await check('limits do not let an older answer draw over a newer one', async () => {
+      const page = await limitsPage(dev);
+      await page.run(`(() => {
+        const real = window.fetch;
+        let held = false;
+        window.fetch = async (url, init) => {
+          const answer = await real(url, init);
+          if (!held && init?.method === 'PUT') {
+            held = true;
+            await new Promise((go) => (window.release_ = go));
+          }
+          return answer;
+        };
+      })()`);
+      await openRow(page, 'Groceries');
+      await press(page, '.lim.open .lim-amount > button:last-child');
+      await press(page, saveButton);
+      await openRow(page, 'Eating out');
+      await press(page, '.lim.open .lim-amount > button:last-child');
+      await press(page, saveButton);
+      await page.until(`byText_('.lim-row', 'Eating out', top_()).innerText.includes('€130')`, 'the second save');
+      await release(page);
+      await page.until(`document.getElementById('toast').textContent.startsWith('Groceries')`, 'the first save');
+      await pause(600);
+      expect((await rowText(page, 'Eating out')).includes('€130'), `the older answer was drawn: ${await rowText(page, 'Eating out')}`);
+      expect((await rowText(page, 'Groceries')).includes('€310'), `Groceries reads ${await rowText(page, 'Groceries')}`);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
     await check('limits keep the page where it is when an answer arrives as the next row opens', async () => {
       const page = await limitsPage(dev);
       await slow(page);

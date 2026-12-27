@@ -14,6 +14,9 @@
     let page = null;
     let open = null; // the row being edited: { id, li, box, form }
     let saving = 0; // the saves that are out
+    // The requests that answer with the limits, numbered as they are sent.
+    let sent = 0;
+    let latest = 0;
     const typed = new Map(); // category id -> { text, every } typed and not saved, kept while the page is open
     // Leaving asks first while a form on the page is marked. A row's fields go with the row when it closes, so
     // the mark is on a form of its own.
@@ -158,6 +161,15 @@
           page.unset.map(drawUnset),
         ),
       );
+    }
+    // Asks for the limits. An answer overtaken by a later request's may lack its change, or undo it, so the
+    // list is read again instead.
+    async function ask(method, path, body) {
+      const mine = ++sent;
+      const answer = await api(method, path, body);
+      if (mine < latest) return ask('GET', '/api/limits').catch(() => answer);
+      latest = mine;
+      return answer;
     }
     // What the server answered, drawn over what was there: a row that got or lost its limit glides to its place.
     // Gives whether amounts typed under other rows had to go.
@@ -321,7 +333,7 @@
           if (method === 'PUT' && !--saving) p.isSaving = false;
         };
         try {
-          const answer = await api(method, `/api/limits/${id}`, body);
+          const answer = await ask(method, `/api/limits/${id}`, body);
           typed.delete(id);
           mark();
           settled();
@@ -348,7 +360,7 @@
       // The amounts are read in another currency than the one they were shown in, or the limit is gone: what was
       // typed stays in the field, over the figures as they now are.
       async function again(said, method) {
-        const fresh = await api('GET', '/api/limits').catch(() => null);
+        const fresh = await ask('GET', '/api/limits').catch(() => null);
         if (!fresh) {
           form.inert = false;
           wrong.textContent = said;
@@ -383,7 +395,7 @@
             label: 'Undo',
             act: async () => {
               try {
-                if (take(await api('PUT', `/api/limits/${id}`, put(before, currency)), id)) toast(CLEARED);
+                if (take(await ask('PUT', `/api/limits/${id}`, put(before, currency)), id)) toast(CLEARED);
               } catch (failure) {
                 toast(`Not put back. ${text(failure)}`);
               }
