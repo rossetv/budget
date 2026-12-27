@@ -1442,6 +1442,7 @@
     } finally {
       clearTimeout(slow);
     }
+    await budget.arrive();
     show();
     sayReturn();
     askBank();
@@ -1564,7 +1565,7 @@
     const result = address.searchParams.get('connect');
     if (!result) return;
     address.searchParams.delete('connect');
-    history.replaceState(null, '', address);
+    history.replaceState(history.state, '', address);
     const { banks } = view.page;
     if (result === 'done') toast(banks.length === 1 ? `${capital(banks[0])} connected` : 'Connected', true);
     else if (result === 'added') {

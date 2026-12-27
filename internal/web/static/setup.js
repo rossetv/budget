@@ -73,6 +73,7 @@
     settle?.();
     const old = current;
     current = el;
+    follow();
     el.tabIndex = -1;
     tint(el);
     if (!old || !old.isConnected) {
@@ -164,6 +165,29 @@
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.defaultPrevented || !current?.matches('.page')) return;
     $('.backto', current).click();
+  });
+
+  // ---- the browser's own Back, which does what the arrow at the top does
+
+  // One entry is kept ahead of the first while the step has a way back, and used again: a browser may pass over
+  // an entry added without a tap.
+  let isAhead = !!history.state?.back;
+  let isGoing = false;
+  function follow() {
+    const has = !!$('.backto', current);
+    if (isGoing || has === !!history.state?.back) return;
+    if (has && !isAhead) return history.pushState({ back: true }, '');
+    isGoing = isAhead = true;
+    if (has) history.forward();
+    else history.back();
+  }
+  addEventListener('popstate', () => {
+    if (isGoing) isGoing = false;
+    else if (!history.state?.back) {
+      isAhead = true;
+      if (current) $('.backto', current)?.click();
+    }
+    if (current) follow();
   });
 
   // ---- the parts of a step
@@ -1236,7 +1260,7 @@
     const result = address.searchParams.get('connect');
     if (!result) return '';
     address.searchParams.delete('connect');
-    history.replaceState(null, '', address);
+    history.replaceState(history.state, '', address);
     if (result === 'cancelled') toast('Not approved. Nothing has changed.');
     else if (result === 'failed') toast('The approval didn’t go through. Try again.');
     else if (result === 'no-account')

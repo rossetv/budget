@@ -62,22 +62,27 @@
     p.x = x;
   }
 
-  function push(name, id) {
+  // atOnce shows the page where it ends up, without its way in.
+  function push(name, id, atOnce) {
     budget.menu(false);
     const el = h('.screen.over', { tabindex: '-1' });
     const veil = h('.veil');
-    const p = { name, id, el, veil, under: top()?.el || home, back: document.activeElement };
+    const p = { name, id, el, veil, under: top()?.el || home, back: atOnce ? null : document.activeElement };
     if (p.back?.closest('.menu')) p.back = $('.me', p.back.closest('.acct'));
     sheet.before(veil, el);
     p.under.inert = true;
     pill.inert = true;
     stack.push(p);
     fill(p);
-    place(p, app.clientWidth);
-    p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 230);
-    arrive(p);
+    if (atOnce) place(p, 0);
+    else {
+      place(p, app.clientWidth);
+      p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 230);
+      arrive(p);
+    }
     el.focus({ preventScroll: true });
     budget.piggy?.moved();
+    budget.follow();
   }
   function arrive(p) {
     $$('.in>*', p.el)
@@ -97,7 +102,7 @@
       );
   }
 
-  function pop(v = 0) {
+  function pop(v = 0, atOnce = false) {
     const p = stack.pop();
     if (!p) return;
     p.stop?.();
@@ -105,6 +110,7 @@
     p.under.inert = false;
     if (!stack.length) pill.inert = false;
     budget.piggy?.moved();
+    budget.follow();
     const end = () => {
       p.el.remove();
       p.veil.remove();
@@ -114,10 +120,11 @@
       (back || p.under).focus({ preventScroll: true });
       dropPicture(p);
     };
-    spring(p.x, app.clientWidth, v, (x) => place(p, x), end, 230);
+    if (atOnce) end();
+    else spring(p.x, app.clientWidth, v, (x) => place(p, x), end, 230);
   }
   // Going back from a page with changes not saved asks first, so a key or a swipe loses nothing by itself.
-  function leave(v = 0) {
+  function leave(v = 0, atOnce = false) {
     const p = top();
     if (!p) return;
     const stay = () => (p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 260));
@@ -151,13 +158,13 @@
       return kit.saveNames(p.el).then((saved) => {
         busy(false);
         if (top() !== p) return;
-        if (saved) return leave(v);
+        if (saved) return leave(v, atOnce);
         // A field given the focus back would save again as the question takes it.
         if (!failed || !focused.matches('.titleedit')) focused.focus({ preventScroll: true });
         if (failed) ask();
       });
     }
-    if (!$('form[data-changed]', p.el)) return pop(v);
+    if (!$('form[data-changed]', p.el)) return pop(v, atOnce);
     stay();
     ask();
   }
@@ -2116,6 +2123,6 @@
     add,
   };
 
-  Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse, screen, register });
+  Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse, screen, register, views: VIEWS });
   Object.assign(budget, { page, saveButton, marks, saving, goRow, segments });
 }

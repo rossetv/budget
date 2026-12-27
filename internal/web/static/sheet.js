@@ -199,6 +199,7 @@
     );
     panel.focus({ preventScroll: true });
     budget.piggy?.moved();
+    budget.follow();
   }
 
   // Takes everything from wherever it is now back to where it came from, fast at first: the opening played
@@ -231,7 +232,8 @@
     return leaving;
   }
 
-  function shut() {
+  // atOnce is for a sheet the browser has already slid away.
+  function shut({ atOnce = false } = {}) {
     if (sheet.hidden || closing) return;
     closes++;
     shown = null;
@@ -251,6 +253,7 @@
     sheet.style.pointerEvents = 'none';
     hold(false);
     budget.piggy?.moved();
+    budget.follow();
     // The row the sheet goes back into is still not seen, but can be tapped.
     if (back?.classList.contains('lifted')) Object.assign(back.style, { visibility: 'visible', opacity: '0' });
     const end = () => {
@@ -280,6 +283,7 @@
       queueMicrotask(() => budget.stillAgain());
     };
     closing = end;
+    if (atOnce) return end();
     Promise.allSettled(leaving.map((motion) => motion.finished)).then(end);
     setTimeout(end, 700);
   }
