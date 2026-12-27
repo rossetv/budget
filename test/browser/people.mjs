@@ -356,6 +356,7 @@ export default async function people(helpers) {
       await finished(page);
     });
 
+    // Sam gets another name here, so the checks after it have a household of their own.
     await check('people removing someone names every way of paying that comes back', async () => {
       const page = await open(dev.address, phone);
       const sam = await idOf(page, 'Sam');
@@ -381,7 +382,9 @@ export default async function people(helpers) {
       expect(text.includes('Cards 2222 and 9999, direct debits and bank transfers become yours'), `the question reads ${text}`);
       await finished(page);
     });
+  });
 
+  await withState('usual', '', async (dev) => {
     await check('people removing someone names an account a bank renewal left out', async () => {
       const page = await open(dev.address, phone);
       const sam = await idOf(page, 'Sam');
@@ -405,7 +408,9 @@ export default async function people(helpers) {
       expect(/without its notes, receipts and categories\s+Old Pot/.test(text), `the question reads ${text}`);
       await finished(page);
     });
+  });
 
+  await withState('usual', '', async (dev) => {
     await check('people adding someone with a card that is another’s asks first, and sends nothing on a no', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);

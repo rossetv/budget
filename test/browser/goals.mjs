@@ -269,8 +269,8 @@ export default async function goals(helpers) {
 
       await press(page, '.acct .me');
       await page.until(`!!byText_('.acct .menu .goals', 'Goals')`, 'the menu');
-      const items = await page.run(`[...byText_('.acct .menu', '').querySelectorAll('[role=menuitem]')].slice(0, 2).map((i) => i.textContent.trim()).join('|')`);
-      expect(items === 'Plan|Goals', `the menu begins ${items}`);
+      const items = await page.run(`[...byText_('.acct .menu', '').querySelectorAll('[role=menuitem]')].slice(0, 3).map((i) => i.textContent.trim()).join('|')`);
+      expect(items === 'Accounts|Plan|Goals', `the menu begins ${items}`);
       expect(await page.run(`!!byText_('.acct .menu .goals', 'Goals').querySelector('svg')`), 'Goals has no icon');
       expect(await dot('.goals'), 'the item has no dot');
       await press(page, '.acct .menu .goals');

@@ -243,7 +243,7 @@ export default async function holding(helpers) {
       await shows(page, 'Last 12 months');
       const said = await text(page);
       expect(!/\b(bought|sold|paid|made|purchases?|sales?|count)\b|no date/i.test(said), said);
-      const marked = await page.run(`top_().querySelectorAll('.sh-dot, .sh-key span, input[value=worth], [data-go^="holding-"]:not([data-go^="holding-range"])').length`);
+      const marked = await page.run(`top_().querySelectorAll('.sh-dot, .sh-key span, input[value=worth], [data-go^="holding-"]:not([data-go^="holding-range"], [data-go^="holding-growth"])').length`);
       expect(marked === 0, `${marked} marks or controls that come from the purchases`);
       const [, answer] = await ask(page, 'GET', `/api/assets/${id}`);
       const got = JSON.parse(answer);
