@@ -1461,7 +1461,7 @@
     function showKept() {
       const d = drafts.get(noteKey());
       if (!d) return;
-      if (!d.sending && d.text === savedNote) return forget(d);
+      if (!d.sending && !d.unanswered?.size && d.text === savedNote) return forget(d);
       if (!d.sending && d.problem !== 'moved' && d.was !== savedNote && !own(d, savedNote)) {
         Object.assign(d, { problem: 'changed', theirs: savedNote });
       }
@@ -1545,7 +1545,7 @@
     showKept();
     const shop = drafts.get(shopKey);
     if (shop && !p.private) {
-      if (!shop.sending && shop.text === customName()) forget(shop);
+      if (!shop.sending && !shop.unanswered?.size && shop.text === customName()) forget(shop);
       else {
         if (!shop.sending && shop.was !== customName() && !own(shop, customName())) Object.assign(shop, { problem: 'changed', theirs: customName() });
         editing = true;

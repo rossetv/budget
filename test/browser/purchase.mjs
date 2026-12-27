@@ -727,6 +727,45 @@ export default async function purchase({
     await finished(page, ['409']);
   });
 
+  await alone('a note or a name taken back after a lost answer is still sent once the sheet was closed', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = async (url, options) => {
+        const write = options?.method === 'PUT' || options?.method === 'PATCH';
+        if (write && window.net_ === 'off') throw new TypeError('offline');
+        const answer = await send(url, options);
+        if (write && window.net_ === 'lost') throw new TypeError('lost');
+        return answer;
+      };
+    })()`);
+    const noteStored = async () => (await listed(page)).find((p) => p.note)?.note;
+    const fields = [
+      { field: NOTE, open: async () => {}, was: 'Milk', lost: 'Bread', stored: noteStored },
+      { field: '#sheet input.titleedit', open: () => page.run(`document.querySelector('#sheet .titlebtn')?.click()`), was: 'Corner Shop', lost: 'The Corner', stored: async () => (await listed(page)).find((p) => p.merchant === 'Corner Grocer' && p.name !== p.merchant)?.name },
+    ];
+    for (const { field, open, was, lost, stored } of fields) {
+      const type = async (words, net) => {
+        await page.run(`window.net_ = '${net}'`);
+        await open();
+        await setField(page, field, words);
+        await pressKey(page, 'Enter');
+        await pause(800);
+      };
+      if (was !== 'Milk') await openPurchaseSheet(page, 'Corner');
+      await type(was, '');
+      await type(lost, 'lost');
+      await type(was, 'off');
+      await close(page);
+      await page.run(`window.net_ = ''`);
+      await openPurchaseSheet(page, 'Corner');
+      await close(page);
+      await pause(800);
+      expect((await stored()) === was, `taken back to “${was}”, it is stored as “${await stored()}”`);
+    }
+    await finished(page, ['409']);
+  });
+
   await alone('a rule of an amount says what a pick means only for the purchases it takes', async (dev) => {
     const page = await up(dev, 'Corner Grocer');
     const { id } = await categoryCalled(page, 'Home');
