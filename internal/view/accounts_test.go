@@ -748,3 +748,24 @@ func TestACardOrLoanNeverReadSaysSoAndNotThatTheBankGaveNoBalance(t *testing.T) 
 		}
 	}
 }
+
+func TestAMoveTellsApartAccountsNamedAlikeOnlyAmongThoseSeen(t *testing.T) {
+	t.Parallel()
+	h, main := oneAccount(t, "2027-04-20T12:00:00Z", 100000)
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90),
+		account("one", "Trips", "IE29AIBK93115212340002"), account("two", "Trips", "IE29AIBK93115212340003"))
+	h.read(main, counted("main", 100000,
+		sent("main", "2027-04-19", 500, "Put by", model.Party{Name: holder, IBAN: "IE29AIBK93115212340002"})))
+	h.read(conn, counted("one", 1), counted("two", 1))
+	h.must(h.store.SetViewers(t.Context(), h.alex, "one", []int64{h.sam.ID}))
+	for _, c := range []struct {
+		person model.Person
+		want   string
+	}{{h.alex, "To Trips ending 0002"}, {h.sam, "To Trips"}} {
+		statement, err := h.AccountEntries(t.Context(), c.person, "main", "")
+		h.must(err)
+		if got := statement.Entries[0].Name; got != c.want {
+			t.Errorf("%d reads %q, want %q", c.person.ID, got, c.want)
+		}
+	}
+}

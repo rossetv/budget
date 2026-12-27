@@ -303,7 +303,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   others, so a private account's row whose other side they do not see stays as the statement has it.
 - A move whose other account is known and may be seen by the person is named by it: `Purchase.Name` is
   `To <account>` or `From <account>`, given again as `moveName`, on every page and in Claude's answers. A
-  custom name of the household wins, and `customName` and the rename field are never the account's name.
+  custom name of the household wins, and `customName` and the rename field are never the account's name. Accounts
+  of one name are told apart among those the person sees, as elsewhere.
 - The details of a row of a private account are its shared row's: category, note, receipts. A category or note
   there never changes a shop's name or default, a rule or a limit. The household's names, defaults and rules
   show a category there.

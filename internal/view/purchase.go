@@ -105,11 +105,13 @@ func (s *sight) moveName(b model.Spending) string {
 	if b.Credit {
 		words = "From "
 	}
-	for _, a := range s.ledger.Accounts {
-		if a.Hash == b.Moved && s.visible[a.Hash] {
-			name, _ := s.called(a, s.short(a))
-			return words + name
-		}
+	if !s.visible[b.Moved] {
+		return ""
+	}
+	// Told apart among those the person sees, so that no ending tells of another.
+	seen := slices.DeleteFunc(slices.Clone(s.ledger.Accounts), func(a model.Account) bool { return !s.visible[a.Hash] })
+	if name, ok := s.toldApart(seen, s.short)[b.Moved]; ok {
+		return words + name
 	}
 	return ""
 }
