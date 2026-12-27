@@ -350,3 +350,21 @@ func TestThePlanSaysATimeMayBePaidByAPaymentOfAPayeeNotYetKnown(t *testing.T) {
 		t.Error("the payment was refused")
 	}
 }
+
+func TestThePlanSaysWhatOfLastMonthWasTickedByHand(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	now := h.now
+	h.store.SetClock(func() time.Time { return h.now })
+	alex := h.claude("alex@example.com")
+	var added planAdded
+	h.now = now.AddDate(0, -2, 0)
+	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{monthly("Lessons", "30.00", 28, map[string]any{"by_hand": true})}}, &added)
+	h.now = now
+	call(t, alex, "tick_plan_line", map[string]any{"id": added.Lines[0].ID, "due": "2027-04-28", "mark": "paid"}, &struct{}{})
+	var plan planAnswer
+	call(t, alex, "get_plan", nil, &plan)
+	if got := lineNamed(t, plan, "Lessons").DoneBefore; len(got) != 1 || got[0].Due != "2027-04-28" || got[0].State != "paid" {
+		t.Errorf("got %+v", got)
+	}
+}

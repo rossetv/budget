@@ -30,7 +30,7 @@ func (t *tools) planRegister(s *sdk.Server) {
 	read(s, "get_plan", "This month of this person's own plan of what comes in and what goes out: left over (below 0 the month comes up short), "+
 		"in, out, paid, still to pay and still to arrive, and every line with its status (paid, due, late, aside, unknown when it cannot be told, "+
 		"or other-month) and its due days. lateBefore holds a due time before this month that is not shown as paid, such as a one-off "+
-		"still unpaid: it can be ticked by its due day. maybe on a due time is a payment that may have paid it, of a payee the line does not know yet: ask, and if so tick it with that payment; it is not late. tickedBefore is a past one-off ticked by hand this month: clear takes that back. amountNow and overNow are amounts in the currency of the sums. rateDay, on the answer or a line, says a figure is converted at an old exchange rate, of that day: say so. of is the id of someone in shared, to look at their plan instead; theirs cannot be changed.", t.getPlan)
+		"still unpaid: it can be ticked by its due day. maybe on a due time is a payment that may have paid it, of a payee the line does not know yet: ask, and if so tick it with that payment; it is not late. tickedBefore is a past one-off ticked by hand this month, and doneBefore a repeating line’s times of last month ticked by hand: clear takes one back. amountNow and overNow are amounts in the currency of the sums. rateDay, on the answer or a line, says a figure is converted at an old exchange rate, of that day: say so. of is the id of someone in shared, to look at their plan instead; theirs cannot be changed.", t.getPlan)
 	read(s, "list_repeating_payments_for_plan", "The payments that repeat in the accounts this person may see and that no line of their plan covers yet "+
 		"(one line covers one of them at most), "+
 		"each ready to add with add_plan_lines: give its account and keep its words.", t.planRepeating)
@@ -96,7 +96,9 @@ type planLine struct {
 	LateBefore   []planTime  `json:"lateBefore,omitempty"` // due before this month and not shown as paid
 	// TickedBefore is the time of a "just once" line of a past month that its maker ticked by hand this month.
 	TickedBefore *planTime `json:"tickedBefore,omitempty"`
-	Untrusted    lineText  `json:"untrusted"`
+	// DoneBefore are a repeating line's times of last month that its maker ticked by hand.
+	DoneBefore []planTime `json:"doneBefore,omitempty"`
+	Untrusted  lineText   `json:"untrusted"`
 }
 
 type lineText struct {
@@ -171,6 +173,9 @@ func (t *tools) monthOf(ctx context.Context, of int64) (planAnswer, error) {
 		}
 		for _, at := range l.LateBefore {
 			one.LateBefore = append(one.LateBefore, told(at))
+		}
+		for _, at := range l.DoneBefore {
+			one.DoneBefore = append(one.DoneBefore, told(at))
 		}
 		if l.TickedBefore != nil {
 			at := told(*l.TickedBefore)
