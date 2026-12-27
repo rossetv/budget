@@ -76,6 +76,29 @@ func TestRulesKeepAnOrderAndOnlyTakeSpendingCategories(t *testing.T) {
 	equal(t, get[[]model.CategoryRule](t)(s.Rules(ctx)), got)
 }
 
+func TestAMoveMayNotLeaveARuleNothingToTake(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	ctx := t.Context()
+	narrow := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("corner bakery", model.CategoryGroceries)))
+	other := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("bus", model.CategoryEatingOut)))
+	wide := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("bakery", model.CategoryEatingOut)))
+	was := get[[]model.CategoryRule](t)(s.Rules(ctx))
+
+	err := s.ReorderRules(ctx, []int64{wide.ID, narrow.ID, other.ID})
+	var dead *model.RuleExistsError
+	if !errors.As(err, &dead) || err.Error() != `Rule 1, "corner bakery", would never match.` {
+		t.Fatalf("the move gave %v", err)
+	}
+	equal(t, get[[]model.CategoryRule](t)(s.Rules(ctx)), was)
+
+	// One already left with nothing holds no other move back, and can be moved to where it matches again.
+	_, err = s.db.ExecContext(ctx, `UPDATE category_rules SET position = CASE id WHEN ? THEN 1 WHEN ? THEN 3 ELSE position END`, wide.ID, narrow.ID)
+	must(t, err)
+	must(t, s.ReorderRules(ctx, []int64{other.ID, wide.ID, narrow.ID}))
+	must(t, s.ReorderRules(ctx, []int64{other.ID, narrow.ID, wide.ID}))
+}
+
 func TestApplyingARuleNeverChangesAHandPick(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)

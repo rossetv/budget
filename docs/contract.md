@@ -100,7 +100,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/rules/preview` | site | person | `RuleDraft`, with `id` for a change to that rule | `RulePreview` of what saving it would change, without saving; the refusals of saving; 404 for an unknown `id` |
 | `POST /api/rules` | site | person | `RuleDraft` | `{rule, preview, rules}`; 400 with the field at fault, or `rule-exists`; 409 `changed` |
 | `PUT /api/rules/{id}` | site | person | `RuleDraft` | as `POST /api/rules`, the rule changed in its place; 404 |
-| `PUT /api/rules/order` | site | person | `{"ids": [...]}`, every rule once | `RulesPage`; 400 with field `ids` |
+| `PUT /api/rules/order` | site | person | `{"ids": [...]}`, every rule once | `RulesPage`; 400 with field `ids`, or `rule-exists` |
 | `DELETE /api/rules/{id}` | site | person | | `RulesPage` as it now stands; 404 |
 | `GET /api/accounts` | site | person | | `AccountsPage`: the accounts and things kept by hand the person may see, and their total |
 | `GET /api/accounts/{id}` | site | person | | `AccountPage`; for the account's owner only, `people` and `give_to`, whom they may make the owner; 404 |
@@ -393,7 +393,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   tell it as past, `spent` is told as `limit`.
 - A rule is refused when another has the same words, as matching compares them, and the same amount band, or
   when an earlier one's words are contained in its own and take the same amounts or wider. A changed rule is also
-  refused when it would come to do that to a later one, which could be reached until then. The answer is 400
+  refused when it would come to do that to a later one, which could be reached until then, and so is a move that
+  would leave a rule nothing to take where it had something. The answer is 400
   `{code: "rule-exists", field: "contains", message, rule, category}`, the last two being the other rule's.
   Claude's refusal names the other rule by its id alone.
 - Claude has the same through `list_category_limits`, `set_category_limit`, `remove_category_limit`,
