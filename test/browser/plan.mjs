@@ -92,6 +92,53 @@ export default async function plan(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
+    await check('plan ticks off no day still to come of a line due every week', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await added(page, [{ name: 'Cleaner', amount: 4000, currency: 'EUR', every: 'week', weekday: 1, by_hand: true }]);
+      await openPlan(page);
+      for (const [date, then] of [['1 Feb', '1 of 4 paid'], ['8 Feb', '2 of 4 paid']]) {
+        await page.until(`!!top_().querySelector('[aria-label="Tick off Cleaner, ${date}"]')`, `the box for ${date}`);
+        await page.run(`top_().querySelector('[aria-label="Tick off Cleaner, ${date}"]').click()`);
+        await page.until(`top_().innerText.includes('${then}')`, `the tick of ${date}`);
+      }
+      expect(!(await page.run(`!!top_().querySelector('[aria-label^="Tick off Cleaner"]')`)), 'a day still to come can be ticked');
+      const paid = (await asJson(page, '/api/plan')).lines.find((l) => l.name === 'Cleaner').times.filter((t) => t.state === 'paid');
+      expect(quoted(paid.map((t) => t.due)) === quoted(['2027-02-01', '2027-02-08']), `paid are ${quoted(paid)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan says what part of a bill is paid, and names the day of a question on a weekly line', async () => {
+      const page = await open(dev.address, phone, false, answering((body) => {
+        const part = { amount: 50000, amount_now: 50000, payments: [{ id: 'x', day: '2027-02-02' }] };
+        const [rent, water] = ['Rent', 'Water'].map((name) => body.lines.find((l) => l.name === name));
+        Object.assign(rent, { status: 'due', times: [{ due: '2027-02-25', state: 'due', part }] });
+        Object.assign(water, { status: 'late', times: [{ due: '2027-02-08', state: 'late', part: { ...part, amount: 1200, amount_now: 1200 } }] });
+        const phone = body.lines.find((l) => l.name === 'Phone');
+        const maybe = { id: 'y', day: '2027-02-05', name: 'Corner Shop', amount: 2100, amount_now: 2100 };
+        Object.assign(phone, { status: 'late', times: [{ due: '2027-02-08', state: 'late', maybe }] });
+        const weekly = body.lines.find((l) => l.times.length > 1);
+        Object.assign(weekly.times[0], { state: 'due', maybe: { ...maybe, id: 'z', day: '2027-02-04' } });
+      }));
+      await openPlan(page);
+      const flagged = (name) =>
+        page.run(`(() => {
+          const row = [...top_().querySelectorAll('.reg, .plan-sub')].find((e) => e.querySelector('.reg-name, .plan-name, .plan-open')?.textContent === ${quoted(name)});
+          return [...row.querySelectorAll('.flag')].map((f) => f.textContent + (f.classList.contains('problem') ? '!' : '')).join();
+        })()`);
+      expect((await flagged('Rent')) === '€500 of €980', `Rent reads ${await flagged('Rent')}`);
+      expect((await flagged('Water')) === '€12 of €24!', `Water reads ${await flagged('Water')}`);
+      // A payment far from the amount is asked about, and the line is still late.
+      expect((await flagged('Phone')) === 'Late, due Mon 8!', `Phone reads ${await flagged('Phone')}`);
+      await says(page, 'Paid to Corner Shop, €21?', 'Paid to Corner Shop on 4 Feb, €21?');
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
     await check('plan asks whether a payment paid a line, and keeps the answer', async () => {
       const page = await open(dev.address, phone);
       await page.until(`!!document.querySelector('button.me')`, 'the page');

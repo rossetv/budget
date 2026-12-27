@@ -42,17 +42,26 @@
   // Only the maker is told why something cannot be told: to someone else it would speak of an account.
   const unexplained = (line, month) => !month.mine && line.status === 'unknown' && !line.account;
 
+  // A payment of about the amount is asked about in place of what would be said of its time; for one further off the
+  // time is still late.
+  const onlyAsked = (t) => t.maybe && t.state !== 'late';
+
+  // What smaller payments have paid of a time so far.
+  const partly = (line, month, { part }) =>
+    `${inTheirs(line, month, part.amount_now, part.amount)} of ${inTheirs(line, month, line.amount_now, line.amount)}`;
+
   // What is late from before this month.
   function lateFlag(line, month) {
-    const late = (line.late_before || []).filter((t) => !t.maybe);
+    const late = (line.late_before || []).filter((t) => !onlyAsked(t));
     if (!late.length) return null;
-    const [{ due, state }] = late;
+    const [{ due, state, part }] = late;
     if (past(line, month)) {
       const when = day(due, { month: 'long', ...yearOf(due, month.today) });
       // Whoever may not see how it was paid is not told that it was not.
       return state === 'unknown' ? flag(`Can’t tell, ${when}`, 'caution') : flag(`Not paid, ${when}`, 'problem');
     }
     if (late.length > 1) return flag(`${late.length} late since ${shortDay(due)}`, 'problem');
+    if (part) return flag(`${partly(line, month, late[0])}, due ${shortDay(due)}`, 'problem');
     return flag(`Late, due ${inMonth(line) ? monthName(due) : shortDay(due)}`, 'problem');
   }
 
@@ -60,7 +69,7 @@
   function flags(line, month) {
     const late = lateFlag(line, month);
     // The question under them stands for what would be said of the one time it is about.
-    const asked = line.times.length === 1 && line.times[0].maybe;
+    const asked = line.times.length === 1 && onlyAsked(line.times[0]);
     if (!late) return [!asked && status(line, month), oldRate(line)];
     const waits = !line.times.length || (line.times.length === 1 && line.times[0].state === 'due');
     return [late, !waits && status(line, month), oldRate(line)];
@@ -92,6 +101,7 @@
       if (t.over_now) return flag(`${word}, ${wholeCash(Math.abs(t.over_now), month.currency)} ${t.over_now > 0 ? 'over' : 'under'}`, 'acc-good');
       return flag(`${word} ${t.day ? shortDay(t.day) : 'by hand'}`, 'acc-good');
     }
+    if (t.part) return flag(partly(line, month, t), t.state === 'late' ? 'problem' : '');
     if (t.state === 'late') return flag(inMonth(line) ? 'Late' : `Late, due ${dueDay(t.due)}`, 'problem');
     if (t.state === 'unknown') return flag('Can’t tell', 'caution');
     return flag(inMonth(line) ? 'Due this month' : `Due ${dueDay(t.due)}`);
@@ -161,9 +171,11 @@
   // One line: a row of its own, or one of a group. Only the maker can open it or tick it off.
   function lineRow(line, month, grouped) {
     const byHand = line.by_hand || line.account_gone;
-    const toTick =
-      month.mine && (byHand || past(line, month)) && [...(line.late_before || []), ...line.times].find((t) => t.state !== 'paid');
-    const ticked = !!line.ticked_before || (byHand && !toTick && line.times.length > 0 && line.times.every((t) => t.by === 'hand'));
+    const often = line.times.length > 1;
+    const open = month.mine && (byHand || past(line, month)) ? [...(line.late_before || []), ...line.times].filter((t) => t.state !== 'paid') : [];
+    // Of several in a month only one that is due already: the next tap must not tick off a day still to come.
+    const toTick = open.find((t) => !often || t.due <= month.today);
+    const ticked = !!line.ticked_before || (byHand && !open.length && line.times.length > 0 && line.times.every((t) => t.by === 'hand'));
     const tick =
       toTick &&
       h(
@@ -171,14 +183,14 @@
         {
           type: 'button',
           'data-key': `tick/${line.id}`,
-          title: 'Tick off',
-          'aria-label': `Tick off ${line.name}`,
+          title: often ? `Tick off ${shortDay(toTick.due)}` : 'Tick off',
+          'aria-label': `Tick off ${line.name}${often ? `, ${shortDay(toTick.due)}` : ''}`,
           onclick: (e) => tickOff(e.currentTarget, line, toTick.due),
         },
         h('span.tickbox', icons.tick()),
       );
     // Where a line is ticked off by hand, its box stands in the place of the drawing.
-    const mark = tick || (ticked && h('span.plan-tick.on', { 'aria-hidden': 'true' }, h('span.tickbox', icons.tick())));
+    const mark = tick || ((ticked || open.length > 0) && h(`span.plan-tick${ticked ? '.on' : ''}`, { 'aria-hidden': 'true' }, h('span.tickbox', icons.tick())));
     const asked = [...(line.late_before || []), ...line.times].find((t) => t.maybe);
     const reply = (text, was, label) =>
       h(
@@ -195,7 +207,7 @@
       asked &&
       h(
         'span.plan-ask',
-        h('small', `${line.incoming ? 'Arrived from' : 'Paid to'} ${asked.maybe.name}, ${inTheirs(line, month, asked.maybe.amount_now, asked.maybe.amount)}?`),
+        h('small', `${line.incoming ? 'Arrived from' : 'Paid to'} ${asked.maybe.name}${often ? ` on ${shortDay(asked.maybe.day)}` : ''}, ${inTheirs(line, month, asked.maybe.amount_now, asked.maybe.amount)}?`),
         h('span.plan-answers', reply('Yes', true, line.incoming ? 'arrived' : 'was paid'), reply('No', false, line.incoming ? 'did not arrive' : 'was not paid')),
       );
     const reason = why(line, month);
@@ -209,8 +221,8 @@
       return box('.plan-sub', mark, h('span.plan-what', name('span.plan-name'), flags(line, month), question, reason && h('small', reason)), amounts(line, month));
     }
     // A flag names the month of a one-off, and the drawing in front says what is ticked off by hand.
-    const often = line.every === 'once' ? 'Once' : rhythm(line);
-    const said = line.by_hand && !mark && line.status !== 'aside' ? `${often}, by hand` : often;
+    const every = line.every === 'once' ? 'Once' : rhythm(line);
+    const said = line.by_hand && !mark && line.status !== 'aside' ? `${every}, by hand` : every;
     // Set aside for, it says its share of a month, which is what the sums count.
     const share = spread(line) && line.counts_now !== null && month.currency.code && `${wholeCash(line.counts_now, month.currency)} a month`;
     return box(
