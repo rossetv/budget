@@ -2712,6 +2712,29 @@ export default async function goals(helpers) {
   });
 
   await household('goals-kzt', async (dev) => {
+    await check('goals a lower price in tenge gives back what it said it would, and the goal holds that price', async () => {
+      const page = await goalsPage(dev);
+      const goal = (await server(dev)).goals.find((g) => g.state !== 'bought' && !g.saved);
+      await openAmount(page, goal, 'put');
+      await typeInto(page, AMOUNT, '10000');
+      await press(page, SUBMIT);
+      await sheetWith(page, '.gl-detail');
+      await press(page, action('edit'));
+      await sheetWith(page, 'form.gl-edit');
+      await typeInto(page, field('price'), '5000');
+      // Cents do not come in whole tenge, so what goes back is the server's figure, said the same beforehand and after.
+      await page.until(`!!document.querySelector('#sheet .gl-surplus:not([hidden])')`, 'what goes back');
+      const said = (await text(page, '#sheet .gl-surplus')).replace(' goes back to Extra', '');
+      await press(page, SUBMIT, 'Save');
+      await sheetWith(page, '.gl-detail');
+      await page.until(`document.getElementById('toast').textContent.startsWith('Saved')`, 'the save to be said');
+      expect((await toast(page)) === `Saved · ${goal.name} · ${said} back to Extra`, `it says ${await toast(page)}, not ${said}`);
+      await shows(page, '#sheet .gl-dhead', '₸5,000 of ₸5,000');
+      await finished(page);
+    });
+  });
+
+  await household('goals-kzt', async (dev) => {
     await check('goals a price and a weekly amount typed in tenge read back as typed, and left alone are sent as shown', async () => {
       const page = await goalsPage(dev);
       await newGoal(page);

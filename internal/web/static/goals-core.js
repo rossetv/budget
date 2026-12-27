@@ -260,7 +260,7 @@
     if (saving) return `${name} · ${upTo(even(saving, currency))} a ${every} from ${date(from)}`;
     if (kind === 'saving' && from) return `${name} · Stops ${date(from)}`;
     // A lower price takes back what the goal held above it.
-    const back = kind === 'edit' && amount ? ` · ${money(amount, false, currency)} back to Extra` : '';
+    const back = kind === 'edit' && amount ? ` · ${money(even(amount, currency), false, currency)} back to Extra` : '';
     if (DONE[kind]) return `${DONE[kind]} · ${name}${back}`;
     if (!amount) return name;
     const verb = kind === 'put-in' || kind === 'take-out' ? `${KINDS[kind]} ` : '';
@@ -320,6 +320,8 @@
     const [num, den] = ratio();
     return rounded(own, num, den);
   }
+  // What a lower price gives back, worked out in the budget's cents as the server does.
+  const givenBack = (goal, price) => Math.max(0, goal.own ? shown(goal.own.saved - typed(price)) : goal.saved - price);
   function typed(amount) {
     if (!data.own) return amount;
     const [num, den] = ratio();
@@ -534,6 +536,7 @@
     amountFor,
     typed,
     keeps,
+    givenBack,
     savingSaid,
     priceOver,
     person,

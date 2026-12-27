@@ -1770,12 +1770,12 @@
     // A price left as shown gives nothing back, and a bought goal keeps what it has.
     const over = () => {
       const to = isWrong(price) || price.value === figured(was.price) || told.state === 'bought' ? 0 : read(price);
-      return to > 0 ? Math.max(0, told.saved - to) : 0;
+      return to > 0 ? G.givenBack(told, to) : 0;
     };
     function sayOver() {
       told = G.goal(id) || told;
       surplus.hidden = !over();
-      surplus.textContent = over() ? `${money(over())} goes back to Extra` : '';
+      surplus.textContent = over() ? `${money(G.even(over()))} goes back to Extra` : '';
     }
     figure(price, (typed) => {
       checkPrice(price, typed);
