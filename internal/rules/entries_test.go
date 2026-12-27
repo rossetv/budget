@@ -3,6 +3,7 @@ package rules
 import (
 	"math"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
 
@@ -257,27 +258,43 @@ func TestOnlyMoneyBackOnACardOrForADirectDebitIsARefund(t *testing.T) {
 
 // Every request works the figures out again, so matching must grow with the history, not with its square.
 func TestMatchingAYearsLongDailyTopUpGrowsWithTheHistory(t *testing.T) {
-	took := func(days int, private bool) time.Duration {
+	// The processor time used so far: on a busy machine the clock also counts the wait for a turn.
+	worked := func() time.Duration {
+		var used syscall.Rusage
+		if err := syscall.Getrusage(syscall.RUSAGE_SELF, &used); err != nil {
+			t.Fatal(err)
+		}
+		return time.Duration(used.Utime.Nano() + used.Stime.Nano())
+	}
+	matching := func(days int, private bool) func() time.Duration {
 		h := newHistory(t)
 		for i := range days {
 			h.pocketIn("savings", string(model.Date("2020-01-01").AddDays(i))+" 06:00", 4000)
 		}
 		s := newSorter(h.Ledger, "EUR")
 		s.private = private
-		fastest := time.Duration(math.MaxInt64)
-		for range 3 {
-			start := time.Now()
+		return func() time.Duration {
+			start := worked()
 			found := s.pairs(h.Entries, h.Traces)
-			fastest = min(fastest, time.Since(start))
+			took := worked() - start
 			if len(found) != days {
 				t.Fatalf("%d of %d days matched", len(found), days)
 			}
+			return took
 		}
-		return fastest
 	}
 	for _, private := range []bool{false, true} {
-		short, long := took(250, private), took(1000, private)
-		// Growing with the history gives about 4, with its square about 16; 10 leaves room for a busy runner.
+		matchShort, matchLong := matching(250, private), matching(1000, private)
+		short, long := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+		// Growing with the history gives about 4, with its square 12 to 16. A busy machine only ever adds to it, so
+		// the fastest of each is compared, and tried again while they are too far apart. The short one is timed more
+		// often, and the first rounds always run: a short time that is still too slow would hide a long one that is.
+		for round := 1; round <= 25 && (round <= 3 || long > 10*short); round++ {
+			for range 8 {
+				short = min(short, matchShort())
+			}
+			long = min(long, matchLong())
+		}
 		if long > 10*short {
 			t.Errorf("private %t: four times the history took %.1f times as long", private, float64(long)/float64(short))
 		}
