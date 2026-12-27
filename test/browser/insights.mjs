@@ -672,6 +672,40 @@ export default async function insights({ everyLook, withState, check, open, fini
     }
   });
 
+  await once('insights a figure of 0 is not marked as about', 'insights', async (dev) => {
+    const page = await open(dev.address, phone);
+    // Every translated or pro-rated amount comes to nothing: one of them to less than half a unit.
+    const nothing = (value) => {
+      if (Array.isArray(value)) return value.map(nothing);
+      if (!value || typeof value !== 'object') return value;
+      const out = Object.fromEntries(Object.entries(value).map(([key, one]) => [key, nothing(one)]));
+      if ('exact' in out) out.exact = false;
+      for (const key of ['amount', 'total']) if (typeof out[key] === 'number') out[key] = 0;
+      return out;
+    };
+    await reshape(page, (path, range, answer) => {
+      if (path === '/api/trends') return answer;
+      const out = nothing(answer);
+      if (out.hero) out.hero.average = { amount: 40, exact: false };
+      return out;
+    });
+    await intoTrends(page);
+    const said = () =>
+      page.run(`[top_().innerText, ...[...top_().querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')), document.querySelector('#sheet:not([hidden]) .panel')?.innerText ?? ''].join(' ')`);
+    const about = /~\s*[€$₸]?0(?![\d.,])/;
+    for (const range of ['week', 'month']) {
+      if (range === 'month') await month(page);
+      const text = await said();
+      expect(/[€$₸]0(?![\d.,])/.test(text) && !about.test(text), `the ${range} reads ${text.match(about)?.input.slice(0, 600)}`);
+    }
+    await tap(page, 'button.ip-all', 'All categories');
+    await sheetOpen(page, 'the categories');
+    const sheet = await said();
+    expect(!about.test(sheet), `the sheet reads ${sheet.slice(-300)}`);
+    await sheetShut(page);
+    await finished(page);
+  });
+
   function type(page, text) {
     return page.run(`(() => {
       const input = top_().querySelector('#search-q');
