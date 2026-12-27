@@ -282,16 +282,23 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
-  // On a computer the button follows its step, down to where a lifted message would be.
-  for (const size of [{ width: 1280, height: 800 }, { width: 1280, height: 720 }]) {
-    await inState('setup-people', `a message stands clear of Continue at ${size.width}x${size.height}`, async (dev) => {
-      const page = await open(dev.address, size);
-      await tap(page, 'button.row', 'Add a person');
-      await type(page, 'input[name=name]', 'Kim');
-      await type(page, 'input[name=email]', 'kim@example.com');
-      await page.run(`top_().querySelector('form .btn.main').click()`);
-      await has(page, `!!byText_('button.row', 'Kim')`, 'the person added');
-      await has(page, clear('#app .step .btn'), 'the message clear of the button');
+  // On a computer the button follows its step, lower with every person added.
+  for (const [width, height] of [[1280, 800], [1440, 740], [1280, 720]]) {
+    await inState('setup-people', `a message never lies over Continue at ${width}x${height}`, async (dev) => {
+      const page = await open(dev.address, { width, height });
+      for (const [i, name] of ['Kim', 'Lee', 'Max', 'Noa'].entries()) {
+        await tap(page, 'button.row', 'Add a person');
+        await type(page, 'input[name=name]', name);
+        await type(page, 'input[name=email]', `${name.toLowerCase()}@example.com`);
+        await page.run(`top_().querySelector('form .btn.main').click()`);
+        const listed = `document.querySelectorAll('#app .screen').length === 1 && !!byText_('button.row', '${name}')`;
+        await has(page, listed, `${name} listed`);
+        if (i % 2) {
+          // With enough people the button is below the fold, so it is measured where scrolling brings it.
+          await page.run(`[top_(), ...top_().querySelectorAll('*')].forEach((e) => (e.scrollTop = e.scrollHeight))`);
+          await has(page, clear('#app .step .btn.main'), `the message clear of the button with ${i + 1} added`);
+        }
+      }
       await finished(page);
     });
   }

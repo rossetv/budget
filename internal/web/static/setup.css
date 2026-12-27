@@ -598,15 +598,16 @@ input[type='text'].typed {
     flex: none;
   }
 }
-/* A tall window has room under the button, so a message need not be lifted over it, but for the bank step,
-   whose button stays pinned. */
-@container app (min-width:760px) and (min-height:760px) {
-  #app:has(.step .ghost) > #toast,
-  #app > #toast {
-    bottom: calc(26px + env(safe-area-inset-bottom));
+/* The buttons move down with what the step holds, so on a computer a message comes in from the top, high enough
+   to leave Back clear. */
+@container app (min-width:760px) and (min-height:560px) {
+  #app > #toast,
+  #app:has(.step .ghost) > #toast {
+    top: 6px;
+    bottom: auto;
   }
-  #app:has(.step .stay) > #toast {
-    bottom: calc(92px + env(safe-area-inset-bottom));
+  #app > #toast:not(.on) {
+    transform: translate(-50%, -40px) scale(0.92);
   }
 }
 .other {
