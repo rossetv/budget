@@ -373,7 +373,15 @@ func (v *View) InsightsCategories(ctx context.Context, p model.Person, r model.I
 // that the tracking start cuts or that has no rate.
 func (in insights) trend(weekly []model.Cents) []*model.Cents {
 	out := make([]*model.Cents, len(in.strip))
+	// Under a weekly budget the week the start cuts can begin on the start's own day. A Monday to Sunday week
+	// from that day reaches past the period it cuts.
+	r := in.money.rules
+	cut := r.Frame(r.Oldest())
+	short := cut.Every == model.Weekly && cut.First == in.money.track && cut.First.DaysTo(cut.Last)+1 < r.Length(r.Oldest())
 	for i, w := range in.strip {
+		if short && w.First == cut.First && w.Last <= cut.Last {
+			continue
+		}
 		if w.First >= in.money.track && w.First <= in.f.today && in.rated(w.InsightsSpan) {
 			out[i] = &weekly[in.gone+i]
 		}

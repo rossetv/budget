@@ -527,3 +527,36 @@ func TestInsightsListsGiveNoPercentageOverATinyFigureAndSayWhatIsNew(t *testing.
 		t.Errorf("current period only: %+v", only)
 	}
 }
+
+func TestInsightsListsAWeekTheTrackingStartCutsHasNoValueInAStrip(t *testing.T) {
+	t.Parallel()
+	week := func(h *home, first model.Date) *model.Cents {
+		t.Helper()
+		cats, err := h.InsightsCategories(t.Context(), h.alex, model.InsightsWeek)
+		h.must(err)
+		for i, w := range cats.Weeks {
+			if w.First == first {
+				return cats.Categories[0].Trend[i]
+			}
+		}
+		t.Fatalf("no week from %s: %+v", first, cats.Weeks)
+		return nil
+	}
+	entries := []model.Entry{bought("2027-03-01", "1111", 100), bought("2027-04-22", "1111", 700), bought("2027-05-03", "1111", 500)}
+	weekly, _ := oneAccount(t, tuesday, 100000, entries...)
+	weekly.weekly(40000)
+	weekly.trackFrom("2027-04-21")
+	if got := week(weekly, "2027-04-21"); got != nil {
+		t.Errorf("tracked from a Wednesday, that week has %d", *got)
+	}
+	if got := week(weekly, "2027-04-26"); got == nil {
+		t.Error("the whole week after it has no value")
+	}
+	// Under a monthly budget the weeks are Monday to Sunday, and tracking from a Monday cuts none of them.
+	monthly, _ := oneAccount(t, tuesday, 100000, entries...)
+	monthly.budgets(monthlyFrom("", 90000))
+	monthly.trackFrom("2027-04-19")
+	if got := week(monthly, "2027-04-19"); got == nil || *got != 700 {
+		t.Errorf("a whole Monday to Sunday week: %v", got)
+	}
+}
