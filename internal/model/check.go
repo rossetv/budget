@@ -136,12 +136,17 @@ func CheckPurchaseCategory(id *int64) error {
 // MaxNote is the most characters a purchase's note may hold.
 const MaxNote = 200
 
+// NoteLine puts a note on one line, trimmed, as it is kept.
+func NoteLine(text string) string {
+	return strings.TrimSpace(strings.Join(strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' }), " "))
+}
+
 // CheckNote checks a purchase's note and gives it on one line, trimmed; empty removes it.
 func CheckNote(in *string) (string, error) {
 	if in == nil {
 		return "", bad("note", "is required")
 	}
-	note := strings.TrimSpace(strings.Join(strings.FieldsFunc(*in, func(r rune) bool { return r == '\n' || r == '\r' }), " "))
+	note := NoteLine(*in)
 	if utf8.RuneCountInString(note) > MaxNote {
 		return "", bad("note", "is too long")
 	}

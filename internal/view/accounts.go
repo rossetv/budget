@@ -339,7 +339,7 @@ func (v *View) ticked(ctx context.Context, s *sight, account seenAccount, rows [
 		}
 		for _, t := range times[i] {
 			if t.Payment != "" {
-				names[model.Entry{Account: account.Hash, Key: t.Payment}.ID()] = line.Name
+				names[f.ids[f.plan.Lines[i].Account+"\x00"+t.Payment]] = line.Name
 			}
 		}
 	}

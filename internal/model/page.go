@@ -485,12 +485,15 @@ type CategoryInput struct {
 type MerchantRename struct {
 	Merchant string `json:"merchant"` // the merchant's own name, as Purchase.Merchant
 	Name     string `json:"name"`     // empty for the bank's own
+	// Was is the custom name the page showed, empty for the bank's own; left out, nothing is compared.
+	Was *string `json:"was"`
 }
 
 // PurchaseCategoryChange chooses a purchase's category: 0 is uncategorised, a Category.ID chooses one. The
 // merchant's later purchases take the same.
 type PurchaseCategoryChange struct {
 	CategoryID *int64 `json:"categoryId"` // required
+	Was        *int64 `json:"was"`        // Purchase.CategoryID as the page showed it; left out, nothing is compared
 }
 
 // BudgetOutlook says what a BudgetInput would do. For one that is not valid it is not given: the error is.
@@ -583,6 +586,19 @@ type ShortSale struct {
 // PurchaseNote is the body of a change to a purchase's note; an empty note removes it.
 type PurchaseNote struct {
 	Note *string `json:"note"` // required
+	Was  *string `json:"was"`  // the note the page showed; left out, nothing is compared
+}
+
+// NoteChanged is the 409 of a note that was changed since the page showed it.
+type NoteChanged struct {
+	Problem
+	Note string `json:"note"` // as it is now
+}
+
+// CategoryChanged is NoteChanged for a purchase's category.
+type CategoryChanged struct {
+	Problem
+	CategoryID int64 `json:"categoryId"`
 }
 
 // Receipt is one of a purchase's receipts, as the viewer is told of it.

@@ -1641,7 +1641,15 @@ button.row.add > svg {
 .catbtn b {
   font-weight: 500;
 }
+.catbtn .tag {
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--well);
+  font-size: 12px;
+  white-space: nowrap;
+}
 .catbtn small {
+  display: block;
   font-size: 14px;
   color: var(--mute);
 }
@@ -1803,12 +1811,27 @@ button.row.add > svg {
   background: #1d3fd1;
   color: #fff;
 }
-.catword {
-  display: inline-block;
-  max-width: 100%;
-  min-height: 44px;
-  background: none;
-  cursor: text;
+.catpic .pen {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--mute);
+  opacity: 0.6;
+  transition: opacity 0.2s;
+}
+.catpic .pen svg {
+  width: 11px;
+  height: 11px;
+}
+.catlist .way:has(input:checked) .catpic .pen,
+.catpic:focus-visible .pen {
+  opacity: 1;
 }
 .catlist .way .catrename {
   inset: auto;
@@ -1830,10 +1853,8 @@ button.row.add > svg {
   .catlist .way .catpic:not([aria-expanded='true']):hover {
     background: var(--lift);
   }
-  .catword:hover b {
-    text-decoration: underline;
-    text-decoration-color: var(--edge);
-    text-underline-offset: 4px;
+  .catpic:hover .pen {
+    opacity: 1;
   }
 }
 .catadd {
@@ -1998,6 +2019,13 @@ h1 input[type='text'].titleedit {
 .way:has(.titleedit:active, .pencil:active) {
   scale: 1;
 }
+.titlebox input[type='text'].titleedit {
+  margin-bottom: 4px;
+}
+/* Inside the button, so that the ring leaves the line under the title clear. */
+.titlebox .titlebtn:focus-visible {
+  outline-offset: -3px;
+}
 .bankname {
   font-size: 14px;
   color: var(--mute);
@@ -2049,6 +2077,45 @@ textarea.notefield::placeholder {
   outline: 3px solid var(--blue);
   outline-offset: 2px;
   border-radius: 12px;
+}
+
+/* what was typed and is not stored */
+.unsaved p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 14px;
+  margin: 0;
+  padding: 4px 0 6px;
+  font-size: 14px;
+  color: light-dark(#b3260b, #ff9c85);
+  overflow-wrap: anywhere;
+}
+.unsaved .quiet {
+  width: auto;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--blue);
+}
+.edits > .unsaved p {
+  padding-left: 48px;
+}
+.titlebox > .unsaved {
+  grid-column: 1;
+}
+.keptcopy {
+  width: 100%;
+  margin: 4px 0 14px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--ink);
+  font: 16px/1.4 var(--text);
+  resize: none;
 }
 
 /* the search button in the list's header */

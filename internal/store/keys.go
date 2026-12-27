@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -61,10 +60,7 @@ func movable(e model.Entry) bool {
 		(e.Kind == model.EntryTransfer || e.Kind == model.EntryUnknown)
 }
 
-func content(e model.Entry) string {
-	data, _ := json.Marshal([]any{e.Creditor, e.Debtor, e.Card, e.Text})
-	return string(data)
-}
+func content(e model.Entry) string { return e.Content() }
 
 // alike is what entries without a usable reference are told apart by.
 func alike(reference string, e model.Entry) string {

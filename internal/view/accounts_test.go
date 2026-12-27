@@ -498,3 +498,18 @@ func TestARowSaysWhichLineOfOnesOwnPlanItTicks(t *testing.T) {
 		t.Errorf("Sam's rows tick %q", got)
 	}
 }
+
+func TestAPendingRowSaysWhichPlanLineItTicks(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", 10000)
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("budget", "Budget", ""))
+	rent := sent("budget", "2027-04-05", 80000, "Rent April", model.Party{Name: "Example Lettings"})
+	rent.Status = model.StatusPending
+	h.read(conn, counted("budget", 1, rent))
+	h.planLines(h.alex, monthlyLine("Rent", "budget", 5, 80000))
+	got, err := h.AccountEntries(t.Context(), h.alex, "budget", "")
+	h.must(err)
+	if len(got.Entries) != 1 || got.Entries[0].PlanLine != "Rent" {
+		t.Errorf("got %+v", got.Entries)
+	}
+}

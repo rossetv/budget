@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -140,8 +142,9 @@ func traceOf(e model.Entry, a model.Account, holders []string) (model.Trace, boo
 }
 
 func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.EntryKey, err error) {
+	var successions []succession
 	err = s.settled(ctx, func(tx *sql.Tx) error {
-		fresh = nil
+		fresh, successions = nil, nil
 		accounts, err := s.accountsOf(ctx, tx, r)
 		if err != nil {
 			return err
@@ -163,7 +166,7 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.Entry
 			if read.NoEntries {
 				continue
 			}
-			keys, err := saveAccountRead(ctx, tx, a, read, accounts, r.At)
+			keys, err := saveAccountRead(ctx, tx, a, read, accounts, r.At, &successions)
 			if err != nil {
 				return fmt.Errorf("save the entries: %w", err)
 			}
@@ -182,6 +185,9 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.Entry
 		}
 		return saveTry(ctx, tx, r.Connection, model.Try{LastTry: r.At})
 	})
+	if err == nil {
+		s.followed.learn(successions, r.At)
+	}
 	return fresh, err
 }
 
@@ -208,7 +214,8 @@ func (s *Store) accountsOf(ctx context.Context, tx *sql.Tx, r model.Read) ([]mod
 	return accounts, nil
 }
 
-func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, accounts []model.Account, at time.Time) ([]model.EntryKey, error) {
+func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, accounts []model.Account, at time.Time,
+	successions *[]succession) ([]model.EntryKey, error) {
 	for _, e := range read.Entries {
 		if e.Account != a.Hash {
 			return nil, errors.New("an entry belongs to another account")
@@ -261,6 +268,12 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	for _, key := range renamed {
 		delete(isNew, key)
 	}
+	// Before carry, which takes the kept holds out of isNew and forgets the booked entries a hold remembered.
+	moved, err := successionOf(ctx, tx, a, before.entries, entries, isNew, renamed, accounts)
+	if err != nil {
+		return nil, err
+	}
+	*successions = append(*successions, moved)
 	if err := carry(ctx, tx, a, before, entries, isNew, accounts, at); err != nil {
 		return nil, err
 	}
@@ -441,4 +454,170 @@ func saveTraces(ctx context.Context, tx *sql.Tx, a model.Account, entries []mode
 		}
 	}
 	return nil
+}
+
+// A pending purchase that books gets a new key, and so a new id, while a page may still be open on the old one.
+// What became of each is kept in memory only: after a restart the old id is not found.
+type successions struct {
+	mu sync.Mutex
+	to map[string]follow // by an id that is gone
+}
+
+// follow is the id the same purchase has now, and when the first one went.
+type follow struct {
+	now   string
+	since time.Time
+}
+
+// succession is what one read of an account says about the ids.
+type succession struct {
+	arrived []string // ids that no stored entry had, which may have named another purchase before
+	to      map[string]string
+}
+
+// Followed gives the id the purchase has now, where id is one it had while pending, and otherwise id itself.
+func (s *Store) Followed(id string) string {
+	s.followed.mu.Lock()
+	defer s.followed.mu.Unlock()
+	if f, ok := s.followed.to[id]; ok {
+		return f.now
+	}
+	return id
+}
+
+func (f *successions) learn(reads []succession, at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.to == nil {
+		f.to = map[string]follow{}
+	}
+	for _, r := range reads {
+		// An id given out again names its new purchase only.
+		for _, id := range r.arrived {
+			delete(f.to, id)
+			maps.DeleteFunc(f.to, func(_ string, to follow) bool { return to.now == id })
+		}
+		for old, now := range r.to {
+			for earlier, to := range f.to {
+				if to.now == old {
+					f.to[earlier] = follow{now, to.since}
+				}
+			}
+			f.to[old] = follow{now, at}
+		}
+	}
+	// No page stays open that long.
+	maps.DeleteFunc(f.to, func(_ string, to follow) bool { return to.since.Before(at.AddDate(0, 0, -parkedDays)) })
+}
+
+// successionOf finds which entry of the read each hold that is gone became. Unlike a note carried over, a later
+// write to the wrong purchase is never seen by anyone, so only the bank's reference or an exact twin is followed,
+// and only where the hold and that entry can be nothing else to each other.
+func successionOf(ctx context.Context, tx *sql.Tx, a model.Account, holds, entries []model.Entry, isNew map[string]bool,
+	renamed map[string]string, accounts []model.Account) (succession, error) {
+	out := succession{to: map[string]string{}}
+	remembered, err := pairsOf(ctx, tx, a.Hash, accounts)
+	if err != nil {
+		return out, err
+	}
+	whole := a.CatchUp || a.LastRead.IsZero()
+	booked := func(key string) string { return model.Entry{Account: a.Hash, Key: key}.ID() }
+
+	byKey := map[string]model.Entry{}
+	for _, e := range entries {
+		byKey[e.Key] = e
+	}
+	// The holds still listed as they were compete for an entry, but are not followed.
+	var kept []purchase
+	var left, arrived []model.Entry
+	gone, listed := map[string]purchase{}, map[string]bool{}
+	// The entries a gone hold may now be, and the ids of those that are pending, by key.
+	targets, pending := map[string]target{}, map[string]string{}
+	for _, h := range holds {
+		if e, ok := byKey[h.Key]; ok && resent(h, e) {
+			kept, listed[h.Key] = append(kept, purchaseOf(h, accounts)), true
+			continue
+		}
+		left, gone[h.ID()] = append(left, h), purchaseOf(h, accounts)
+		for _, b := range remembered[h.Key] {
+			targets[b.key] = b
+		}
+	}
+	for _, e := range entries {
+		if listed[e.Key] || !isNew[e.Key] {
+			continue
+		}
+		out.arrived = append(out.arrived, e.ID())
+		targets[e.Key] = target{e.Key, purchaseOf(e, accounts)}
+		if e.Status != model.StatusBooked {
+			arrived, pending[e.Key] = append(arrived, e), e.ID()
+		}
+	}
+	// Another pending entry is the hold itself only where it goes on under a new key.
+	goesOn := map[string]string{}
+	for key, now := range continued(left, arrived) {
+		for _, h := range left {
+			if h.Key == key {
+				goesOn[h.ID()] = now
+			}
+		}
+	}
+	fits := func(h purchase, t target) bool {
+		if pending[t.key] != "" {
+			return h.same(t.purchase) && absDays(h.day.DaysTo(t.day)) <= looseDays
+		}
+		return t.byReference(h) || couldBook(h, t.purchase, whole)
+	}
+
+	holdsFit, referred := map[string]int{}, map[string]int{}
+	count := func(h purchase) {
+		for _, t := range targets {
+			if fits(h, t) {
+				holdsFit[t.key]++
+			}
+			if t.byReference(h) {
+				referred[t.key]++
+			}
+		}
+	}
+	for _, h := range kept {
+		count(h)
+	}
+	for _, h := range gone {
+		count(h)
+	}
+	for old, h := range gone {
+		var all, byReference []string
+		for _, t := range targets {
+			if fits(h, t) {
+				all = append(all, t.key)
+			}
+			if t.byReference(h) {
+				byReference = append(byReference, t.key)
+			}
+		}
+		found := ""
+		switch {
+		case len(byReference) == 1 && referred[byReference[0]] == 1:
+			found = byReference[0]
+		case len(all) == 1 && holdsFit[all[0]] == 1:
+			found = all[0]
+		}
+		switch {
+		case found == "":
+		case pending[found] == "":
+			out.to[old] = booked(found)
+		case goesOn[old] == found:
+			out.to[old] = pending[found]
+		}
+	}
+	// A booked entry whose key changed is the same one by the store's own judgement.
+	for old, key := range renamed {
+		out.to[booked(old)] = booked(key)
+	}
+	// An id that some entry of this read still has names that entry.
+	for _, e := range entries {
+		delete(out.to, e.ID())
+	}
+	return out, nil
 }

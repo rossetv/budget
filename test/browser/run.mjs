@@ -23,6 +23,7 @@ import piggyMoney from './piggy-money.mjs';
 import piggyTouch from './piggy-touch.mjs';
 import planline from './planline.mjs';
 import prices from './prices.mjs';
+import purchase from './purchase.mjs';
 import quick from './quick.mjs';
 import receipts from './receipts.mjs';
 import smooth from './smooth.mjs';
@@ -36,7 +37,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 const parts = {
   home, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, receipts,
-  piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch, quick, smooth,
+  purchase, piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch, quick, smooth,
 };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
@@ -1039,7 +1040,7 @@ try {
   });
 
   await withState('details', '', async (dev) => {
-    await check('a rename that cannot be saved keeps the field with what was typed and says Not saved', async () => {
+    await check('a rename that cannot be saved keeps the field with what was typed and says Not saved under it', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
       await openPurchaseSheet(page, 'Quickdish.example');
@@ -1047,7 +1048,7 @@ try {
       await page.run(`document.querySelector('#sheet .titlebtn').click()`);
       await setField(page, '#sheet input.titleedit', 'Typed name');
       await pressKey(page, 'Enter');
-      await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'the Not saved message');
+      await page.until(`/Not saved/.test(document.querySelector('#sheet .titlebox .unsaved')?.textContent)`, 'the Not saved line');
       expect((await page.run(`document.querySelector('#sheet input.titleedit')?.value`)) === 'Typed name', 'the field lost what was typed');
       expect(await page.run(`document.activeElement === document.querySelector('#sheet input.titleedit')`), 'the field does not hold focus');
       expect(await holdsOpen(page), 'a failed rename closed the sheet');
@@ -1064,7 +1065,7 @@ try {
       await page.run(`document.querySelector('#sheet .titlebtn').click()`);
       await setField(page, '#sheet input.titleedit', 'Typed name');
       await page.run(`document.querySelector('#sheet .notefield').focus()`);
-      await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'the Not saved message');
+      await page.until(`/Not saved/.test(document.querySelector('#sheet .titlebox .unsaved')?.textContent)`, 'the Not saved line');
       expect((await page.run(`document.querySelector('#sheet input.titleedit')?.value`)) === 'Typed name', 'the field lost what was typed');
       expect(await page.run(`document.activeElement === document.querySelector('#sheet .notefield')`), 'focus left the note field');
       await finished(page);
@@ -1551,19 +1552,17 @@ try {
         expect(!(await focused(page)).body, 'Tab from the page body left focus on it');
         await page.run(`document.querySelector('#sheet .shut').focus()`);
 
-        // list open: Tab from the search field goes into the list; the row in use adds its picture and its name,
+        // list open: Tab from the search field goes into the list; the row in use adds its picture,
         // and no other row does
         await openList(page);
         await page.run(`document.querySelector('#sheet input.search').focus()`);
         await pressKey(page, 'Tab');
         const into = await focused(page);
         expect(into.inSheet && into.inPick && into.tag === 'INPUT' && !into.body, `Tab from the search field reached ${stamp(into)}`);
-        for (const part of ['catpic', 'catword']) {
-          await pressKey(page, 'Tab');
-          expect((await focused(page)).cls.includes(part), `Tab did not reach the ${part} of the row in use`);
-        }
         await pressKey(page, 'Tab');
-        expect(!(await focused(page)).inPick, 'Tab from the name went to another row');
+        expect((await focused(page)).cls.includes('catpic'), 'Tab did not reach the picture of the row in use');
+        await pressKey(page, 'Tab');
+        expect(!(await focused(page)).inPick, 'Tab from the picture went to another row');
         await finished(page);
       });
     });
@@ -1814,9 +1813,9 @@ try {
       await pickRow(page, 'Eating out');
       await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
       const eating = await categoryId(page, 'Eating out');
-      expect(JSON.stringify(await savesSoFar(page)) === JSON.stringify([{ categoryId: eating }]), `the page saved ${JSON.stringify(await savesSoFar(page))}`);
+      expect(JSON.stringify((await savesSoFar(page)).map((s) => s.categoryId)) === '[' + eating + ']', `the page saved ${JSON.stringify(await savesSoFar(page))}`);
       expect(await page.run(`document.activeElement === document.querySelector('#sheet .catbtn')`), 'focus is not on the Category row');
-      expect((await page.run(`document.querySelector('#sheet .catbtn small').textContent`)) === 'Eating out', 'the row does not name the new category');
+      expect((await page.run(`document.querySelector('#sheet .catbtn small').textContent`)).startsWith('Eating out'), 'the row does not name the new category');
       const [newest] = await purchasesOf(page, 'Quickdish.example');
       expect(newest.categoryId === eating, `the server has category ${newest.categoryId}`);
       await finished(page);
@@ -1857,8 +1856,8 @@ try {
       await openList(page);
       await pickRow(page, 'Uncategorised');
       await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
-      expect(JSON.stringify(await savesSoFar(page)) === JSON.stringify([{ categoryId: 0 }]), `the page saved ${JSON.stringify(await savesSoFar(page))}`);
-      expect((await page.run(`document.querySelector('#sheet .catbtn small').textContent`)) === 'Uncategorised', 'the row still names a category');
+      expect(JSON.stringify((await savesSoFar(page)).map((s) => s.categoryId)) === '[' + 0 + ']', `the page saved ${JSON.stringify(await savesSoFar(page))}`);
+      expect((await page.run(`document.querySelector('#sheet .catbtn small').textContent`)).startsWith('Uncategorised'), 'the row still names a category');
       const [newest] = await purchasesOf(page, 'Quickdish.example');
       expect(newest.categoryId === 0, `the server has category ${newest.categoryId}`);
       await finished(page);
@@ -1876,7 +1875,7 @@ try {
       await pickRow(page, 'Groceries');
       await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
       const groceries = await categoryId(page, 'Groceries');
-      expect(JSON.stringify(await savesSoFar(page)) === JSON.stringify([{ categoryId: groceries }]), `tapping the current category sent ${JSON.stringify(await savesSoFar(page))}`);
+      expect(JSON.stringify((await savesSoFar(page)).map((s) => s.categoryId)) === '[' + groceries + ']', `tapping the current category sent ${JSON.stringify(await savesSoFar(page))}`);
       expect(await page.run(`document.activeElement === document.querySelector('#sheet .catbtn')`), 'focus is not on the Category row');
       await finished(page);
     });
@@ -1923,8 +1922,7 @@ try {
 
   // ---- adding, changing and removing a category in that list
 
-  const pictureOf = (name) => `document.querySelector('#sheet .catpic[aria-label="Change the picture of ${name}"]')`;
-  const wordOf = (name) => `document.querySelector('#sheet .catword[aria-label="Rename ${name}"]')`;
+  const pictureOf = (name) => `document.querySelector('#sheet .catpic[aria-label="Edit ${name}"]')`;
   // A real press in the middle of an element, so that what lies over what counts.
   const pressOn = async (page, element) => {
     const [x, y] = await page.run(`(() => {
@@ -1967,21 +1965,24 @@ try {
     await page.run(`document.querySelector('#sheet .cateditor input[value=paw]').click()`);
     await page.run(`document.querySelector('#sheet .catsave').click()`);
     await page.until(listShut, 'the list to fold after adding');
-    await page.until(`${categoryShown} === 'Pets'`, 'Pets to be picked');
+    await page.until(`${categoryShown}.startsWith('Pets')`, 'Pets to be picked');
     const pets = await serverCategory(page, 'Pets');
     expect(pets?.icon === 'paw' && !pets.income, `the server has ${JSON.stringify(pets)}`);
     const saves = (await savesSoFar(page)).length;
 
     await openList(page);
     await snap(page, 'category-list');
-    await pressOn(page, wordOf('Pets'));
-    expect(await page.run(`document.activeElement.matches('#sheet .catrename')`), 'the letters of the name are not a field');
-    await settleSheet(page);
+    await openPictures(page, 'Pets');
+    await pressOn(page, `document.querySelector('#sheet .catrename')`);
+    expect(await page.run(`document.activeElement.matches('#sheet .catrename')`), 'the name in the row is not a field');
     await snap(page, 'category-rename');
+    await page.run(`document.activeElement.select()`);
     await page.send('Input.insertText', { text: 'Animals' });
     await pressKey(page, 'Enter');
-    await page.until(`!!${wordOf('Animals')}`, 'the new name in the list');
-    expect((await page.run(categoryShown)) === 'Animals', 'the purchase keeps the old name');
+    // The form folds once the name is stored, and the rows move until it has.
+    await page.until(`!!${pictureOf('Animals')} && !document.querySelector('#sheet .cateditor')`, 'the new name in the list');
+    await settleSheet(page);
+    expect((await page.run(categoryShown)).startsWith('Animals'), 'the purchase keeps the old name');
     expect((await serverCategory(page, 'Animals'))?.icon === 'paw', 'the rename lost the picture');
 
     await openPictures(page, 'Animals');
@@ -2010,7 +2011,7 @@ try {
     await page.run(`document.querySelector('#sheet .catgone').click()`);
     await page.until(`!${pictureOf('Animals')}`, 'Animals to leave the list');
     expect(!(await serverCategory(page, 'Animals')), 'the server still has it');
-    expect((await page.run(categoryShown)) === 'Uncategorised', 'the purchase still names it');
+    expect((await page.run(categoryShown)).startsWith('Uncategorised'), 'the purchase still names it');
     await finished(page);
   });
 
@@ -2036,21 +2037,21 @@ try {
       await openPurchaseSheet(page, 'Quickdish.example');
       await openList(page);
       const rename = async (from, to) => {
-        await pressOn(page, wordOf(from));
+        if (!(await page.run(`!!document.querySelector('#sheet .catrename')`))) await openPictures(page, from);
         await setField(page, '#sheet .catrename', to);
       };
       await rename('Transport', 'Buses');
       await page.run(`document.querySelector('#sheet input.search').focus()`);
-      await page.until(`!!${wordOf('Buses')}`, 'the name saved on leaving');
+      await page.until(`!!${pictureOf('Buses')}`, 'the name saved on leaving');
       expect(await serverCategory(page, 'Buses'), 'the server does not have the name');
 
       await rename('Buses', 'Trams');
       await pressKey(page, 'Escape');
-      expect(await page.run(`!!${wordOf('Buses')} && document.activeElement === ${wordOf('Buses')}`), 'Escape did not put the name back');
+      expect(await page.run(`!!${pictureOf('Buses')} && document.activeElement === ${pictureOf('Buses')}`), 'Escape did not put the name back');
       expect(!(await page.run(listShut)), 'Escape in the name also folded the list');
       await rename('Buses', '  ');
       await pressKey(page, 'Enter');
-      await page.until(`!!${wordOf('Buses')}`, 'the name back after an empty one');
+      await page.until(`!!${pictureOf('Buses')} && !document.querySelector('#sheet .catrename')`, 'the name back after an empty one');
       await rename('Buses', 'Groceries');
       await pressKey(page, 'Enter');
       await page.until(`document.querySelector('#sheet .catrename')?.classList.contains('bad')`, 'the taken name refused');
@@ -2169,7 +2170,7 @@ try {
       await failRequests(page, 'PUT', '/note');
       await setField(page, '#sheet textarea.notefield', 'Never arrives');
       await pressKey(page, 'Enter');
-      await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'the Not saved message');
+      await page.until(`/Not saved/.test(document.querySelector('#sheet .edits > .unsaved')?.textContent)`, 'the Not saved line');
       expect(await sheetOpen(page), 'a failed save closed the sheet');
       const [newest] = await purchasesOf(page, 'Quickdish.example');
       expect(newest.note !== 'Never arrives', 'the server kept a note it was refused');
@@ -2457,7 +2458,7 @@ try {
       await page.run(`document.querySelector('#sheet .catadd').click()`);
       await settleSheet(page);
       await page.run(`document.querySelector('#sheet .catsave').click()`);
-      await page.until(`document.querySelector('#sheet .catbtn small').textContent === 'Side work'`, 'Side work to be picked');
+      await page.until(`document.querySelector('#sheet .catbtn small').textContent.startsWith('Side work')`, 'Side work to be picked');
       const saved = (await asJson(page, '/api/period?ago=0')).categories.find((c) => c.name === 'Side work');
       expect(saved?.income === true, `the server has ${JSON.stringify(saved)}`);
       await finished(page);
