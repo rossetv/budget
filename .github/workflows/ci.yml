@@ -201,12 +201,33 @@ jobs:
         with:
           fail-on-severity: moderate
 
-  browser-tests:
-    name: Browser tests
+  goal-saves:
+    name: Goal saves
     if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Walk what can become of a goal's save
+        run: node test/goals-tries.mjs
+
+  browser-parts:
+    name: Browser tests (part ${{ matrix.part }})
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each part runs two of the 32 shards. Another number of parts needs another number of shards below.
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -220,11 +241,61 @@ jobs:
       - name: Confirm Chrome is available
         run: command -v google-chrome
 
-      - name: Walk what can become of a goal's save
-        run: node test/goals-tries.mjs
+      - name: Compile the program once for both shards
+        run: go build -o /dev/null ./cmd/dev
 
-      - name: Run browser tests
-        run: node test/browser/run.mjs
+      - name: Run two shards side by side
+        env:
+          PART: ${{ matrix.part }}
+        # Each line starts with its shard, as the two write at the same time.
+        run: |
+          set -o pipefail
+          run() { SHARD="$1/32" node test/browser/run.mjs 2>&1 | sed -u "s/^/[$1] /"; }
+          run $((PART * 2)) & one=$!
+          run $((PART * 2 + 1)) & two=$!
+          failed=0
+          wait "$one" || failed=1
+          wait "$two" || failed=1
+          exit "$failed"
+
+  # The one result main's rules ask for. A skipped check counts as passed there, so this one is skipped only
+  # where there is nothing to test, and runs even when what it needs failed or was cancelled.
+  browser-tests:
+    name: Browser tests
+    if: always() && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false'
+    needs: [changes, goal-saves, browser-parts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+
+    steps:
+      - name: Every part succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success" ]
+
+  go-cache:
+    name: Go build cache
+    # A pull request's first run can read only main's cache, and nothing else on main fills it.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Compile the program and its tests
+        run: |
+          go build ./...
+          go test -run '^$' ./...
 
   docker-build:
     name: Build (${{ matrix.platform.arch }})
