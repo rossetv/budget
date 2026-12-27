@@ -37,6 +37,9 @@ func told(times [][]Time) []string {
 				words = append(words, fmt.Sprintf("over=%d", *t.Over))
 			}
 			words = append(words, string(t.By))
+			if t.Maybe != nil {
+				words = append(words, "maybe="+t.Maybe.ID)
+			}
 			s = append(s, strings.Join(strings.Fields(strings.Join(words, " ")), " "))
 		}
 		all = append(all, strings.Join(s, ", "))
@@ -654,7 +657,7 @@ func TestAPaymentWithNoWordOfALineTicksItOnlyByItsOwnAmount(t *testing.T) {
 		ticks    []Tick
 		want     []string // of the first line
 	}{
-		"not one far off on a line that varies": {[]Line{water}, []Payment{out("p", "2027-03-05", 3960, "papermill inc")}, nil, []string{"03-05 late"}},
+		"one far off on a line that varies, asked": {[]Line{water}, []Payment{out("p", "2027-03-05", 3960, "papermill inc")}, nil, []string{"03-05 due maybe=p"}},
 		"its own amount": {
 			[]Line{monthly5("m", "Mortgage", 90000)}, []Payment{out("p", "2027-03-05", 90000, "example home loan")}, nil,
 			[]string{"03-05 paid p 90000 bank"},
@@ -678,5 +681,55 @@ func TestAPaymentWithNoWordOfALineTicksItOnlyByItsOwnAmount(t *testing.T) {
 		if got := told(p.Match("2027-03-01", "2027-03-31"))[:1]; !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+func TestAPayeeNotYetKnownIsAskedAboutInsteadOfCalledLate(t *testing.T) {
+	t.Parallel()
+	broadband := monthly5("broadband", "Broadband", 5200)
+	broadband.Varies = true
+	allotment, locker := monthly5("allotment", "Allotment", 3700), monthly5("locker", "Locker", 3700)
+	taught := broadband
+	taught.Words = "eastgate telecom"
+	paid := func(id string, day model.Date, amount model.Cents) Payment { return out(id, day, amount, "northwind") }
+	society := out("s", "2027-03-05", 3720, "bluebell society")
+	held := paid("p", "2027-03-06", 5800)
+	held.NotOffered = true
+	cases := map[string]struct {
+		lines    []Line
+		payments []Payment
+		ticks    []Tick
+		want     []string
+	}{
+		"a quarter off on a line that varies": {[]Line{broadband}, []Payment{paid("p", "2027-03-06", 5800)}, nil, []string{"03-05 due maybe=p"}},
+		"the nearest":                         {[]Line{broadband}, []Payment{paid("p", "2027-03-05", 6400), paid("q", "2027-03-09", 5500)}, nil, []string{"03-05 due maybe=q"}},
+		"not more than a quarter off":         {[]Line{broadband}, []Payment{paid("p", "2027-03-06", 6600)}, nil, []string{"03-05 late"}},
+		"one per cent off on a fixed line":    {[]Line{allotment}, []Payment{society}, nil, []string{"03-05 paid s 3720 over=20 bank"}},
+		"no more than that on a fixed one":    {[]Line{allotment}, []Payment{paid("p", "2027-03-06", 4100)}, nil, []string{"03-05 late"}},
+		"a payee that was taught":             {[]Line{taught}, []Payment{paid("p", "2027-03-06", 5800)}, nil, []string{"03-05 late"}},
+		"a payee found by its name before":    {[]Line{broadband}, []Payment{out("o", "2027-02-05", 5200, "northwind broadband"), paid("p", "2027-03-06", 5800)}, nil, []string{"03-05 late"}},
+		"a payee picked before":               {[]Line{broadband}, []Payment{paid("p", "2027-03-06", 5800)}, []Tick{{Line: "broadband", Due: "2027-02-05", Paid: true, Amount: cents(5300), Day: "2027-02-06"}}, []string{"03-05 late"}},
+		"said not paid":                       {[]Line{broadband}, []Payment{paid("p", "2027-03-06", 5800)}, []Tick{{Line: "broadband", Due: "2027-03-05"}}, []string{"03-05 late"}},
+		"not one that names another line":     {[]Line{broadband, monthly5("n", "Northwind", 6000)}, []Payment{paid("p", "2027-03-06", 5800)}, nil, []string{"03-05 late", "03-05 paid p 5800 over=-200 bank"}},
+		"one that may not be offered":         {[]Line{broadband}, []Payment{held}, nil, []string{"03-05 late"}},
+	}
+	for name, c := range cases {
+		p := Plan{Lines: c.lines, Accounts: readAccount(c.payments...), Ticks: c.ticks, Today: "2027-03-30"}
+		if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+
+	// One payment is asked about once.
+	two := []Line{allotment, locker}
+	two[0].Varies, two[1].Varies = true, true
+	p := Plan{Lines: two, Accounts: readAccount(out("p", "2027-03-06", 4100, "northwind")), Today: "2027-03-30"}
+	if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, []string{"03-05 due maybe=p", "03-05 late"}) {
+		t.Errorf("two lines: got %q", got)
+	}
+	// What is asked about is not alerted.
+	p = Plan{Lines: []Line{broadband}, Accounts: readAccount(paid("p", "2027-03-06", 5800)), Today: "2027-03-15"}
+	if got := p.Late(); len(got) != 0 {
+		t.Errorf("alerts: %+v", got)
 	}
 }

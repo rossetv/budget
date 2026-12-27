@@ -91,6 +91,19 @@ type PlanTime struct {
 	// AmountNow and OverNow are in PlanMonth.Currency; what was paid in another currency is converted from that.
 	AmountNow *Cents `json:"amount_now"`
 	OverNow   *Cents `json:"over_now"`
+	// Maybe is a payment that may be the one, of a payee the line does not know yet: the time is then due, not
+	// late, until the person says. Only for a person who may see it.
+	Maybe *PlanMaybe `json:"maybe,omitempty"`
+}
+
+// PlanMaybe is the payment a time is asked about.
+type PlanMaybe struct {
+	ID     string `json:"id"`
+	Day    Date   `json:"day"`
+	Name   string `json:"name"`
+	Amount Cents  `json:"amount"` // above 0 in either direction, in the line's currency
+	// AmountNow is Amount in the looking person's currency, nil without a rate.
+	AmountNow *Cents `json:"amount_now"`
 }
 
 // PlanPayment is a payment that can be picked for a due time.

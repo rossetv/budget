@@ -71,7 +71,7 @@ func (p Plan) Month(convert Convert) Month {
 				line.Times = append(line.Times, t)
 			case pastOneOff:
 				// It stays until it is paid, also where it was added after its month.
-				if t.State == StateDue {
+				if t.State == StateDue && t.Maybe == nil {
 					t.State = StateLate
 				}
 				switch {
@@ -80,7 +80,7 @@ func (p Plan) Month(convert Convert) Month {
 				case t.By == ByHand && l.Changed >= first:
 					line.TickedBefore = &t
 				}
-			case t.State == StateLate && t.Due >= p.Today.AddDays(-alertUntil) && t.Due >= l.Created:
+			case (t.State == StateLate || t.Maybe != nil) && t.Due >= p.Today.AddDays(-alertUntil) && t.Due >= l.Created:
 				line.LateBefore = append(line.LateBefore, t)
 			}
 		}

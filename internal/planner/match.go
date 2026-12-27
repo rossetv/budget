@@ -16,6 +16,8 @@ type Payment struct {
 	Day    model.Date
 	Amount model.Cents // above 0 came in, below 0 went out
 	Words  string      // the bank's own words for it
+	// NotOffered keeps it from being asked about: the person looking may not see it, or cannot pick it yet.
+	NotOffered bool
 }
 
 // Account is what the person may see of one account.
@@ -76,6 +78,7 @@ type Time struct {
 	Made    *Tick        // the hand tick, where its amount was given in another currency than the line's
 	By      By
 	Over    *model.Cents // real less planned, only where the difference is worth saying
+	Maybe   *Payment     // may be the one that paid it: then the time is due, not late, until the person says
 }
 
 // Fits says whether a payment in the account could be one of the line's.
@@ -261,6 +264,7 @@ type slot struct {
 	due     model.Date
 	tick    *Tick
 	payment *Payment
+	maybe   *Payment // asked about, as share gave it none
 }
 
 type pair struct {
@@ -347,6 +351,7 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		words, ok := p.Lines[s.line].fit(account, pay, wordingOf(s.line))
 		return words, ok && (words != noWords || !spokenFor(account, pay))
 	})
+	p.ask(slots, byDay, used, wordingOf, spokenFor)
 
 	out := make([][]Time, len(p.Lines))
 	for _, s := range slots {
@@ -355,6 +360,72 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		}
 	}
 	return out
+}
+
+// ask gives an unpaid time of a line whose payee is not known yet the nearest free payment of about its amount,
+// for the person to say whether it was that one, each payment once.
+func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKey]bool, wordingOf func(int) func(string) (int, tie),
+	spokenFor func(string, Payment) bool) {
+	holder := map[paymentKey]int{} // the line each payment ticks off
+	for _, s := range slots {
+		if s.payment != nil {
+			holder[paymentKey{p.Lines[s.line].Account, s.payment.ID}] = s.line
+		}
+	}
+	known := map[int]bool{}
+	// A payee is known once the line was taught its words, a payment was picked, or one was found by the name.
+	knows := func(i int) bool {
+		if is, ok := known[i]; ok {
+			return is
+		}
+		l := p.Lines[i]
+		is := l.Words != "" || slices.ContainsFunc(p.Ticks, func(t Tick) bool { return t.Line == l.ID && t.Day != "" }) ||
+			slices.ContainsFunc(byDay[l.Account], func(pay *Payment) bool {
+				if amount := abs(pay.Amount); !l.takes(l.Account, *pay) || 2*amount < l.Amount || amount > 2*l.Amount {
+					return false
+				}
+				if h, held := holder[paymentKey{l.Account, pay.ID}]; held && h != i {
+					return false
+				}
+				_, how := wordingOf(i)(pay.Words)
+				return how != noTie
+			})
+		known[i] = is
+		return is
+	}
+	var pairs []pair
+	for _, s := range slots {
+		l := p.Lines[s.line]
+		if s.payment != nil || s.tick != nil || l.ByHand || p.unpaid(l, s) != StateLate || knows(s.line) {
+			continue
+		}
+		from, to, ok := l.Window(s.due)
+		if !ok {
+			continue
+		}
+		percent := model.Cents(1)
+		if l.Varies {
+			percent = 25
+		}
+		for _, pay := range between(byDay[l.Account], from, to) {
+			off := abs(abs(pay.Amount) - l.Amount)
+			if pay.NotOffered || used[paymentKey{l.Account, pay.ID}] || !l.takes(l.Account, *pay) || 100*off > percent*l.Amount ||
+				spokenFor(l.Account, *pay) {
+				continue
+			}
+			pairs = append(pairs, pair{slot: s, payment: pay, off: float64(off) / float64(l.Amount), days: abs(s.due.DaysTo(pay.Day))})
+		}
+	}
+	slices.SortFunc(pairs, func(a, b pair) int {
+		return cmp.Or(cmp.Compare(a.off, b.off), cmp.Compare(a.days, b.days), cmp.Compare(a.slot.line, b.slot.line),
+			cmp.Compare(a.slot.due, b.slot.due), cmp.Compare(a.payment.ID, b.payment.ID))
+	})
+	asked := map[paymentKey]bool{}
+	for _, x := range pairs {
+		if key := (paymentKey{p.Lines[x.slot.line].Account, x.payment.ID}); x.slot.maybe == nil && !asked[key] {
+			x.slot.maybe, asked[key] = x.payment, true
+		}
+	}
 }
 
 // share gives payments to times, the best pairs first, each of both used once. A time past its day and left without
@@ -477,6 +548,9 @@ func (p Plan) time(s *slot) Time {
 		// have been paid in a way the line never knew of.
 		if t.State == StateLate && (t.Due < l.Changed || s.tick == nil && t.Due < l.Created) {
 			t.State = StateDue
+		}
+		if s.maybe != nil {
+			t.State, t.Maybe = StateDue, s.maybe
 		}
 		return t
 	}

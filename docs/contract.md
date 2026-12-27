@@ -366,6 +366,11 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   line with the most of its name's words in it, one with a digit counting half. One payment ticks off one time only: the one the person picked goes
   first, then the best fit. `ticks_off` on a `PlanPayment` names the other line it ticks off now; only booked
   ones are offered, and picking one takes it from the time that kept it.
+- A line knows its payee once it was taught words, a payment was picked for it or one was found by its name. Until
+  then a time that would be `late` is asked about, where a booked payment of about the amount (within 25% on a line
+  that varies, else 1%) is free in its window and account and speaks for no other line: it is `due`, counts as still
+  to come, sends no alert and has that payment as `maybe` (`id`, `day`, `name`, `amount`, `amount_now`), each payment
+  on one time only. Only who may see the payment is given it; to another the time is as without it.
 - A time is `paid`, `due`, `late` (from the day after, or after the month) or `unknown`, when the account was not
   read since, it lies before what can be seen or the account can no longer be seen; it is then never `late`. A time
   that fell due before the line was made, and of which nothing was said, is not `late` but `due` (unless a payment
@@ -521,8 +526,8 @@ with before and after. `list_accounts` gives each account's `icon`, `untrusted.b
 and `trouble` `entries`; a card's name is `untrusted.cardName` on purchases, `read_settings` and `who_am_i`.
 No tool changes who sees anything or whose an account is, or reads or sets the price key.
 `set_counted_accounts` counts only an account everyone sees already.
-`list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `tickedBefore`, `amountNow` and
-`overNow`, as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `amount_now` and `over_now` above.
+`list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `tickedBefore`, `amountNow`,
+`overNow` and a time's `maybe` (its id as `payment`), as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `amount_now` and `over_now` above.
 
 ## Time zones
 

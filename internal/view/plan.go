@@ -197,13 +197,14 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 		}
 	}
 
-	if err := v.feedPayments(ctx, &f, s.me, mine); err != nil {
+	if err := v.feedPayments(ctx, &f, s.me, mine, false); err != nil {
 		return planFeed{}, err
 	}
-	return f, v.feedPayments(ctx, &f, maker, others)
+	return f, v.feedPayments(ctx, &f, maker, others, true)
 }
 
-func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Person, spans []model.AccountSpan) error {
+// feedPayments reads the accounts' payments as reader; unseen says that the person looking may not see them.
+func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Person, spans []model.AccountSpan, unseen bool) error {
 	if len(spans) == 0 {
 		return nil
 	}
@@ -223,7 +224,9 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 			amount = -amount
 		}
 		merchant := model.MerchantOf(e.Entry, f.known)
-		account.Payments = append(account.Payments, planner.Payment{ID: e.Key, Day: e.Day(), Amount: amount, Words: model.MerchantKey(merchant)})
+		// One still pending cannot be picked yet.
+		account.Payments = append(account.Payments, planner.Payment{ID: e.Key, Day: e.Day(), Amount: amount, Words: model.MerchantKey(merchant),
+			NotOffered: unseen || e.Status == model.StatusPending})
 		f.plan.Accounts[key] = account
 		f.names[key+"\x00"+e.Key], f.pending[key+"\x00"+e.Key] = merchant, e.Status == model.StatusPending
 	}
@@ -348,19 +351,19 @@ func (f planFeed) line(l model.PlanLine, m planner.LineMonth, convert planner.Co
 	var unsure, late bool
 	for _, t := range m.Times {
 		if f.untold(l.ID, t) {
-			t.State, unsure = planner.StateUnknown, true
+			t.State, t.Maybe, unsure = planner.StateUnknown, nil, true
 		}
 		late = late || t.State == planner.StateLate
-		out.Times = append(out.Times, f.time(out, t, convert))
+		out.Times = append(out.Times, f.time(out, t, convert, planAccount(l.Account, l.Currency)))
 	}
 	for _, t := range m.LateBefore {
 		if f.untold(l.ID, t) {
-			t.State = planner.StateUnknown
+			t.State, t.Maybe = planner.StateUnknown, nil
 		}
-		out.LateBefore = append(out.LateBefore, f.time(out, t, convert))
+		out.LateBefore = append(out.LateBefore, f.time(out, t, convert, planAccount(l.Account, l.Currency)))
 	}
 	if m.TickedBefore != nil {
-		t := f.time(out, *m.TickedBefore, convert)
+		t := f.time(out, *m.TickedBefore, convert, planAccount(l.Account, l.Currency))
 		out.TickedBefore = &t
 	}
 	if unsure && !late {
@@ -392,8 +395,13 @@ func (f planFeed) untold(line string, t planner.Time) bool {
 	return (t.State == planner.StateLate || t.State == planner.StateDue && t.Due < f.plan.Today) && f.withheld[planDue{line, t.Due}]
 }
 
-func (f planFeed) time(line model.PlanMonthLine, t planner.Time, convert planner.Convert) model.PlanTime {
+func (f planFeed) time(line model.PlanMonthLine, t planner.Time, convert planner.Convert, account string) model.PlanTime {
 	one := model.PlanTime{Due: t.Due, State: string(t.State), Amount: t.Amount, Over: t.Over}
+	if t.Maybe != nil {
+		amount := max(t.Maybe.Amount, -t.Maybe.Amount)
+		one.Maybe = &model.PlanMaybe{ID: t.Maybe.ID, Day: t.Maybe.Day, Name: f.names[account+"\x00"+t.Maybe.ID],
+			Amount: amount, AmountNow: worthNow(convert, amount, line.Currency)}
+	}
 	switch {
 	case t.Made != nil:
 		one.AmountNow = worthNow(convert, *t.Made.Amount, t.Made.Made)
