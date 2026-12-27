@@ -128,16 +128,19 @@ func paidAs(g rules.Regular, p rules.Purchase) bool {
 	return len(day.Due(p.Day.AddDays(-4), p.Day.AddDays(4))) > 0
 }
 
-// uncovered leaves out the repeats that a line of the plan covers: each line covers one at most, the best match
-// first, by words, then amount, then day.
+// uncovered leaves out the repeats that the plan covers. A line covers all the repeats of a payee that together make
+// its amount, as a rent in halves, and else one at most, the best match first, by words, then amount, account and day.
 func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 	type pair struct {
-		line, repeat, words, days int
-		off                       model.Cents
+		line, repeat, words, elsewhere, days int
+		off                                  model.Cents
 	}
 	var pairs []pair
+	used, taken := map[int]bool{}, map[int]bool{}
 	for i, l := range lines {
 		line := planner.Line{Incoming: l.Incoming, Name: l.Name, Amount: l.Amount, Varies: l.Varies, Account: l.Account, Words: l.Words}
+		payees := map[string][]int{} // the repeats the line's words tell apart, by their payee's words
+		var order []string
 		for j, r := range repeats {
 			if l.Incoming != r.Incoming || l.Currency != r.Currency {
 				continue
@@ -149,23 +152,55 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 			words, fits := line.Fit(r.Account.ID, payment)
 			// The payee the line was taught stays its own, however it is now ticked off and however often.
 			kept := line.Learned(r.Words) && (l.ByHand || l.Account == "" || l.Account == r.Account.ID)
-			if !kept && (!fits || l.Every != r.Every) {
-				continue
+			// Only words that tell a line apart let it take double its amount, so this asks for them in any account.
+			there := line
+			there.Account = r.Account.ID
+			double := payment
+			double.Amount = 2 * l.Amount
+			if !r.Incoming {
+				double.Amount = -double.Amount
 			}
-			if kept {
+			apartWords, apart := there.Fit(r.Account.ID, double)
+			if apart {
+				if payees[r.Words] == nil {
+					order = append(order, r.Words)
+				}
+				payees[r.Words] = append(payees[r.Words], j)
+			}
+			near := apart && 4*max(l.Amount-r.Amount, r.Amount-l.Amount) <= l.Amount
+			switch {
+			case kept:
 				words = 0
+			case fits && l.Every == r.Every:
+			case near:
+				words = apartWords
+			default:
+				continue
 			}
 			days := 31
 			if l.Every == r.Every {
 				days = max(l.Monthday-r.Monthday, r.Monthday-l.Monthday, l.Weekday-r.Weekday, r.Weekday-l.Weekday)
 			}
-			pairs = append(pairs, pair{i, j, words, days, max(l.Amount-r.Amount, r.Amount-l.Amount)})
+			elsewhere := 0
+			if l.Account != r.Account.ID {
+				elsewhere = 1
+			}
+			pairs = append(pairs, pair{i, j, words, elsewhere, days, max(l.Amount-r.Amount, r.Amount-l.Amount)})
+		}
+		for _, payee := range order {
+			parts := payees[payee]
+			if !used[i] && makeUp(repeats, parts, taken, l.Amount) {
+				used[i] = true
+				for _, j := range parts {
+					taken[j] = true
+				}
+			}
 		}
 	}
 	slices.SortStableFunc(pairs, func(a, b pair) int {
-		return cmp.Or(cmp.Compare(a.words, b.words), cmp.Compare(a.off, b.off), cmp.Compare(a.days, b.days))
+		return cmp.Or(cmp.Compare(a.words, b.words), cmp.Compare(a.off, b.off), cmp.Compare(a.elsewhere, b.elsewhere),
+			cmp.Compare(a.days, b.days))
 	})
-	used, taken := map[int]bool{}, map[int]bool{}
 	for _, x := range pairs {
 		if !used[x.line] && !taken[x.repeat] {
 			used[x.line], taken[x.repeat] = true, true
@@ -178,4 +213,18 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 		}
 	}
 	return out
+}
+
+// makeUp says that the repeats are parts of the amount: several, none taken yet and none the whole of it by itself,
+// which add up to it within 1%.
+func makeUp(repeats []model.Repeat, parts []int, taken map[int]bool, amount model.Cents) bool {
+	var sum model.Cents
+	for _, j := range parts {
+		r := repeats[j]
+		if taken[j] || 100*max(amount-r.Amount, r.Amount-amount) <= amount {
+			return false
+		}
+		sum += r.Amount
+	}
+	return len(parts) > 1 && 100*max(amount-sum, sum-amount) <= amount
 }
