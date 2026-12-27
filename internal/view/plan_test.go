@@ -372,11 +372,11 @@ func TestPlanNoAlertForADayBeforeTheLineWasMade(t *testing.T) {
 	t.Parallel()
 	h := planHome(t)
 	h.store.SetClock(func() time.Time { return h.now })
-	// The 13th is late on the 20th, and recent enough to be worth an alert had the line been there.
+	// The 13th is past on the 20th, and recent enough to be worth an alert had the line been there.
 	h.planLines(h.alex, monthlyLine("Rent", "main", 13, 500))
 	late, err := h.LatePlanLines(t.Context(), h.alex)
 	h.must(err)
-	if state := h.planOf(h.alex, h.alex).Lines[0].Status; state != "late" || len(late) != 0 {
+	if state := h.planOf(h.alex, h.alex).Lines[0].Status; state != "due" || len(late) != 0 {
 		t.Errorf("the line is %s, alerted: %+v", state, late)
 	}
 }

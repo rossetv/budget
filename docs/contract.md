@@ -367,8 +367,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   ones are offered, and picking one takes it from the time that kept it.
 - A time is `paid`, `due`, `late` (from the day after, or after the month) or `unknown`, when the account was not
   read since, it lies before what can be seen or the account can no longer be seen; it is then never `late`. A time
-  of a line ticked by hand that fell due before the line was made is `due`, and so is a time of any line that fell
-  due before its rhythm, day, start, account, direction or by hand last changed. A line with none this month
+  that fell due before the line was made, and of which nothing was said, is not `late` but `due` (unless a payment
+  ticks it off), and so is one that fell due before the line's rhythm, day, start, account, direction or by hand last changed. A line with none this month
   is `aside` (3 months, year: a third or a twelfth of its planned amount counts every month) or `other-month`.
   Otherwise a paid time counts its real amount. What someone said by hand stands over what was found.
   `late_before`, for the maker alone, holds earlier times that are late and still alerted.

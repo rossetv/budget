@@ -188,19 +188,23 @@ func TestATimeOfAnAccountThatCannotBeSeenIsUnknownUnlessThePersonSaid(t *testing
 	}
 }
 
-func TestATimeTickedByHandThatWasPastWhenTheLineWasMadeIsDueStill(t *testing.T) {
+func TestATimeThatWasPastWhenTheLineWasMadeIsNotLate(t *testing.T) {
 	t.Parallel()
-	line := func(byHand bool) Line {
-		l := monthly5("rent", "Rent", 100)
-		l.ByHand, l.Created = byHand, "2027-03-10"
-		return l
-	}
-	accounts := readAccount()
-	accounts["a"] = Account{From: "2026-01-01", Read: "2027-03-12"}
-	for byHand, want := range map[bool]State{true: StateDue, false: StateLate} {
-		m := Plan{Lines: []Line{line(byHand)}, Accounts: accounts, Today: "2027-03-12"}.Month(sameMoney)
-		if got := m.Lines[0]; got.Times[0].State != want || m.ToPay != 100 {
-			t.Errorf("by hand %v: %s, to pay %d", byHand, got.Times[0].State, m.ToPay)
+	for name, c := range map[string]struct {
+		byHand bool
+		paid   []Payment
+		want   State
+	}{
+		"ticked by hand":                     {true, nil, StateDue},
+		"at the bank":                        {false, nil, StateDue},
+		"at the bank, and paid all the same": {false, []Payment{out("p", "2027-03-05", 100, "")}, StatePaid},
+	} {
+		line := monthly5("rent", "Rent", 100)
+		line.ByHand, line.Created = c.byHand, "2027-03-10"
+		accounts := map[string]Account{"a": {From: "2026-01-01", Read: "2027-03-12", Payments: c.paid}}
+		got := Plan{Lines: []Line{line}, Accounts: accounts, Today: "2027-03-12"}.Month(sameMoney).Lines[0]
+		if got.State != c.want {
+			t.Errorf("%s: %s, want %s", name, got.State, c.want)
 		}
 	}
 }

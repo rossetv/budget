@@ -377,8 +377,9 @@ func (p Plan) time(s *slot) Time {
 	t := Time{Due: s.due}
 	if s.payment == nil && (s.tick == nil || !s.tick.Paid) {
 		t.State = p.unpaid(l, s)
-		// Nobody could have paid by a day that was past when the line got it.
-		if t.State == StateLate && t.Due < l.Changed {
+		// A day that was past when the line got it, or when the line was made and nothing was said of it, may
+		// have been paid in a way the line never knew of.
+		if t.State == StateLate && (t.Due < l.Changed || s.tick == nil && t.Due < l.Created) {
 			t.State = StateDue
 		}
 		return t
@@ -414,13 +415,8 @@ func (p Plan) unpaid(l Line, s *slot) State {
 	if s.due >= p.Today {
 		return StateDue
 	}
-	byHand := l.ByHand || l.Account == ""
-	// Nobody could have ticked a time that was past when the line was made.
-	if byHand && s.tick == nil && s.due < l.Created {
-		return StateDue
-	}
 	// What the person said, or has to say, does not wait for a bank.
-	if byHand || s.tick != nil {
+	if l.ByHand || l.Account == "" || s.tick != nil {
 		return StateLate
 	}
 	// Nothing is known of an account that cannot be seen: it has never been read, as far as this goes.
