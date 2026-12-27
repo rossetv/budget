@@ -3729,7 +3729,7 @@ try {
             range.setEnd(text, text.data.length);
             return { line: top_().querySelector('.srch-line').innerText, pieces: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size };
           })()`);
-          expect(new RegExp(` since 1 ${month('short')}(?![a-z])`).test(found.line), `the total line reads “${found.line}”, not since 1 ${month('short')}`);
+          expect(new RegExp(`\\ssince\\s1\\s${month('short')}(?![a-z])`).test(found.line), `the total line reads “${found.line}”, not since 1 ${month('short')}`);
           expect(found.pieces === 1, `the date of “${found.line}” is on ${found.pieces} lines`);
         }
         await snap(page, 'search-dated');
