@@ -198,7 +198,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - A request under `/api/purchases/{id}` with the id a purchase had while pending reaches the booked purchase, with the rights checked on that one, for 14 days. It does only where the bank's reference or an exact twin (content, direction, amount and currency, within seven days) tells for certain which it became; a booking with another amount or text is not followed by its likeness. Otherwise, and after a restart since it booked (the ids are kept in memory only), it is answered as an unknown id. A pending purchase's id holds its creditor, debtor, card and text too, so it never passes to another purchase that takes its place.
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
-  then reloads itself, once.
+  then reloads itself, once, unless something typed or a file is not yet stored: then it keeps that and says so.
 
 ### A refresh
 

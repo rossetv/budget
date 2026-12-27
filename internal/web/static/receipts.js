@@ -25,21 +25,120 @@
     return '';
   }
 
+  // ---- the files picked and not stored, kept for as long as the app is open
+
+  // Each is {p, body, name, merchant, failure}: on its way while failure is null, else not added.
+  const uploads = new Set();
+  // Passes for a form with changes, so that a sign-in run out does not reload the page over a file.
+  const holding = $('#app').appendChild(h('form', { hidden: true }));
+  const holdPage = () => holding.toggleAttribute('data-changed', uploads.size > 0);
+  const addressOf = (p) => `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
+  let part = null; // the receipts of the latest purchase sheet
+  const partFor = (u) => (part?.isOpen() && part.has(u) ? part : null);
+
+  function drop(u) {
+    uploads.delete(u);
+    holdPage();
+  }
+
+  // Never over a field being typed in.
+  function tell(words) {
+    const at = document.activeElement;
+    if (at?.matches('#sheet :is(input[type=text], textarea)')) at.addEventListener('blur', () => tell(words), { once: true });
+    else kit.toast(words);
+  }
+
+  // What another try would not change, so the file is let go.
+  function turnedAway(u, failure) {
+    drop(u);
+    partFor(u)?.draw();
+    const words = why(failure);
+    if (words) kit.toast(`Not added. ${words}`);
+    else u.refused(failure, 'Not added.');
+  }
+
+  async function send(u) {
+    u.failure = null;
+    partFor(u)?.draw();
+    try {
+      const { receipt, already } = await kit.api('POST', addressOf(u.p), u.body, { 'X-Receipt-Name': u.name });
+      drop(u);
+      u.p.receipts = [...(u.p.receipts || []).filter((r) => r.id !== receipt.id), receipt];
+      const shown = partFor(u);
+      shown?.landed(receipt, already);
+      // An earlier try may have stored it and lost the answer, so finding it there is no news after one.
+      if (shown && already && !u.tried) kit.toast('That receipt is already here.');
+      budget.reread();
+    } catch (failure) {
+      if (why(failure) || ['not-found', 'out-of-reach'].includes(failure.code)) {
+        turnedAway(u, failure);
+        if (failure.code === 'receipts-full') await partFor(u)?.refill();
+        return;
+      }
+      u.failure = failure;
+      u.tried = true;
+      const shown = partFor(u);
+      if (shown) shown.draw(u);
+      else tell(`The receipt for ${u.merchant} is not added`);
+    }
+  }
+
+  // Once by itself, when the app is next online or back in view.
+  function catchUp() {
+    if (document.visibilityState !== 'visible') return;
+    for (const u of uploads) {
+      if (!u.failure || u.retried) continue;
+      u.retried = true;
+      send(u);
+    }
+  }
+  addEventListener('online', catchUp);
+  document.addEventListener('visibilitychange', catchUp);
+
   // refused says why a change did not happen, as the rest of the sheet does.
   // followed takes the id an answer carries, which a purchase booked since it was opened has changed.
   budget.receiptsPart = (p, refused, followed) => {
     // Asked each time, as the id can change under an open sheet.
-    const address = () => `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
+    const address = () => addressOf(p);
     let list = [...(p.receipts || [])];
-    let unfolded = false;
-    let adding = false;
+    // A pending purchase can book under an open sheet, which changes the id of this one object.
+    const has = (u) => u.p === p || u.p.id === p.id;
+    const waiting = () => [...uploads].filter(has);
+    const isAdding = () => waiting().some((u) => !u.failure);
+    // With several receipts "Adding…" is inside the list.
+    let unfolded = isAdding();
     let redraw = null; // brings the open viewer up to date with the list
     const file = h('input', { type: 'file', accept: 'image/*,application/pdf', hidden: true });
     const box = h('.receipts');
     const row = (id) => $(`[data-receipt="${id}"]`, box);
     const addRow = () => $('.rx-add', box);
 
-    function paint(fresh) {
+    function notAdded(u) {
+      const act = (words, onclick) => h('button.quiet', { type: 'button', onclick }, words);
+      // As a note's line does, it says why only where trying again will not be enough.
+      const reason = ['signed-out', 'bad-request'].includes(u.failure.code) ? `. ${kit.words(u.failure)}` : '';
+      const discard = () => {
+        drop(u);
+        repaint(() => addRow() || $('button', box));
+      };
+      return h(
+        '.unsaved',
+        { role: 'status' },
+        h('p', h('span', `Not added${reason}`), act('Try again', () => send(u)), act('Discard', discard)),
+      );
+    }
+
+    function paint(fresh, failed) {
+      const adding = isAdding();
+      const lines = waiting()
+        .filter((u) => u.failure)
+        .map((u) => {
+          const line = notAdded(u);
+          // It opens by degrees, once it is on the page.
+          if (u === failed) line.hidden = true;
+          if (u === failed) queueMicrotask(() => fold(line, true));
+          return line;
+        });
       const pick = () => !adding && file.click();
       const busy = { type: 'button', 'aria-busy': adding && 'true', onclick: pick };
       const add =
@@ -56,13 +155,9 @@
                 'button.catbtn.rx-add',
                 busy,
                 h('span.caticon', icons.camera()),
-                h(
-                  'span.t',
-                  h('b', adding ? 'Adding…' : 'Add a receipt'),
-                  h('small', 'Take a photo, or choose a photo or PDF'),
-                ),
+                h('span.t', h('b', adding ? 'Adding…' : 'Add a receipt')),
               );
-      if (!list.length) return box.replaceChildren(add, file);
+      if (!list.length) return box.replaceChildren(add, ...lines, file);
       const rows = h(
         '.rx-slips',
         list.map((r) =>
@@ -80,7 +175,7 @@
         ),
         add,
       );
-      if (list.length === 1) return box.replaceChildren(rows, file);
+      if (list.length === 1) return box.replaceChildren(rows, ...lines, file);
       rows.hidden = !unfolded;
       // A name dropped as a repeat would make the row read as fewer receipts than it counts, so photos are counted.
       const photo = (r) => r.name === 'Photo' && r.kind !== 'pdf';
@@ -103,13 +198,13 @@
         h('span.t', h('b', `${list.length} receipts`), h('small.rx-names', names.join(', '))),
         icons.down(),
       );
-      box.replaceChildren(head, rows, file);
+      box.replaceChildren(head, rows, ...lines, file);
     }
 
     // Draws the part again. Focus that was in it, or lost, goes to what target names.
-    function repaint(target, fresh) {
+    function repaint(target, fresh, failed) {
       const ours = box.contains(document.activeElement) || document.activeElement === document.body;
-      paint(fresh);
+      paint(fresh, failed);
       if (ours) target()?.focus();
     }
 
@@ -128,35 +223,38 @@
       budget.reread();
     }
 
-    file.addEventListener('change', async () => {
-      const picked = file.files[0];
-      file.value = '';
-      if (!picked || adding) return;
-      adding = true;
-      repaint(addRow);
-      try {
-        // A PDF goes as it is. The server refuses what a phone photo is straight from the camera, so a photo is shrunk first.
-        // Some devices give a PDF an empty or generic type, so its name decides then.
-        const isPDF = picked.type === 'application/pdf' || (/^(|application\/octet-stream)$/.test(picked.type) && /\.pdf$/i.test(picked.name));
-        const body = isPDF ? new Blob([picked], { type: 'application/pdf' }) : await kit.shrink(picked, 'long');
-        // In a header, as an address is written to logs.
-        const name = encodeURIComponent(isPDF ? picked.name.replace(/\.pdf$/i, '') : 'Photo');
-        const { receipt, already } = await kit.api('POST', address(), body, { 'X-Receipt-Name': name });
+    part = {
+      has,
+      isOpen: () => box.isConnected && !box.closest('[data-leaving]'),
+      draw: (failed) => repaint(addRow, undefined, failed),
+      landed(receipt, already) {
         if (!list.some((r) => r.id === receipt.id)) list.push(receipt);
-        adding = false;
         unfolded = true;
         repaint(() => row(receipt.id), already ? undefined : receipt.id);
         redraw?.();
-        if (already) kit.toast('That receipt is already here.');
-        budget.reread();
+      },
+      refill,
+    };
+
+    file.addEventListener('change', async () => {
+      const picked = file.files[0];
+      file.value = '';
+      if (!picked || isAdding()) return;
+      // A PDF goes as it is. The server refuses what a phone photo is straight from the camera, so a photo is shrunk first.
+      // Some devices give a PDF an empty or generic type, so its name decides then.
+      const isPDF = picked.type === 'application/pdf' || (/^(|application\/octet-stream)$/.test(picked.type) && /\.pdf$/i.test(picked.name));
+      // The name goes in a header, as an address is written to logs.
+      const name = encodeURIComponent(isPDF ? picked.name.replace(/\.pdf$/i, '') : 'Photo');
+      const u = { p, name, merchant: p.name || p.merchant, refused, failure: null };
+      uploads.add(u);
+      holdPage();
+      repaint(addRow);
+      try {
+        u.body = isPDF ? new Blob([picked], { type: 'application/pdf' }) : await kit.shrink(picked, 'long');
       } catch (failure) {
-        adding = false;
-        repaint(addRow);
-        const words = why(failure);
-        if (words) kit.toast(`Not added. ${words}`);
-        else refused(failure, 'Not added.');
-        if (failure.code === 'receipts-full') await refill();
+        return turnedAway(u, failure);
       }
+      send(u);
     });
 
     function see(opened) {

@@ -471,6 +471,7 @@ export default async function receipts(helpers) {
       const page = await sheetOf(dev, 'Harbour Cafe');
       await pick(page, 'letter.pdf', 'application/pdf', 'Dear you');
       await says(page, 'isn’t a photo or PDF');
+      expect(await page.run(`!document.querySelector('#sheet .receipts .unsaved, #app > form[hidden][data-changed]')`), 'a refused file is kept');
       // Another device fills the purchase while this sheet still offers to add.
       const statuses = await page.run(`(async () => {
         const [bought] = (await (await fetch('/api/period?ago=0')).json()).period.days.flatMap((d) => d.purchases).filter((p) => p.merchant === 'Harbour Cafe');
@@ -504,6 +505,130 @@ export default async function receipts(helpers) {
       await press(page, 'Remove');
       await says(page, 'no longer here');
       expect(!/already/i.test(await toastText(page)), `it reads “${await toastText(page)}”`);
+      await finished(page);
+    });
+
+    const line = `document.querySelector('#sheet .receipts .unsaved')`;
+    const lineSays = (page, words) => page.until(`!!${line} && ${line}.textContent.includes(${quoted(words)})`, `a line saying “${words}”`);
+    const inLine = (page, words) => page.run(`[...${line}.querySelectorAll('button')].find((b) => b.textContent === ${quoted(words)}).click()`);
+    const held = `!!document.querySelector('#app > form[hidden][data-changed]')`;
+    const back = (page) => page.run(`void window.dispatchEvent(new Event('online'))`);
+    const pantry = async (page) => (await purchasesOf(page, 'Pantry Lane'))[0].receipts.length;
+    const stored = (page, count) => page.until(`${rows}.length === ${count} && !${line} && !(${held})`, `${count} receipts and none waiting`);
+    // Stands between the page and the server for what is added: net_ says what becomes of the next ones.
+    async function wired(net) {
+      const page = await sheetOf(dev, 'Pantry Lane');
+      await page.run(`(() => {
+        const send = window.fetch;
+        let release;
+        let wait = new Promise((done) => (release = done));
+        window.release_ = () => {
+          release();
+          wait = new Promise((done) => (release = done));
+        };
+        window.net_ = ${quoted(net)};
+        window.posts_ = 0;
+        window.fetch = async (url, options) => {
+          if (options?.method !== 'POST') return send(url, options);
+          posts_++;
+          const net = net_;
+          if (net.startsWith('held')) await wait;
+          if (net.endsWith('offline')) throw new TypeError('offline');
+          if (net === 'signed-out') return new Response('', { status: 403 });
+          const answer = await send(url, options);
+          if (net === 'lost') throw new TypeError('lost');
+          return answer;
+        };
+      })()`);
+      return { page, before: await pantry(page) };
+    }
+    async function reopen(page) {
+      await openNewestPurchaseSheet(page, 'Pantry Lane');
+      await settleSheet(page);
+    }
+
+    await check('receipts a file with no network stays, is sent once by itself, and by Try again or not at all', async () => {
+      const { page, before } = await wired('offline');
+      await pick(page, 'a.pdf', 'application/pdf', pdf('no network'));
+      await lineSays(page, 'Not added');
+      expect(await page.run(`${held} && ${addRow}.getAttribute('aria-busy') !== 'true'`), 'the page holds nothing, or still says it is adding');
+      await snap(page, 'not-added');
+      await fits(page);
+      await back(page);
+      await page.until(`posts_ === 2`, 'it to be sent again');
+      await lineSays(page, 'Not added');
+      await back(page);
+      expect((await page.run('posts_')) === 2, 'it was sent by itself a second time');
+      await page.run(`net_ = ''`);
+      await inLine(page, 'Try again');
+      await stored(page, before + 1);
+      await page.run(`net_ = 'offline'`);
+      await pick(page, 'b.pdf', 'application/pdf', pdf('let go'));
+      await lineSays(page, 'Not added');
+      await inLine(page, 'Discard');
+      expect(await page.run(`!${line} && !(${held})`), 'a discarded file is still there');
+      expect((await pantry(page)) === before + 1, 'a discarded file was stored');
+      await finished(page);
+    });
+
+    await check('receipts a failure after the sheet closed names the purchase, and the file waits there', async () => {
+      const { page, before } = await wired('held-offline');
+      await pick(page, 'c.pdf', 'application/pdf', pdf('closed meanwhile'));
+      await page.until('posts_ === 1', 'it to be on its way');
+      await closeSheet(page);
+      await page.run('release_()');
+      await says(page, 'The receipt for Pantry Lane is not added');
+      await reopen(page);
+      await lineSays(page, 'Not added');
+      await page.run(`net_ = ''`);
+      await page.run(`void document.dispatchEvent(new Event('visibilitychange'))`);
+      await stored(page, before + 1);
+      await finished(page);
+    });
+
+    await check('receipts a sheet reopened during an upload says Adding, and then shows the receipt', async () => {
+      const { page, before } = await wired('held');
+      await pick(page, 'd.pdf', 'application/pdf', pdf('reopened during'));
+      await page.until('posts_ === 1', 'it to be on its way');
+      await closeSheet(page);
+      await reopen(page);
+      expect(await page.run(`${addRow}.textContent.includes('Adding') && ${addRow}.checkVisibility()`), 'the reopened sheet does not say Adding…');
+      await page.run('release_()');
+      await stored(page, before + 1);
+      await finished(page);
+    });
+
+    await check('receipts a sheet reopened after its upload landed shows the receipt', async () => {
+      const { page, before } = await wired('held');
+      await pick(page, 'e.pdf', 'application/pdf', pdf('reopened after'));
+      await page.until('posts_ === 1', 'it to be on its way');
+      await closeSheet(page);
+      await page.run('release_()');
+      await page.until(`!(${held})`, 'it to land');
+      await page.settled();
+      await reopen(page);
+      await stored(page, before + 1);
+      await finished(page);
+    });
+
+    await check('receipts a file whose answer was lost is sent again and kept once', async () => {
+      const { page, before } = await wired('lost');
+      await pick(page, 'f.pdf', 'application/pdf', pdf('lost answer'));
+      await lineSays(page, 'Not added');
+      await page.run(`net_ = ''`);
+      await back(page);
+      await stored(page, before + 1);
+      expect((await pantry(page)) === before + 1, 'it was stored twice');
+      expect(!(await toastText(page)).includes('already'), 'a resend says the receipt is already there');
+      await finished(page);
+    });
+
+    await check('receipts a sign-in that ran out keeps the file and does not reload', async () => {
+      const { page } = await wired('signed-out');
+      await pick(page, 'g.pdf', 'application/pdf', pdf('signed out'));
+      await lineSays(page, 'sign-in has run out');
+      expect((await page.run(`window.posts_`)) === 1 && (await page.run(held)), 'the page was loaded again, or holds nothing');
+      await inLine(page, 'Discard');
       await finished(page);
     });
   });
