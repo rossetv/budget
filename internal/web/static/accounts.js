@@ -647,6 +647,8 @@
 
   function whosePage(p, a) {
     const { admin } = budget.me();
+    // The page may have been left and opened again while a give is on its way.
+    const repaint = () => budget.stack.forEach((one) => one.name === 'whose' && one.paint?.());
     function give(person) {
       const to = person.name;
       const heading = `Give ${a.name} ${admin ? '' : 'back '}to ${to}?`;
@@ -660,7 +662,7 @@
         no: 'Keep it mine',
         act: async () => {
           giving.set(a.id, person.id);
-          p.paint?.();
+          repaint();
           try {
             await api('PUT', `/api/accounts/${encodeURIComponent(a.id)}/owner`, { person: person.id });
           } catch (failure) {
@@ -669,7 +671,7 @@
             return toast(`${a.name} was not given to ${to}. ${words(failure)}`);
           } finally {
             giving.delete(a.id);
-            p.paint?.();
+            repaint();
           }
           known.delete(a.id);
           // One that does not count is out of sight from now, so its pages go too; whatever else has been opened

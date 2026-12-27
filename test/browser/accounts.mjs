@@ -940,6 +940,18 @@ export default async function accounts({
       await page.run(`budget.shut()`);
       await page.run(`held_.shift()()`);
       await page.until(`document.getElementById('toast').textContent.startsWith('Current account was not given to Sam.')`, 'the account named');
+      // Shut, and the page of people opened again, while the answer is on its way.
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question again');
+      await answer(page, 'Give it to Sam');
+      await page.run(`budget.shut()`);
+      await page.until(`document.getElementById('sheet').hidden`, 'the question shut');
+      await back(page);
+      await page.until(`heading_() === 'Current account'`, 'the account');
+      await openWhose(page);
+      expect((await text(page)).includes('Giving it…'), 'the new page does not say it is on its way');
+      await page.run(`held_.shift()()`);
+      await page.until(`!top_().innerText.includes('Giving it…') && [...top_().querySelectorAll('button.row')].every((r) => !r.disabled)`, 'the rows free again');
       await finished(page, ['500']);
     }),
   );
