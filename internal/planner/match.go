@@ -205,9 +205,10 @@ func namedIn(name, have []string) (words int, how tie) {
 	if len(needed) > 0 && !slices.ContainsFunc(needed, missing) {
 		return noWords - score, apart
 	}
-	// A short word, too common to rank the line by or to claim a payment, still leaves its amount room.
+	// A word of 3 letters, too common to rank the line by or to claim a payment, still leaves its amount room; a
+	// shorter one is in any shop's words.
 	how = noTie
-	if slices.ContainsFunc(name, func(w string) bool { return !numbered(w) && !missing(w) }) {
+	if slices.ContainsFunc(name, func(w string) bool { return len([]rune(w)) >= 3 && !numbered(w) && !missing(w) }) {
 		how = aWord
 	}
 	long := slices.DeleteFunc(slices.Clone(needed), func(w string) bool { return len([]rune(w)) < 4 })
@@ -316,10 +317,10 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 			return how.words, how.how
 		}
 	}
-	// A payment that speaks for a line is not another's for its amount alone.
+	// A payment that speaks for a line, and could be its by its amount, is not another's for its amount alone.
 	spokenFor := func(account string, pay Payment) bool {
 		for i, l := range p.Lines {
-			if !l.takes(account, pay) {
+			if amount := abs(pay.Amount); !l.takes(account, pay) || 2*amount < l.Amount || amount > 2*l.Amount {
 				continue
 			}
 			if words, _ := wordingOf(i)(pay.Words); words != noWords {

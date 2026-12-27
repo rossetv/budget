@@ -533,6 +533,10 @@ func TestAWordThatManyPaymentsShareDoesNotTickALine(t *testing.T) {
 		"one of two telling words, 30% off":        {"School fees", "example school", 30000, 39000, false},
 		"a price that moved":                       {"Netflix subscription", "netflix com", 1299, 1399, true},
 		"a short word of the name":                 {"Gym membership", "example gym", 3000, 3400, true},
+		"two letters of the name":                  {"Vodafone UK", "amazon co uk", 3000, 3400, false},
+		"one letter of the name":                   {"Mum's phone", "sainsbury's", 3000, 3400, false},
+		"my":                                       {"My phone", "my example shop", 3000, 3400, false},
+		"to":                                       {"Money to Alex", "pay to example shop", 3000, 3400, false},
 		"only a number of the name":                {"Loan 1234", "example 1234", 20000, 22000, false},
 		"all the telling words":                    {"School fees", "school fees autumn", 30000, 16000, true},
 		"filler beside the one telling word":       {"Monthly water bill", "example water co", 3000, 5500, true},
@@ -650,6 +654,14 @@ func TestAPaymentWithNoWordOfALineTicksItOnlyByItsOwnAmount(t *testing.T) {
 		"its own amount": {
 			[]Line{monthly5("m", "Mortgage", 90000)}, []Payment{out("p", "2027-03-05", 90000, "example home loan")}, nil,
 			[]string{"03-05 paid p 90000 bank"},
+		},
+		"one word of another line, far from its amount": {
+			[]Line{monthly5("m", "Mortgage", 90000), monthly5("h", "Home insurance", 4000)},
+			[]Payment{out("p", "2027-03-05", 90000, "example home loan")}, nil, []string{"03-05 paid p 90000 bank"},
+		},
+		"a family's word in another line's name": {
+			[]Line{monthly5("r", "Rent", 80000), monthly5("s", "Soundbox Family", 1240)},
+			[]Payment{out("p", "2027-03-05", 80000, "smith family trust")}, nil, []string{"03-05 paid p 80000 bank"},
 		},
 		"not one that names another line":          {[]Line{heating, shop}, two, nil, []string{"03-05 late"}},
 		"not one another line was taught":          {[]Line{heating, taught}, two, nil, []string{"03-05 late"}},
