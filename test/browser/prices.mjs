@@ -228,8 +228,8 @@ export default async function prices(helpers) {
       const sam = people.find((one) => one.name === 'Sam').id;
       const box = (name) => `byText_('label.way', ${quoted(name)}, top_()).querySelector('input')`;
       const asks = (bank) => page.until(
-        `document.querySelector('.ask')?.innerText.includes(${quoted(`If your plan has lines paid through ${bank}, they are then ticked off by hand.`)})`,
-        'what the plan loses',
+        `document.querySelector('.ask')?.innerText.includes(${quoted(`${bank} may not give older entries again.`)})`,
+        'the question',
       );
       const keep = async (bank) => {
         await tap(page, 'button.quiet', `Disconnect ${bank}`);

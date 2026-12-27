@@ -1234,7 +1234,7 @@
             : hidden
               ? [
                   h('b', `${hidden.toLocaleString('en-IE')} older ${hidden === 1 ? 'purchase' : 'purchases'} will be hidden.`),
-                  ' They stay stored, so you can move this date back at any time. Your balance does not change.',
+                  ' Kept, just hidden.',
                 ]
               : [h('b', 'Nothing will be hidden.'), ' No purchase is older than this day.']),
         );
@@ -1293,12 +1293,14 @@
   const keyOfBudget = (entry) => entry.first || BEGINNING;
   const entryTitle = (entry) => {
     if (entry.amount !== null) {
-      return `${shownCash(entry.amount, entry.currency)} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
+      // Each week of an earlier budget had its own rate, so no one rate says what it was.
+      const cash = entry.phase === 'earlier' ? wholeCash : shownCash;
+      return `${cash(entry.amount, entry.currency)} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
     }
     if (entry.phase === 'now') return budgetTitle();
     return entry.phase === 'earlier' ? 'No budget' : 'No regular transfer yet';
   };
-  const titled = (entry) => [entryTitle(entry), bankCash(entry.amount, entry.currency)];
+  const titled = (entry) => [entryTitle(entry), entry.phase !== 'earlier' && bankCash(entry.amount, entry.currency)];
   // The transfer's name up to its first comma; the whole of it only where two budgets would read the same.
   const entryKind = (entry, all = []) => {
     // A name its owner gave an account is never cut; the bank's label is.
@@ -1464,6 +1466,16 @@
       };
       const current = view.page.period;
       if (!current || !outlook.span || outlook.span.from >= periodStart()) return go('all');
+      // A new start that “From …” could not keep, being before this period or the only change, is saved as
+      // written, as the note above Save says.
+      const dateAlone =
+        draft.matched === entry.matched &&
+        (draft.matched
+          ? draft.pick === (entry.pick || usual)
+          : draft.amount === entry.amount &&
+            draft.every === entry.every &&
+            (draft.every === 'day' || draft.day === entry.day));
+      if (draft.first !== entry.first && (dateAlone || draft.first < periodStart())) return go('all');
       const { first: begins } = fromNow();
       // Begun after the next budget does, it would cut that one short and leave this one as it is.
       if (entry.last && begins > entry.last) {
@@ -1472,7 +1484,7 @@
       }
       const seen = outlook.changes - outlook.hidden;
       // Every earlier week it would change is hidden, so they are left as they are.
-      if (outlook.hidden && seen <= 1) return go('now');
+      if (outlook.hidden && seen <= 1 && !(outlook.span.to < periodStart())) return go('now');
       const from =
         begins === periodStart()
           ? `From ${current.every === 'day' ? 'today' : `this ${current.every}`}`
@@ -1480,7 +1492,7 @@
       budget.ask({
         heading: `Change earlier ${current.every}s too?`,
         yes: from,
-        no: seen === 1 ? `That ${outlook.length || 'period'} too` : `All ${seen} ${outlook.length || 'period'}s too`,
+        no: `All ${seen} ${outlook.length || 'period'}s too`,
         plain: true,
         act: async () => go('now'),
         other: () => go('all'),
@@ -1846,7 +1858,6 @@
           'label.t',
           { for: 'matched' },
           h('b', 'Match automatically'),
-          h('span.hint', 'Follow a regular transfer instead of typing an amount'),
         ),
         toggle,
       ),
@@ -2060,8 +2071,10 @@
   async function disconnect(p, button) {
     button.disabled = true;
     let bank;
+    let plan;
     try {
-      await readHouse();
+      // Without the plan read, the question keeps its words about it.
+      [, plan] = await Promise.all([readHouse(), api('GET', '/api/plan').catch(() => null)]);
       bank = house.banks.find((one) => one.id === p.id);
     } catch (failure) {
       return toast(words(failure));
@@ -2081,13 +2094,13 @@
     fill(p);
     p.el.scrollTop = scrollTop;
     $('.leave', p.el).focus({ preventScroll: true });
-    const periods = periodOf(view.page.period?.every).units;
+    const planned = !plan || plan.lines.some((line) => bank.accounts.some((one) => one.id === line.account?.id));
     const counts = (one) => one.accounts.some((account) => account.counts);
     // The budget's setting is kept, but shows nothing while no account counts.
     const stops = counts(bank) && !house.banks.some((one) => one !== bank && counts(one)) && house.budgets.current;
     budget.ask({
       heading: `Disconnect ${bank.name}?`,
-      body: `The app stops reading ${bank.name} and deletes what it stored from its accounts. The notes, receipts and categories on their purchases are deleted too, yours included.${othersAt(bank)}${stops ? ' The budget stops until another account counts.' : ''}${counts(bank) ? ` Earlier ${periods} then show less spent.` : ''} The server’s copies keep the entries for about two weeks. ${bank.name} may not give older entries again. If your plan has lines paid through ${bank.name}, they are then ticked off by hand.`,
+      body: `Its purchases are deleted, with their notes, receipts and categories, yours included.${othersAt(bank)}${stops ? ' The budget stops until another account counts.' : ''} ${bank.name} may not give older entries again.${planned ? ` If your plan has lines paid through ${bank.name}, they are then ticked off by hand.` : ''}`,
       yes: `Disconnect ${bank.name}`,
       no: 'Keep it',
       act: async () => {
@@ -2223,7 +2236,7 @@
     load(house.banks.at(-1)?.country || '');
     return page(
       connectTitle(),
-      [h('p.hint.under', 'The app can read it. It can never move money.'), form],
+      [h('p.hint.under', 'Read only'), form],
       null,
     );
   }

@@ -134,7 +134,7 @@ export default async function settings({
 
   // The day is a Wednesday.
   await withState('usual', '', async (dev) => {
-    await check('settings a start moved by one week can change that week', async () => {
+    await check('settings a start moved by one week changes that week', async () => {
       const page = await open(dev.address, phone);
       await put(page, '', 30000);
       await put(page, '2026-10-05', 40000);
@@ -142,15 +142,54 @@ export default async function settings({
       await openCurrent(page);
       await pickDay(page, 'button[name=first]', '2026-09-28');
       await save(page);
-      const [, no] = await answers(page);
-      expect(no === 'That week too', `the second button reads ${no}`);
-      await tap(page, 'button.keep', no, 'document');
       await saved(page);
       const week = (await periods(page)).find((one) => one.first === '2026-09-28');
       expect(week?.budget === 40000, `the week of 28 September has ${week?.budget}`);
+      expect((await stored(page)).length === 2, `stored ${quoted(await stored(page))}`);
       await finished(page, ['status of 404']);
     });
   }, '2026-10-14');
+
+  // A new start that “From this week” could not keep is saved as written, with no question.
+  async function movesStart(name, today, setUp, to) {
+    await withState('usual', '', async (dev) => {
+      await check(name, async () => {
+        const page = await open(dev.address, phone);
+        await setUp(page);
+        await openBudgets(page);
+        await openCurrent(page);
+        const before = await stored(page);
+        await pickDay(page, 'button[name=first]', to);
+        await save(page);
+        await saved(page);
+        const after = await stored(page);
+        expect(after.length === before.length && after.some((entry) => entry.first === to), `stored ${quoted(after)}`);
+        await finished(page, ['status of 404']);
+      });
+    }, today);
+  }
+  await movesStart('settings a later start given to a budget from the beginning is kept', '2026-12-30', (page) => put(page, '', 40000), '2026-11-01');
+  await movesStart(
+    'settings an earlier start given to a monthly budget is kept',
+    '2026-12-02',
+    async (page) => {
+      await put(page, '', 90000);
+      const budget = { first: '2026-10-31', matched: false, pick: '', amount: 100000, every: 'month', day: 31 };
+      const [status, text] = await ask(page, 'POST', '/api/budgets', budget);
+      expect(status === 204, `saving the budget answered ${status} ${text}`);
+    },
+    '2026-09-30',
+  );
+  await movesStart(
+    'settings a start moved to before the tracking start is kept',
+    '2026-12-30',
+    async (page) => {
+      await put(page, '', 40000);
+      const [status, text] = await ask(page, 'PUT', '/api/tracking', { from: '2026-12-29' });
+      expect(status === 204, `tracking answered ${status} ${text}`);
+    },
+    '2026-12-01',
+  );
 
   await withState('usual', '', async (dev) => {
     await check('settings a budget from now on does not begin after the one planned next', async () => {
@@ -283,6 +322,13 @@ export default async function settings({
       await openBudgets(page);
       const row = await page.run(`top_().querySelector('button.row.current b').innerText.replace(/\\s+/g, ' ')`);
       expect(/^₸[\d,]+ a week ?€400$/.test(row), `the row reads ${row}`);
+      // Each week of a finished budget had its own rate, so it is told in the bank's currency alone.
+      const next = { first: await dayFrom(page, -14), matched: false, pick: '', amount: 50000, every: 'week', day: 1 };
+      const [added, why] = await ask(page, 'POST', '/api/budgets', next);
+      expect(added === 204, `adding a budget answered ${added} ${why}`);
+      await openBudgets(page);
+      const earlier = await page.run(`byText_('.row', 'The beginning to', top_()).querySelector('b').textContent`);
+      expect(earlier === '€400 a week', `the earlier row reads ${earlier}`);
       await openCurrent(page);
       const label = () => page.run(`top_().querySelector('.field label b small').textContent`);
       expect(/^₸[\d,]+$/.test(await label()), `beside the label: ${await label()}`);
@@ -303,8 +349,11 @@ export default async function settings({
       await page.run(`top_().querySelector('button.leave').click()`);
       await page.until(`!document.getElementById('sheet').hidden`, 'the question');
       const said = await sheetText(page);
-      expect(/The notes, receipts and categories on their purchases are deleted too, yours/.test(said), said);
-      expect(/The budget stops until another account counts\./.test(said), said);
+      expect(
+        said ===
+          'Its purchases are deleted, with their notes, receipts and categories, yours included. The budget stops until another account counts. Example Bank may not give older entries again.',
+        said,
+      );
       await finished(page);
     });
 
