@@ -1,5 +1,5 @@
 // First setup, step by step, at a phone's size.
-export default async function setup({ withState, check, open, finished, reload, phone, expect, quoted, tap, type, pressKey, failRequests, fits }) {
+export default async function setup({ withState, check, open, finished, reload, phone, expect, quoted, tap, type, pressKey, failRequests, fits, backWord }) {
   const heading = (page, text) => page.until(`heading_() === ${quoted(text)}`, text);
   const has = (page, expression, what) => page.until(expression, what);
 
@@ -169,6 +169,17 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
+  // Whether the message is there and lies over none of the buttons of the screen on top.
+  const clear = (buttons) => `(() => {
+    const said = document.getElementById('toast');
+    if (!said.classList.contains('on') || said.getAnimations().some((a) => a.playState === 'running')) return false;
+    const t = said.getBoundingClientRect();
+    return [...document.querySelectorAll(${quoted(buttons)})].every((b) => {
+      const r = b.getBoundingClientRect();
+      return t.bottom <= r.top || t.top >= r.bottom || t.right <= r.left || t.left >= r.right;
+    });
+  })()`;
+
   // Whether the button is wholly in the window, with nothing over its middle.
   const inSight = (button) => `(() => {
     const el = ${button};
@@ -207,6 +218,8 @@ export default async function setup({ withState, check, open, finished, reload, 
         `${GO}.closest('.foot').getBoundingClientRect().bottom >= innerHeight - 1`,
         'no rows under the button',
       );
+      await page.run(`kit.toast('Not saved. Try again.')`);
+      await has(page, clear('.over .foot .btn'), 'the message clear of the button');
       await fits(page);
       await finished(page);
     }),
@@ -317,17 +330,6 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
-  // Whether the message is there and lies over none of the buttons of the screen on top.
-  const clear = (buttons) => `(() => {
-    const said = document.getElementById('toast');
-    if (!said.classList.contains('on') || said.getAnimations().some((a) => a.playState === 'running')) return false;
-    const t = said.getBoundingClientRect();
-    return [...document.querySelectorAll(${quoted(buttons)})].every((b) => {
-      const r = b.getBoundingClientRect();
-      return t.bottom <= r.top || t.top >= r.bottom || t.right <= r.left || t.left >= r.right;
-    });
-  })()`;
-
   await inState('setup-budget-outside', 'a message covers neither of two buttons', async (dev) => {
     const page = await open(`${dev.address}?connect=cancelled`, short);
     await heading(page, 'Is this your budget?');
@@ -335,11 +337,13 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
-  await inState('new-admin', 'a message does not cover the way to the bank on Home', async (dev) => {
-    const page = await open(new URL('/?connect=cancelled', dev.address).href, short);
-    await has(page, clear('#home .first button'), 'the message clear of the buttons');
-    await finished(page);
-  });
+  for (const size of [short, { width: 360, height: 640 }, phone, { width: 1280, height: 640 }]) {
+    await inState('new-admin', `a message does not cover the way to the bank on Home at ${size.width}x${size.height}`, async (dev) => {
+      const page = await open(new URL('/?connect=cancelled', dev.address).href, size);
+      await has(page, clear('#home .first button'), 'the message clear of the buttons');
+      await finished(page);
+    });
+  }
 
   await inState('setup-people', 'the question about leaving keeps each answer on one line', async (dev) => {
     const page = await open(dev.address, short);

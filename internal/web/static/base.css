@@ -1042,6 +1042,20 @@ input.switch:checked::after {
 #app:has(> #home.new) > #toast {
   bottom: calc(96px + env(safe-area-inset-bottom));
 }
+/* so is the button that stays under a long list */
+#app:has(> .over .foot) > #toast {
+  bottom: calc(92px + env(safe-area-inset-bottom));
+}
+/* On a computer the blue screen's button stands in the middle of the window, so a message comes in from the top. */
+@container app (min-width:760px) and (min-height:560px) {
+  #app:has(> #home.new) > #toast {
+    top: 6px;
+    bottom: auto;
+  }
+  #app:has(> #home.new) > #toast:not(.on) {
+    transform: translate(-50%, -40px) scale(0.92);
+  }
+}
 #toast button {
   margin: -4px -12px -4px 0;
   padding: 0 12px;
