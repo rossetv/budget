@@ -352,6 +352,13 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   10 days before it, or when it has ended and its last close is over 10 days before its end.
 - `AssetRow.growth` is only in the owner's answers, and null without dated units.
 - Anybody else gets the closes and each period's `change`, never its `money`, and `own` null.
+- Where the list's currency is not the holding's and has a rate, the owner's answers also carry `theirs`: their
+  money in the list's currency, every amount at the rate of `AssetRow.worth` and translated on its own, each `grown`
+  being the shown worth less the shown `paid`. The page's is `{currency, own, years, months, bought}`, `bought` the
+  cost of each year's purchases; a change's `{currency, own, changed_sales, added}`, `added` the sums of the
+  purchases it adds. Each move of those has `in_all`, what changed hands. `price` and `fee` stay the holding's, as
+  does everything outside `theirs`, which Claude's answers are made from. There is no `theirs` where an amount of it
+  would be too large.
 
 | Refusal | When |
 |---|---|
