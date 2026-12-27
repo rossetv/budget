@@ -49,7 +49,8 @@ type sight struct {
 	names map[string]string
 	// shorts are the short names that differ from shortName's, by Account.Hash: see shortNames.
 	shorts map[string]string
-	// told are the names of the accounts that count, by Account.Hash: see toldApart.
+	// told are the names of the accounts that count, by Account.Hash. They are told apart over all of those, so
+	// that an account has one name in every list: the pages match them by it.
 	told map[string]string
 	// moved is, by Purchase.ID, the other side of each row that beyond found to move money between accounts,
 	// and own the person's accounts, by Account.Hash.
@@ -211,7 +212,13 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		s.names[a.Hash] = s.name(a)
 	}
 	s.shorts = s.shortNames()
-	s.told = s.toldApart(s.counting(), s.name)
+	s.told = s.toldApart(s.counting(), func(a model.Account) string {
+		// With no ending to add, the name is the account list's, which counts the private ones too.
+		if a.Ending() == "" {
+			return s.short(a)
+		}
+		return s.name(a)
+	})
 	for _, c := range l.Categories {
 		s.categories[c.ID] = c
 	}

@@ -189,7 +189,36 @@ func TestAPurchaseNamesWhichOfTwoAlikeAccountsItIsFrom(t *testing.T) {
 	for _, row := range h.period(h.alex, 0).Period.Days[0].Purchases {
 		got[row.Amount] = row.Account
 	}
-	if want := map[model.Cents]string{100: "Savings, EUR", 200: "Savings, EUR (2)"}; !maps.Equal(got, want) {
+	if want := map[model.Cents]string{100: "Savings", 200: "Savings (2)"}; !maps.Equal(got, want) {
 		t.Errorf("the purchases are from %v", got)
+	}
+}
+
+func TestAPurchaseNamesItsAccountAsTheListDoesBesideAPrivateOne(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 1000)
+	conns := map[string]int64{}
+	for hash, id := range map[string]string{"one": "3ad9b48e-d377", "two": "77b2c1a0-d488"} {
+		a := account(hash, "Savings, EUR", "")
+		a.OtherID = id
+		conn, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Sample Bank"},
+			model.Session{ID: hash, ValidUntil: h.now.AddDate(0, 0, 90), Accounts: []model.Account{a}})
+		h.must(err)
+		conns[hash] = conn
+	}
+	h.count("main", "two")
+	e := bought("2027-05-03", "1111", 200)
+	e.Account = "two"
+	h.read(conns["two"], counted("two", 1, e))
+
+	read := func(p model.Person) []string {
+		page := h.period(p, 0)
+		return append([]string{page.Period.Days[0].Purchases[0].Account}, page.Accounts...)
+	}
+	if got, want := read(h.alex), []string{"Savings (2)", "Main account", "Savings (2)"}; !slices.Equal(got, want) {
+		t.Errorf("the admin reads %q", got)
+	}
+	if got, want := read(h.sam), []string{"Savings", "Main account", "Savings"}; !slices.Equal(got, want) {
+		t.Errorf("a member who sees one of the two reads %q", got)
 	}
 }
