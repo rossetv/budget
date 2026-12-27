@@ -266,4 +266,19 @@ export default async function setup({ withState, check, open, finished, reload, 
     await has(page, clear('#home .first button'), 'the message clear of the buttons');
     await finished(page);
   });
+
+  await inState('setup-people', 'the question about leaving keeps each answer on one line', async (dev) => {
+    const page = await open(dev.address, short);
+    await tap(page, 'button.row', 'Add a person');
+    await type(page, 'input[name=name]', 'Kim');
+    await pressKey(page, 'Escape');
+    await has(page, `!!byText_('button.danger', 'Discard changes')`, 'the question');
+    const lines = await page.run(`(() => {
+      const words = document.createRange();
+      words.selectNodeContents(byText_('button.danger', 'Discard changes').querySelector('span'));
+      return words.getClientRects().length;
+    })()`);
+    expect(lines === 1, `Discard changes takes ${lines} lines`);
+    await finished(page);
+  });
 }

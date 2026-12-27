@@ -254,6 +254,10 @@ button.row.add b {
   gap: 10px;
   margin-top: 12px;
 }
+/* the longer answer stays on one line on the narrowest phone */
+.sure .pair .btn {
+  padding-inline: 8px;
+}
 .btn.danger {
   background: #c4320f;
   color: #fff;
