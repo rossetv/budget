@@ -526,7 +526,8 @@
           const { holder } = failure.problem;
           set({ kept: house.people.find((one) => one.name === holder)?.id ?? way.kept });
           put(way.kept);
-          if (top() !== p) return toast(`Not saved. ${words(failure)}`);
+          const named = isCard(way) ? words(failure) : `${nameOf(way)} ${way.kind === 'other' ? 'is' : 'are'} ${holder}’s.`;
+          if (top() !== p) return toast(`Not saved. ${named}`);
           askToMove(way, holder, owner, async () => void give(owner, true));
         }
       }

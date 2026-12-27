@@ -181,6 +181,22 @@ export default async function people(helpers) {
   });
 
   await withState('usual', '', async (dev) => {
+    await check('people direct debits refused after the page was left are named', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Jamie');
+      const sam = await idOf(page, 'Sam');
+      expect((await ask(page, 'PATCH', `/api/people/${sam}`, { pays: [{ kind: 'debit', last4: '', person: sam }] }))[0] === 204, 'Sam did not get them');
+      await watch(page);
+      await hold(page);
+      await page.run(`top_().querySelector('[data-way="debit/"] input').click()`);
+      await tap(page, 'button.backto', 'Jamie');
+      await page.run(`letGo_()`);
+      await page.until(`document.body.innerText.includes('Not saved. Direct debits are Sam’s.')`, 'what was refused');
+      await finished(page, ['409 (Conflict)', '409 ']);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('people a list drawn again after Settings was read again keeps the newest tick', async () => {
       const page = await open(dev.address, phone);
       await cardsOf(page, 'Sam');
