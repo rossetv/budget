@@ -44,12 +44,12 @@ export default async function home(helpers) {
   };
   const inMenu = `[...document.querySelector('.menu:not([hidden])').children].map((e) => e.tagName === 'HR' ? '-' : e.textContent)`;
 
-  await everyLook('home the menu starts with Plan, apart from the rest, and leaves Accounts to the profile', 'several-accounts', 'sam', async (dev, size, dark) => {
+  await everyLook('home the menu runs from what one has to what was spent, then oneself', 'several-accounts', 'sam', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await page.settled();
     await openMenu(page);
     const lines = await page.run(inMenu);
-    const wanted = ['Plan', 'Goals', '-', 'Trends', 'Regular payments', 'Limits', 'Category rules', '-', 'Your profile'];
+    const wanted = ['Accounts', 'Plan', 'Goals', 'Limits', '-', 'Trends', 'Regular payments', 'Category rules', '-', 'Your profile'];
     expect(quoted(lines) === quoted(wanted), `the menu holds ${quoted(lines)}`);
     await snap(page, 'menu');
     await fits(page);
@@ -69,7 +69,7 @@ export default async function home(helpers) {
         await press(key);
         walked.push(await focused());
       }
-      const wanted = ['Plan', 'Goals', 'Trends', 'Goals', 'Plan', 'Your profile'];
+      const wanted = ['Accounts', 'Plan', 'Goals', 'Plan', 'Accounts', 'Your profile'];
       expect(quoted(walked) === quoted(wanted), `the focus went ${quoted(walked)}`);
       await finished(page);
     });
@@ -77,10 +77,10 @@ export default async function home(helpers) {
 
   // ---- the menu while no account counts towards the budget
 
-  const HEADINGS = { Plan: 'Plan', Goals: 'Goals', 'Your profile': 'Your profile', Settings: 'Settings' };
+  const HEADINGS = { Accounts: 'Accounts', Plan: 'Plan', Goals: 'Goals', 'Your profile': 'Your profile', Settings: 'Settings' };
   for (const [state, heading, lines] of [
-    ['new-admin', 'to start', ['Plan', 'Goals', '-', 'Your profile', 'Settings']],
-    ['new-member', 'Nearly ready', ['Plan', 'Goals', '-', 'Your profile']],
+    ['new-admin', 'to start', ['Accounts', 'Plan', 'Goals', '-', 'Your profile', 'Settings']],
+    ['new-member', 'Nearly ready', ['Accounts', 'Plan', 'Goals', '-', 'Your profile']],
   ]) {
     await withState(state, '', async (dev) => {
       for (const size of [phone, computer]) {
