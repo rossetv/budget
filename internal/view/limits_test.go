@@ -486,3 +486,101 @@ func TestATranslatedAmountIsToTheNearestTenOnlyWhereACentIsWorthSeveralUnits(t *
 		t.Errorf("25.99 dollars is shown as %d", got)
 	}
 }
+
+// 120,000 tenge at 520 to the euro, of which 146.64 is spent: what is left is the two figures shown apart, not
+// the account's remainder translated and rounded by itself.
+func TestWhatIsLeftIsTheShownLimitLessTheShownSpent(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, cafe("2027-05-03", 14664))
+	h.with(fakeRates{"2027-05-01": 520})
+	h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+	h.setLimit(model.CategoryEatingOut, 23077, model.LimitMonth)
+	h.currency(h.sam, "KZT")
+
+	row := eatingOut(t, h.limits(h.sam))
+	if row.Limit != 120000 || row.Spent != 76253 || deref(row.Left) != 43747 {
+		t.Errorf("in tenge: limit %d, spent %d, left %d", row.Limit, row.Spent, deref(row.Left))
+	}
+	if deref(row.Own.Left) != 23077-14664 {
+		t.Errorf("in the account: left %d", deref(row.Own.Left))
+	}
+}
+
+// The budget runs by the month from the 20th, so both the calendar month and the week of Monday 17 May hold days
+// of two periods, each with its own rate.
+func TestASpendingWindowIsTranslatedAsTrendsTranslatesIt(t *testing.T) {
+	t.Parallel()
+	for _, every := range []model.LimitEvery{model.LimitMonth, model.LimitWeek} {
+		h, _ := oneAccount(t, "2027-05-21T11:30:00Z", 100000, cafe("2027-05-18", 4500), cafe("2027-05-21", 100),
+			purchaseAt("2027-05-18", "Harbour Grocer", "5411", 777), purchaseAt("2027-05-21", "Harbour Grocer", "5411", 333))
+		h.setBudget(model.Rhythm{Every: model.Monthly, Day: 20})
+		h.with(fakeRates{"2027-04-01": 600, "2027-05-20": 500})
+		h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+		h.spendIn("Harbour Grocer", model.CategoryGroceries)
+		h.setLimit(model.CategoryEatingOut, 5000, every)
+		h.currency(h.sam, "KZT")
+
+		rng := map[model.LimitEvery]model.InsightsRange{model.LimitMonth: model.InsightsMonth, model.LimitWeek: model.InsightsWeek}
+		trends := func(r model.InsightsRange, category int64) model.Cents {
+			page, err := h.Insights(t.Context(), h.sam, r)
+			h.must(err)
+			if page.Currency.Code != "KZT" {
+				t.Fatalf("trends in %+v", page.Currency)
+			}
+			for _, c := range page.Categories {
+				if c.ID == category {
+					return c.Amount
+				}
+			}
+			t.Fatalf("trends have no category %d: %+v", category, page.Categories)
+			return 0
+		}
+		got := h.limits(h.sam)
+		row := eatingOut(t, got)
+		// 45 euros at 600 and 1 at 500 is over 50 euros at 500, though 46 euros is not over 50.
+		if row.Spent != 27500 || row.Spent != trends(rng[every], model.CategoryEatingOut) ||
+			deref(row.Left) != row.Limit-row.Spent || row.State != model.LimitOver || !row.Over && !row.Early {
+			t.Errorf("by the %s: %+v left %d", every, row, deref(row.Left))
+		}
+		if row.Own.Spent != 4600 || deref(row.Own.Left) != 400 {
+			t.Errorf("by the %s, in the account: %+v", every, row.Own)
+		}
+		for _, u := range got.Unset {
+			if u.ID == model.CategoryGroceries && u.Spent != trends(model.InsightsMonth, u.ID) {
+				t.Errorf("unset %d, trends %d", u.Spent, trends(model.InsightsMonth, u.ID))
+			}
+		}
+	}
+}
+
+// The limit and the spending are rounded apart, and the spending can take a unit left over from the rounding of
+// the others: neither makes a limit that is exactly taken read as passed.
+func TestALimitExactlyTakenIsNotOverInAnotherCurrency(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		currency     string
+		rates        model.Rates
+		limit, spent model.Cents
+		state        model.LimitState
+	}{
+		// 230.81 euros at 520 is 120,021 tenge spent, and the limit is told as 120,020.
+		"in tenge": {"KZT", fakeRates{"2027-05-01": 520}, 23081, 23081, model.LimitCaution},
+		// At 10/9 the two purchases add up to a unit more than they come to apart.
+		"in dollars":            {"USD", dayRates{day: "2027-05-04"}, 4621, 4621, model.LimitCaution},
+		"a cent over, in tenge": {"KZT", fakeRates{"2027-05-01": 520}, 23081, 23082, model.LimitOver},
+		"a cent over, dollars":  {"USD", dayRates{day: "2027-05-04"}, 4621, 4622, model.LimitOver},
+	} {
+		h, _ := oneAccount(t, tuesday, 100000, cafe("2027-05-03", c.spent), purchaseAt("2027-05-03", "Harbour Grocer", "5411", 103))
+		h.with(c.rates)
+		h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+		h.spendIn("Harbour Grocer", model.CategoryGroceries)
+		h.setLimit(model.CategoryEatingOut, c.limit, model.LimitMonth)
+		h.currency(h.sam, c.currency)
+
+		row := eatingOut(t, h.limits(h.sam))
+		left := deref(row.Left)
+		if row.State != c.state || left != row.Limit-row.Spent || (c.state == model.LimitOver) != (left < 0) {
+			t.Errorf("%s: %s, %d of %d, left %d", name, row.State, row.Spent, row.Limit, left)
+		}
+	}
+}

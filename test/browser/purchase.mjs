@@ -1,4 +1,6 @@
 // The purchase's sheet: what is typed there is never lost, and a change says what else it changes.
+import { canExpire, expire, toldThenSignsIn } from './expired.mjs';
+
 export default async function purchase({
   withState, check, open, finished, phone, expect, quoted, asJson, ask,
   openPurchaseSheet, setField, pressKey, pause, sheetOpen,
@@ -445,6 +447,16 @@ export default async function purchase({
     await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out. Copy what you typed, then reload.');
     expect((await value(page, NOTE)) === 'Milk', 'the text is not there to copy');
     await finished(page);
+  });
+
+  await alone('a category picked after the sign-in ran out is told, not lost', async (dev) => {
+    const page = await up(dev, 'City Trams');
+    await openList(page);
+    await canExpire(page);
+    await expire(page, 'writes');
+    await press(page, '#sheet .catpick label.way', 'Home');
+    await toldThenSignsIn(page, { expect, pause, said: '#toast.on' });
+    await finished(page, ['403']);
   });
 
   await alone('a new category given up on is forgotten', async (dev) => {

@@ -177,7 +177,7 @@ type Purchase struct {
 	Reference string    `json:"reference"` // shown as the transaction id; empty when the bank gives none
 	Date      Date      `json:"date"`      // Entry.Day
 	Time      string    `json:"time"`      // 15:04 in the person's time zone, or empty when the bank gives no time on that date
-	Name      string    `json:"name"`      // the merchant's custom name when one is set, otherwise Merchant
+	Name      string    `json:"name"`      // the merchant's custom name when one is set, else MoveName, else Merchant
 	Merchant  string    `json:"merchant"`  // the merchant's own name, as the bank gave it
 	Amount    Cents     `json:"amount"`    // negative for a refund
 	Paid      *Cents    `json:"paid"`      // what the account was charged, in RateLine.From; null unless Amount is translated
@@ -217,6 +217,8 @@ type Purchase struct {
 	Theirs bool `json:"theirs,omitempty"`
 	// Currency is that of Amount where it is not the answer's, for want of a rate.
 	Currency *Currency `json:"currency,omitempty"`
+	// MoveName is Name where that is a move's other account, "To <account>" or "From <account>".
+	MoveName string `json:"moveName,omitempty"`
 }
 
 type Original struct {
@@ -319,6 +321,11 @@ type BudgetEntry struct {
 	Currency Currency    `json:"currency"`
 	Rhythm
 	Periods int `json:"periods"` // how many periods it has covered so far, cut short ones included; 0 for a later one
+	// Translated is Amount in the reader's currency at Rate, the rate of the first period the budget was used
+	// in, since today's would move the past. Both are null but for an earlier budget that can be translated:
+	// the current and later ones go at Settings.Rate.
+	Translated *Cents    `json:"translated"`
+	Rate       *RateLine `json:"rate"`
 }
 
 // BudgetList is every budget, newest first, with the two the Settings row names. Both are null when none is.

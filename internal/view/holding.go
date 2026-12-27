@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/big"
 	"slices"
 
 	"github.com/rossetv/budget/internal/growth"
@@ -21,6 +22,7 @@ type holdingSight struct {
 	ledger  model.ShareLedger
 	history string
 	figured growth.Input
+	theirs  conv // to the list's currency; nil mul when it is the holding's, or there is no rate
 }
 
 // holding reads the shares the person owns or is ticked on, or gives ErrNotFound.
@@ -48,6 +50,12 @@ func (v *View) holding(ctx context.Context, p model.Person, id string) (holdingS
 	}
 	if h.row.Price != nil && h.row.PriceDay != "" {
 		h.figured.Latest = &growth.Close{Day: h.row.PriceDay, Price: *h.row.Price}
+	}
+	if in.Code != "" && in.Code != a.Currency {
+		h.theirs, _, err = s.atRate(ctx, h.figured.Currency, in, h.figured.Today)
+		if err != nil && !errors.Is(err, model.ErrNoRate) {
+			return holdingSight{}, err
+		}
 	}
 	key, err := v.store.PriceKey(ctx)
 	if err != nil {
@@ -121,6 +129,9 @@ func (v *View) Holding(ctx context.Context, p model.Person, id string) (model.Ho
 			}
 		}
 		page.Own = &own
+		if !tooLarge {
+			page.Theirs = h.theirPage(page)
+		}
 	}
 	return page, nil
 }
@@ -412,7 +423,150 @@ func (v *View) edit(ctx context.Context, p model.Person, id, changed string, dry
 			out.ChangedSales = append(out.ChangedSales, model.ChangedSale{ID: m.ID, Day: m.Day, Units: m.Units, Was: o.Made, Made: m.Made})
 		}
 	}
+	out.Theirs = h.theirChange(out)
 	return out, nil
+}
+
+// translation translates the money of one answer, noting an amount too large for the page: the answer then stays in
+// the holding's currency whole.
+type translation struct {
+	conv
+	in       model.Currency // the holding's
+	tooLarge bool
+}
+
+func (t *translation) of(a model.Cents) model.Cents {
+	x := t.exact(a)
+	t.tooLarge = t.tooLarge || new(big.Rat).Abs(x).Cmp(new(big.Rat).SetInt64(model.MaxFigure)) > 0
+	return round(x)
+}
+
+func (t *translation) ofKnown(a *model.Cents) *model.Cents {
+	if a == nil {
+		return nil
+	}
+	c := t.of(*a)
+	return &c
+}
+
+// gain is what was grown as it shows: the shown worth less the shown paid, so that the three add up.
+func (t *translation) gain(paid, grown *model.Cents) *model.Cents {
+	if paid == nil || grown == nil {
+		return nil
+	}
+	c := t.of(*paid+*grown) - t.of(*paid)
+	return &c
+}
+
+func (t *translation) inAll(m model.ShareMove) model.Cents {
+	value, fits := model.ValueOf(m.Units, m.Price, t.in)
+	t.tooLarge = t.tooLarge || !fits
+	if m.Kind == model.MoveSell {
+		return value - m.Fee
+	}
+	return value + m.Fee
+}
+
+func (t *translation) own(of model.OwnShares) model.OwnShares {
+	out := of
+	out.Paid, out.Worth, out.Grown = t.ofKnown(of.Paid), t.ofKnown(of.Worth), t.gain(of.Paid, of.Grown)
+	out.UndatedWorth, out.Made = t.ofKnown(of.UndatedWorth), t.ofKnown(of.Made)
+	// Beside what was paid and grown, the undated is what they leave of the shown worth, so that they add up to it.
+	if out.UndatedWorth != nil && out.Worth != nil && out.Paid != nil && out.Grown != nil {
+		rest := *out.Worth - *out.Paid - *out.Grown
+		out.UndatedWorth = &rest
+	}
+	out.Moves = slices.Clone(of.Moves)
+	for i := range out.Moves {
+		m := &out.Moves[i]
+		all := t.of(t.inAll(m.ShareMove))
+		m.Grown = t.gain(m.Paid, m.Grown)
+		m.InAll, m.Paid, m.Worth, m.Made = &all, t.ofKnown(m.Paid), t.ofKnown(m.Worth), t.ofKnown(m.Made)
+	}
+	out.Line = slices.Clone(of.Line)
+	for i, p := range out.Line {
+		out.Line[i].Worth, out.Line[i].Paid = t.of(p.Worth), t.of(p.Paid)
+	}
+	return out
+}
+
+func (t *translation) periods(of []model.SharePeriod) []model.SharePeriod {
+	out := slices.Clone(of)
+	for i := range out {
+		out[i].Money = t.ofKnown(out[i].Money)
+	}
+	return out
+}
+
+func (h holdingSight) translation() *translation {
+	return &translation{conv: h.theirs, in: h.figured.Currency}
+}
+
+func (h holdingSight) theirPage(page model.HoldingPage) *model.TheirPage {
+	if !h.theirs.active() {
+		return nil
+	}
+	t := h.translation()
+	out := &model.TheirPage{
+		Currency: t.line.To, Own: t.own(*page.Own), Years: t.periods(page.Years), Months: t.periods(page.Months),
+		Bought: map[string]model.Cents{},
+	}
+	bought := map[string]model.Cents{}
+	for _, m := range page.Own.Moves {
+		if m.Kind == model.MoveBuy {
+			bought[string(m.Day[:4])] += t.inAll(m.ShareMove)
+		}
+	}
+	for year, sum := range bought {
+		out.Bought[year] = t.of(sum)
+	}
+	if t.tooLarge {
+		return nil
+	}
+	return out
+}
+
+func (h holdingSight) theirChange(change model.HoldingChange) *model.TheirChange {
+	if !h.theirs.active() {
+		return nil
+	}
+	t := h.translation()
+	out := &model.TheirChange{Currency: t.line.To, Own: t.own(change.Own), ChangedSales: slices.Clone(change.ChangedSales)}
+	for i := range out.ChangedSales {
+		out.ChangedSales[i].Was, out.ChangedSales[i].Made = t.ofKnown(out.ChangedSales[i].Was), t.ofKnown(out.ChangedSales[i].Made)
+	}
+	var all, paid, worth model.Cents
+	paidKnown, worthKnown := true, true
+	for _, m := range change.Own.Moves {
+		if m.Kind != model.MoveBuy || !slices.Contains(change.Added, m.ID) {
+			continue
+		}
+		all += t.inAll(m.ShareMove)
+		if m.Left == 0 {
+			continue
+		}
+		if paidKnown = paidKnown && m.Paid != nil; paidKnown {
+			paid += *m.Paid
+		}
+		if worthKnown = worthKnown && m.Worth != nil; worthKnown {
+			worth += *m.Worth
+		}
+	}
+	out.Added.InAll = t.of(all)
+	if paidKnown {
+		out.Added.Paid = t.ofKnown(&paid)
+	}
+	if worthKnown {
+		out.Added.Worth = t.ofKnown(&worth)
+		if paidKnown {
+			grown := worth - paid
+			out.Added.Grown = t.gain(&paid, &grown)
+		}
+	}
+	if t.tooLarge {
+		return nil
+	}
+	return out
 }
 
 // moveIn gives one move of a ledger with its figures, those in money left out where they are too large to sum.

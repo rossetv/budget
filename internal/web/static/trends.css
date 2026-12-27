@@ -198,14 +198,6 @@
   width: 16px;
   border-top: 2px dashed var(--mute);
 }
-.tr-note {
-  margin: 8px 0 0;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--mute);
-  text-wrap: pretty;
-}
-
 @container app (max-width: 480px) {
   .tr-chart.crowded .tr-amt {
     display: none;

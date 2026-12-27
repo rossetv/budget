@@ -7,9 +7,12 @@
 
   const get = (path, query) => kit.api('GET', `/api/insights/${path}?${new URLSearchParams(query)}`);
 
-  // An exact amount reads as on the week page; one that was translated or pro-rated is in whole units, behind a grey tilde.
-  const amount = (cents, currency, exact = true) =>
-    h('span.sx-amt', !exact && h('span.sx-approx', '~'), exact ? wholeCash(cents, currency) : cash(cents, currency, true));
+  // An exact amount reads as on the week page; one that was translated or pro-rated is in whole units, behind a grey
+  // tilde unless it comes to 0.
+  const amount = (cents, currency, exact = true) => {
+    const sign = exact ? '' : budget.about(cents, currency);
+    return h('span.sx-amt', sign && h('span.sx-approx', sign), exact ? wholeCash(cents, currency) : cash(cents, currency, true));
+  };
 
   const title = (text) => h('h2', { id: 'sheet-title' }, text);
   const hero = (figure, sub, long = false) =>

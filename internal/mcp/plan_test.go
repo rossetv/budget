@@ -368,3 +368,42 @@ func TestThePlanSaysWhatOfLastMonthWasTickedByHand(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestThePlanSaysWhatPartOfABillIsPaid(t *testing.T) {
+	t.Parallel()
+	half := bought("2027-05-02", "", 40000)
+	half.Kind, half.Card, half.Creditor = model.EntryTransfer, model.Card{}, model.Party{Name: "Example Rent"}
+	h := newHome(t, half)
+	alex := h.claude("alex@example.com")
+	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{monthly("Rent", "800.00", 2, map[string]any{"account": "main"})}}, &planAdded{})
+	var plan planAnswer
+	call(t, alex, "get_plan", nil, &plan)
+	got := lineNamed(t, plan, "Rent").Times[0]
+	if got.State == "paid" || got.Part == nil || got.Part.Amount.Amount != "400.00" || got.Part.AmountNow == nil || len(got.Part.Payments) != 1 || got.Part.Payments[0].Day != "2027-05-02" {
+		t.Errorf("got %+v %+v", got, got.Part)
+	}
+	if plan.Paid.Amount != "400.00" || plan.ToPay.Amount != "400.00" {
+		t.Errorf("paid %v, to pay %v", plan.Paid, plan.ToPay)
+	}
+}
+
+func TestARepeatingMoveBetweenOwnAccountsIsToldAsOne(t *testing.T) {
+	t.Parallel()
+	var past []model.Entry
+	for _, day := range []model.Date{"2027-02-04", "2027-03-04", "2027-04-04", "2027-05-04"} {
+		move := bought(day, "", 5000)
+		move.Kind, move.Card, move.Creditor, move.Text = model.EntryTransfer, model.Card{}, model.Party{}, []string{"To EUR Savings"}
+		past = append(past, move)
+	}
+	h := newHome(t, past...)
+
+	var found planRepeats
+	said, _ := call(t, h.claude("alex@example.com"), "list_repeating_payments_for_plan", nil, &found)
+	if len(found.Payments) != 1 || !found.Payments[0].Own || found.Payments[0].Incoming {
+		t.Errorf("found %+v", found)
+	}
+	// Nothing to add by itself is not counted as missing from the plan.
+	if said != "Repeating payments not in the plan yet: 0 payments." {
+		t.Errorf("said %q", said)
+	}
+}

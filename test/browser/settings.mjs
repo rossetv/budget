@@ -1,7 +1,9 @@
 // Budgets, when tracking starts and the banks, as Settings has them.
+import { canExpire, expire, later, toldThenSignsIn } from './expired.mjs';
+
 export default async function settings({
   withState, check, open, finished, phone, expect, tap, type, inSettings, ask, asJson, periods, snap, fits, quoted,
-  failRequests, toastText, reload, pickDay, dayFrom, pause,
+  failRequests, toastText, reload, pickDay, dayFrom, inProfile, pause,
 }) {
   const question = (page) => page.run(`document.getElementById('sheet-title')?.textContent || ''`);
   const sheetText = (page) => page.run(`document.querySelector('#sheet .ask')?.textContent || ''`);
@@ -717,13 +719,6 @@ export default async function settings({
       await openBudgets(page);
       const row = await page.run(`top_().querySelector('button.row.current b').innerText.replace(/\\s+/g, ' ')`);
       expect(/^₸[\d,]+ a week ?€400$/.test(row), `the row reads ${row}`);
-      // Each week of a finished budget had its own rate, so it is told in the bank's currency alone.
-      const next = { first: await dayFrom(page, -14), matched: false, pick: '', amount: 50000, every: 'week', day: 1 };
-      const [added, why] = await ask(page, 'POST', '/api/budgets', next);
-      expect(added === 204, `adding a budget answered ${added} ${why}`);
-      await openBudgets(page);
-      const earlier = await page.run(`byText_('.row', 'The beginning to', top_()).querySelector('b').textContent`);
-      expect(earlier === '€400 a week', `the earlier row reads ${earlier}`);
       await openCurrent(page);
       const label = () => page.run(`top_().querySelector('.field label b small').textContent`);
       expect(/^₸[\d,]+$/.test(await label()), `beside the label: ${await label()}`);
@@ -806,6 +801,92 @@ export default async function settings({
       await page.until(`document.getElementById('toast').textContent !== ''`, 'the message');
       expect((await toastText(page)) === 'Connected. It has no account that can count.', await toastText(page));
       await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('settings a choice about a person after the sign-in ran out is told, not lost', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      const who = (await asJson(page, '/api/settings')).people.find((one) => !one.admin);
+      await page.run(`budget.push('person', ${who.id})`);
+      await page.until(`!!top_().querySelector('input[name=lookBack]')`, 'the person');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await page.run(`top_().querySelector('input[name=lookBack]:not(:checked)').click()`);
+      await toldThenSignsIn(page, { expect, pause, said: '#toast.on' });
+      await finished(page, ['403']);
+    });
+
+    await check('settings a choice in the profile after the sign-in ran out is told, not lost', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`heading_() === 'Your profile' && !!top_().querySelector('input[value=KZT]')`, 'the profile');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await tap(page, 'label', 'KZT');
+      await toldThenSignsIn(page, { expect, pause, said: '#toast.on' });
+      await finished(page, ['403']);
+    });
+  });
+
+  // The rates of the last 60 days are saved, so a budget used since then has one.
+  await withState('tenge', 'alex', async (dev) => {
+    await check('settings an earlier budget shows in the person’s own currency, at the rate of its time', async () => {
+      const page = await open(dev.address, phone);
+      await byHand(page);
+      const { people } = await asJson(page, '/api/settings');
+      const [status] = await ask(page, 'PATCH', `/api/people/${people[0].id}`, { currency: 'KZT' });
+      expect(status === 204, `choosing tenge answered ${status}`);
+      for (const [days, matched, amount] of [[-35, true, 0], [-21, false, 45000], [-7, false, 50000]]) {
+        const next = { first: await dayFrom(page, days), matched, pick: '', amount, every: 'week', day: 1 };
+        const [added, why] = await ask(page, 'POST', '/api/budgets', next);
+        expect(added === 204, `adding a budget answered ${added} ${why}`);
+      }
+      await openBudgets(page);
+      const rows = await page.run(`[...top_().querySelectorAll('button.row b')].map((b) => b.textContent)`);
+      const [, byHandRow, matchedRow] = rows;
+      expect(/^~₸[\d,]+ a week€450$/.test(byHandRow), `the row set by hand reads ${byHandRow}`);
+      expect(/^~₸[\d,]+ \w.*€[\d,.]+$/.test(matchedRow), `the matched row reads ${matchedRow}`);
+      const told = byHandRow.split(' ')[0];
+
+      await page.run(`top_().querySelectorAll('button.row')[1].click()`);
+      await page.until(`!!top_().querySelector('input[name=amount]')`, 'the budget');
+      const label = await page.run(`top_().querySelector('.field label b small').textContent`);
+      expect(label === told, `beside the label: ${label}, and in the list ${told}`);
+      await fits(page);
+      await snap(page, 'budget-earlier');
+
+      await openBudgets(page);
+      await page.run(`top_().querySelectorAll('button.row')[2].click()`);
+      await page.until(`!!top_().querySelector('.found b')`, 'the matched budget');
+      const found = await page.run(`top_().querySelector('.found b').textContent`);
+      expect(found === matchedRow.replace(/ (a \w+|every .+?)(?=€)/, ''), `the sheet says ${found}, the list ${matchedRow}`);
+      await finished(page);
+    });
+
+    await check('settings a name that could not be saved is still there on coming back', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`heading_() === 'Your profile' && !!top_().querySelector('.row.edit button')`, 'the profile');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await page.run(`top_().querySelector('.row.edit button').click()`);
+      await type(page, 'input.titleedit', 'Robin');
+      await page.run(`top_().querySelector('input.titleedit').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+      await page.until(`!!top_().querySelector('input.titleedit[data-unsaved]')`, 'the name kept in its field');
+      const loads = page.loads;
+      // The message has been read and has faded.
+      await page.run(`document.getElementById('toast').classList.remove('on')`);
+      await later(page);
+      await expire(page, 'all');
+      await page.run('void budget.reread()');
+      await pause(1000);
+      // Over a name in its field the browser asks before it loads the page, where one that asks nothing just does.
+      const asked = await page.send('Page.handleJavaScriptDialog', { accept: false }).then(() => true, () => false);
+      expect(!asked && page.loads === loads, 'coming back loaded the page over the typed name');
+      expect((await page.run(`top_().querySelector('input.titleedit')?.value`)) === 'Robin', 'the typed name is gone');
+      await finished(page, ['403']);
     });
   });
 }

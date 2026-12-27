@@ -303,3 +303,28 @@
     margin-top: auto;
   }
 }
+
+/* rows passing each other cover one another */
+.rl-rule:not(.open) {
+  background: var(--paper);
+}
+.rl-rule.moved {
+  z-index: 1;
+}
+
+/* the shops to start a first rule from */
+.rl-shop + .rl-shop {
+  border-top: 1px solid var(--line);
+}
+.rl-shop .rl-open {
+  width: calc(100% + 24px);
+  margin-inline: -12px;
+}
+@media (hover: hover) {
+  .rl-shop .rl-open:hover {
+    background: var(--tint);
+  }
+}
+.rl-shop .rl-open:active {
+  background: var(--tint);
+}

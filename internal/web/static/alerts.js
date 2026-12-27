@@ -145,9 +145,18 @@
     let broken = '';
     let unchecked = false; // nothing is known of what the server holds, so nothing may be changed
 
-    const money = (amount) => budget.cash(amount, true);
+    // The examples are written as euro amounts: each is made the same size in the person's currency, to two
+    // leading digits.
+    const sized = (amount) => {
+      const line = budget.view.page?.rate;
+      if (!line?.rate) return amount;
+      const there = amount * line.rate * 10 ** (line.to.decimals - line.from.decimals);
+      const grain = 10 ** (Math.floor(Math.log10(there)) - 1);
+      return Math.round(there / grain) * grain;
+    };
+    const money = (amount) => budget.cash(sized(amount), true);
     // A payment's price keeps its cents, as the alert itself does.
-    const exact = (amount) => budget.cash(amount, amount % 100 === 0);
+    const exact = (amount) => budget.cash(sized(amount), sized(amount) % 100 === 0);
 
     const notice = (title, ...text) => h('.alerts-guide', h('b', title), text);
     const blocks = {
@@ -205,7 +214,7 @@
     );
     const all = h('button.btn.main.alerts-on', { type: 'button', 'data-key': 'on', onclick: () => choose(DEFAULT) }, h('span', 'Switch alerts on'));
     const stop = h('button.quiet.alerts-stop', { type: 'button', 'data-key': 'stop', onclick: () => choose([]) }, `Stop alerts on this ${phone}`);
-    const again = h('button.btn.alerts-again', { type: 'button', 'data-key': 'again', onclick: () => check() }, h('span', 'Try again'));
+    const again = h('button.btn.alerts-again', { type: 'button', 'data-key': 'again', onclick: () => check(true) }, h('span', 'Try again'));
     const heading = h('h2.sec', `Alerts on this ${phone}`);
     const how = h('h2.sec', { 'data-key': 'how' }, 'What they look like');
     const privately = h('p.hint.alerts-private', { 'data-key': 'private' }, 'Sent through Apple’s, Google’s, Microsoft’s or Mozilla’s notification service, encrypted so they cannot read it.');
@@ -284,7 +293,8 @@
       }
     }
 
-    function check() {
+    // asked says the person pressed Try again: the focus stays with what takes that button's place.
+    function check(asked) {
       checking = true;
       unchecked = false;
       draw();
@@ -297,6 +307,7 @@
         .then(() => {
           checking = false;
           draw();
+          if (asked && document.activeElement === document.body) (unchecked ? again : boxes.get(KINDS[0].id)).focus({ preventScroll: true });
         });
     }
     if (blocked()) draw();

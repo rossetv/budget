@@ -622,3 +622,119 @@ func TestAHoldingSaysWhetherItsPurchasesCoverTheCount(t *testing.T) {
 		}
 	}
 }
+
+// tradedFund is heldFund with a purchase part sold since, seen by Alex in the currency given, at a rate ten days old:
+// a euro is 500 tenge, or 10/9 dollars.
+func tradedFund(t *testing.T, currency string) (*home, string) {
+	t.Helper()
+	h, id := heldFund(t)
+	h.with(dayRates{day: "2027-04-10"})
+	first := buy("2026-04-01", 10*unit, 8_000_000)
+	first.Fee = 30
+	h.addMoves(id, first, sell("2027-01-05", 4*unit, 9_000_000))
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &currency}))
+	return h, id
+}
+
+func TestAHoldingsMoneyIsAlsoGivenInThePersonsCurrency(t *testing.T) {
+	t.Parallel()
+	h, id := tradedFund(t, "KZT")
+	got := h.page(h.alex, id)
+	if got.Theirs == nil || got.Theirs.Currency != model.Shown("KZT") {
+		t.Fatalf("theirs is %+v", got.Theirs)
+	}
+	own := got.Theirs.Own
+	figures := []model.Cents{*own.Paid, *own.Grown, *own.UndatedWorth, *own.Worth, *own.Made}
+	if want := []model.Cents{24090, 5910, 180000, 210000, 1940}; !slices.Equal(figures, want) {
+		t.Errorf("paid, grown, undated, worth and made are %v, want %v", figures, want)
+	}
+	sold, bought := own.Moves[0], own.Moves[1]
+	if *sold.InAll != 18000 || *sold.Made != 1940 || *bought.InAll != 40150 || *bought.Paid != 24090 || *bought.Worth != 30000 {
+		t.Errorf("the moves are %+v and %+v", sold, bought)
+	}
+	// What was typed stays as it was, as does the answer in the holding's currency.
+	if bought.Price != 8_000_000 || bought.Fee != 30 || *got.Own.Paid != 4818 || got.Own.Moves[1].InAll != nil {
+		t.Errorf("the holding's own are %+v", got.Own)
+	}
+	if got.Theirs.Bought["2026"] != 40150 {
+		t.Errorf("the purchases of 2026 come to %v", got.Theirs.Bought)
+	}
+	for i, p := range got.Own.Line {
+		if of := own.Line[i]; of.Worth != 5*p.Worth || of.Paid != 5*p.Paid {
+			t.Errorf("the line has %+v for %+v", of, p)
+		}
+	}
+	money := 0
+	for i, p := range got.Years {
+		if p.Money != nil {
+			money++
+			if of := got.Theirs.Years[i].Money; *of != 5**p.Money {
+				t.Errorf("%s did %d, shown as %d", p.Key, *p.Money, *of)
+			}
+		}
+	}
+	if money == 0 || len(got.Theirs.Months) != len(got.Months) {
+		t.Errorf("the periods are %+v", got.Theirs)
+	}
+}
+
+func TestAHoldingsShownGainIsTheShownWorthLessTheShownPaid(t *testing.T) {
+	t.Parallel()
+	h, id := tradedFund(t, "USD")
+	own := h.page(h.alex, id).Theirs.Own
+	// 48.18 paid and 60.00 worth are 53.53 and 66.67 dollars, while the gain of 11.82 would be 13.13 on its own.
+	bought := own.Moves[1]
+	if *own.Paid != 5353 || *own.Grown != 1314 || *bought.Worth != 6667 || *bought.Grown != 1314 {
+		t.Errorf("paid %d and grown %d, a purchase worth %d grown %d", *own.Paid, *own.Grown, *bought.Worth, *bought.Grown)
+	}
+}
+
+func TestAHoldingsTriedChangeIsGivenInThePersonsCurrencyToo(t *testing.T) {
+	t.Parallel()
+	h, id := tradedFund(t, "KZT")
+	later := buy("2027-04-15", unit, 9_000_000)
+	later.Fee = 10
+	got, err := h.AddMoves(t.Context(), h.alex, id, []model.ShareMove{later}, false, true)
+	h.must(err)
+	added := got.Theirs.Added
+	if added.InAll != 4550 || *added.Paid != 4550 || *added.Worth != 5000 || *added.Grown != 450 {
+		t.Errorf("the purchase adds %d, %d, %d, %d", added.InAll, *added.Paid, *added.Worth, *added.Grown)
+	}
+	got, err = h.AddMoves(t.Context(), h.alex, id, []model.ShareMove{buy("2026-03-01", 2*unit, 5_000_000)}, false, true)
+	h.must(err)
+	if sales := got.Theirs.ChangedSales; len(sales) != 1 || *sales[0].Was != 1940 || *sales[0].Made != 4970 {
+		t.Errorf("the sales changed are %+v", sales)
+	}
+}
+
+func TestAHoldingIsOnlyInItsOwnCurrencyWhereThereIsNothingToTranslate(t *testing.T) {
+	t.Parallel()
+	for name, currency := range map[string]string{"the holding's own currency": "EUR", "no rate": "CHF"} {
+		h, id := tradedFund(t, currency)
+		tried, err := h.AddMoves(t.Context(), h.alex, id, []model.ShareMove{buy("2027-04-15", unit, 9_000_000)}, false, true)
+		h.must(err)
+		if said := h.json(h.page(h.alex, id)) + h.json(tried); strings.Contains(said, "theirs") || strings.Contains(said, "in_all\":0") {
+			t.Errorf("with %s the answers are %s", name, said)
+		}
+	}
+	h, id := tradedFund(t, "KZT")
+	currency := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{Currency: &currency}))
+	h.must(h.store.SetAssetViewers(t.Context(), h.alex, id, []int64{h.sam.ID}))
+	if said := h.json(h.page(h.sam, id)); strings.Contains(said, "theirs") {
+		t.Errorf("a viewer is told %s", said)
+	}
+}
+
+func TestAHoldingsShownPartsAddUpToItsShownWorthAtAnyRate(t *testing.T) {
+	t.Parallel()
+	h, id := tradedFund(t, "USD")
+	for _, rate := range []oneRate{1.0001, 1.0002, 1.11, 1.2345, 540.37} {
+		h.with(rate)
+		page := h.page(h.alex, id)
+		own := page.Theirs.Own
+		if parts := *own.Paid + *own.Grown + *own.UndatedWorth; parts != *page.Asset.Worth || *own.Worth != *page.Asset.Worth {
+			t.Errorf("at %v the parts %d, %d and %d come to %d, and the worth is %d", rate, *own.Paid, *own.Grown, *own.UndatedWorth, parts, *page.Asset.Worth)
+		}
+	}
+}

@@ -622,7 +622,7 @@
     // What the sheet shows of the merchant name and the category, changed as the server takes each change.
     const state = {
       name: p.name,
-      merchant: p.merchant || p.name,
+      merchant: p.merchant || (p.moveName ? '' : p.name),
       category: p.category || '',
       categoryId: p.categoryId || 0,
     };
@@ -688,10 +688,12 @@
     const nameLine = unsavedLine();
     const shopKey = `shop:${state.merchant}`;
     // The name the server holds for the shop: empty for the bank's own.
-    const customName = () => (state.name === state.merchant ? '' : state.name);
-    const nameOf = (custom) => custom || state.merchant;
+    // A move's name from its other account is not the shop's: the field starts from the bank's own, as for any shop.
+    const customName = () => (state.name === state.merchant || state.name === p.moveName ? '' : state.name);
+    const nameOf = (custom) => custom || p.moveName || state.merchant;
+    const fieldOf = (custom) => custom || state.merchant;
     function editName() {
-      nameInput.value = state.name;
+      nameInput.value = fieldOf(customName());
       showField();
       nameInput.select();
     }
@@ -714,24 +716,31 @@
         put: (name, was) => kit.api('PATCH', '/api/merchants', { merchant: state.merchant, name, was }),
         other: async () => {
           const [now] = (await kit.api('GET', `/api/purchases/${encodeURIComponent(p.id)}`)).purchases;
-          return now.name === now.merchant ? '' : now.name;
+          return now.name === now.merchant || now.name === now.moveName ? '' : now.name;
         },
         stored: (custom) => {
           state.name = p.name = nameOf(custom);
           budget.reread();
+          // A move goes back to its account's name, which a row read under the household's own does not carry.
+          if (!custom && p.kind === 'move' && !p.moveName)
+            kit.api('GET', `/api/purchases/${encodeURIComponent(p.id)}`).then(({ purchases: [now] }) => {
+              p.moveName = now.moveName;
+              state.name = p.name = now.name;
+              if (!editing && isOpen(title)) paintName();
+            }, () => {}); // The bank's words stand until the next read.
         },
         take: (custom) => {
-          nameInput.value = nameOf(custom);
+          nameInput.value = fieldOf(custom);
         },
         show: () => {
           if (!isOpen(title)) return false;
           if (d.problem) {
-            if (!editing) nameInput.value = nameOf(d.text);
+            if (!editing) nameInput.value = fieldOf(d.text);
             showField();
           } else if (!d.sending) {
             // More typed since stays in the field.
             const typed = nameInput.value.trim();
-            if (document.activeElement !== nameInput || nameOf(typed) === nameOf(d.was)) stopEditing();
+            if (document.activeElement !== nameInput || fieldOf(typed) === fieldOf(d.was)) stopEditing();
             paintButton();
           }
           paintLine(nameLine, d, (custom) => `Now: ${nameOf(custom)}`);
@@ -1501,7 +1510,7 @@
       else {
         if (!shop.sending && shop.was !== customName()) Object.assign(shop, { problem: 'changed', theirs: customName() });
         editing = true;
-        nameInput.value = nameOf(shop.text);
+        nameInput.value = fieldOf(shop.text);
         watchName(shop);
         showField();
         shop.show();

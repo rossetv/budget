@@ -324,6 +324,10 @@ func TestARuleIsChangedInPlaceAndATwinIsRefusedByTheOtherRulesID(t *testing.T) {
 	if changed.Rule.ID != a.Rule.ID || changed.Rule.Position != 1 || changed.Rule.Untrusted.Contains != "three" {
 		t.Errorf("%+v", changed.Rule)
 	}
+	over := turnedDown(t, h, h.alex.Email, "update_category_rule", map[string]any{"id": a.Rule.ID, "contains": "tw", "band": "any", "category": cat})
+	if over.Code != model.ProblemRuleExists || over.Message != fmt.Sprintf("The rule with id %d would never match.", b.Rule.ID) {
+		t.Errorf("covering a later rule: %+v", over)
+	}
 	if p := turnedDown(t, h, h.alex.Email, "update_category_rule", map[string]any{"id": 9999, "contains": "x", "band": "any", "category": cat}); p.Code != model.ProblemNotFound {
 		t.Errorf("an unknown id: %+v", p)
 	}

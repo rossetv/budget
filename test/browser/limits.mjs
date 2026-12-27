@@ -1,5 +1,7 @@
 // Limits, Category rules and the alerts in Your profile: what is saved, what is kept when a save fails, and what
 // the three pages say.
+import { canExpire, expire, toldThenSignsIn } from './expired.mjs';
+
 export default async function limits({
   withState, everyLook, check, open, finished, reload, phone, computer, fits, expect, tap, pause, quoted, type, snap,
   fromMenu, inProfile, ask, asJson, printsMissing, zeroMoney,
@@ -840,6 +842,124 @@ export default async function limits({
     });
   });
 
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits with no rate show one figure in the field, and no account’s figure that says the opposite', async () => {
+      const page = await open(dev.address, narrow, false, (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const ask = window.fetch;
+            window.fetch = async (...args) => {
+              const answer = await ask(...args);
+              if (!String(args[0]?.url || args[0]).endsWith('/api/limits')) return answer;
+              const found = await answer.json();
+              found.rate = { from: found.currency, to: { code: 'KZT', decimals: 0 }, rate: 0, why: 'none', day: '' };
+              const row = found.rows.find((r) => r.name === 'Groceries');
+              row.own = { limit: row.limit, spent: row.spent, left: -1234, forecast: 0 };
+              return new Response(JSON.stringify(found), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            };
+          })()`,
+        }),
+      );
+      await onLimits(page);
+      expect(!(await rowText(page, 'Groceries')).includes('12.34'), `Groceries reads “${await rowText(page, 'Groceries')}”`);
+      await openRow(page, 'Groceries');
+      const own = await page.run(`top_().querySelector('.lim.open .lim-own').textContent`);
+      expect(own === '', `the field has “${own}” beside its figure`);
+      await finished(page);
+    });
+  });
+
+  // Holds every answer to a save, to be let through one at a time, oldest first.
+  const holdAll = (page) =>
+    page.run(`(() => {
+      const real = window.fetch;
+      window.held_ = [];
+      window.fetch = async (url, init) => {
+        const answer = await real(url, init);
+        if (init?.method === 'PUT' && String(url).includes('/api/limits/')) await new Promise((go) => window.held_.push(go));
+        return answer;
+      };
+    })()`);
+  const letOne = async (page) => {
+    await page.until(`window.held_.length > 0`, 'an answer to be held');
+    await page.run(`window.held_.shift()()`);
+  };
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits ask about no changes on leaving while a second save is still out', async () => {
+      const page = await limitsPage(dev);
+      await holdAll(page);
+      for (const name of ['Groceries', 'Eating out']) {
+        await openRow(page, name);
+        await press(page, '.lim.open .lim-amount > button:last-child');
+        await press(page, saveButton);
+      }
+      await page.until(`window.held_.length === 2`, 'both answers to be held');
+      await letOne(page);
+      await page.until(`byText_('.lim-row', 'Groceries', top_()).innerText.includes('€310')`, 'the first answer');
+      await page.run(`top_().querySelector('button.backto').click()`);
+      await pause(500);
+      expect(!(await page.run(`!!byText_('button', 'Discard changes', document)`)), 'leaving asks to discard what is being saved');
+      await letOne(page);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits leave one row open when a save is refused as out of date after another row was opened', async () => {
+      const page = await open(dev.address, narrow);
+      await currency(page, 'KZT');
+      await reload(page);
+      await onLimits(page);
+      await holdAll(page);
+      await openRow(page, 'Transport');
+      await type(page, field, '55000');
+      await currency(page, 'EUR');
+      await press(page, saveButton);
+      await openRow(page, 'Groceries');
+      await letOne(page);
+      await page.until(`/had changed/.test(document.getElementById('toast').textContent + top_().querySelector('.lim-list').innerText)`, 'the word that it had changed');
+      await page.settled();
+      const rows = await page.run(`[...top_().querySelectorAll('.lim.open .lim-line b')].map((b) => b.textContent).join()`);
+      expect(rows === 'Groceries', `the rows open are ${rows}`);
+      await openRow(page, 'Transport');
+      expect((await value(page)) === '55,000' || (await value(page)) === '55000', `the refused amount is now ${await value(page)}`);
+      await finished(page, ['status of 409']);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits keep a row that changes its place solid and above the others', async () => {
+      const page = await limitsPage(dev);
+      await openRow(page, 'Transport');
+      await press(page, '.lim.open .catdel');
+      await page.until(`byText_('.lim-row', 'Transport', top_()).innerText.includes('Set a limit')`, 'the limit gone');
+      const [ground, order] = await page.run(`(() => {
+        const style = getComputedStyle(byText_('.lim-row', 'Transport', top_()).closest('li'));
+        return [style.backgroundColor, style.zIndex];
+      })()`);
+      expect(ground !== 'rgba(0, 0, 0, 0)' && order === '1', `the moved row has ground ${ground} and order ${order}`);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits keep the focus on Save when a save does not get through', async () => {
+      const page = await limitsPage(dev);
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = (url, init) =>
+          init?.method === 'PUT' ? Promise.resolve(new Response('{}', { status: 500 })) : real(url, init);
+      })()`);
+      await openRow(page, 'Transport');
+      await type(page, field, '55');
+      await press(page, saveButton);
+      await page.until(`!top_().querySelector('.lim-edit .wrong').hidden`, 'the failure');
+      expect(await page.run(`document.activeElement === top_().querySelector(${quoted(saveButton)})`), 'the focus did not stay on the button that failed');
+      await finished(page, ['status of 500']);
+    });
+  });
+
   // ---- alerts on this phone, in Your profile
 
   // A headless Chrome can neither be given a notification permission nor a subscription from a push service, so the
@@ -934,6 +1054,25 @@ export default async function limits({
   });
 
   await withState('alerts', '', async (dev) => {
+    await check('limits alerts show examples of a real size in the person’s currency', async () => {
+      const setting = await open(dev.address, narrow);
+      await currency(setting, 'KZT');
+      await finished(setting);
+      const page = await inAlerts(dev, narrow, false, { permission: 'granted', subscribed: true });
+      const text = await sectionText(page);
+      for (const [what, read] of [['the top-up', /The ₸([\d,]+) usually arrives/], ['the price', /₸([\d,]+) a month, was/]]) {
+        const said = text.match(read)?.[1].replaceAll(',', '');
+        // Tenge run to hundreds for each euro.
+        expect(said && Number(said) > (what === 'the price' ? 1000 : 50000) && /^[1-9]\d?0*$/.test(said), `${what} reads ${said} in “${text.slice(0, 600)}”`);
+      }
+      const again = await open(dev.address, narrow);
+      await currency(again, 'EUR');
+      await finished(again);
+      await finished(page);
+    });
+  });
+
+  await withState('alerts', '', async (dev) => {
     await check('limits alerts that could not be checked draw no switches, and are checked again on asking', async () => {
       const lost = `;(() => {
         const real = window.fetch;
@@ -947,10 +1086,12 @@ export default async function limits({
       await sectionFits(page);
       await snap(page, 'alerts-unchecked');
       await page.run(`window.back_ = true`);
-      await tap(page, 'button', 'Try again', `top_().querySelector('.alerts')`);
+      // focused first, as a press by the keyboard finds it
+      await page.run(`(() => { const again = byText_('button', 'Try again', top_()); again.focus(); again.click(); })()`);
       await page.until(`!!byText_('button', 'Stop alerts on this', top_())`, 'the switches back');
       expect((await switches(page)).join() === 'true,true,true,true,false,false', `the switches read ${await switches(page)}`);
       expect((await kindsOnServer(page)) === '1,2,3,4', `the server holds ${await kindsOnServer(page)}`);
+      expect(await page.run(`document.activeElement === top_().querySelector('.alerts-row input')`), 'the focus was lost with the button');
       await finished(page);
     });
   });
@@ -1066,6 +1207,18 @@ export default async function limits({
         await snap(page, 'alerts-member');
         await finished(page);
       }
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits a limit removed after the sign-in ran out is told, not lost', async () => {
+      const page = await limitsPage(dev);
+      await openRow(page, 'Transport');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await press(page, '.lim.open .catdel');
+      await toldThenSignsIn(page, { expect, pause, said: '.lim-edit .wrong' });
+      await finished(page, ['403']);
     });
   });
 }

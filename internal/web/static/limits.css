@@ -60,7 +60,12 @@
   margin-inline: -12px;
   padding-inline: 12px;
   border-radius: 18px;
+  /* solid, so that no other row's words show through one that glides over it */
+  background: var(--paper);
   transition: background 0.25s;
+}
+.lim.moving {
+  z-index: 1;
 }
 .lim + .lim::before {
   content: '';

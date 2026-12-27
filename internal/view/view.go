@@ -289,6 +289,9 @@ func (v *View) Settings(ctx context.Context) (model.Settings, error) {
 			return model.Settings{}, err
 		}
 		out.Rate = c.line
+		if err := s.translateEarlier(ctx, out.Budgets.Entries); err != nil {
+			return model.Settings{}, err
+		}
 	}
 	return out, nil
 }

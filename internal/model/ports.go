@@ -432,6 +432,7 @@ type Spending struct {
 	Cost       Cents // money out positive, money in negative, whether refund or income; 0 for a foreign one
 	Way        Way
 	Other      Party     // the other side, as Account.OtherSide
+	Moved      string    // Account.Hash of a move's other side, when known; never sent out
 	At         time.Time // zero when the bank gives no time on Entry.Day
 	Original   *Original // as Purchase.Original; a foreign row's own amount
 	Kind       Kind      // what sort of line it is, empty for a plain one
