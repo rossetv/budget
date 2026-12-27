@@ -3,6 +3,8 @@
 {
   const { $, $$, h, icons, move, fold, spring, EASE, day, capital, face, cardMark } = kit;
   const { view, app, home, pill, wide, buyer } = budget;
+  // Replaced by the address bar's own where that is loaded.
+  budget.follow ||= () => {};
 
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
   app.append($('#toast'));
@@ -199,6 +201,7 @@
     );
     panel.focus({ preventScroll: true });
     budget.piggy?.moved();
+    budget.follow();
   }
 
   // Takes everything from wherever it is now back to where it came from, fast at first: the opening played
@@ -231,7 +234,8 @@
     return leaving;
   }
 
-  function shut() {
+  // atOnce is for a sheet the browser has already slid away.
+  function shut({ atOnce = false } = {}) {
     if (sheet.hidden || closing) return;
     closes++;
     shown = null;
@@ -251,6 +255,7 @@
     sheet.style.pointerEvents = 'none';
     hold(false);
     budget.piggy?.moved();
+    budget.follow();
     // The row the sheet goes back into is still not seen, but can be tapped.
     if (back?.classList.contains('lifted')) Object.assign(back.style, { visibility: 'visible', opacity: '0' });
     const end = () => {
@@ -280,9 +285,19 @@
       queueMicrotask(() => budget.stillAgain());
     };
     closing = end;
+    if (atOnce) return end();
     Promise.allSettled(leaving.map((motion) => motion.finished)).then(end);
     setTimeout(end, 700);
   }
+
+  // A window made wide shows the page behind a sheet in its full size.
+  addEventListener('resize', () => {
+    if (!wide() || !$('.sunk')) return;
+    $$('.sunk').forEach((el) => el.classList.remove('sunk'));
+    const isBehind = (motion) => shared.has(motion) && !motion.effect.target.matches('.dim');
+    motions.filter(isBehind).forEach((motion) => motion.cancel());
+    motions = motions.filter((motion) => !isBehind(motion));
+  });
 
   // The second press of a double one on Close or the shade must not reach what lies under the leaving sheet.
   addEventListener(
@@ -1017,21 +1032,28 @@
   // act returns a promise; the sheet stays open, and says why, when that fails.
   function ask({ heading, body, yes, no, act }) {
     const go = h('button.btn.wide.danger', h('span', yes));
+    const why = h('p.wrong', { role: 'alert', hidden: true });
+    // It may have been closed meanwhile, and another sheet opened.
+    const isOpen = () => go.isConnected && !go.closest('[data-leaving]');
     go.addEventListener('click', async () => {
-      go.disabled = true;
+      go.disabled = why.hidden = true;
       try {
         await act();
-        // It may have been closed meanwhile, and another sheet opened.
-        if (go.isConnected && !go.closest('[data-leaving]')) shut();
+        if (isOpen()) shut();
       } catch (failure) {
         go.disabled = false;
-        kit.toast(kit.words(failure));
+        if (!isOpen()) return kit.toast(kit.words(failure));
+        why.textContent = kit.words(failure);
+        why.hidden = false;
       }
     });
+    // A message still up would lie over the answers.
+    $('#toast').classList.remove('on');
     raise(
       [
         h('h2', { id: 'sheet-title' }, heading),
         h('p.ask', body),
+        why,
         go,
         h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no)),
       ],
