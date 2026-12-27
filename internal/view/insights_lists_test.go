@@ -145,8 +145,8 @@ func TestInsightsListsLeakNothingBeyondTheLookBack(t *testing.T) {
 	}
 	cats, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
 	h.must(err)
-	if cats.Categories[0].Trend[4] != nil || cats.Categories[0].Trend[5] != nil {
-		t.Errorf("trend %v", cats.Categories[0].Trend)
+	if len(cats.Weeks) != 0 || len(cats.Categories[0].Trend) != 0 {
+		t.Errorf("weeks %+v, trend %v", cats.Weeks, cats.Categories[0].Trend)
 	}
 	_, err = h.InsightsDay(t.Context(), h.sam, "2027-03-02")
 	var beyond *OutOfReachError
@@ -448,5 +448,47 @@ func TestInsightsListsShareIsOfTheMoneySpentAndARefundedCategoryHasNone(t *testi
 	h.must(err)
 	if last := places.Places[len(places.Places)-1]; last.Amount >= 0 || last.Share != nil || *places.Places[0].Share > 4000.0/5300+0.001 {
 		t.Errorf("places: %+v", places.Places)
+	}
+}
+
+func TestInsightsListsAStripLeavesOutHiddenWeeksAndMarksTheOneSeenInPart(t *testing.T) {
+	t.Parallel()
+	// Sunday 9 May: a month's look-back begins on 9 April.
+	h, _ := oneAccount(t, "2027-05-09T11:30:00Z", 100000,
+		purchaseAt("2027-03-30", "Harbour Grill", "", 700),
+		purchaseAt("2027-04-10", "Harbour Grill", "", 300),
+		purchaseAt("2027-05-03", "Harbour Grill", "", 500),
+	)
+	h.budgets(monthlyFrom("", 310000))
+	h.limit(h.sam, model.LookBackMonth)
+	cats, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
+	h.must(err)
+	trend := cats.Categories[0].Trend
+	if len(cats.Weeks) != 5 || len(trend) != 5 {
+		t.Fatalf("weeks %+v, %d values", cats.Weeks, len(trend))
+	}
+	for i, w := range cats.Weeks {
+		if w.Part != (i == 0) {
+			t.Errorf("%s part %v", w.First, w.Part)
+		}
+	}
+	if cats.Weeks[0].First != "2027-04-05" || trend[0] == nil || *trend[0] != 300 {
+		t.Errorf("the week seen in part: %+v, %v", cats.Weeks[0], trend[0])
+	}
+	list, err := h.InsightsCategoryPurchases(t.Context(), h.sam, model.InsightsWeek, 0)
+	h.must(err)
+	if len(list.Weeks) != 5 || !list.Weeks[0].Part || list.Weeks[0].Amount == nil || *list.Weeks[0].Amount != 300 {
+		t.Errorf("sheet %+v", list.Weeks)
+	}
+	whole, err := h.InsightsCategories(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	if len(whole.Weeks) != 6 || whole.Weeks[0].Part {
+		t.Errorf("without a look-back: %+v", whole.Weeks)
+	}
+	h.limit(h.sam, model.LookBackPeriod)
+	only, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
+	h.must(err)
+	if len(only.Weeks) != 0 || len(only.Categories[0].Trend) != 0 {
+		t.Errorf("current period only: %+v", only.Weeks)
 	}
 }

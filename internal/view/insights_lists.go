@@ -56,11 +56,6 @@ func (g *glance) frame(r model.InsightsRange) insightsFrame {
 	return f
 }
 
-// seen says that a whole stretch is in the history the person may see, and has begun.
-func (f insightsFrame) seen(w model.InsightsSpan) bool {
-	return w.First >= f.from && w.First <= f.today
-}
-
 func (f insightsFrame) earliest() model.Date {
 	return min(f.sofar.First, f.prev.First, f.weeks[0].First)
 }
@@ -84,6 +79,27 @@ type insights struct {
 	hidden, lookBackHides bool
 	rate                  *model.RateLine
 	unrated               map[model.Date]bool // days of the history that have no rate while the amounts are translated
+	// strip is the weeks a trend shows: those of the frame but its first gone ones.
+	strip []model.InsightsWeekSpan
+	gone  int
+}
+
+// weeks leaves out those before the person may see anything, and all of them for one who may see the current
+// period only. Which is left out or in part goes by the look-back's own day: that of the oldest period in reach
+// would tell what is stored.
+func (in *insights) weeks() {
+	var day model.Date
+	if in.me.LookBack != model.LookBackEverything {
+		day = firstDay(in.me.LookBack, in.f.today)
+	}
+	in.strip = []model.InsightsWeekSpan{}
+	for _, w := range in.f.weeks {
+		if in.only || w.Last < max(day, in.money.track) {
+			in.gone++
+			continue
+		}
+		in.strip = append(in.strip, model.InsightsWeekSpan{InsightsSpan: w, Part: w.First < day})
+	}
 }
 
 // rated says that every day of a stretch has the rate its amounts were translated at.
@@ -122,6 +138,7 @@ func (g *glance) lists(ctx context.Context, r model.InsightsRange, rate *model.R
 			in.unrated[d] = !c.active()
 		}
 	}
+	in.weeks()
 	for _, b := range s.money.spending() {
 		if b.Day() < f.earliest() || !inSpending(b) {
 			continue
@@ -312,7 +329,7 @@ func (v *View) InsightsCategories(ctx context.Context, p model.Person, r model.I
 	}
 	total := in.total()
 	out := model.InsightsCategories{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
-		Weeks: in.f.weeks, Categories: []model.InsightsCategoryRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides,
+		Weeks: in.strip, Categories: []model.InsightsCategoryRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides,
 		// The look-back's own first day, as for the streak; a tracking start inside the previous period cuts it anyway.
 		ChangeByLookBack: p.LookBack != model.LookBackEverything && firstDay(p.LookBack, in.f.today) > in.f.prev.First &&
 			in.money.track <= in.f.prev.First}
@@ -325,16 +342,13 @@ func (v *View) InsightsCategories(ctx context.Context, p model.Person, r model.I
 	return out, nil
 }
 
-// trend leaves out the weeks the person may not see all of, or that have not come; all of them for a person who
-// may see the current period only.
+// trend is the amounts of the strip's weeks, out of those of all the frame's: nil for one that has not come,
+// that the tracking start cuts or that has no rate.
 func (in insights) trend(weekly []model.Cents) []*model.Cents {
-	out := make([]*model.Cents, len(weekly))
-	if in.only {
-		return out
-	}
-	for i, w := range in.f.weeks {
-		if in.f.seen(w) && in.rated(w) {
-			out[i] = &weekly[i]
+	out := make([]*model.Cents, len(in.strip))
+	for i, w := range in.strip {
+		if w.First >= in.money.track && w.First <= in.f.today && in.rated(w.InsightsSpan) {
+			out[i] = &weekly[in.gone+i]
 		}
 	}
 	return out
@@ -348,7 +362,7 @@ func (v *View) InsightsPlaces(ctx context.Context, p model.Person, r model.Insig
 	}
 	total := in.total()
 	out := model.InsightsPlaces{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
-		Places: []model.InsightsPlaceRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides, Weeks: in.f.weeks}
+		Places: []model.InsightsPlaceRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides, Weeks: in.strip}
 	rows := in.tallies(byPlace)
 	spent := spentOf(rows)
 	for _, t := range rows {
@@ -445,9 +459,9 @@ func (in insights) sheet(r model.InsightsRange, kind, key string, wanted func(mo
 		}
 	}
 	out.Days = group(mine)
-	out.Weeks = make([]model.InsightsBar, len(in.f.weeks))
+	out.Weeks = make([]model.InsightsBar, len(in.strip))
 	for i, t := range in.trend(weekly) {
-		out.Weeks[i] = model.InsightsBar{InsightsSpan: in.f.weeks[i], Amount: t}
+		out.Weeks[i] = model.InsightsBar{InsightsWeekSpan: in.strip[i], Amount: t}
 	}
 	return out
 }
