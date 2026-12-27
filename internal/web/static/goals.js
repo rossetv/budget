@@ -251,8 +251,7 @@
     if (!of) return null;
     const { g, open, amount, gain, span, all } = of;
     const code = G.data().currency.code;
-    // Cut to the rest of a price, it reads as the price does; what is sent stays exact.
-    const figure = money(amount === g.price - g.saved ? G.even(amount) : amount);
+    const figure = money(G.even(amount));
     // Which goal gets it: the browser's own list, laid over the goal's name.
     const pick = h(
       'select',
@@ -308,7 +307,7 @@
       'span.gl-line2',
       h(
         'small',
-        isDone(g) ? priceOf(g) : [money(g.saved, false, g.currency), ' ', h('span.approx', `/ ${priceOf(g)}`)],
+        isDone(g) ? priceOf(g) : [money(G.even(g.saved, g.currency), false, g.currency), ' ', h('span.approx', `/ ${priceOf(g)}`)],
       ),
       g.owners.length > 1 && G.owners(g),
     );
@@ -441,6 +440,7 @@
     const d = G.data();
     const counted = d.goals.filter((g) => !g.dormant && g.state !== 'bought');
     const price = counted.reduce((sum, g) => sum + G.even(g.price), 0);
+    const saved = counted.reduce((sum, g) => sum + G.even(g.saved), 0);
     // With no goal there is nothing saved: what could go into one today.
     if (!price) {
       return [h('.deck-head', h('b', 'Extra, on top of the budget')), h(`.gl-big${d.extra < 0 ? '.gl-neg' : ''}`, h('span', bigMoney(d.extra)))];
@@ -460,7 +460,7 @@
     const whose = dated.length < open.length ? `${dated.length} of ${open.length} finish by` : open.length > 1 ? 'All finish by' : 'Finishes';
     return [
       top2('Saved for goals', 'Still in the bank'),
-      h('.gl-big', h('span', bigMoney(d.saved)), h('span.gl-ofall', `of ${money(price)}`)),
+      h('.gl-big', h('span', bigMoney(saved)), h('span.gl-ofall', `of ${money(price)}`)),
       h('.gl-total', { 'aria-hidden': 'true' }, total),
       h(
         'dl.gl-lines',

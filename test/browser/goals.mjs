@@ -2690,6 +2690,28 @@ export default async function goals(helpers) {
   });
 
   await household('goals-kzt', async (dev) => {
+    await check('goals money put in reads in tenge as it was typed, on the chips and in the history too', async () => {
+      const page = await goalsPage(dev);
+      const goal = (await server(dev)).goals.find((g) => g.state !== 'bought' && !g.saved);
+      await openAmount(page, goal, 'put');
+      await typeInto(page, AMOUNT, '10000');
+      await press(page, SUBMIT);
+      await sheetWith(page, '.gl-detail');
+      await shows(page, '#sheet .gl-dhead', '₸10,000 of');
+      await shows(page, '#sheet .gl-hrow', '+₸10,000');
+      await press(page, action('out'));
+      await sheetWith(page, 'form.gl-amtform');
+      await shows(page, '#sheet .gl-chips', 'All ₸10,000');
+      await shows(page, '#sheet .gl-chips', '½ ₸5,000');
+      await press(page, '#sheet .gl-chip', 'All');
+      await press(page, SUBMIT);
+      await sheetWith(page, '.gl-detail');
+      expect((await server(dev)).goals.find((g) => g.id === goal.id).saved === 0, 'taking all out left some behind');
+      await finished(page);
+    });
+  });
+
+  await household('goals-kzt', async (dev) => {
     await check('goals a price and a weekly amount typed in tenge read back as typed, and left alone are sent as shown', async () => {
       const page = await goalsPage(dev);
       await newGoal(page);

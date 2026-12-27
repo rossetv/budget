@@ -1070,7 +1070,7 @@
           h('span.gl-hico', glyph()),
           h('span.t', h('b', label(entry)), h('small', [G.date(entry.day), name].filter(Boolean).join(' · '))),
           who ? face(who, 'xs') : null,
-          h(`em${out ? '' : '.back'}`, out ? '−' : '+', own(goal, Math.abs(entry.amount))),
+          h(`em${out ? '' : '.back'}`, out ? '−' : '+', own(goal, G.even(Math.abs(entry.amount), goal.currency))),
         );
       }),
     );
@@ -1333,7 +1333,7 @@
         '.gl-dhead',
         h(
           '.gl-dfig',
-          h('p.paid', big(bought ? G.even(goal.price, goal.currency) : goal.state === 'done' ? G.even(goal.saved, goal.currency) : goal.saved, goal.currency)),
+          h('p.paid', big(G.even(bought ? goal.price : goal.saved, goal.currency), goal.currency)),
           h('p.orig', bought ? goal.bought && G.date(goal.bought) : `of ${own(goal, G.even(goal.price, goal.currency))}`),
         ),
         h('span.gl-dring', G.ring(`sheet-${id}`, part, { size: 64, width: 5 }), G.catTile(goal)),
@@ -1449,7 +1449,7 @@
       }
       budget.ask({
         heading: `Remove ${goal.name}?`,
-        body: back ? `${money(back)} goes back to Extra` : '',
+        body: back ? `${money(G.even(back))} goes back to Extra` : '',
         yes: 'Remove',
         no: 'Keep',
         ...step(id),
@@ -1545,8 +1545,10 @@
   // ---- money in and out
 
   // cap gives the most as things stand now, which a refused save can have changed.
-  function amountSheet({ goal, cap, verb, kind, preview, again }) {
+  function amountSheet({ goal, cap: exact, verb, kind, preview, again }) {
     const code = data().currency.code;
+    // The most as it is shown, which the server takes for the same cents.
+    const cap = () => G.even(exact());
     const place = `${kind} ${goal.id}`;
     const draft = drafts.get(place);
     if (draft?.code === code && G.trying(draft.tell)) return draft.show();
@@ -1748,7 +1750,7 @@
       verb: 'Take out',
       kind: 'take-out',
       again: () => takeOut(id),
-      preview: (v) => [flow('Saved', G.goal(id)?.saved || 0, -v), flow('Extra', data().extra, v, '.gl-dotted')],
+      preview: (v) => [flow('Saved', G.even(G.goal(id)?.saved || 0), -v), flow('Extra', data().extra, v, '.gl-dotted')],
     });
   }
 

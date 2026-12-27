@@ -256,7 +256,7 @@
   };
   // asked is the amount or the saving that was typed, which others may have left less room for, and code its currency.
   function storedSaid({ kind, name, amount, saving, every, from, currency }, asked = 0, code = '') {
-    const upTo = (got) => `${code === currency.code && typed(asked) - typed(got) > 1 ? 'Up to ' : ''}${money(got, false, currency)}`;
+    const upTo = (got) => `${code === currency.code && typed(asked) - typed(got) > 1 ? 'Up to ' : ''}${money(even(got, currency), false, currency)}`;
     if (saving) return `${name} · ${upTo(even(saving, currency))} a ${every} from ${date(from)}`;
     if (kind === 'saving' && from) return `${name} · Stops ${date(from)}`;
     // A lower price takes back what the goal held above it.
@@ -281,8 +281,8 @@
   // Amounts are in the minor unit of the person's currency, a dormant goal's in its own, which its row names.
   const money = (amount, whole = false, currency = data.currency) =>
     cash(amount, currency, whole || amount % 10 ** currency.decimals === 0);
-  // A price or a saving somebody typed, as it is shown. Money that moved is never rounded so, and a goal in another
-  // currency than the page's has no rate here.
+  // An amount of a goal as it is shown: a price, a saving, and what was saved or moved. A goal in another currency
+  // than the page's has no rate here.
   const even = (amount, currency = data.currency) =>
     currency.code === data.currency.code ? kit.even(amount, data.rate) : amount;
   // Near days by the day; one most of a year or more away by its month.
