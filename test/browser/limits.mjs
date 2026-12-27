@@ -654,6 +654,93 @@ export default async function limits({
   });
 
   await withState('limits', 'alex', async (dev) => {
+    await check('limits do not let an older answer draw over a newer one', async () => {
+      const page = await limitsPage(dev);
+      await page.run(`(() => {
+        const real = window.fetch;
+        let held = false;
+        window.fetch = async (url, init) => {
+          const answer = await real(url, init);
+          if (!held && init?.method === 'PUT') {
+            held = true;
+            await new Promise((go) => (window.release_ = go));
+          }
+          return answer;
+        };
+      })()`);
+      await openRow(page, 'Groceries');
+      await press(page, '.lim.open .lim-amount > button:last-child');
+      await press(page, saveButton);
+      await openRow(page, 'Eating out');
+      await press(page, '.lim.open .lim-amount > button:last-child');
+      await press(page, saveButton);
+      await page.until(`byText_('.lim-row', 'Eating out', top_()).innerText.includes('€130')`, 'the second save');
+      await release(page);
+      await page.until(`document.getElementById('toast').textContent.startsWith('Groceries')`, 'the first save');
+      await pause(600);
+      expect((await rowText(page, 'Eating out')).includes('€130'), `the older answer was drawn: ${await rowText(page, 'Eating out')}`);
+      expect((await rowText(page, 'Groceries')).includes('€310'), `Groceries reads ${await rowText(page, 'Groceries')}`);
+      await finished(page);
+    });
+  });
+
+  // Holds the answer to the first save until release() lets it through. With broken_ set, the list cannot be read.
+  const holdFirst = (page) =>
+    page.run(`(() => {
+      const real = window.fetch;
+      let held = false;
+      window.fetch = async (url, init) => {
+        if (window.broken_ && String(url) === '/api/limits') return new Response('{}', { status: 500 });
+        const answer = await real(url, init);
+        if (!held && init?.method === 'PUT') {
+          held = true;
+          await new Promise((go) => (window.release_ = go));
+        }
+        return answer;
+      };
+    })()`);
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits say nothing of a failure when a limit is removed before its save is answered', async () => {
+      const page = await limitsPage(dev);
+      await holdFirst(page);
+      await openRow(page, 'Groceries');
+      await press(page, '.lim.open .lim-amount > button:last-child');
+      await press(page, saveButton);
+      await tap(page, '.lim-row', 'Groceries');
+      await page.until(`!top_().querySelector('.lim-fold')`, 'the row to fold');
+      await openRow(page, 'Groceries');
+      await press(page, '.lim.open .catdel');
+      await page.until(`document.getElementById('toast').textContent.includes('has no limit now')`, 'the removal');
+      await release(page);
+      await pause(600);
+      expect(!/Not saved/.test(await toastText(page)), `the toast reads ${await toastText(page)}`);
+      expect((await rowText(page, 'Groceries')).includes('Set a limit'), `Groceries reads ${await rowText(page, 'Groceries')}`);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits keep what is on the page when an overtaken answer cannot be read again', async () => {
+      const page = await limitsPage(dev);
+      await holdFirst(page);
+      await openRow(page, 'Groceries');
+      await press(page, '.lim.open .lim-amount > button:last-child');
+      await press(page, saveButton);
+      await openRow(page, 'Eating out');
+      await press(page, '.lim.open .lim-amount > button:last-child');
+      await press(page, saveButton);
+      await page.until(`byText_('.lim-row', 'Eating out', top_()).innerText.includes('€130')`, 'the second save');
+      await page.run(`window.broken_ = true`);
+      await release(page);
+      await page.until(`document.getElementById('toast').textContent.startsWith('Groceries')`, 'the first save');
+      await pause(600);
+      expect((await rowText(page, 'Eating out')).includes('€130'), `the older answer was drawn: ${await rowText(page, 'Eating out')}`);
+      await finished(page, ['status of 500']);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
     await check('limits keep the page where it is when an answer arrives as the next row opens', async () => {
       const page = await limitsPage(dev);
       await slow(page);
@@ -1006,6 +1093,16 @@ export default async function limits({
     const tiny = await page.run(`[...top_().querySelector('.alerts').querySelectorAll('button, input')].filter((e) => e.offsetParent && (e.closest('label') || e).getBoundingClientRect().height < 44).map((e) => e.className || e.textContent)`);
     expect(!tiny.length, `targets under 44px in the alerts: ${tiny}`);
   }
+
+  await withState('alerts', 'alex', async (dev) => {
+    await check('limits alerts write their examples in a currency as soon as it is chosen', async () => {
+      const page = await inAlerts(dev, narrow, false, { permission: 'granted', subscribed: true });
+      expect((await sectionText(page)).includes('€365'), `the examples are not in euros: ${await sectionText(page)}`);
+      await press(page, 'input[name=currency][value=KZT]');
+      await page.until(`/₸/.test(top_().querySelector('.alerts').innerText) && !top_().querySelector('.alerts').innerText.includes('€')`, 'the examples in tenge');
+      await finished(page);
+    });
+  });
 
   await everyLook('limits alerts show the kinds, their previews, and a kind is switched on and off', 'alerts', '', async (dev, size, dark) => {
     const page = await inAlerts(dev, size, dark, { permission: 'granted', subscribed: true });

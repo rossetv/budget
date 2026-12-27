@@ -78,12 +78,35 @@ func Shadowing(others []CategoryRule, r CategoryRule) error {
 		}
 	}
 	for _, o := range others {
-		taken := func(p CategoryRule) bool { return p.Position < o.Position && p.covers(o) }
-		if o.ID != r.ID && o.Position > r.Position && r.covers(o) && !slices.ContainsFunc(others, taken) {
-			return &RuleExistsError{Rule: o.ID, Position: o.Position, Contains: o.Contains, Category: o.Category, Later: true}
+		if o.ID != r.ID && o.Position > r.Position && r.covers(o) && !taken(others, o) {
+			return leftNothing(o)
 		}
 	}
 	return nil
+}
+
+// Reordering refuses an order, of every rule's id, that leaves a rule nothing to take where it had something,
+// naming it by the place it holds now.
+func Reordering(rules []CategoryRule, ids []int64) error {
+	moved := slices.Clone(rules)
+	for i := range moved {
+		moved[i].Position = slices.Index(ids, moved[i].ID) + 1
+	}
+	for i, o := range moved {
+		if taken(moved, o) && !taken(rules, rules[i]) {
+			return leftNothing(rules[i])
+		}
+	}
+	return nil
+}
+
+// taken says whether an earlier rule takes everything o would.
+func taken(rules []CategoryRule, o CategoryRule) bool {
+	return slices.ContainsFunc(rules, func(p CategoryRule) bool { return p.Position < o.Position && p.covers(o) })
+}
+
+func leftNothing(o CategoryRule) error {
+	return &RuleExistsError{Rule: o.ID, Position: o.Position, Contains: o.Contains, Category: o.Category, Later: true}
 }
 
 // RuleExistsError is Shadowing's refusal, which names the other rule. Every person who may make rules sees all

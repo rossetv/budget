@@ -128,7 +128,8 @@ func (s *Store) UpdateRule(ctx context.Context, r model.CategoryRule) (model.Cat
 	return r, nil
 }
 
-// ReorderRules numbers the rules 1..n in the order of ids, which must name every rule once.
+// ReorderRules numbers the rules 1..n in the order of ids, which must name every rule once. It refuses an
+// order that model.Reordering does.
 func (s *Store) ReorderRules(ctx context.Context, ids []int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		all, err := rules(ctx, tx)
@@ -144,6 +145,9 @@ func (s *Store) ReorderRules(ctx context.Context, ids []int64) error {
 				return model.ErrNotFound
 			}
 			seen[id] = true
+		}
+		if err := model.Reordering(all, ids); err != nil {
+			return err
 		}
 		for i, id := range ids {
 			if _, err := tx.ExecContext(ctx, `UPDATE category_rules SET position = ? WHERE id = ?`, i+1, id); err != nil {

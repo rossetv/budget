@@ -96,7 +96,7 @@ func (s *server) orderRules(w http.ResponseWriter, r *http.Request, me model.Per
 		if errors.Is(err, model.ErrNotFound) {
 			return badField("ids")
 		}
-		return err
+		return refusedRule(w, err)
 	}
 	return s.rules(w, r, me)
 }

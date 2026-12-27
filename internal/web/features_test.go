@@ -212,6 +212,12 @@ func TestRulesAreMadePreviewedOrderedAndDeleted(t *testing.T) {
 	if len(page.Rules) != 2 || page.Rules[0].ID != second.Rule.ID {
 		t.Errorf("the order did not change: %+v", page.Rules)
 	}
+	wider := answer[created](t, s.do(t, "POST", "/api/rules", sam, draft("kes")), http.StatusOK)
+	dead := answer[model.RuleExistsProblem](t, s.do(t, "PUT", "/api/rules/order", sam, `{"ids":[`+itoa(second.Rule.ID)+`,`+itoa(wider.Rule.ID)+`,`+itoa(first.Rule.ID)+`]}`), http.StatusBadRequest)
+	if dead.Message != `Rule 2, "kestrel", would never match.` {
+		t.Errorf("a move that leaves a rule nothing: %+v", dead)
+	}
+	s.do(t, "DELETE", "/api/rules/"+itoa(wider.Rule.ID), sam, "")
 
 	wantProblem(t, s.do(t, "DELETE", "/api/rules/999", alex, ""), http.StatusNotFound, model.ProblemNotFound)
 	wantProblem(t, s.do(t, "DELETE", "/api/rules/abc", alex, ""), http.StatusNotFound, model.ProblemNotFound)
