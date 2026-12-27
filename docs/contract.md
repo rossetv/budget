@@ -403,7 +403,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   or a day the month lacks, is its last); every 3 months, every year and once "in a month", whose due time is
   that month's last day.
 - A line covers the repeats of a payee that its name or taught words tell apart and that make its amount within 1%:
-  several together, none of them that amount alone, or on a monthly line a weekly one four or five times over. Else it
+  several together, or on a monthly line a weekly one four or five times over, where none is that amount alone. Else it
   covers one `Repeat` at most, so another like it is still offered: one its words tell apart within 25% of its amount,
   whatever the line's account, rhythm or ticking by hand; one in its account and at its rhythm that could tick it off;
   or one of the payee it was taught. A payment on the last day of each month is offered with `monthday` 31, whatever

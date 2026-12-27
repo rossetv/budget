@@ -202,11 +202,12 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 		}
 		for _, payee := range order {
 			parts := payees[payee]
+			whole := slices.ContainsFunc(parts, func(j int) bool { return about(repeats[j].Amount, l.Amount) })
 			// A month holds four or five of a week's payments.
 			if j := slices.IndexFunc(parts, func(j int) bool {
 				r := repeats[j]
 				return !taken[j] && r.Every == model.EveryWeek && (about(4*r.Amount, l.Amount) || about(5*r.Amount, l.Amount))
-			}); j >= 0 && !used[i] && l.Every == model.EveryMonth {
+			}); j >= 0 && !used[i] && l.Every == model.EveryMonth && !whole {
 				used[i], taken[parts[j]] = true, true
 			}
 			if !used[i] && makeUp(repeats, parts, taken, l.Amount) {
