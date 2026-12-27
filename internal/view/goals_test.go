@@ -350,19 +350,19 @@ func TestGoalsTwoPeopleCannotPutInMoreThanThereIs(t *testing.T) {
 func TestGoalsAllOfWhatIsShownCanBeGivenInAnotherCurrency(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
-	// €1,000 less this leaves an Extra that comes back a cent high from pounds.
+	// Extra is €829.95, and shows a penny under that, as what the other parts leave of the balance.
 	h.goal(5, 0, "2027-05-03", 5)
 	h.with(dayRates{day: "2027-05-04"})
 	h.currency(h.sam, "GBP")
 	page := h.goals(h.sam)
-	if page.Extra != 69163 {
+	if page.Extra != 69162 {
 		t.Fatalf("extra %d", page.Extra)
 	}
 	row := h.add(h.sam, thing("Canoe", 90000))
-	if c := h.move(h.sam, row.ID, model.AskPutIn, page.Extra); c.After.Saved != page.Extra || h.goals(h.alex).Extra != 0 {
+	if c := h.move(h.sam, row.ID, model.AskPutIn, page.Extra); c.After.Saved != 69163 || h.goals(h.alex).Extra != 0 {
 		t.Errorf("saved %d", c.After.Saved)
 	}
-	if c := h.move(h.sam, row.ID, model.AskTakeOut, page.Extra); c.After.Saved != 0 {
+	if c := h.move(h.sam, row.ID, model.AskTakeOut, 69163); c.After.Saved != 0 {
 		t.Errorf("left in it %d", c.After.Saved)
 	}
 	// A price in pounds, then the whole of it as shown.
@@ -1387,18 +1387,18 @@ func TestGoalsAMemberWhereTheWeekHasBegunCannotTieAPurchaseThePageHides(t *testi
 func TestGoalsAllThatExtraShowsGoesInThoughTheGoalShowsTheSameAndNeedsMore(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
-	// Extra is 829.95 and the second goal needs 829.96: both show as 691.63 pounds.
-	h.goal(5, 0, "2027-05-03", 5)
-	h.goal(82996, 0, "2027-05-03", 0)
-	h.with(dayRates{day: "2027-05-04"})
+	// Extra is 829.99 and the second goal needs 830.00: both show as 190.90 pounds.
+	h.goal(1, 0, "2027-05-03", 1)
+	h.goal(83000, 0, "2027-05-03", 0)
+	h.with(pence{})
 	h.currency(h.sam, "GBP")
 	page := h.goals(h.sam)
 	id := page.Goals[1].ID
-	if page.Extra != 69163 || page.Goals[1].Price != 69163 {
+	if page.Extra != 19090 || page.Goals[1].Price != 19090 {
 		t.Fatalf("extra %d, price %d", page.Extra, page.Goals[1].Price)
 	}
 	h.move(h.sam, id, model.AskPutIn, page.Extra)
-	if got := h.goals(h.alex); got.Extra != 0 || got.Goals[1].Saved != 82995 {
+	if got := h.goals(h.alex); got.Extra != 0 || got.Goals[1].Saved != 82999 {
 		t.Errorf("extra %d, saved %d", got.Extra, got.Goals[1].Saved)
 	}
 }
@@ -1507,12 +1507,12 @@ func TestGoalsAMemberWestOfTheAdminPutsInWhatTheNewGoalIsToldOf(t *testing.T) {
 	t.Parallel()
 	// Monday for the admin, still Sunday for Sam, whose own week would leave more as Extra.
 	h, _ := zoned(t, time.Date(2027, 5, 10, 1, 0, 0, 0, time.UTC), "Europe/Dublin", "America/New_York")
-	// €800 less this leaves an Extra that comes back a cent high from pounds.
+	// What Extra shows is what the other parts leave of the balance, a penny under its own translation.
 	h.goal(5, 0, "2027-05-03", 5)
 	h.with(dayRates{day: "2027-05-09"})
 	h.currency(h.sam, "GBP")
 	extra := h.goals(h.sam).Extra
-	if extra != 66663 {
+	if extra != 66662 {
 		t.Fatalf("extra %d", extra)
 	}
 	g := thing("Tent", 90000)
@@ -1930,6 +1930,33 @@ func TestGoalsWhatMayBePickedCarriesTheNamesGivenToItsAccountAndCard(t *testing.
 		one := list.Purchases[0]
 		if one.ID != recent || one.Account != "Household pot" || one.AccountIcon != "house" || !strings.Contains(asJSON(t, one), "Food card") {
 			t.Errorf("%s may pick %s", p.Name, asJSON(t, one))
+		}
+	}
+}
+
+func TestGoalsShowTheSameExtraAsHomeAndAllOfItCanBePutIn(t *testing.T) {
+	t.Parallel()
+	// At 23 pence the euro, what the other parts leave of the balance is a penny off Extra's own translation:
+	// one above it in the first state and one below in the second.
+	for _, c := range []struct{ balance, saved model.Cents }{{100003, 49}, {100000, 50}} {
+		h := goalHome(t)
+		h.read(h.connection(), counted("main", c.balance, bought("2027-05-03", "1111", 3000)))
+		h.goal(c.saved, 0, "2027-05-03", c.saved)
+		h.with(pence{})
+		h.currency(h.sam, "GBP")
+		home, goals := h.period(h.sam, 0).Period.Now.Extra, h.goals(h.sam).Extra
+		if goals != home {
+			t.Errorf("Goals shows Extra %d, Home %d", goals, home)
+		}
+		suggested, err := h.SuggestGoalPlan(t.Context(), h.sam, model.GoalPlanAsk{Name: "Tent", Price: home})
+		h.must(err)
+		if suggested.Extra != home || !suggested.BuyNow {
+			t.Errorf("a new goal is told Extra %d, buy now %v, Home %d", suggested.Extra, suggested.BuyNow, home)
+		}
+		row := h.add(h.sam, thing("Canoe", 90000))
+		h.move(h.sam, row.ID, model.AskPutIn, home)
+		if left := h.goals(h.alex).Extra; left != 0 {
+			t.Errorf("all of Extra put in leaves %d", left)
 		}
 	}
 }
