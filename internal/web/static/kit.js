@@ -390,6 +390,14 @@
     if (!currency.code) return (amount / 10 ** currency.decimals).toLocaleString('en-IE');
     return cash(amount, currency, amount % 10 ** currency.decimals === 0);
   }
+  // An amount typed in the person's currency is kept in the bank's cents. Where a cent is worth more than the
+  // smallest unit shown, as in tenge, 120,000 would come back as 120,002: it is told to the nearest ten. rate is
+  // the page's RateLine, or null where nothing is translated.
+  function even(amount, rate) {
+    const cent = rate ? (rate.rate * 10 ** rate.to.decimals) / 10 ** rate.from.decimals : 1;
+    const grain = cent > 1 ? 10 ** Math.ceil(Math.log10(cent)) : 1;
+    return Math.round(amount / grain) * grain;
+  }
   const currencySymbol = (code) =>
     code
       ? format(code, 0, 'narrowSymbol')
@@ -1069,6 +1077,7 @@
     EASE,
     cash,
     wholeCash,
+    even,
     currencySymbol,
     decimalsOf,
     currencyName,
