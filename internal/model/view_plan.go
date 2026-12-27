@@ -75,6 +75,9 @@ type PlanMonthLine struct {
 	// LateBefore are times of the month before that are late and still alerted, and the unpaid one of a "just
 	// once" line of any past month. A viewer is given only the latter.
 	LateBefore []PlanTime `json:"late_before,omitempty"`
+	// TickedBefore is the time of a "just once" line of a past month that the maker ticked by hand this month, so
+	// that it can be unticked; nil for a viewer.
+	TickedBefore *PlanTime `json:"ticked_before,omitempty"`
 }
 
 // PlanTime is one due time of a line.

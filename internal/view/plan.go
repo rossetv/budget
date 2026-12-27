@@ -251,6 +251,10 @@ func (v *View) Plan(ctx context.Context, p model.Person, of int64) (model.PlanMo
 		out.Shared = append([]int64{}, shared...)
 	}
 	for i, l := range f.stored.Lines {
+		// A viewer is not told that a past one-off was paid.
+		if !out.Mine {
+			month.Lines[i].TickedBefore = nil
+		}
 		line := f.line(l, month.Lines[i], convert)
 		line.RateDay = f.rateDay(line, month.Lines[i], old)
 		out.RateDay = oldest(out.RateDay, line.RateDay)
@@ -307,7 +311,11 @@ func (f planFeed) rateDay(l model.PlanMonthLine, m planner.LineMonth, old map[st
 	if l.AmountNow != nil {
 		day = old[l.Currency]
 	}
-	for _, t := range m.Times {
+	times := m.Times
+	if m.TickedBefore != nil {
+		times = append(slices.Clip(times), *m.TickedBefore)
+	}
+	for _, t := range times {
 		if t.Made != nil {
 			day = oldest(day, oldest(old[t.Made.Made], f.oldTicks[planDue{l.ID, t.Due}]))
 		}
@@ -350,6 +358,10 @@ func (f planFeed) line(l model.PlanLine, m planner.LineMonth, convert planner.Co
 			t.State = planner.StateUnknown
 		}
 		out.LateBefore = append(out.LateBefore, f.time(out, t, convert))
+	}
+	if m.TickedBefore != nil {
+		t := f.time(out, *m.TickedBefore, convert)
+		out.TickedBefore = &t
 	}
 	if unsure && !late {
 		out.Status = string(planner.StateUnknown)

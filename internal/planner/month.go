@@ -24,6 +24,7 @@ type LineMonth struct {
 	State        State
 	Times        []Time       // those that fall due in the month
 	LateBefore   []Time       // earlier ones: late and still worth an alert, or a past one-off's while unpaid
+	TickedBefore *Time        // a past one-off's, ticked by hand this month, so that it can be unticked
 	NotReadSince model.Date   // the account's last read, when that is why a time is unknown
 	AccountGone  bool         // the line names an account the person cannot see, so it is ticked by hand
 	Counts       model.Cents  // in the line's currency
@@ -40,12 +41,12 @@ func (l Line) PastOneOff(today model.Date) (from model.Date, ok bool) {
 	return from, ok
 }
 
-// OldestPastOneOff is the start of the oldest of those not said to be paid, or empty. Times are matched from its
-// month on, however long ago; one said to be paid needs no payment to stay so.
+// OldestPastOneOff is the start of the oldest of those still on the plan, not said to be paid or said so this
+// month, or empty. Times are matched from its month on, however long ago; another needs no payment to stay paid.
 func (p Plan) OldestPastOneOff() (oldest model.Date) {
 	for _, l := range p.Lines {
 		paid := slices.ContainsFunc(p.Ticks, func(t Tick) bool { return t.Line == l.ID && t.Paid && t.Due == lastOfMonth(l.Start) })
-		if _, ok := l.PastOneOff(p.Today); ok && !paid && (oldest == "" || l.Start < oldest) {
+		if _, ok := l.PastOneOff(p.Today); ok && (!paid || l.Changed >= firstOfMonth(p.Today)) && (oldest == "" || l.Start < oldest) {
 			oldest = l.Start
 		}
 	}
@@ -73,8 +74,11 @@ func (p Plan) Month(convert Convert) Month {
 				if t.State == StateDue {
 					t.State = StateLate
 				}
-				if t.State != StatePaid {
+				switch {
+				case t.State != StatePaid:
 					line.LateBefore = append(line.LateBefore, t)
+				case t.By == ByHand && l.Changed >= first:
+					line.TickedBefore = &t
 				}
 			case t.State == StateLate && t.Due >= p.Today.AddDays(-alertUntil) && t.Due >= l.Created:
 				line.LateBefore = append(line.LateBefore, t)

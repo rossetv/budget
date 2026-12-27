@@ -949,6 +949,36 @@ func TestPlanAPaymentToPickNamesAnEarlierTimeItTicksOff(t *testing.T) {
 	}
 }
 
+func TestPlanAOneOffTickedByHandCanBeUntickedForTheRestOfTheMonth(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	id := h.planLines(h.alex, model.PlanLine{Name: "Lamp", Amount: 700, Currency: "EUR", Every: model.EveryOnce, Start: "2027-01-01"})[0]
+	h.sharePlan()
+	tick := func(paid *bool) {
+		h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-01-31", paid, nil, "", ""))
+	}
+	paid := true
+	tick(&paid)
+	month := h.planOf(h.alex, h.alex)
+	if got := month.Lines[0]; len(got.LateBefore) != 0 || got.TickedBefore == nil || got.TickedBefore.Due != "2027-01-31" || got.TickedBefore.State != "paid" ||
+		got.TickedBefore.By == nil || *got.TickedBefore.By != "hand" || month.Out != 0 || month.Paid != 0 {
+		t.Errorf("ticked: %+v, out %d", got, month.Out)
+	}
+	if got := h.planOf(h.sam, h.alex).Lines[0]; len(got.LateBefore) != 0 || got.TickedBefore != nil {
+		t.Errorf("the viewer's: %+v", got)
+	}
+	tick(nil)
+	if got := h.planOf(h.alex, h.alex).Lines[0]; len(got.LateBefore) != 1 || got.LateBefore[0].State != "late" || got.TickedBefore != nil {
+		t.Errorf("unticked: %+v", got)
+	}
+	tick(&paid)
+	h.now = moment(t, "2027-05-02T12:00:00Z")
+	if got := h.planOf(h.alex, h.alex).Lines[0]; len(got.LateBefore) != 0 || got.TickedBefore != nil {
+		t.Errorf("the next month: %+v", got)
+	}
+}
+
 func TestPlanAViewersUnknownOneOffLeavesThreeMonthsAfterItsMonth(t *testing.T) {
 	t.Parallel()
 	h := planHome(t)
