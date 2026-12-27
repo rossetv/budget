@@ -27,14 +27,31 @@ func (e *FieldError) Error() string { return e.Field + ": " + e.Message }
 
 func bad(field, message string) error { return &FieldError{Field: field, Message: message} }
 
+// Seen says whether a character shows by itself.
+func Seen(r rune) bool {
+	// The Hangul fillers count as letters and show as nothing.
+	return unicode.IsGraphic(r) && !unicode.IsSpace(r) && !unicode.Is(unicode.Mn, r) && !unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
+}
+
+// Unformatted leaves out the control and format characters, which can turn around or garble the text beside them.
+func Unformatted(text string) string {
+	return strings.Map(func(r rune) rune {
+		// The joiners are format characters too, but emoji and some scripts are written with them.
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d' {
+			return -1
+		}
+		return r
+	}, text)
+}
+
 // CheckName gives the name without spaces around it, or says that it is not 1 to 30 characters of text.
 func CheckName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	n := utf8.RuneCountInString(name)
-	if utf8.ValidString(name) && n >= 1 && n <= MaxName && !strings.ContainsFunc(name, unicode.IsControl) {
+	if utf8.ValidString(name) && n >= 1 && n <= MaxName && !strings.ContainsFunc(name, unicode.IsControl) && strings.ContainsFunc(name, Seen) {
 		return name, nil
 	}
-	return name, bad("name", "must be 1 to 30 characters, with no control characters")
+	return name, bad("name", "must be 1 to 30 characters, at least one of them visible, with no control characters")
 }
 
 // CheckCategory checks a category's name and icon, and gives the name trimmed.
@@ -141,7 +158,8 @@ func CheckNote(in *string) (string, error) {
 	if in == nil {
 		return "", bad("note", "is required")
 	}
-	note := strings.TrimSpace(strings.Join(strings.FieldsFunc(*in, func(r rune) bool { return r == '\n' || r == '\r' }), " "))
+	lines := strings.FieldsFunc(*in, func(r rune) bool { return strings.ContainsRune("\t\n\v\f\r\u0085\u2028\u2029", r) })
+	note := strings.TrimSpace(Unformatted(strings.Join(lines, " ")))
 	if utf8.RuneCountInString(note) > MaxNote {
 		return "", bad("note", "is too long")
 	}
