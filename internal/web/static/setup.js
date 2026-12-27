@@ -894,7 +894,7 @@
         banks,
         h(
           'button.row.add',
-          { type: 'button', onclick: () => show(bankStep(true)) },
+          { type: 'button', onclick: () => (keepTicks(ticks()), show(bankStep(true))) },
           h('span.av.plus', { 'aria-hidden': 'true' }, icons.plus()),
           h('.t', h('b', 'Connect another bank')),
         ),
@@ -1318,7 +1318,8 @@
     if (now === 'people') return show(peopleStep());
     if (now === 'bank') return show(bankStep());
     const joined = ['done', 'added'].includes(result);
-    const open = () => show(now === 'accounts' || result === 'added' ? accountsStep() : next());
+    // Ticks still kept mean the accounts were left unsaved, on the way to another bank.
+    const open = () => show(now === 'accounts' || result === 'added' || keptTicks() ? accountsStep() : next());
     if (joined) return connected(setup.bank.name, open);
     open();
   }

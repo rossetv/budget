@@ -219,4 +219,27 @@ export default async function setup({ withState, check, open, finished, reload, 
     expect(!(await page.run(`!!top_().querySelector('input[name=bank]:checked')`)), 'a bank is ticked already');
     await finished(page);
   });
+
+  await inState('setup-tracking', 'another bank given up on leads back to the accounts and their ticks', async (dev) => {
+    const page = await open(dev.address, phone);
+    const first = `top_().querySelector('input[type=checkbox]')`;
+    const accounts = 'Which accounts do you spend from?';
+    const away = async () => {
+      await tap(page, 'button.row', 'Connect another bank');
+      await heading(page, 'Connect another bank');
+      // As the bank sends back someone who chose not to approve.
+      await page.run(`history.replaceState(null, '', '?connect=cancelled')`);
+      await reload(page);
+      await heading(page, accounts);
+    };
+    await heading(page, 'Track from when?');
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await heading(page, accounts);
+    await away();
+    const was = await page.run(`${first}.checked`);
+    await page.run(`${first}.click()`);
+    await away();
+    expect((await page.run(`${first}.checked`)) !== was, 'the tick is gone');
+    await finished(page);
+  });
 }
