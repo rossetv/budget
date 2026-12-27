@@ -42,12 +42,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		owner[a.Hash] = a.Owner
 	}
 	names := s.toldApart(known, s.short)
-	all := model.Ledger{Accounts: known}
-	for _, e := range entries {
-		all.Entries = append(all.Entries, e.Entry)
-	}
-	moved := rules.Moves(all)
-	own := map[string]bool{}           // the payments that are own moves, by id
+	own := movesOfOnesOwn(entries, known, owner)
 	found := map[string]model.Repeat{} // what the payments of one key share
 	var payments []rules.Purchase
 	for _, e := range entries {
@@ -62,10 +57,6 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		key := strings.Join([]string{e.Account, e.Currency, words}, "\x00")
 		if e.Credit {
 			key += "\x00in"
-		}
-		// With no other side told, only the bank's own words for a move say it is one.
-		if other, is := moved[[2]string{e.Account, e.Key}]; is && (other == "" || owner[other] == owner[e.Account]) {
-			own[e.ID()] = true
 		}
 		found[key] = model.Repeat{Incoming: e.Credit, Currency: e.Currency, Words: words,
 			Account: model.RepeatAccount{ID: e.Account, Name: names[e.Account]}}
@@ -120,6 +111,24 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Account.ID, b.Account.ID))
 	})
 	return out, failed()
+}
+
+// movesOfOnesOwn gives, by id, the entries that move money between two accounts of one person. owner has whose each of the
+// accounts is.
+func movesOfOnesOwn(entries []model.SeenEntry, accounts []model.Account, owner map[string]int64) map[string]bool {
+	all := model.Ledger{Accounts: accounts}
+	for _, e := range entries {
+		all.Entries = append(all.Entries, e.Entry)
+	}
+	moved := rules.Moves(all)
+	own := map[string]bool{}
+	for _, e := range entries {
+		// With no other side told, only the bank's own words for a move say it is one.
+		if other, is := moved[[2]string{e.Account, e.Key}]; is && (other == "" || owner[other] == owner[e.Account]) {
+			own[e.ID()] = true
+		}
+	}
+	return own
 }
 
 // paidAs says the payment is one of the monthly ones: of its payee and amount, on its day or near enough for a

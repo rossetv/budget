@@ -1273,3 +1273,32 @@ func TestPlanAPartTeachesARenamedLineItsPayee(t *testing.T) {
 		t.Errorf("words %q, ticks %+v, %v", words, ticks, err)
 	}
 }
+
+func TestPlanMoneyTakenOutOfOnesOwnSavingsLeavesWhatWasSaved(t *testing.T) {
+	t.Parallel()
+	own := model.Party{Name: holder, IBAN: "IE29AIBK93115212340000"}
+	back := paidOut("main", "3", "2027-04-10", 50000, model.Party{}, "From savings")
+	back.Credit, back.Debtor = true, own
+	h := planHome(t, paidOut("main", "1", "2027-03-05", 50000, own, "To savings"), paidOut("main", "2", "2027-04-05", 50000, own, "To savings"), back)
+	h.planLines(h.alex, monthlyLine("Savings", "main", 5, 50000))
+	h.sharePlan()
+	for _, who := range []model.Person{h.alex, h.sam} {
+		if got := h.planOf(who, h.alex); got.Lines[0].Status != "paid" || got.Paid != 50000 || got.ToPay != 0 {
+			t.Errorf("%s sees %+v, to pay %d", who.Name, got.Lines[0].Times, got.ToPay)
+		}
+	}
+}
+
+func TestPlanMoneyBackFromAnotherPersonsAccountIsBack(t *testing.T) {
+	t.Parallel()
+	sams := model.Party{Name: "Sam Example", IBAN: "IE29AIBK93115212340000"}
+	back := paidOut("main", "3", "2027-04-10", 50000, model.Party{}, "Sam groceries")
+	back.Credit, back.Debtor = true, sams
+	h := planHome(t, paidOut("main", "2", "2027-04-05", 50000, sams, "Sam groceries"), back)
+	h.must(h.store.GiveAccount(t.Context(), h.alex, "pot", h.sam.ID))
+	h.must(h.store.SetViewers(t.Context(), h.sam, "pot", []int64{h.alex.ID}))
+	h.planLines(h.alex, monthlyLine("Sam", "main", 5, 50000))
+	if got := h.planOf(h.alex, h.alex); got.Paid != 0 || got.ToPay != 50000 {
+		t.Errorf("got %+v, to pay %d", got.Lines[0].Times, got.ToPay)
+	}
+}

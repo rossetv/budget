@@ -42,6 +42,7 @@ type planFeed struct {
 	oldTicks map[planDue]model.Date
 	// known are the accounts the maker may see: only their numbers may change what a payment is called.
 	known []model.Account
+	owner map[string]int64 // of each of those accounts, by id
 }
 
 type planDue struct {
@@ -78,12 +79,13 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 	if err != nil {
 		return planFeed{}, err
 	}
-	f := planFeed{s: s, stored: stored, accounts: map[string]seenAccount{}, hidden: map[string]bool{}, withheld: map[planDue]bool{}, names: map[string]string{}, pending: map[string]bool{}, ids: map[string]string{}, oldTicks: map[planDue]model.Date{},
+	f := planFeed{s: s, stored: stored, accounts: map[string]seenAccount{}, hidden: map[string]bool{}, withheld: map[planDue]bool{}, names: map[string]string{}, pending: map[string]bool{}, ids: map[string]string{}, oldTicks: map[planDue]model.Date{}, owner: map[string]int64{},
 		plan: planner.Plan{Accounts: map[string]planner.Account{}, Today: s.money.rules.Today()}}
 	for _, a := range seen {
 		f.accounts[a.Hash] = a
 		if of == s.me.ID {
 			f.known = append(f.known, a.Account)
+			f.owner[a.Hash] = a.Owner
 		}
 	}
 
@@ -98,6 +100,7 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 		}
 		for _, a := range theirs {
 			f.known = append(f.known, a.Account)
+			f.owner[a.Hash] = a.Owner
 			if _, ok := f.accounts[a.Hash]; a.Mine && !ok {
 				makers[a.Hash] = seenAccount{SeenAccount: a, Since: s.money.since}
 			}
@@ -214,6 +217,7 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 	if err != nil {
 		return err
 	}
+	own := movesOfOnesOwn(entries, f.known, f.owner)
 	for _, e := range entries {
 		key := planAccount(e.Account, e.Currency)
 		account, wanted := f.plan.Accounts[key]
@@ -228,7 +232,7 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 		merchant := model.MerchantOf(e.Entry, f.known)
 		// One still pending cannot be picked yet.
 		account.Payments = append(account.Payments, planner.Payment{ID: e.Key, Day: e.Day(), Amount: amount, Words: model.MerchantKey(merchant),
-			NotOffered: unasked || e.Status == model.StatusPending})
+			NotOffered: unasked || e.Status == model.StatusPending, Own: own[e.ID()]})
 		f.plan.Accounts[key] = account
 		f.names[key+"\x00"+e.Key], f.pending[key+"\x00"+e.Key] = merchant, e.Status == model.StatusPending
 		f.ids[key+"\x00"+e.Key] = e.ID()
