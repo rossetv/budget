@@ -341,6 +341,7 @@ type planRepeat struct {
 	Weekday   int        `json:"weekday,omitempty"`
 	Monthday  int        `json:"monthday,omitempty"`
 	Account   string     `json:"account"`
+	Own       bool       `json:"own,omitempty"`
 	Untrusted repeatText `json:"untrusted"`
 }
 

@@ -386,3 +386,24 @@ func TestThePlanSaysWhatPartOfABillIsPaid(t *testing.T) {
 		t.Errorf("paid %v, to pay %v", plan.Paid, plan.ToPay)
 	}
 }
+
+func TestARepeatingMoveBetweenOwnAccountsIsToldAsOne(t *testing.T) {
+	t.Parallel()
+	var past []model.Entry
+	for _, day := range []model.Date{"2027-02-04", "2027-03-04", "2027-04-04", "2027-05-04"} {
+		move := bought(day, "", 5000)
+		move.Kind, move.Card, move.Creditor, move.Text = model.EntryTransfer, model.Card{}, model.Party{}, []string{"To EUR Savings"}
+		past = append(past, move)
+	}
+	h := newHome(t, past...)
+
+	var found planRepeats
+	said, _ := call(t, h.claude("alex@example.com"), "list_repeating_payments_for_plan", nil, &found)
+	if len(found.Payments) != 1 || !found.Payments[0].Own || found.Payments[0].Incoming {
+		t.Errorf("found %+v", found)
+	}
+	// Nothing to add by itself is not counted as missing from the plan.
+	if said != "Repeating payments not in the plan yet: 0 payments." {
+		t.Errorf("said %q", said)
+	}
+}
