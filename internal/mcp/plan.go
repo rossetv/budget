@@ -378,8 +378,8 @@ func lineOf(l model.PlanLine, in lineIn, accounts []model.SeenAccount, own strin
 			return l, err
 		}
 		l.Amount = *c
-	} else if model.CurrencyOf(l.Currency).Decimals != model.CurrencyOf(was.Currency).Decimals {
-		// The amount is kept in the currency's smallest unit, which another currency may not share.
+	} else if was.Currency != "" && l.Currency != was.Currency {
+		// The same figure in another currency is another amount.
 		return l, badInput{"amount", "Give the amount in the new currency."}
 	}
 	return l, nil

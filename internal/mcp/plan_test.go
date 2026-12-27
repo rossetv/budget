@@ -197,7 +197,7 @@ func TestAnotherCurrencyNeverMultipliesALinesAmount(t *testing.T) {
 		return plan.Lines[0]
 	}
 
-	for _, to := range []map[string]any{{"account": "saved"}, {"currency": "JPY"}, {"currency": "BHD"}} {
+	for _, to := range []map[string]any{{"account": "saved"}, {"currency": "JPY"}, {"currency": "BHD"}, {"currency": "GBP"}} {
 		to["id"] = id
 		var r refusal
 		_, failed := call(t, alex, "change_plan_line", to, &r)
@@ -206,9 +206,9 @@ func TestAnotherCurrencyNeverMultipliesALinesAmount(t *testing.T) {
 		}
 	}
 	var changed planChanged
-	call(t, alex, "change_plan_line", map[string]any{"id": id, "currency": "GBP"}, &changed)
-	if l := kept(); l.Amount != 1250 || l.Currency != "GBP" {
-		t.Errorf("as many decimals: %d %s", l.Amount, l.Currency)
+	call(t, alex, "change_plan_line", map[string]any{"id": id, "currency": "EUR"}, &changed)
+	if l := kept(); l.Amount != 1250 || l.Currency != "EUR" {
+		t.Errorf("the same currency: %d %s", l.Amount, l.Currency)
 	}
 	call(t, alex, "change_plan_line", map[string]any{"id": id, "account": "saved", "amount": "2000"}, &changed)
 	if l := kept(); l.Amount != 2000 || l.Currency != "JPY" {
