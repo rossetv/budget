@@ -113,7 +113,7 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 	period := page.Period
 
 	if on(model.AlertOnCourse) && fresh {
-		if over, perDay, ok := onCourse(period, page.Today); ok {
+		if over, perDay, ok := onCourse(period, page.Today, now.Hour()); ok {
 			title, body := onCourseWords(over, perDay, page.Today, period.Last, cur)
 			add(model.AlertOnCourse, string(period.First), string(today), title, body)
 		}
@@ -163,7 +163,7 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 		if over := overspent(period); over > 0 {
 			left = -over
 		}
-		title, body := eveningWords(left, dailyLeft(period, page.Today), period.Every, page.Today, period.Last, cur)
+		title, body := eveningWords(left, dailyLeft(period, page.Today, now.Hour()), period.Every, page.Today, period.Last, cur)
 		if page.Updated != nil && now.Sub(*page.Updated) > readGap {
 			body = join(body, readWords(*page.Updated, now))
 		}
@@ -173,7 +173,7 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 }
 
 // onCourse says whether the budget ends overspent at the pace so far, by how much, and what a day keeps it.
-func onCourse(p *model.PeriodFigures, today model.Date) (over, perDay model.Cents, ok bool) {
+func onCourse(p *model.PeriodFigures, today model.Date, hour int) (over, perDay model.Cents, ok bool) {
 	pace := p.Now.Pace
 	if pace == nil || p.Budget == nil || (pace.Kind != model.PaceRunsOut && pace.Kind != model.PaceUseExtra) {
 		return 0, 0, false
@@ -183,17 +183,25 @@ func onCourse(p *model.PeriodFigures, today model.Date) (over, perDay model.Cent
 	if over <= 0 {
 		return 0, 0, false
 	}
-	return over, dailyLeft(p, today), true
+	return over, dailyLeft(p, today, hour), true
 }
 
-// dailyLeft is what each day from today to the period's last may take of the budget left, once the regular
-// payments still due are set aside: nothing when they take all of it.
-func dailyLeft(p *model.PeriodFigures, today model.Date) model.Cents {
+// dailyLeft is what each day still to come in the period may take of the budget left, once the regular payments
+// still due are set aside: nothing when they take all of it, or no day is left. Today is one of those days until
+// the evening alert's hour, by the person's own clock.
+func dailyLeft(p *model.PeriodFigures, today model.Date, hour int) model.Cents {
 	left := p.Now.BudgetLeft
 	if c := p.StillToCome; c != nil {
 		left -= c.Amount
 	}
-	return max(0, left) / model.Cents(max(0, today.DaysTo(p.Last))+1)
+	days := today.DaysTo(p.Last)
+	if hour < eveningHour {
+		days++
+	}
+	if days <= 0 {
+		return 0
+	}
+	return max(0, left) / model.Cents(days)
 }
 
 // overspent is how much more than its budget the period has spent already: what is left is never below nothing.

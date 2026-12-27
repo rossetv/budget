@@ -227,7 +227,7 @@ func TestEveningIsDueOnlyBetweenNineAndTen(t *testing.T) {
 		}
 	}
 	got := run(t, f, dublin, mask(model.AlertEvening), at(21, 30))
-	if got[0].Title != "€212 left this week" || got[0].Body != "€42 a day until Sunday" ||
+	if got[0].Title != "€212 left this week" || got[0].Body != "€53 a day until Sunday" ||
 		got[0].Subject != "2027-05-05" || got[0].Day != "2027-05-05" || got[0].TTL != 10800 {
 		t.Errorf("got %+v", got[0])
 	}
@@ -238,12 +238,12 @@ func TestEveningSaysWhenTheBanksWereLastReadAfterTwelveHours(t *testing.T) {
 	f.page.Period.Now.BudgetLeft = 21200
 	now := time.Date(2027, 5, 5, 20, 30, 0, 0, time.UTC)
 	got := run(t, f, dublin, mask(model.AlertEvening), now)
-	if len(got) != 1 || got[0].Body != "€42 a day until Sunday. Banks last read Tuesday 14:05" {
+	if len(got) != 1 || got[0].Body != "€53 a day until Sunday. Banks last read Tuesday 14:05" {
 		t.Fatalf("got %v", got)
 	}
 	read := now.Add(-2 * time.Hour)
 	f.page.Updated = &read
-	if got = run(t, f, dublin, mask(model.AlertEvening), now); got[0].Body != "€42 a day until Sunday" {
+	if got = run(t, f, dublin, mask(model.AlertEvening), now); got[0].Body != "€53 a day until Sunday" {
 		t.Errorf("recent read: %q", got[0].Body)
 	}
 }
@@ -366,7 +366,7 @@ func TestBothAlertsGiveOneDailyAmountAndKeepWhatIsDueOutOfIt(t *testing.T) {
 		due             model.Cents
 		course, tonight string
 	}{
-		{9000, "About €40 over by Sunday. €54 a day keeps you on budget.", "€54 a day until Sunday"},
+		{9000, "About €40 over by Sunday. €68 a day keeps you on budget.", "€68 a day until Sunday"},
 		{36000, "About €40 over by Sunday.", ""},
 		{50000, "About €40 over by Sunday.", ""},
 		// Less than half a euro a day would be written as nothing.
@@ -377,6 +377,27 @@ func TestBothAlertsGiveOneDailyAmountAndKeepWhatIsDueOutOfIt(t *testing.T) {
 		got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertEvening), evening)
 		if len(got) != 2 || got[0].Body != c.course || got[1].Body != c.tonight {
 			t.Errorf("%d due: got %+v", c.due, got)
+		}
+	}
+}
+
+func TestTheDailyAmountCountsTodayUntilNineInTheEvening(t *testing.T) {
+	for _, c := range []struct {
+		hour int // UTC, an hour behind Dublin
+		last model.Date
+		want string
+	}{
+		{19, "2027-05-09", "About €40 over by Sunday. €72 a day keeps you on budget."},
+		{20, "2027-05-09", "About €40 over by Sunday. €90 a day keeps you on budget."},
+		{19, "2027-05-05", "About €40 over by Wednesday. €360 a day keeps you on budget."},
+		{20, "2027-05-05", "About €40 over by Wednesday."},
+	} {
+		now := time.Date(2027, 5, 5, c.hour, 59, 0, 0, time.UTC)
+		f := &fake{page: pageAt(now)}
+		f.page.Period.Last = c.last
+		got := run(t, f, dublin, mask(model.AlertOnCourse), now)
+		if len(got) != 1 || got[0].Body != c.want {
+			t.Errorf("%d:59 UTC, last %s: got %+v", c.hour, c.last, got)
 		}
 	}
 }
