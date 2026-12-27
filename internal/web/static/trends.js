@@ -27,8 +27,14 @@
         h('button', { type: 'button', 'aria-pressed': String(value === by), onclick: () => change({ by: value }) }, label),
       ),
     );
+    const heading = h('h3', 'Over time');
+    // Under Week a bar of the chart is a budget period, which a budget of another rhythm makes no week of.
+    function nameChart() {
+      const every = budget.view.page.period?.every;
+      const rhythm = by === 'week' && { month: 'by budget month', day: 'by day' }[every];
+      heading.textContent = rhythm ? `Over time · ${rhythm}` : 'Over time';
+    }
 
-    // Under Week a bar is a budget period, which a monthly or daily budget makes no week of.
     const days = (bar) => kit.daysBetween(bar.first, bar.last) + 1;
     const unit = () => {
       if (data.by === 'month') return 'month';
@@ -58,6 +64,7 @@
       }
       if ('category' in next) category = next.category;
       [...segment.children].forEach((button, i) => button.setAttribute('aria-pressed', String((i === 1) === (by === 'month'))));
+      nameChart();
       load();
     }
 
@@ -157,14 +164,12 @@
         }),
       );
       const kids = [plot];
-      if (value != null) {
-        const mark = vars(h('.tr-line'), { '--at': String(value / top) });
-        mark.append(h('span', `${data.line === 'budget' ? 'Budget' : 'Average'} ${money(value)}`));
-        kids.push(mark);
-      }
-      // The newest budget's figure sits in the margin above the chart, where no bar, amount or mark reaches.
+      if (value != null) kids.push(vars(h('.tr-line'), { '--at': String(value / top) }));
+      // The line's figure sits in the margin above the chart, where no bar, amount or mark reaches: the average,
+      // or the newest budget's.
       const newest = data.bars.findLast((bar) => bar.line != null);
-      if (budgets && newest) kids.push(h('span.tr-key', `Budget ${money(newest.line)}`));
+      if (value != null) kids.push(h('span.tr-key', `Average ${money(value)}`));
+      else if (budgets && newest) kids.push(h('span.tr-key', `Budget ${money(newest.line)}`));
       chart.replaceChildren(...kids);
       chart.setAttribute('role', 'group');
       chart.setAttribute('aria-label', `Spending by ${unit()}`);
@@ -240,6 +245,7 @@
 
     // The two parts load apart, so that one that fails leaves the other working.
     const read = () => {
+      nameChart();
       top.load(by);
       load();
     };
@@ -247,7 +253,7 @@
     p.again = read;
     read();
 
-    const over = h('section.tr-over', h('h3', 'Over time'), chips, chart, note, compare);
+    const over = h('section.tr-over', heading, chips, chart, note, compare);
     const el = budget.screen({ title: 'Trends', card: top.card, body: [...top.sections, over] });
     el.classList.add('trends');
     // The switch stands above the card, as it governs the card too.

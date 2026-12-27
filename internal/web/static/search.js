@@ -16,6 +16,13 @@
     return reread(...args);
   };
 
+  // The field takes the cursor inside the tap that opens Search, or an iPhone raises no keyboard.
+  const push = budget.push;
+  budget.push = (name, id) => {
+    push(name, id);
+    if (name === 'search') budget.stack.at(-1).el.querySelector('#search-q').focus({ preventScroll: true });
+  };
+
   budget.register('search', () => {
     const page = budget.view.page;
     const people = page.people || [];
@@ -55,23 +62,57 @@
       const units = c.code === 'KZT' ? 10000 : 20;
       return `${cash(units * 10 ** c.decimals, c, true)} or more`;
     };
-    const chip = (label, pressed, toggle) => {
-      const el = h('button.chip', { type: 'button', 'aria-pressed': String(pressed) }, label);
+    const chip = (label, toggle) => {
+      const el = h('button.chip', { type: 'button', 'aria-pressed': 'false' }, label);
       el.onclick = () => {
         toggle();
-        el.setAttribute('aria-pressed', String(!pressed));
-        pressed = !pressed;
+        el.setAttribute('aria-pressed', String(el.getAttribute('aria-pressed') !== 'true'));
+        arrange(el);
         find(0);
       };
       return el;
     };
     const flip = (set, id) => () => (set.has(id) ? set.delete(id) : set.add(id));
-    const minChip = chip(minLabel(), false, () => (on.min = !on.min));
-    const chips = h('.chips', [
-      ...people.map((one) => chip(one.name, false, flip(on.persons, one.id))),
-      ...categories.map((c) => chip(c.name, false, flip(on.categories, c.id))),
-      minChip,
-    ]);
+    const minChip = chip(minLabel(), () => (on.min = !on.min));
+    const filters = [
+      ...people.map((one) => chip(one.name, flip(on.persons, one.id))),
+      ...categories.map((c) => chip(c.name, flip(on.categories, c.id))),
+    ];
+    const clear = h('button.chip.srch-clear', { type: 'button' }, 'Clear');
+    clear.onclick = () => {
+      on.persons.clear();
+      on.categories.clear();
+      on.min = false;
+      for (const el of [minChip, ...filters]) el.setAttribute('aria-pressed', 'false');
+      arrange(null);
+      minChip.focus({ preventScroll: true });
+      find(0);
+    };
+    const chips = h('.chips', minChip, filters);
+
+    // The chosen filters lead the row, then the amount's. held is the one just pressed.
+    function arrange(held) {
+      const chosen = (el) => el.getAttribute('aria-pressed') === 'true';
+      const all = [minChip, ...filters];
+      // A tap on an iPhone gives a button no focus, and taking it would put the keyboard away.
+      const focused = document.activeElement === held;
+      const before = new Map([...chips.children].map((el) => [el, el.getBoundingClientRect()]));
+      const some = all.some(chosen);
+      // The amount's is first when nothing else is chosen, and follows the chosen ones when it is not one of them.
+      chips.replaceChildren(
+        ...[some && clear, ...filters.filter(chosen), minChip, ...filters.filter((el) => !chosen(el))].filter(Boolean),
+      );
+      // Moving a button takes the focus off it.
+      if (focused) held.focus({ preventScroll: true });
+      if (held && chosen(held)) chips.scrollLeft = 0;
+      for (const el of chips.children) {
+        const was = before.get(el);
+        const is = el.getBoundingClientRect();
+        if (!was) kit.move(el, [{ opacity: 0 }, {}], { duration: 250 });
+        else if (was.left !== is.left || was.top !== is.top)
+          kit.move(el, [{ translate: `${was.left - is.left}px ${was.top - is.top}px` }, { translate: '0 0' }], { duration: 350 });
+      }
+    }
 
     const figure = h('span.fig.srch-fig', cash(0, page.currency));
     const count = h('p', ' ');
@@ -90,7 +131,8 @@
 
     function totals() {
       figure.textContent = cash(result.total, result.currency);
-      count.textContent = `${result.count} ${result.count === 1 ? 'transaction' : 'transactions'}`;
+      const found = `${result.count} ${result.count === 1 ? 'transaction' : 'transactions'}`;
+      count.textContent = `spent · ${found}`;
       shares.replaceChildren(
         ...result.persons
           .filter((s) => personOf(s.person) && s.total > 0)
@@ -101,9 +143,10 @@
       );
       olderToo ||= result.older;
       if (olderToo) since.textContent = 'Every transaction you can see';
-      const from = page.trackFrom && !olderToo ? ` since ${trackDay(false)}` : '';
+      // The date does not come apart over two lines.
+      const from = page.trackFrom && !olderToo ? ` since ${trackDay(false)}`.replace(/(?<!^) /g, '\u00a0') : '';
       line.firstChild.textContent = cash(result.total, result.currency);
-      line.children[1].textContent = ` ${count.textContent}${from}`;
+      line.children[1].textContent = ` spent · ${found}${from}`;
       line.lastChild.replaceChildren(
         ...result.persons
           .filter((s) => personOf(s.person) && s.total > 0)
@@ -111,6 +154,14 @@
       );
       line.hidden = false;
       minChip.firstChild.textContent = minLabel();
+    }
+
+    // The totals of the search before are not those of the one that failed.
+    function forget() {
+      figure.textContent = '–';
+      count.textContent = '';
+      shares.replaceChildren();
+      line.hidden = true;
     }
 
     function say(...lines) {
@@ -160,6 +211,7 @@
         } else say();
       } catch (failure) {
         if (mine !== asked || again) return;
+        if (!next) forget();
         list.replaceChildren();
         more.hidden = true;
         say(

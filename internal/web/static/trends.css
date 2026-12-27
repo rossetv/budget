@@ -102,9 +102,15 @@
   color: var(--mute);
   font: inherit;
 }
+/* An amount stands on the paper's colour above the lines, so that none strikes it through. */
 .tr-amt {
+  position: relative;
+  z-index: 2;
+  align-self: center;
   display: block;
-  padding-bottom: 4px;
+  margin-bottom: 4px;
+  padding: 0 2px;
+  background: var(--paper);
   font-size: 12px;
   line-height: 1.15;
   text-align: center;
@@ -113,8 +119,10 @@
 .tr-bar[aria-pressed='true'] .tr-amt {
   color: var(--ink);
 }
+/* Above the average line, which runs behind the bars; a budget's tick still crosses its own. */
 .tr-fill {
   position: relative;
+  z-index: 1;
   display: block;
   height: calc(var(--area) * var(--v));
   min-height: 2px;
@@ -166,22 +174,12 @@
 }
 .tr-tick {
   position: absolute;
+  z-index: 1;
   inset-inline: -3px;
   bottom: calc(var(--lab) + var(--area) * var(--at));
   border-top: 2px dashed var(--mute);
   pointer-events: none;
   transition: bottom 0.35s var(--ease);
-}
-.tr-line span {
-  position: absolute;
-  right: 0;
-  bottom: 3px;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--paper);
-  color: var(--mute);
-  font-size: 12px;
-  line-height: 1.3;
 }
 .tr-key {
   position: absolute;

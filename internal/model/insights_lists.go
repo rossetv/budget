@@ -20,6 +20,12 @@ type InsightsSpan struct {
 	Last  Date `json:"last"`
 }
 
+// InsightsWeekSpan is one week of a trend. Part says the person's look-back begins inside it.
+type InsightsWeekSpan struct {
+	InsightsSpan
+	Part bool `json:"part,omitempty"`
+}
+
 // InsightsCategory is a category's spending in the range. Uncategorised has ID 0, name "Uncategorised" and the
 // icon "tag". Refunds are netted, so Amount may be negative.
 type InsightsCategory struct {
@@ -27,18 +33,20 @@ type InsightsCategory struct {
 	Name   string `json:"name"`
 	Icon   string `json:"icon"`
 	Amount Cents  `json:"amount"`
-	// Change is the whole percent the days so far differ by from as many days at the start of the previous period.
-	// It is absent where that period is not all in the history the person may see, where it spent nothing, and for
-	// a person who may see the current period only.
+	// Change is the whole percent the days so far differ by from the days the answer's Compared names. It is absent
+	// where there is nothing compared, where those days' spending is nothing or under a tenth of this, and where New.
 	Change *int `json:"change,omitempty"`
+	// New says money was spent here so far and nothing was bought in the days compared with.
+	New bool `json:"new,omitempty"`
 }
 
 // InsightsCategoryRow is a category of the full list.
 type InsightsCategoryRow struct {
 	InsightsCategory
-	Share float64 `json:"share"` // of the total, from 0 to 1
-	// Trend is the amount of each of the list's weeks; null where the week is not all within what the person may see,
-	// and for every week of a person who may see the current period only.
+	// Share is of what the categories with money spent add up to, from 0 to 1; null for one that refunds left below
+	// zero, whose Amount says so.
+	Share *float64 `json:"share"`
+	// Trend is the amount of each of the list's weeks; null where the week has not come or the tracking start cuts it.
 	Trend []*Cents `json:"trend"`
 }
 
@@ -55,21 +63,24 @@ type InsightsPlace struct {
 // InsightsPlaceRow is a place of the full list, the lead one first.
 type InsightsPlaceRow struct {
 	InsightsPlace
-	Share float64 `json:"share"` // of the total, from 0 to 1
+	Share *float64 `json:"share"` // as a category's
 	// Trend is as a category's. The page does not list it, so it is not sent there.
 	Trend []*Cents `json:"-"`
 }
 
 // InsightsCategories is every category of the range, the largest first.
 type InsightsCategories struct {
-	Range      InsightsRange         `json:"range"`
-	Period     InsightsSpan          `json:"period"`
-	Total      Cents                 `json:"total"`
-	Currency   Currency              `json:"currency"`
-	Exact      bool                  `json:"exact"`
-	Rate       *RateLine             `json:"rate"`
-	Weeks      []InsightsSpan        `json:"weeks"` // what each Trend value stands for
+	Range    InsightsRange `json:"range"`
+	Period   InsightsSpan  `json:"period"`
+	Total    Cents         `json:"total"`
+	Currency Currency      `json:"currency"`
+	Exact    bool          `json:"exact"`
+	Rate     *RateLine     `json:"rate"`
+	// Weeks is what each Trend value stands for. Weeks before the person may see anything are left out, and all of
+	// them for a person who may see the current period only.
+	Weeks      []InsightsWeekSpan    `json:"weeks"`
 	Categories []InsightsCategoryRow `json:"categories"`
+	Compared   *InsightsSpan         `json:"compared"` // as Insights.Compared
 	// Hidden and LookBackHides are as in InsightsHero.
 	Hidden        bool `json:"-"`
 	LookBackHides bool `json:"-"`
@@ -86,7 +97,7 @@ type InsightsPlaces struct {
 	Exact    bool               `json:"exact"`
 	Rate     *RateLine          `json:"rate"`
 	Places   []InsightsPlaceRow `json:"places"`
-	Weeks    []InsightsSpan     `json:"-"` // what each Trend value stands for
+	Weeks    []InsightsWeekSpan `json:"-"` // what each Trend value stands for
 	// Hidden and LookBackHides are as in InsightsHero.
 	Hidden        bool `json:"-"`
 	LookBackHides bool `json:"-"`
@@ -110,10 +121,9 @@ type InsightsDayGroup struct {
 	Purchases []InsightsPurchase `json:"purchases"`
 }
 
-// InsightsBar is a week of a strip; Amount is null where the week is not all within what the person may see
-// or has not come yet.
+// InsightsBar is a week of a strip; Amount is null where the week has not come or the tracking start cuts it.
 type InsightsBar struct {
-	InsightsSpan
+	InsightsWeekSpan
 	Amount *Cents `json:"amount"`
 }
 

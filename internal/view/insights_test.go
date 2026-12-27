@@ -491,23 +491,23 @@ func monthlyFrom(first model.Date, amount model.Cents) model.BudgetItem {
 func TestInsightsOverviewWeeksBeforeALookBackStepBackFromTheFirstOneSeen(t *testing.T) {
 	t.Parallel()
 	// Monthly, then by the week from Friday 30 April. Sam sees the week from Friday 14 May only.
-	household := func(older ...model.Entry) model.InsightsCategories {
+	household := func(older ...model.Entry) []model.InsightsSpan {
 		h, _ := oneAccount(t, "2027-05-18T11:30:00Z", 100000, append(older, bought("2027-05-18", "1111", 100))...)
 		friday := weeklyFrom("2027-04-30", 40000)
 		friday.Day = 5
 		h.budgets(monthlyFrom("", 310000), friday)
 		h.limit(h.sam, model.LookBackPeriod)
-		got, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
+		s, err := h.look(t.Context(), h.sam)
 		h.must(err)
-		return got
+		return s.glance().frame(model.InsightsWeek).weeks
 	}
 	want := []model.InsightsSpan{
 		{First: "2027-04-09", Last: "2027-04-15"}, {First: "2027-04-16", Last: "2027-04-22"}, {First: "2027-04-23", Last: "2027-04-29"},
 		{First: "2027-04-30", Last: "2027-05-06"}, {First: "2027-05-07", Last: "2027-05-13"}, {First: "2027-05-14", Last: "2027-05-20"},
 	}
-	for name, got := range map[string]model.InsightsCategories{"nothing older": household(), "a purchase in March": household(bought("2027-03-10", "1111", 100))} {
-		if !slices.Equal(got.Weeks, want) {
-			t.Errorf("%s: %+v", name, got.Weeks)
+	for name, got := range map[string][]model.InsightsSpan{"nothing older": household(), "a purchase in March": household(bought("2027-03-10", "1111", 100))} {
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %+v", name, got)
 		}
 	}
 }

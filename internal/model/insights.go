@@ -87,6 +87,10 @@ type Insights struct {
 	Recap  *InsightsRecap  `json:"recap"` // null when the last finished week is not all the person may see
 	Total  Cents           `json:"total"` // of everything spent in the range, refunds taken off
 	Exact  bool            `json:"exact"` // false when the amounts were translated from the account's currency
+	// Compared is the days each category's change and New are against: as many as the period has had so far, at
+	// the start of the previous one. It is null where that is not all in the history the person may see, has no
+	// exchange rate, or the person may see the current period only.
+	Compared *InsightsSpan `json:"compared"`
 	// The four that took most.
 	Categories []InsightsCategory `json:"categories"`
 	Places     []InsightsPlace    `json:"places"`

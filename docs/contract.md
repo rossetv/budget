@@ -177,7 +177,9 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - A place with no merchant name has the key `NO-MERCHANT` and an empty name; `/api/insights/purchases?place=NO-MERCHANT` lists its purchases.
 - A week in the insights is the budget period while the budget runs by the week, else Monday to Sunday.
 - Every budget in the insights and in `Trends` is less what goals saved from it, and that of a period to come less what they will save, so a period has the budget the main page gives it.
-- An insights range is in one currency: the person's own when every day of it that they may see has a rate, else the account's. The day sheet is in its week's currency, and `recap.currency` is the account's where a day of that week has no rate. `hero.over` is what was spent beyond the budget, else null. For a week of a weekly budget the hero's figures are the week page's own. A person who may see only the current period gets no recap, streak, trend or change; `streak.edge` is set for a person with a look-back limit whose run has no over-budget week and reached the start of what they may count, whatever is stored before it.
+- An insights range is in one currency: the person's own when every day of it that they may see has a rate, else the account's. The day sheet is in its week's currency, and `recap.currency` is the account's where a day of that week has no rate. `hero.over` is what was spent beyond the budget, else null. For a week of a weekly budget the hero's figures are the week page's own. A person who may see only the current period gets no recap, streak, trend or change; `streak.edge` is set for a person with a look-back limit whose run has no over-budget week and reached the start of what they may count, whatever is stored before it. The weeks of a trend leave out those before the person may see anything, and all of them for one who may see only the current period; `part` marks the week their look-back's own first day falls inside.
+- `Trends` averages the whole, finished periods shown, once for the chart: for one category that is every bar's `line` and what each is compared with, and the three largest categories of a bar are held against their averages over the same periods. A period cut short, still running or of a rhythm the budget no longer runs by is not in it, and the only period in it is compared with nothing. A week bar of another rhythm than the newest bar's is held against no average, though all spending is still held against its own budget.
+- A category's `change` is against `compared`, as many days at the start of the previous week or month as this one has had. There is none where those days spent under a tenth of what has been spent so far; `new` marks a category with nothing bought in them.
 - `/api/insights/day` gives an empty day, with no budget, for a day the person may see that is before the oldest stored period.
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
@@ -689,8 +691,11 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   in the account's currency). A person sets their own through `PATCH /api/people/{id}`; the admin sets anyone's.
   A member who asks for another person's, or for more than their `name` and `currency`, is refused with 403.
 - Everything is worked out in the account's currency; `internal/view` translates last, each shown amount on
-  its own, rounded half away from zero, so a translated total can differ from the sum of its rows by the last
-  digit, and by a few units over many rows. The rate is one for a whole period: today's for the current one, the last day's for a finished one.
+  its own, rounded half away from zero. A total is translated once, over everything it covers, and rounded at the
+  end. In rows that add up to it (categories, places, persons, shops and Claude's groups by category or merchant) what
+  rounding leaves over goes one unit each to the largest, equal ones by name and those of a single purchase after the rest, so that no row is more than a unit from
+  its own amount translated. Claude's rows by week, month or period, those of income included, each read their own
+  amount translated once, so they can differ from the total by a few units; a purchase's amount never changes, so a day can differ from the sum of its purchases by a few units. The rate is one for a whole period: today's for the current one, the last day's for a finished one.
   Each purchase is translated at the rate of the period it falls in, so a `PurchaseList` over several periods has
   no one rate and each of its purchases carries its own `rate`. In the page `rate` is the page's.
 - A `Cents` is a count of the smallest unit of its own `Currency`, 10^-`decimals` of the unit. A translated

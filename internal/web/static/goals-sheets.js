@@ -310,7 +310,7 @@
   let openers = 0; // one that waited for an earlier sheet is out of date
   // of is the goal it is a step of, null for the goal itself: neither closes the sheet that is up to come again.
   const inGoal = () => !budget.sheet.hidden && !!$('.panel:not([data-leaving]) :is(.gl-detail, form[data-goal])', budget.sheet);
-  const step = (of) => (inGoal() || $('.gl-ask:not([data-leaving])', budget.sheet) ? { step: of ? 1 : -1, back: of ? () => open(of) : null } : {});
+  const step = (of) => (inGoal() || $('.gl-ask:not([data-leaving])', budget.sheet) ? { step: of ? 1 : -1, back: of ? () => open(of) : null, near: true } : {});
   function raise(title, body, of) {
     G.settle();
     // A sheet on its way out covers the page no more.

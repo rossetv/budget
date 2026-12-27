@@ -1,9 +1,16 @@
 // The top of Trends: the card, the bars, where the money went and the sheets they open, and how they share
 // the page with the chart over time. run.mjs calls this with what it shares between its checks.
-export default async function insights({ everyLook, open, finished, fits, expect, tap, pressKey, pause, quoted, fromMenu, phone }) {
+export default async function insights({ everyLook, withState, check, open, finished, fits, expect, tap, pressKey, pause, quoted, fromMenu, phone }) {
   const sheetOpen = (page, what) => page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel.sx')`, what);
+  // Close leads back a level at a time, so it is pressed until the sheet has gone.
   const sheetShut = async (page) => {
-    await page.run(`document.querySelector('#sheet button.shut').click()`);
+    await page.run(`(async () => {
+      const sheet = document.getElementById('sheet');
+      for (let level = 0; level < 4 && !sheet.hidden && sheet.querySelector('.panel:not([data-leaving])'); level++) {
+        sheet.querySelector('.panel:not([data-leaving]) button.shut').click();
+        await new Promise((done) => setTimeout(done, 100));
+      }
+    })()`);
     await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
   };
   const sheetTitle = (page) => page.run(`document.querySelector('#sheet .panel h2')?.textContent || ''`);
@@ -405,4 +412,149 @@ export default async function insights({ everyLook, open, finished, fits, expect
     await sheetShut(page);
     await finished(page);
   });
+
+  // One look is enough for what does not turn on the size or the colours.
+  const once = (name, state, work, day) => withState(state, '', (dev) => check(name, () => work(dev)), day);
+
+  await once('insights a week seen in part has a narrow bar that names its days', 'insights', async (dev) => {
+    const page = await open(dev.address, phone);
+    await intoTrends(page);
+    await month(page);
+    await page.until(`top_().querySelector('.ip-cols').getAnimations({ subtree: true }).length === 0`, 'the bars to rise');
+    const weeks = await page.run(`kit.api('GET', '/api/insights?range=month').then((d) => d.buckets)`);
+    const seen = await page.run(`[...top_().querySelectorAll('.ip-bar')].map((b, i) => [
+      b.querySelector('.base').getBoundingClientRect().width,
+      top_().querySelectorAll('.ip-labels span')[i].textContent,
+      b.getAttribute('aria-label'),
+    ])`);
+    const whole = Math.max(...seen.map(([width]) => width));
+    let parts = 0;
+    for (const [i, b] of weeks.entries()) {
+      const days = (Date.parse(b.last) - Date.parse(b.first)) / 86400000 + 1;
+      if (days >= 7) continue;
+      parts++;
+      const [width, label, spoken] = seen[i];
+      const named = days === 1 ? `${Number(b.first.slice(8))}` : `${Number(b.first.slice(8))}–${Number(b.last.slice(8))}`;
+      expect(width < whole * 0.6 && label === named && spoken.includes(`${days} day`), `the bar of ${days} days is ${width} wide of ${whole}, labelled ${label}, said as ${spoken}`);
+    }
+    expect(parts > 0, 'the month has no part week');
+    await finished(page);
+    // A month that divides into whole weeks has no part week.
+  }, '2026-12-27');
+
+  await once('insights the month’s rings and lines open no recap', 'insights', async (dev) => {
+    const page = await open(dev.address, phone);
+    await intoTrends(page);
+    await month(page);
+    for (const part of ['.ip-rings', '.ip-lines']) {
+      expect(await page.run(`!top_().querySelector('${part}').hasAttribute('role')`), `${part} is a button`);
+      await page.run(`top_().querySelector('${part}').click()`);
+    }
+    await pause(400);
+    expect(await page.run(`document.getElementById('sheet').hidden`), 'a recap opened from the month');
+    await finished(page);
+  });
+
+  for (const [state, heading] of [['insights', 'Over time'], ['month', 'Over time · by budget month']]) {
+    await once(`insights the switch says Week and the chart’s heading its rhythm in the state ${state}`, state, async (dev) => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await intoTrends(page);
+      const [said, high] = await page.run(`[[...top_().querySelectorAll('.segment button')].map((b) => b.textContent).join(), top_().querySelector('.segment button').getBoundingClientRect().height]`);
+      expect(said === 'Week,Month' && high < 50, `the switch reads ${said}, ${high} pixels high`);
+      expect((await textOf(page, '.tr-over h3')) === heading, `the chart is headed ${await textOf(page, '.tr-over h3')}`);
+      await finished(page);
+    });
+  }
+
+  await once('insights with no budget does not repeat what was spent', 'no-budget', async (dev) => {
+    const page = await open(dev.address, phone);
+    await intoTrends(page);
+    const [rings, rows, total] = await page.run(`[
+      !!top_().querySelector('.ip-rings').offsetParent,
+      [...top_().querySelectorAll('.ip-lines > div')].filter((r) => r.offsetParent).map((r) => r.firstElementChild.textContent).join(),
+      !!top_().querySelector('.ip-where .ip-hd span').textContent,
+    ]`);
+    expect(!rings && !rows.includes('Spent so far') && total, `the card keeps ${rows}, rings ${rings}`);
+    await finished(page);
+  });
+
+  // ---- Search
+
+  const opened = async (dev) => {
+    const page = await open(dev.address, phone);
+    await page.until(`!!document.querySelector('.week:not(.blank, .wait) .lookup')`, 'the week page');
+    await page.settled();
+    await page.run(`document.querySelector('.lookup').click()`);
+    return page;
+  };
+  const found = `!!top_().querySelector('.srch-list li') && !top_().querySelector('.srch-line').hidden`;
+  const focused = (page) => page.run(`document.activeElement.id || document.activeElement.tagName`);
+
+  await once('search is ready to type when it opens, and not when a purchase leads back', 'search', async (dev) => {
+    const page = await opened(dev);
+    expect((await focused(page)) === 'search-q', `the focus is on ${await focused(page)}`);
+    await page.until(found, 'purchases');
+    await page.settled();
+    await page.run(`(() => { const row = top_().querySelector('.srch-list button.buy'); row.focus(); row.click(); })()`);
+    await page.until(`!!document.querySelector('#sheet #exclude-switch')`, 'the purchase');
+    await pressKey(page, 'Escape');
+    await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+    expect((await focused(page)) !== 'search-q', 'the field took the focus back');
+    await finished(page);
+  });
+
+  await once('search shows no old total when a search fails, and brings it back', 'search', async (dev) => {
+    const page = await opened(dev);
+    await page.until(found, 'purchases');
+    const totals = () => page.run(`[top_().querySelector('.srch-line').hidden, top_().querySelector('.srch-fig').textContent, top_().querySelectorAll('.srch-share').length, top_().querySelector('.deck-fig .what').textContent.trim()]`);
+    const before = await totals();
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = (url, options) => {
+        if (!String(url).startsWith('/api/search')) return send(url, options);
+        window.fetch = send;
+        return Promise.reject(new TypeError('offline'));
+      };
+    })()`);
+    await type(page, 'harbour');
+    await page.until(`top_().textContent.includes('This didn’t load')`, 'the failure');
+    const failed = await totals();
+    expect(failed[0] && failed[1] !== before[1] && failed[2] === 0 && failed[3] === '', `it still shows ${quoted(failed)}`);
+    await tap(page, '.srch-results button', 'Try again');
+    await page.until(found, 'the totals again');
+    await finished(page);
+  });
+
+  await once('search says its total is what was spent', 'search', async (dev) => {
+    const page = await opened(dev);
+    await page.until(found, 'purchases');
+    const said = await page.run(`top_().querySelector('.srch-line').textContent`);
+    expect(/ spent · \d+ transactions/.test(said), `the line reads ${said}`);
+    await finished(page);
+  });
+
+  await once('search puts the chosen filters first, keeps the focus on the one pressed and clears them all', 'search', async (dev) => {
+    const page = await opened(dev);
+    await page.until(found, 'purchases');
+    const row = () => page.run(`[...top_().querySelectorAll('.chips .chip')].map((c) => c.textContent)`);
+    const start = await row();
+    expect(start[0].endsWith('or more') && !start.includes('Clear'), `the row starts ${quoted(start)}`);
+    const last = start.at(-1);
+    await page.run(`(() => { const chip = [...top_().querySelectorAll('.chips .chip')].at(-1); chip.focus(); chip.click(); })()`);
+    const chosen = await row();
+    expect(chosen[0] === 'Clear' && chosen[1] === last && chosen[2] === start[0], `after ${last} the row is ${quoted(chosen)}`);
+    expect((await page.run(`document.activeElement.textContent`)) === last, 'the focus left the chip that was pressed');
+    await tap(page, '.chips button', 'Clear');
+    expect(quoted(await row()) === quoted(start), `after Clear the row is ${quoted(await row())}`);
+    expect(await page.run(`!top_().querySelector('.chips [aria-pressed="true"]')`), 'a chip is still pressed');
+    await finished(page);
+  });
+
+  function type(page, text) {
+    return page.run(`(() => {
+      const input = top_().querySelector('#search-q');
+      input.value = ${quoted(text)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+  }
 }

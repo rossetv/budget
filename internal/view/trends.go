@@ -3,6 +3,8 @@ package view
 import (
 	"cmp"
 	"context"
+	"maps"
+	"math/big"
 	"slices"
 	"time"
 
@@ -24,6 +26,7 @@ type span struct {
 	budget      *model.Cents
 	shared      bool         // see model.TrendBar.LineShared
 	every       model.Length // of a week bar
+	cut         bool         // not a whole period of the current rhythm, so it counts in no average
 }
 
 // Trends gives the counted spending of the last 8 budget periods or 6 calendar months, for all spending or for
@@ -48,6 +51,7 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	type tally struct {
 		all model.Cents
 		cat map[int64]model.Cents
+		n   map[int64]int // the purchases of each category
 	}
 	tallies := make([]map[int]*tally, len(spans))
 	names := map[int64]string{0: "Uncategorised"}
@@ -70,11 +74,12 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		}
 		t := tallies[i][ago]
 		if t == nil {
-			t = &tally{cat: map[int64]model.Cents{}}
+			t = &tally{cat: map[int64]model.Cents{}, n: map[int64]int{}}
 			tallies[i][ago] = t
 		}
 		t.all += pu.Amount
 		t.cat[pu.CategoryID] += pu.Amount
+		t.n[pu.CategoryID]++
 		names[pu.CategoryID] = cmp.Or(pu.Category, names[pu.CategoryID])
 		agos[ago] = true
 	}
@@ -127,18 +132,43 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	byCat := make([]map[int64]model.Cents, len(spans))
 	size := map[int64]model.Cents{}
 	for i := range spans {
-		byCat[i] = map[int64]model.Cents{}
+		// A bar and each of its categories is translated once, over all the periods it takes in.
+		all, cat, bought := new(big.Rat), map[int64]*big.Rat{}, map[int64]int{}
 		for ago, t := range tallies[i] {
 			c, err := at(ago)
 			if err != nil {
 				return model.Trends{}, err
 			}
-			whole[i] += c.cents(t.all)
+			all.Add(all, c.exact(t.all))
 			for id, sum := range t.cat {
-				shown := c.cents(sum)
-				byCat[i][id] += shown
-				size[id] += shown
+				if cat[id] == nil {
+					cat[id] = new(big.Rat)
+				}
+				cat[id].Add(cat[id], c.exact(sum))
+				bought[id] += t.n[id]
 			}
+		}
+		whole[i], byCat[i] = round(all), map[int64]model.Cents{}
+		for id, sum := range cat {
+			byCat[i][id] = round(sum)
+		}
+		// The categories add up to the bar, as the rows of the insights page do to its total.
+		ids := slices.SortedFunc(maps.Keys(byCat[i]), func(a, b int64) int {
+			return cmp.Or(cmp.Compare(names[a], names[b]), cmp.Compare(a, b))
+		})
+		rows := make([]model.Cents, len(ids))
+		into := make([]*model.Cents, len(ids))
+		var lone []*model.Cents
+		for n, id := range ids {
+			rows[n], into[n] = byCat[i][id], &rows[n]
+			if bought[id] == 1 {
+				lone = append(lone, &rows[n])
+			}
+		}
+		addUp(whole[i], into, lone...)
+		for n, id := range ids {
+			byCat[i][id] = rows[n]
+			size[id] += rows[n]
 		}
 	}
 
@@ -163,11 +193,13 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 				return model.Trends{}, err
 			}
 		} else if by == model.TrendMonth {
-			spans[i].budget = rules.MonthlyBudget(periods, spans[i].first, spans[i].last)
-			spans[i].shared = slices.ContainsFunc(periods, func(p model.PeriodSum) bool {
-				overlaps := p.First <= spans[i].last && p.Last >= spans[i].first
-				return overlaps && (p.First < spans[i].first || p.Last > spans[i].last)
-			})
+			spans[i].budget = rules.MonthlyBudget(periods, r.Length, spans[i].first, spans[i].last)
+			for ago, p := range periods {
+				if p.First <= spans[i].last && p.Last >= spans[i].first {
+					cut := p.Every != model.Weekly && p.First.DaysTo(p.Last)+1 < r.Length(ago)
+					spans[i].shared = spans[i].shared || cut || p.First < spans[i].first || p.Last > spans[i].last
+				}
+			}
 		} else if ago := r.Ago(spans[i].first); ago >= 0 && ago < len(periods) {
 			spans[i].budget = periods[ago].Budget
 		}
@@ -202,12 +234,12 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		}
 		finished[i] = sp.last < r.Today()
 	}
-	// others averages the finished bars but bar i; ok is false when there are none.
-	others := func(i int, of func(int) model.Cents) (avg model.Cents, ok bool) {
+	// average is over the whole, finished bars, one figure for the whole chart; ok is false when there are none.
+	average := func(of func(int) model.Cents) (avg model.Cents, ok bool) {
 		var sum model.Cents
 		n := 0
 		for j := range spans {
-			if j != i && finished[j] {
+			if finished[j] && !spans[j].cut {
 				sum += of(j)
 				n++
 			}
@@ -217,26 +249,43 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		}
 		return roundedDiv(sum, n), true
 	}
-	var average *model.Cents
-	if one {
-		if a, ok := others(-1, func(j int) model.Cents { return totalOf[j] }); ok {
-			average = &a
+	line, averaged := average(func(j int) model.Cents { return totalOf[j] })
+	// The only bar that is averaged has nothing to be compared with.
+	alone := func(i int) bool {
+		for j := range spans {
+			if j != i && finished[j] && !spans[j].cut {
+				return false
+			}
 		}
+		return true
 	}
 
 	for i, sp := range spans {
 		bar := model.TrendBar{Label: sp.label, First: sp.first, Last: sp.last, Total: totalOf[i], SoFar: !finished[i], Line: sp.budget, Every: sp.every}
 		c := model.TrendCompare{Total: totalOf[i], Top: []model.TrendDiff{}}
 		if one {
-			bar.Line = average
-			if a, ok := others(i, func(j int) model.Cents { return totalOf[j] }); ok {
-				c.Against = &a
+			bar.Line = nil // the budget is of all spending
+			if averaged {
+				bar.Line = &line
+				if !alone(i) {
+					c.Against = &line
+				}
 			}
 		} else {
 			bar.LineShared = sp.shared
 			bar.Over = sp.budget != nil && totalOf[i] > *sp.budget
 			c.Against = sp.budget
-			c.Top = topThree(i, byCat, names, others, same)
+			if !alone(i) {
+				c.Top = topThree(byCat[i], byCat, names, average, same)
+			}
+		}
+		// The averages are of the newest week's rhythm, and a week of another is of another length. Its own
+		// budget is still true of it.
+		if sp.every != spans[len(spans)-1].every {
+			c.Top = []model.TrendDiff{}
+			if one {
+				c.Against = nil
+			}
 		}
 		if c.Against != nil {
 			c.Diff = c.Total - *c.Against
@@ -266,22 +315,18 @@ func (s *sight) cardBudget(ctx context.Context, translating bool, first model.Da
 	return &a.Amount, !a.Exact, nil
 }
 
-// topThree is the three largest categories of bar i against their average over the other finished bars. With
-// no other finished bar there is nothing to set them against.
-func topThree(i int, byCat []map[int64]model.Cents, names map[int64]string,
-	others func(int, func(int) model.Cents) (model.Cents, bool), same func(model.Cents) bool) []model.TrendDiff {
+// topThree is the three largest categories of one bar against their average over the whole, finished bars.
+func topThree(bar map[int64]model.Cents, byCat []map[int64]model.Cents, names map[int64]string,
+	average func(func(int) model.Cents) (model.Cents, bool), same func(model.Cents) bool) []model.TrendDiff {
 	top := []model.TrendDiff{}
-	if _, ok := others(i, func(int) model.Cents { return 0 }); !ok {
-		return top
-	}
-	for id, total := range byCat[i] {
+	for id, total := range bar {
 		if total > 0 {
-			avg, _ := others(i, func(j int) model.Cents { return byCat[j][id] })
+			avg, _ := average(func(j int) model.Cents { return byCat[j][id] })
 			top = append(top, model.TrendDiff{Category: id, Name: names[id], Total: total, Before: avg, Diff: total - avg, Same: same(total - avg)})
 		}
 	}
 	slices.SortFunc(top, func(a, b model.TrendDiff) int {
-		return cmp.Or(cmp.Compare(b.Total, a.Total), cmp.Compare(a.Category, b.Category))
+		return cmp.Or(cmp.Compare(b.Total, a.Total), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Category, b.Category))
 	})
 	return top[:min(len(top), topCount)]
 }
@@ -319,7 +364,8 @@ func (s *sight) trendSpans(by model.TrendBy) ([]span, []model.PeriodSum) {
 			p := periods[ago]
 			if p.First >= since {
 				t, _ := time.Parse(time.DateOnly, string(p.First))
-				out = append(out, span{first: p.First, last: p.Last, key: string(p.First), label: t.Format("2 Jan"), every: p.Every})
+				out = append(out, span{first: p.First, last: p.Last, key: string(p.First), label: t.Format("2 Jan"), every: p.Every,
+					cut: p.First.DaysTo(p.Last)+1 < r.Length(ago) || p.Every != periods[0].Every})
 			}
 		}
 		return out, periods

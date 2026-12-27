@@ -52,8 +52,9 @@ const RateNone RateWhy = "none" // no rate for this pair is known at all
 // RateLine says how the amounts were translated: 1 unit of From is Rate units of To. The page then shows
 // Currency as To. A Cents counts the smallest unit of its own Currency, 10^-Decimals of the unit, so a
 // translated amount is round(a * Rate * 10^To.Decimals / 10^From.Decimals) for the account's amount a, half
-// away from zero, taken for each shown amount on its own. A translated total can therefore differ from the sum
-// of its translated rows by the last digit. Tenge are whole tenge (Decimals 0), yen whole yen. The original
+// away from zero. A total is translated once. In the rows by category, place, person, shop and the like, what
+// rounding leaves over goes into the largest, so that they add up to it; a single purchase's amount is its own, so a
+// day or a sheet can differ from the sum of its purchases by the last digits. Tenge are whole tenge (Decimals 0), yen whole yen. The original
 // amount of a purchase, Original, keeps the bank's own currency and decimals. With no rate, Why is set, Rate is 0, and the amounts are in From.
 type RateLine struct {
 	From Currency `json:"from"` // the account's

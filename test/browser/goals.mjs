@@ -2524,16 +2524,17 @@ export default async function goals(helpers) {
   // ---- steps from a goal, drafts, and what a lower price gives back
 
   await household('goals-usual', async (dev) => {
-    await check('goals a step from a goal leads back to the goal, by Close, Escape and the shade', async () => {
+    await check('goals a step from a goal leads back to the goal, by Close, Escape, the shade and a pull down', async () => {
       const page = await goalsPage(dev, computer);
       const washing = await named(dev, 'Washing machine');
       await openGoal(page, washing);
       for (const [name, has] of [['put', 'form.gl-amtform'], ['out', 'form.gl-amtform'], ['edit', 'form.gl-edit'], ['bought', '.gl-buy'], ['remove', '.btn.danger']]) {
-        for (const how of ['Close', 'Escape', 'the shade']) {
+        for (const how of ['Close', 'Escape', 'the shade', 'a pull down']) {
           await press(page, action(name));
           await sheetWith(page, has);
           if (how === 'Close') await press(page, '#sheet .shut');
           else if (how === 'Escape') await pressKey(page, 'Escape');
+          else if (how === 'a pull down') await page.run(`budget.drop(300, 0)`);
           else {
             const { x, y } = await page.run(`(({ left, top }) => ({ x: left + 12, y: top + 12 }))(document.querySelector('#sheet .dim').getBoundingClientRect())`);
             await clickAt(page, x, y);

@@ -17,6 +17,7 @@
   let pending = null; // saves what the open purchase's fields still hold
   let shown = null; // the purchase the sheet shows
   let behind = null; // draws what a step was opened from, where closing the step leads
+  let nearBack = false; // whether a tap outside or a pull down leads there too
   let shared = new Set(); // the motions of the shade and the page behind, which a sheet opened over this one keeps
 
   function unwatch() {
@@ -34,8 +35,9 @@
   // Opens the sheet with these parts. Parts after the first two slide in one by one. With a row, the sheet
   // grows out of it, and its picture, name and amount fly to their new places. cls holds classes for the panel.
   // step says that it takes over the sheet that is up: 1 leads on, -1 leads back. The sheet then stays where it is
-  // and only what is in it changes. back draws what a step came from, and closing the step leads there.
-  function raise(parts, { row = null, role = 'dialog', cls = '', step = 0, back = null } = {}) {
+  // and only what is in it changes. back draws what a step came from, and Close or Escape leads there. A tap outside
+  // the sheet or a pull down closes it whole, unless near says that they lead there too.
+  function raise(parts, { row = null, role = 'dialog', cls = '', step = 0, back = null, near = false } = {}) {
     // A sheet still leaving is finished off first, so that nothing of it is left on the page.
     closing?.();
     // Opened over an open sheet, it takes that one's place and leaves the shade and the page behind as they are.
@@ -43,13 +45,14 @@
     const still = swap && step;
     const was = still && $('.panel', sheet).getBoundingClientRect();
     behind = back;
+    nearBack = near;
     // The fields about to leave the page may fire no blur, so what they hold is saved now.
     pending?.();
     pending = null;
     shown = null;
     const grip = h('.grip');
     const close = h('button.shut', { 'aria-label': 'Close', onclick: () => shut() }, icons.cross());
-    const dim = swap ? $('.dim', sheet) : h('.dim', { onclick: () => shut() });
+    const dim = swap ? $('.dim', sheet) : h('.dim', { onclick: () => shut({ whole: !nearBack }) });
     const slab = h('.slab');
     // The title stays above the scrolling body, so it and Close are always in reach.
     const [heading, ...rest] = parts;
@@ -369,7 +372,8 @@
   const categoryOf = (id) => categoriesOf().find((c) => c.id === id);
 
   // Without a row it may take the place of an open sheet; a second tap on a row does nothing.
-  function details(p, row, currency) {
+  // at is raise's own step and back, for a purchase that a list leads on to.
+  function details(p, row, currency, at) {
     if (row && !sheet.hidden && !closing) return;
     const person = buyer(p.by);
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
@@ -979,7 +983,7 @@
         h('.edits', h('.catbox', catBtn, picker), !p.private && excludeRow, noteRow, receiptBox),
         idBlock,
       ],
-      { row },
+      { row, ...at },
     );
     shown = p;
     pending = () => {
@@ -1000,12 +1004,14 @@
     return () => turn === asked && closes === shuts && up() === panel && budget.stack.at(-1) === screen;
   }
 
-  // For a list that knows only the purchase's id.
-  async function openPurchase(id) {
+  // For a list that knows only the purchase's id. Says whether it opened.
+  async function openPurchase(id, at) {
     const still = latestTap();
     try {
       const { purchases, currency } = await kit.api('GET', `/api/purchases/${encodeURIComponent(id)}`);
-      if (still()) details(purchases[0], null, currency);
+      if (!still()) return;
+      details(purchases[0], null, currency, at);
+      return true;
     } catch (failure) {
       if (!still()) return;
       refused(failure, 'Not opened.');
@@ -1042,9 +1048,9 @@
 
   // ---- a question, before something that cannot be taken back
 
-  // act returns a promise; the sheet stays open, and says why, when that fails. step and back are raise's own: with
+  // act returns a promise; the sheet stays open, and says why, when that fails. step, back and near are raise's own: with
   // them, not doing it leads back to what the question was asked from.
-  function ask({ heading, body, yes, no, act, step, back }) {
+  function ask({ heading, body, yes, no, act, step, back, near }) {
     const go = h('button.btn.wide.danger', h('span', yes));
     go.addEventListener('click', async () => {
       go.disabled = true;
@@ -1064,7 +1070,7 @@
         go,
         h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no)),
       ],
-      { role: 'alertdialog', step, back },
+      { role: 'alertdialog', step, back, near },
     );
   }
 
@@ -1081,7 +1087,7 @@
     const y = Math.max(0, dy);
     if (!off && (y > 110 || (speed > 550 && y > 12))) {
       drag(dy);
-      return shut();
+      return shut({ whole: !nearBack });
     }
     spring(drag(dy), 0, 0, (v) => {
       if (panel.isConnected) panel.style.transform = v ? `translateY(${v}px)` : '';
