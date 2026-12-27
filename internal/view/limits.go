@@ -12,7 +12,8 @@ var minForecastDays = map[model.LimitEvery]int{model.LimitWeek: 2, model.LimitMo
 
 // Limits gives every spending category in the household's order: those with a limit as a row with what is
 // spent in its window, the others as unset. A person's look-back cuts the window, and nothing before it is
-// counted. Amounts are worked out in the account's currency and then given in the person's.
+// counted. In the person's currency what is spent is added up as Trends does, each purchase at its period's
+// rate, and the rest of a row follows from the limit and that sum as they are shown.
 func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error) {
 	s, err := v.goalSight(ctx, p)
 	if err != nil {
@@ -46,6 +47,24 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 		return spent
 	}
 
+	// shown gives what a category took in a window as the person is told it, from the account's sum of it.
+	added := map[model.InsightsSpan]map[int64]model.Cents{}
+	shown := func(every model.LimitEvery, first, last model.Date, category int64, spent model.Cents) (model.Cents, error) {
+		window := model.InsightsSpan{First: first, Last: last}
+		sums, ok := added[window]
+		if !ok {
+			var err error
+			if sums, err = s.asTrends(ctx, every, window); err != nil {
+				return 0, err
+			}
+			added[window] = sums
+		}
+		if sums == nil {
+			return c.cents(spent), nil
+		}
+		return sums[category], nil
+	}
+
 	usual := s.usualSpending(counted, today, period)
 	out := model.Limits{Currency: c.currency(s.own), Rate: c.line, Rows: []model.LimitRow{}, Unset: []model.Unset{}}
 	for _, cat := range s.categoryList() {
@@ -60,7 +79,11 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 				first, since = from, from
 			}
 			spent := spentIn(cat, first, last)
-			unset := model.Unset{Category: cat, Spent: c.cents(spent), Since: since, Usual: usual(cat.ID)}
+			told, err := shown(model.LimitMonth, first, last, cat.ID, spent)
+			if err != nil {
+				return model.Limits{}, err
+			}
+			unset := model.Unset{Category: cat, Spent: told, Since: since, Usual: usual(cat.ID)}
 			if c.active() {
 				unset.Own = &model.UnsetSums{Spent: spent}
 			}
@@ -86,9 +109,18 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 		// Only this person's own cut: what the tracking start leaves out counts for nobody.
 		hidden := s.money.since > start && s.money.since > s.money.track
 		spent := spentIn(cat, first, last)
-		row := rules.LimitFigures(l.Amount, spent, first, last, today)
+		own := rules.LimitFigures(l.Amount, spent, first, last, today)
+		row := own
+		if c.active() {
+			told, err := shown(l.Every, first, last, cat.ID, spent)
+			if err != nil {
+				return model.Limits{}, err
+			}
+			row = rules.LimitFigures(c.told(l.Amount), told, first, last, today)
+		}
 		// A forecast from the first day or two of a window swings wildly, so none is given until a few days are in.
-		if first.DaysTo(today)+1 < minForecastDays[l.Every] {
+		early := first.DaysTo(today)+1 < minForecastDays[l.Every]
+		if early {
 			row.Forecast, row.Over, row.Early = 0, false, true
 		}
 		if hidden {
@@ -101,10 +133,45 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 		row.Pace = rules.LimitFigures(l.Amount, spent, min(whole, first), last, today).Pace
 		row.Category, row.Name, row.Icon, row.Every, row.Since, row.First = cat.ID, cat.Name, cat.Icon, l.Every, since, start
 		if c.active() {
-			row.Own = &model.LimitSums{Limit: row.Limit, Spent: row.Spent, Left: row.Left, Forecast: row.Forecast}
-			row.Limit, row.Spent, row.Left, row.Forecast = c.told(row.Limit), c.cents(row.Spent), c.maybeTold(row.Left), c.cents(row.Forecast)
+			row.Own = &model.LimitSums{Limit: own.Limit, Spent: own.Spent, Left: own.Left, Forecast: own.Forecast}
+			if early || hidden {
+				row.Own.Forecast = 0
+			}
+			if hidden {
+				row.Own.Left = nil
+			}
 		}
 		out.Rows = append(out.Rows, row)
+	}
+	return out, nil
+}
+
+// asTrends gives what each category took in the window of a limit, in the person's currency, as Trends adds it
+// up. Nil where the amounts are not translated, or a day of the window has no rate: today's then stands for all.
+func (s goalSight) asTrends(ctx context.Context, every model.LimitEvery, window model.InsightsSpan) (map[int64]model.Cents, error) {
+	if !s.conv.active() {
+		return nil, nil
+	}
+	g := s.glance()
+	rate, err := g.translation(ctx, window)
+	if err != nil || !g.shown {
+		return nil, err
+	}
+	rng := model.InsightsMonth
+	if every == model.LimitWeek {
+		rng = model.InsightsWeek
+	}
+	in, err := g.lists(ctx, rng, rate)
+	if err != nil {
+		return nil, err
+	}
+	// The window can be cut where Trends shows the whole week or month.
+	in.f.period = window
+	spent, _ := g.tally(window.First, window.Last)
+	in.spent = g.amount(spent).Amount
+	out := map[int64]model.Cents{}
+	for _, t := range in.tallies(byCategory) {
+		out[t.id] = t.cur
 	}
 	return out, nil
 }
