@@ -274,6 +274,50 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
+  await inState('setup-tracking', 'an account that has come to count is not called private for an earlier Not yet', async (dev) => {
+    const page = await open(dev.address, phone, false, (page) =>
+      page.send('Page.addScriptToEvaluateOnNewDocument', {
+        // With no oldest entry yet, the page that asks where to track from reads again until there is one.
+        source: `const real = window.fetch;
+          window.fetch = async (url, options) => {
+            if (!String(url).endsWith('/api/setup')) return real(url, options);
+            const late = !!window.held_;
+            window.asked_ ||= late;
+            await window.held_;
+            const body = await (await real(url, options)).json();
+            body.earliest = '';
+            window.landed_ ||= late;
+            return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+          };`,
+      }),
+    );
+    const accounts = 'Which accounts do you spend from?';
+    const said = `[...top_().querySelectorAll('.way .hint')].map((e) => e.textContent.match(/Shared|Private/)?.[0] || '')`;
+    await heading(page, 'Track from when?');
+    await page.run(`void (window.held_ = new Promise((done) => (window.release_ = done)))`);
+    await has(page, `window.asked_`, 'the page to read again');
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await heading(page, accounts);
+    await page.run(`top_().querySelectorAll('input[type=checkbox]')[1].click()`);
+    await tap(page, 'button.btn.main', 'Continue');
+    await tap(page, '.sure button', 'Not yet');
+    expect((await page.run(said))[1] === 'Private', `after Not yet: ${quoted(await page.run(said))}`);
+    // Shared from another tab, which the late answer brings here.
+    await page.run(`(() => {
+      const [first, second] = [...top_().querySelectorAll('input[type=checkbox]')].map((box) => box.value);
+      return kit.api('PUT', '/api/accounts', { accounts: [first, second], confirm: [second], was: [first] });
+    })()`);
+    await page.run(`window.release_()`);
+    await has(page, `window.landed_`, 'the late answer');
+    await tap(page, 'button.row', 'Connect another bank');
+    await heading(page, 'Connect another bank');
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await heading(page, accounts);
+    const words = await page.run(said);
+    expect(words[1] === 'Shared', `an account that counts: ${quoted(words)}`);
+    await finished(page);
+  });
+
   await inState('setup-accounts', 'a bank with no accounts has no heading', async (dev) => {
     const page = await open(dev.address, phone, false, (page) =>
       page.send('Page.addScriptToEvaluateOnNewDocument', {
