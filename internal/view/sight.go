@@ -49,6 +49,8 @@ type sight struct {
 	names map[string]string
 	// shorts are the short names that differ from shortName's, by Account.Hash: see shortNames.
 	shorts map[string]string
+	// told are the names of the accounts that count, by Account.Hash: see toldApart.
+	told map[string]string
 	// moved is, by Purchase.ID, the other side of each row that beyond found to move money between accounts,
 	// and own the person's accounts, by Account.Hash.
 	moved map[string]string
@@ -209,6 +211,7 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		s.names[a.Hash] = s.name(a)
 	}
 	s.shorts = s.shortNames()
+	s.told = s.toldApart(s.counting(), s.name)
 	for _, c := range l.Categories {
 		s.categories[c.ID] = c
 	}

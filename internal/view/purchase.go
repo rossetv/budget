@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"math/big"
 	"net/url"
@@ -79,7 +80,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	for _, a := range s.ledger.Accounts {
 		if a.Hash == b.Account {
 			name, look := s.called(a, s.name(a))
-			out.Account = name
+			out.Account = cmp.Or(s.told[a.Hash], name)
 			if look.Icon != model.AccountIcons[0] {
 				out.AccountIcon = look.Icon
 			}

@@ -164,3 +164,32 @@ func TestAnAccountCountedAmongAlikeOnesKeepsItsNameWhereverItIsSaid(t *testing.T
 		t.Errorf("with one named, they read %q", got)
 	}
 }
+
+func TestAPurchaseNamesWhichOfTwoAlikeAccountsItIsFrom(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 1000)
+	// Two logins at one bank.
+	conns := map[string]int64{}
+	for hash, id := range map[string]string{"one": "3ad9b48e-d377", "two": "77b2c1a0-d488"} {
+		a := account(hash, "Savings, EUR", "")
+		a.OtherID = id
+		conn, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Sample Bank"},
+			model.Session{ID: hash, ValidUntil: h.now.AddDate(0, 0, 90), Accounts: []model.Account{a}})
+		h.must(err)
+		conns[hash] = conn
+	}
+	h.count("main", "one", "two")
+	for hash, amount := range map[string]model.Cents{"one": 100, "two": 200} {
+		e := bought("2027-05-03", "1111", amount)
+		e.Account = hash
+		h.read(conns[hash], counted(hash, 1, e))
+	}
+
+	got := map[model.Cents]string{}
+	for _, row := range h.period(h.alex, 0).Period.Days[0].Purchases {
+		got[row.Amount] = row.Account
+	}
+	if want := map[model.Cents]string{100: "Savings, EUR", 200: "Savings, EUR (2)"}; !maps.Equal(got, want) {
+		t.Errorf("the purchases are from %v", got)
+	}
+}
