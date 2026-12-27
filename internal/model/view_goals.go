@@ -183,9 +183,12 @@ type NewGoal struct {
 // GoalEdit changes a goal's details, unless they are no longer as Was.
 type GoalEdit struct {
 	GoalDetails
-	Was      GoalDetails `json:"was"`
-	Currency string      `json:"currency"`
-	Token    string      `json:"token"`
+	Was GoalDetails `json:"was"`
+	// WasSaved is GoalRow's Saved as the Was of the inputs below, in the budget's currency. It is compared only where
+	// the new price gives money back.
+	WasSaved *Cents `json:"wasSaved"`
+	Currency string `json:"currency"`
+	Token    string `json:"token"`
 }
 
 // The Was of the inputs below is what the person was shown when they chose, its amounts in the budget's currency: a
@@ -256,4 +259,6 @@ type GoalChange struct {
 	*GoalTry          // of an action sent with a token, also where it is refused
 	Before   *GoalRow `json:"before"`
 	After    *GoalRow `json:"after"`
+	// Back is what a change of price returned to Extra, being more than the goal now costs, in the person's currency.
+	Back Cents `json:"back,omitempty"`
 }

@@ -418,6 +418,10 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   changes, say from weeks to months, amounts are converted to the same pace.
 - A target day that has passed cannot be set, nor an amount be worked out from it (400 `target`); one that has
   passed since it was set stays.
+- A change of price that ends below what a goal holds returns the rest to Extra in the same write, as taking it out
+  does, and the `GoalChange` says how much in `back`, in the person's currency (absent when nothing went back). A
+  price left as shown moves nothing, and one that shows as what is saved means that amount. A bought goal keeps what
+  it has.
 - A goal that has its price, however it came by it, is paused from the next period with its amount remembered, so
   that saving starts again only when somebody resumes it.
 - A goal set to save that the next period has nothing left for, as when the budget is lowered, or that has no
@@ -452,7 +456,8 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   `void`. A void token is forgotten after 30 days.
 - `GoalEdit` says in `was` what the person was shown, its price as shown. A change of saving, a marking as bought
   and a removal may too, their amounts in the budget's currency (the row's `own`, or the row's figures without
-  one); without `was` they compare nothing. When it is no longer so, the answer is 409 `changed` and nothing is
+  one); without `was` they compare nothing. `GoalEdit` may likewise say what was saved in `wasSaved`, compared only
+  when the new price gives money back. When it is no longer so, the answer is 409 `changed` and nothing is
   written: read the goals again. A request for what is there already, as a retry is, succeeds all the same; a goal
   already removed is 404.
 - A row's `history` is its 40 latest entries, and `moreHistory` says that there are older ones. A `saved` entry
