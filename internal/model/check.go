@@ -29,8 +29,8 @@ func bad(field, message string) error { return &FieldError{Field: field, Message
 
 // Seen says whether a character shows by itself.
 func Seen(r rune) bool {
-	// The Hangul fillers count as letters and show as nothing.
-	return unicode.IsGraphic(r) && !unicode.IsSpace(r) && !unicode.Is(unicode.Mn, r) && !unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
+	// The Hangul fillers count as letters, and the blank braille pattern as a symbol; all show as nothing.
+	return unicode.IsGraphic(r) && !unicode.IsSpace(r) && r != '\u2800' && !unicode.Is(unicode.Mn, r) && !unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
 }
 
 // written holds the format characters that text is written with: the joiners of emoji and some scripts, the
