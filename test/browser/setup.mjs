@@ -281,4 +281,25 @@ export default async function setup({ withState, check, open, finished, reload, 
     expect(lines === 1, `Discard changes takes ${lines} lines`);
     await finished(page);
   });
+
+  // On a computer the button follows its step, down to where a lifted message would be.
+  for (const size of [{ width: 1280, height: 800 }, { width: 1280, height: 720 }]) {
+    await inState('setup-people', `a message stands clear of Continue at ${size.width}x${size.height}`, async (dev) => {
+      const page = await open(dev.address, size);
+      await tap(page, 'button.row', 'Add a person');
+      await type(page, 'input[name=name]', 'Kim');
+      await type(page, 'input[name=email]', 'kim@example.com');
+      await page.run(`top_().querySelector('form .btn.main').click()`);
+      await has(page, `!!byText_('button.row', 'Kim')`, 'the person added');
+      await has(page, clear('#app .step .btn'), 'the message clear of the button');
+      await finished(page);
+    });
+  }
+
+  await inState('setup-bank', 'on a computer a message stands clear of the pinned button', async (dev) => {
+    const page = await open(`${dev.address}?connect=cancelled`, { width: 1280, height: 720 });
+    await has(page, `!!top_().querySelector('input[name=bank]')`, 'the banks');
+    await has(page, clear('#app .step .btn'), 'the message clear of the button');
+    await finished(page);
+  });
 }

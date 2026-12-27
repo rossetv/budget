@@ -598,6 +598,17 @@ input[type='text'].typed {
     flex: none;
   }
 }
+/* A tall window has room under the button, so a message need not be lifted over it, but for the bank step,
+   whose button stays pinned. */
+@container app (min-width:760px) and (min-height:760px) {
+  #app:has(.step .ghost) > #toast,
+  #app > #toast {
+    bottom: calc(26px + env(safe-area-inset-bottom));
+  }
+  #app:has(.step .stay) > #toast {
+    bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+}
 .other {
   margin-top: 0;
 }
