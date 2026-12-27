@@ -200,6 +200,12 @@
         const from = { opacity: 0, transform: `translate(${step * 22}px, ${by}px)` };
         motions.push(move(el, [from, { opacity: 1, transform: 'none' }], { ...base, duration: 420 }));
       }
+      // On a computer the slab grows by degrees, and the body, drawn whole at once, must not show below it.
+      const below = by + end.bottom - was.bottom;
+      if (isWide && below > 0) {
+        const cut = [{ clipPath: `inset(0 0 ${below}px)` }, { clipPath: 'inset(0)' }];
+        motions.push(move(body, cut, { ...base, duration: 420, fill: 'backwards' }));
+      }
     }
     const follows = still ? [] : row
       ? [grip, close, $('.orig', panel), ...$$('.who>span:not(.av)', panel), $('.edits', panel), $('.id', panel)]

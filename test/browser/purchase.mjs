@@ -569,4 +569,21 @@ export default async function purchase({
     expect(Math.abs(top) < 1 && Math.abs(bottom) < 1, `it ends ${top} px and ${bottom} px off its row`);
     await finished(page);
   });
+
+  await alone('on a computer a step to a taller sheet draws nothing below its box', async (dev) => {
+    const page = await open(dev.address, computer);
+    await page.settled();
+    const below = await page.run(`(async () => {
+      const list = (lines) => [kit.h('h2', { id: 'sheet-title' }, 'A list'), ...Array.from({ length: lines }, () => kit.h('p', 'A line'))];
+      budget.raise(list(2));
+      await new Promise((done) => setTimeout(done, 800));
+      budget.raise(list(14), { step: -1 });
+      for (const motion of document.querySelector('#sheet .panel').getAnimations({ subtree: true })) motion.pause(), (motion.currentTime = 0);
+      const body = document.querySelector('#sheet .sheet-body');
+      const cut = Number(getComputedStyle(body).clipPath.match(/^inset\\(0px 0px ([\\d.]+)px/)?.[1] || 0);
+      return body.getBoundingClientRect().bottom - cut - document.querySelector('#sheet .slab').getBoundingClientRect().bottom;
+    })()`);
+    expect(below < 1, `the list reaches ${below} px below the box`);
+    await finished(page);
+  });
 }
