@@ -847,3 +847,21 @@ func TestAPlaceOfMovesIsNotNamedByOneOfTheirAccounts(t *testing.T) {
 		t.Errorf("places %+v", places.Places)
 	}
 }
+
+// Groups of equal size are ordered by the names Insights gives their places.
+func TestEqualGroupsOfMovesAreOrderedByTheShopAsInsightsNamesIt(t *testing.T) {
+	t.Parallel()
+	h, main := oneAccount(t, "2027-04-20T12:00:00Z", 100000)
+	h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("spare", "Spare", "IE29AIBK93115212340003"))
+	h.read(main, counted("main", 100000,
+		sent("main", "2027-04-19", 500, "Put by", model.Party{Name: holder, IBAN: "IE29AIBK93115212340003"}),
+		sent("main", "2027-04-18", 500, "Rent", model.Party{Name: "Quiet Lettings"})))
+	statement, err := h.AccountEntries(t.Context(), h.alex, "main", "")
+	h.must(err)
+	h.must(h.store.SetExcluded(t.Context(), statement.Entries[0].ID, false))
+	totals, err := h.Totals(t.Context(), h.alex, ByMerchant, Range{}, nil)
+	h.must(err)
+	if len(totals.Groups) != 2 || totals.Groups[0].Label != "Put by" {
+		t.Errorf("groups %+v", totals.Groups)
+	}
+}
