@@ -223,7 +223,7 @@ export default async function assets({ withState, check, open, phone, finished, 
       await tap(page, 'button.row', 'Who sees it');
       await page.until(`heading_() === 'Who sees it'`, 'who sees it, again');
       await page.run(`${box('Jamie')}.click()`);
-      await page.until(`top_().textContent.includes('They see what it is')`, 'the tick to be saved');
+      await page.until(`top_().textContent.includes('Sees what it’s worth')`, 'the tick to be saved');
       const after = await viewers();
       expect(after.join() === String(jamie), `the server holds ${after}`);
 
@@ -371,6 +371,8 @@ export default async function assets({ withState, check, open, phone, finished, 
       expect(status === 204, body);
       await on(page, 'asset', id);
       await tap(page, 'button', 'Type its price yourself');
+      await tap(page, '#sheet button', 'Price it by hand', 'document');
+      await page.until(`!!top_().querySelector('input[name=price]')`, 'the price field');
       await type(page, 'input[name=price]', '150');
       await shows(page, '42 units at €150.00, your price');
       const now = await fund();
@@ -409,6 +411,93 @@ export default async function assets({ withState, check, open, phone, finished, 
       expect(!said.includes('tenge') && said.includes('Kept by hand'), said);
       expect(!(await card()), 'an empty card stays over it');
       await snap(page, 'thing-gone');
+      await finished(page);
+    });
+  });
+
+  // Saves wait in held_; each is let go, or refused for a lost line.
+  const holdSaves = (page, method) =>
+    page.run(`(() => { const send = window.fetch; window.held_ = [];
+      window.fetch = (url, options) => options?.method === '${method}' ? new Promise((go, no) => held_.push(() => no(new TypeError('gone')))).then(() => send(url, options)) : send(url, options); })()`);
+  const said = (page, start) => page.until(`document.getElementById('toast').textContent.startsWith(${JSON.stringify(start)})`, start);
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('assets a figure that fails to save after its page is left is said, with its name', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!budget.view.page`, 'the app');
+      const cash = (await owned(page)).find((a) => a.kind === 'cash');
+      await on(page, 'asset', cash.id);
+      await shows(page, 'Who sees it');
+      await holdSaves(page, 'PUT');
+      await type(page, 'input[name=amount]', '999');
+      await page.until('window.held_.length === 1', 'the save on its way');
+      await page.run('budget.leave()');
+      await page.until(`heading_() === 'Accounts'`, 'Accounts');
+      await page.run('held_.shift()()');
+      await said(page, `${cash.name} was not saved.`);
+      await finished(page);
+    });
+
+    await check('assets something on its way to being added is left without a question, and a failure says so', async () => {
+      const page = await open(dev.address, phone);
+      await on(page, 'add-asset');
+      await tap(page, 'label', 'Other');
+      await type(page, 'input[name=name]', 'A bicycle');
+      await type(page, 'input[name=amount]', '200');
+      await holdSaves(page, 'POST');
+      await tap(page, 'button', 'Add it');
+      await page.until('window.held_.length === 1', 'the add on its way');
+      await page.run('budget.leave()');
+      await page.until(`heading_() === 'Accounts' && document.getElementById('sheet').hidden`, 'left with no question');
+      await page.run('held_.shift()()');
+      await said(page, 'A bicycle was not added.');
+      await finished(page);
+    });
+
+    await check('assets a number too large to keep is called too large', async () => {
+      const page = await open(dev.address, phone);
+      await on(page, 'add-asset');
+      await tap(page, 'label', 'Other');
+      await type(page, 'input[name=amount]', '99999999999999999');
+      await shows(page, 'That is too large.');
+      expect(!(await text(page)).includes('Enter a number'), await text(page));
+      await finished(page);
+    });
+
+    await check('assets the owner renames a thing where its name stands, and an emptied name is kept', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!budget.view.page`, 'the app');
+      const cash = (await owned(page)).find((a) => a.kind === 'cash');
+      await on(page, 'asset', cash.id);
+      await shows(page, 'Who sees it');
+      const rename = async (typed) => {
+        await page.run(`top_().querySelector('h1 .titlebtn').click()`);
+        await page.run(`top_().querySelector('h1 .titleedit').value = ${JSON.stringify(typed)}`);
+        await page.run(`top_().querySelector('h1 .titleedit').blur()`);
+      };
+      await rename('Jar on the shelf');
+      await page.until(`fetch('/api/accounts').then((r) => r.json()).then((d) => d.assets.find((a) => a.id === '${cash.id}').name === 'Jar on the shelf')`, 'the new name');
+      await page.until(`heading_() === 'Jar on the shelf'`, 'the title');
+      await rename('');
+      await page.until(`!top_().querySelector('h1 .titleedit') && heading_() === 'Jar on the shelf'`, 'the old name kept');
+      const kept = (await owned(page)).find((a) => a.id === cash.id);
+      expect(kept.name === 'Jar on the shelf' && kept.amount === cash.amount, JSON.stringify(kept));
+      await finished(page);
+    });
+  });
+
+  await withState('several-stale', '', async (dev) => {
+    await check('assets a ticker is dropped only after a yes, with no purchases too', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!budget.view.page`, 'the app');
+      const trust = (await owned(page)).find((a) => a.name === 'Sample Energy Trust');
+      await on(page, 'asset', trust.id);
+      await tap(page, 'button', 'Type its price yourself');
+      await page.until(`document.getElementById('sheet-title')?.textContent === 'Price Sample Energy Trust by hand?'`, 'the question');
+      await page.run(`byText_('#sheet button', 'Keep the ticker', document).click()`);
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+      expect(!(await page.run(`!!top_().querySelector('input[name=price]')`)), 'the price can be typed all the same');
+      expect((await owned(page)).find((a) => a.id === trust.id).symbol === trust.symbol, 'the ticker went');
       await finished(page);
     });
   });

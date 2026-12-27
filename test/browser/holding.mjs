@@ -394,7 +394,12 @@ export default async function holding(helpers) {
     await put(page, 'input[name=units]', '0.1');
     await summed(page, 'A sale would be left short');
     await press(page, 'Save');
-    await page.until(`${field('input[name=units]')}.closest('.field').querySelector('.wrong')?.textContent.startsWith('That would leave your sale of 5 units')`, 'the refusal of the change');
+    // The field is marked, and the sentence is said once, by the box.
+    await page.until(`${field('input[name=units]')}.getAttribute('aria-invalid') === 'true'`, 'the refusal of the change');
+    await sheetSays(page, 'That would leave your sale of 5 units');
+    // Counted in what the sheet holds now: what it held before may still be fading out over it.
+    const times = await page.run(`${SHEET}.querySelector('.sheet-body:not(.mv-gone)').innerText.split('That would leave your sale of 5 units').length - 1`);
+    expect(times === 1, `the sentence stands ${times} times`);
     expect((await moves()).find((move) => move.id === bought.id).units === bought.units, 'the refused change was saved');
 
     await put(page, 'input[name=units]', '3');
@@ -666,7 +671,7 @@ export default async function holding(helpers) {
     await snap(page, 'holding-first-time');
     await onPage(page, 'holding-undated/');
     await sheetSays(page, 'When you bought them');
-    await sheetSays(page, '42 of your units have no date.');
+    await sheetSays(page, '42 units with no date');
     await sheetSays(page, 'Choose the day first.');
     const [day, units] = [await value(page, DAY), await value(page, 'input[name=units]')];
     expect(day === '' && units === '42', `the form opens with the day ${day} and ${units} units`);

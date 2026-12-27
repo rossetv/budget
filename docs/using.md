@@ -32,6 +32,7 @@ With reduced motion set on the device, it stands still.
 | see, download or remove a receipt | open the purchase and tap the receipt |
 | see euros, dollars, pounds or tenge | Your profile, **Show amounts in** |
 | name an account or give it an icon | open it in Accounts and tap its name or icon; its owner only |
+| rename something kept by hand | open it in Accounts and tap its name; its owner only |
 | name a card | Your profile, **Cards**, the pencil; for the admin only |
 | share an account, or something kept by hand | open it in Accounts, **Who sees** |
 | hand an account over, or back | open it in Accounts, **Whose account it is**; the admin gives, only the new owner gives back |
