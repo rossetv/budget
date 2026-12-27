@@ -146,7 +146,8 @@
               : // Moved whole, as what is in it is, so that the two never part. It reaches further down than is seen.
                 [`translateY(${was.top - end.top}px)`, 'none'].map((transform) => ({ transform, bottom: `${low - Math.max(0, end.top - was.top)}px` }))
             : [{ transform: 'translateY(100%)' }, { transform: 'none' }],
-        { ...base, duration: still ? 420 : isWide ? 460 : 500 },
+        // A step's holds nothing once it is over: a calendar that lifts the sheet has its slab reach further down.
+        { ...base, fill: still ? 'backwards' : 'both', duration: still ? 420 : isWide ? 460 : 500 },
       ),
     );
     if (!isWide && !swap) {
