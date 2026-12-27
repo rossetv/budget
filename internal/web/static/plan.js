@@ -94,7 +94,8 @@
     }
     if (t.state === 'late') return flag(inMonth(line) ? 'Late' : `Late, due ${dueDay(t.due)}`, 'problem');
     if (t.state === 'unknown') return flag('Can’t tell', 'caution');
-    return flag(inMonth(line) ? 'Due this month' : `Due ${dueDay(t.due)}`);
+    if (inMonth(line)) return flag('Due this month');
+    return flag(t.due < month.today ? `Was due ${shortDay(t.due)}` : `Due ${dueDay(t.due)}`);
   }
 
   // Why the app cannot tell, or why the person has to.
