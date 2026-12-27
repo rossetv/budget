@@ -441,14 +441,25 @@ export default async function purchase({
     await finished(page);
   });
 
-  await alone('a note kept after the sign-in ran out says so, and stays to be copied', async (dev) => {
-    const page = await up(dev, 'Corner Grocer');
-    await answer(page, 'PUT', '/note$', 403, '');
-    await setField(page, NOTE, 'Milk');
-    await pressKey(page, 'Enter');
-    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out. Copy what you typed, then reload.');
-    expect((await value(page, NOTE)) === 'Milk', 'the text is not there to copy');
-    await finished(page);
+  await alone('a note kept after the sign-in ran out asks for a copy only where Try again cannot carry it', async (dev) => {
+    const copy = 'Not saved. Your sign-in has run out. Copy what you typed, then reload.';
+    // What is in the way of a press: nothing, a tab that stores nothing, or something else typed and unsaved.
+    for (const [inTheWay, told] of [
+      ['', 'Not saved. Your sign-in has run out.'],
+      [`Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }`, copy],
+      [`document.getElementById('app').appendChild(document.createElement('form')).setAttribute('data-changed', '')`, copy],
+    ]) {
+      const page = await up(dev, 'Corner Grocer');
+      await answer(page, 'PUT', '/note$', 403, '');
+      await page.run(`void (${inTheWay || 0})`);
+      await setField(page, NOTE, 'Milk');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out.');
+      const line = await text(page, '#sheet .edits > .unsaved p span');
+      expect(line === told, `with ${inTheWay || 'nothing'} in the way it says “${line}”`);
+      expect((await value(page, NOTE)) === 'Milk', 'the text is not there to copy');
+      await finished(page);
+    }
   });
 
   await alone('Try again on a note after the sign-in ran out leads to the sign-in, and the note is still there', async (dev) => {

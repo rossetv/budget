@@ -593,9 +593,23 @@
   });
   let leaving = false; // a press has let the page go, to sign in
 
-  // Only where notes are all that holds the page: whatever else is typed would be lost.
+  // Whether a press can take what was typed over the sign-in: only where notes are all that holds the page, as
+  // whatever else is typed would be lost, and where the tab takes them. A note's field still open is a note too.
+  function canCarry() {
+    if (typing?.isConnected && !typing.matches('.notefield')) return false;
+    if (![...drafts.values()].every((d) => d.key.startsWith('note:') && d.problem === 'failed')) return false;
+    if ($$('form[data-changed], .titleedit[data-unsaved]').some((el) => el !== holding)) return false;
+    try {
+      sessionStorage.setItem(`${CARRIED}-probe`, '');
+      sessionStorage.removeItem(`${CARRIED}-probe`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function signIn() {
-    if (typing?.isConnected || ![...drafts.values()].every((d) => d.key.startsWith('note:') && d.problem === 'failed')) return;
+    if (typing?.isConnected || !canCarry()) return;
     leaving = true;
     holding.removeAttribute('data-changed');
     kit.readNow();
@@ -643,10 +657,10 @@
       return;
     }
     const act = (words, onclick) => h('button.quiet', { type: 'button', onclick }, words);
-    // Reloading, which signs in again, would lose what is kept.
+    // Reloading, which signs in again, would lose what is kept, but for a note a press can carry.
     const why =
       d.failure?.code === 'signed-out'
-        ? '. Your sign-in has run out. Copy what you typed, then reload.'
+        ? `. Your sign-in has run out.${d.key.startsWith('note:') && canCarry() ? '' : ' Copy what you typed, then reload.'}`
         : ['name-taken', 'bad-request'].includes(d.failure?.code)
           ? `. ${kit.words(d.failure)}`
           : '';
