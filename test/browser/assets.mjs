@@ -454,6 +454,22 @@ export default async function assets({ withState, check, open, phone, finished, 
       await finished(page);
     });
 
+    await check('assets something added once the sign-in has run out keeps what was typed and says so', async () => {
+      const page = await open(dev.address, phone);
+      await on(page, 'add-asset');
+      await tap(page, 'label', 'Other');
+      await type(page, 'input[name=name]', 'A bicycle');
+      await type(page, 'input[name=amount]', '200');
+      await page.run(`{ const send = window.fetch; window.fetch = (url, options) => (options?.method === 'POST' ? Promise.resolve(new Response('', { status: 403 })) : send(url, options)); }`);
+      await tap(page, 'button', 'Add it');
+      await said(page, 'Not saved. Your sign-in has run out.');
+      const typed = await page.run(`['name', 'amount'].map((name) => top_().querySelector('input[name=' + name + ']').value).join()`);
+      expect(typed === 'A bicycle,200', `the form holds ${typed}`);
+      await page.run('budget.leave()');
+      await page.until(`document.getElementById('sheet-title')?.textContent === 'Discard your changes?'`, 'the question before it is lost');
+      await finished(page);
+    });
+
     await check('assets a rename waits for the figure on its way, and both are kept', async () => {
       const page = await open(dev.address, phone);
       await page.until(`!!budget.view.page`, 'the app');

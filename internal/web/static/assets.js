@@ -390,13 +390,13 @@
       if (!body || busy) return;
       busy = true;
       say();
-      // On its way, it is nothing to be asked about on leaving.
-      delete form.dataset.changed;
+      // On its way, it is nothing to be asked about on leaving. The form stays marked as changed, or a sign-in that
+      // has run out would load the page again and lose it.
+      p.isSent = true;
       try {
         await kit.api('POST', '/api/assets', body);
       } catch (failure) {
-        busy = false;
-        form.dataset.changed = '';
+        busy = p.isSent = false;
         say();
         if (budget.stack.at(-1) !== p) return kit.toast(`${body.name} was not added. ${kit.words(failure)}`);
         return refused(failure, form);
