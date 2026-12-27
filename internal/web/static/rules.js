@@ -269,7 +269,8 @@
           const made = await (rule ? api('PUT', `/api/rules/${rule.id}`, sent) : api('POST', '/api/rules', sent));
           delete form.dataset.changed;
           asked++;
-          document.activeElement?.blur();
+          // Only this form's keyboard is put away: another rule may be being typed in by now.
+          if (form.contains(document.activeElement)) document.activeElement.blur();
           saved(made);
           toast(
             d.past && made.preview.change
@@ -301,7 +302,9 @@
       if (!rule) return newForm(kept);
       const now = page.rules.find((r) => r.id === rule.id);
       if (!now) return;
-      if (open?.id === rule.id) toggle(now, open.li);
+      // The person has gone on to another rule, which opening this one again would close.
+      if (open && open.id !== rule.id) return;
+      if (open) toggle(now, open.li);
       toggle(now, list.querySelector(`[data-go="rules-row/${rule.id}"]`).closest('li'), kept);
     }
 
@@ -326,6 +329,8 @@
 
     function drawRules() {
       const was = open;
+      // Taking the fields out to put them under the new row drops their focus.
+      const held = was?.box.contains(document.activeElement) && document.activeElement;
       open = null;
       const all = page.rules;
       list.replaceChildren(
@@ -365,6 +370,7 @@
         li.classList.add('open');
         row.setAttribute('aria-expanded', 'true');
         open = { id: was.id, li, row, box: was.box };
+        if (held) held.focus({ preventScroll: true });
       }
     }
     const up = () => {
@@ -402,7 +408,7 @@
         shown: found,
         saved: ({ rules: now }) =>
           glide(() => {
-            open = null;
+            if (open?.id === rule.id) open = null;
             page.rules = now;
             drawRules();
           }, `rules-row/${rule.id}`),

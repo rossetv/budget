@@ -306,6 +306,8 @@
     const lead = $('.lead', scroller);
     let going = true;
     const keep = () => {
+      // A row drawn over meanwhile measures nothing, and following it would take the page to the top.
+      if (!row.isConnected) return;
       const now = row.getBoundingClientRect();
       const room = scroller.getBoundingClientRect().bottom - 16 - now.height;
       scroller.scrollTop += now.top - Math.max(lead.getBoundingClientRect().bottom + 4, Math.min(top, room));

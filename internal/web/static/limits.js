@@ -13,6 +13,10 @@
     let page = null;
     let open = null; // the row being edited: { id, li, box, form }
     const typed = new Map(); // category id -> { text, every } typed and not saved, kept while the page is open
+    // Leaving asks first while a form on the page is marked. A row's fields go with the row when it closes, so
+    // the mark is on a form of its own.
+    const unsaved = h('form', { hidden: true });
+    const mark = () => unsaved.toggleAttribute('data-changed', typed.size > 0);
 
     const card = h('.lim-card');
     const list = h('.lim-list');
@@ -63,7 +67,7 @@
       const first = page.rows.filter((row) => !cut(row)).sort((a, b) => used(b) - used(a))[0];
       if (!first) {
         card.replaceChildren(
-          h('.deck-fig', h('p.lim-say', page.rows.length ? 'Shared by the household' : 'No limits yet'), !page.rows.length && h('p', 'Pick a category to set one for the household.')),
+          h('.deck-fig', h('p.lim-say', page.rows.length ? 'Shared by the household' : 'No limits yet')),
         );
         return;
       }
@@ -154,13 +158,21 @@
       const parts = () => list.querySelectorAll('li');
       // A row other than the one just saved stays open over the new figures.
       const other = open && open.id !== id ? open.id : null;
-      budget.keepFocus([list], () => list.querySelector(`[data-go="limits-row/${id}"]`), () =>
+      // A field being typed in is drawn again with its row, and takes the focus back where it was.
+      const was = other !== null && open.box.querySelector('input');
+      const at = was === document.activeElement && [was.selectionStart, was.selectionEnd];
+      budget.keepFocus([list], () => list.querySelector(`[data-go="limits-row/${other ?? id}"]`), () =>
         swap(() => [...parts()], () => {
           page = answer;
           draw();
           if (other !== null) attach(other);
         }),
       );
+      const field = at && open?.box.querySelector('input');
+      if (field) {
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(...at);
+      }
     }
 
     // Puts the fields under the category's row, without the movement of opening it.
@@ -240,13 +252,9 @@
         lower.disabled = amount() <= step();
         save.disabled = !amount() || same();
         for (const button of segment.children) button.setAttribute('aria-pressed', String(button.value === every));
-        if (hand && !same()) {
-          typed.set(id, { text: input.value, every });
-          form.dataset.changed = '';
-        } else {
-          typed.delete(id);
-          delete form.dataset.changed;
-        }
+        if (hand && !same()) typed.set(id, { text: input.value, every });
+        else typed.delete(id);
+        mark();
       }
       function changed() {
         hand = true;
@@ -286,10 +294,10 @@
         try {
           const answer = await api(method, `/api/limits/${id}`, body);
           typed.delete(id);
-          delete form.dataset.changed;
+          mark();
           take(answer, id);
-          // The fields went with the focus; it goes back to the row they stood under.
-          list.querySelector(`[data-go="limits-row/${id}"]`)?.focus({ preventScroll: true });
+          // The fields went with the focus; it goes back to the row they stood under, unless another is open.
+          if (!open) list.querySelector(`[data-go="limits-row/${id}"]`)?.focus({ preventScroll: true });
           done();
         } catch (failure) {
           const not = `${method === 'PUT' ? 'Not saved' : 'Not removed'}. ${text(failure)}`;
@@ -317,7 +325,11 @@
         typed.set(id, { text: input.value, every });
         if (open?.id === id) open = null;
         take(fresh, id);
-        if (!attach(id, said)) toast(said);
+        if (!attach(id, said)) {
+          typed.delete(id);
+          toast(said);
+        }
+        mark();
       }
       const put = (limit, currency = page.currency.code) => ({ amount: limit.amount, every: limit.every, currency });
 
@@ -355,6 +367,7 @@
       function cancel() {
         const { li, row: button } = open;
         typed.delete(id);
+        mark();
         toggle(id, li);
         button.focus({ preventScroll: true });
       }
@@ -391,6 +404,6 @@
     }
     load();
 
-    return budget.screen({ title: 'Limits', card, body: list });
+    return budget.screen({ title: 'Limits', card, body: [list, unsaved] });
   });
 }
