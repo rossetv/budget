@@ -414,7 +414,7 @@ export default async function insights({ everyLook, withState, check, open, fini
   });
 
   // One look is enough for what does not turn on the size or the colours.
-  const once = (name, state, work) => withState(state, '', (dev) => check(name, () => work(dev)));
+  const once = (name, state, work, day) => withState(state, '', (dev) => check(name, () => work(dev)), day);
 
   await once('insights a week seen in part has a narrow bar that names its days', 'insights', async (dev) => {
     const page = await open(dev.address, phone);
@@ -439,7 +439,8 @@ export default async function insights({ everyLook, withState, check, open, fini
     }
     expect(parts > 0, 'the month has no part week');
     await finished(page);
-  });
+    // A month that divides into whole weeks has no part week.
+  }, '2026-12-27');
 
   await once('insights the month’s rings and lines open no recap', 'insights', async (dev) => {
     const page = await open(dev.address, phone);
@@ -508,7 +509,8 @@ export default async function insights({ everyLook, withState, check, open, fini
     const before = await totals();
     await page.run(`(() => {
       const send = window.fetch;
-      window.fetch = () => {
+      window.fetch = (url, options) => {
+        if (!String(url).startsWith('/api/search')) return send(url, options);
         window.fetch = send;
         return Promise.reject(new TypeError('offline'));
       };
