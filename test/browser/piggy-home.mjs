@@ -647,6 +647,45 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    await check('piggy-home the open menu is over a loose piggy and a flying coin, which come back on top when it shuts', async () => {
+      const page = await standing(dev);
+      await page.run(`document.querySelector('.cap .me').click()`);
+      const settled = `!document.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity)`;
+      await page.until(settled, 'the menu open');
+      // Both are put over the middle of the menu's first line, the coin stopped where it starts from.
+      await page.run(`(() => {
+        const { pet, hands, coins } = budget.piggy;
+        const line = document.querySelector('.cap .menu button').getBoundingClientRect();
+        const app = document.querySelector('#app').getBoundingClientRect();
+        window.spot_ = [line.left + line.width / 2, line.top + line.height / 2];
+        const at = [spot_[0] - app.left, spot_[1] - app.top];
+        hands.loosen();
+        hands.standOn(null, at[1] + 20);
+        Object.assign(pet, { x: at[0], h: 0 });
+        pet.paint();
+        coins.toss(at, at);
+        const coin = document.querySelector('.petcoin');
+        coin.style.pointerEvents = 'auto';
+        for (const a of coin.getAnimations()) (a.pause(), (a.currentTime = 0));
+      })()`);
+      // What a tap on the spot lands on, and whether the coin and the piggy are both there to be hit.
+      const top = `(() => {
+        const all = document.elementsFromPoint(...spot_);
+        const name = (el) => (el.closest('.menu') ? 'menu' : el.closest('.petcoin') ? 'coin' : el.closest('.pet') ? 'piggy' : null);
+        return [...new Set(all.map(name).filter(Boolean))];
+      })()`;
+      const open = await page.run(top);
+      expect(open[0] === 'menu' && open.includes('coin') && open.includes('piggy'), `with the menu open, from the top: ${quoted(open)}`);
+      await page.run(`document.querySelector('.cap .me').click()`);
+      const closing = await page.run(top);
+      expect(closing[0] === 'menu', `while the menu shuts, from the top: ${quoted(closing)}`);
+      await page.until(`document.querySelector('.cap .menu').hidden`, 'the menu shut');
+      const shut = await page.run(top);
+      expect(shut.includes('piggy') && shut.includes('coin') && shut[0] !== 'menu', `once shut, from the top: ${quoted(shut)}`);
+      expect((await page.run('pig_().n')) === 1, 'the piggy is not there once');
+      await finished(page);
+    });
+
     await check('piggy-home with motion turned down it stands still in its places', async () => {
       const calm = (page) =>
         page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
