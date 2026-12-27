@@ -219,12 +219,12 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		}
 		finished[i] = sp.last < r.Today()
 	}
-	// others averages the whole, finished bars but bar i; ok is false when there are none.
-	others := func(i int, of func(int) model.Cents) (avg model.Cents, ok bool) {
+	// average is over the whole, finished bars, one figure for the whole chart; ok is false when there are none.
+	average := func(of func(int) model.Cents) (avg model.Cents, ok bool) {
 		var sum model.Cents
 		n := 0
 		for j := range spans {
-			if j != i && finished[j] && !spans[j].cut {
+			if finished[j] && !spans[j].cut {
 				sum += of(j)
 				n++
 			}
@@ -234,20 +234,35 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		}
 		return roundedDiv(sum, n), true
 	}
+	line, averaged := average(func(j int) model.Cents { return totalOf[j] })
+	// The only bar that is averaged has nothing to be compared with.
+	alone := func(i int) bool {
+		for j := range spans {
+			if j != i && finished[j] && !spans[j].cut {
+				return false
+			}
+		}
+		return true
+	}
 
 	for i, sp := range spans {
 		bar := model.TrendBar{Label: sp.label, First: sp.first, Last: sp.last, Total: totalOf[i], SoFar: !finished[i], Line: sp.budget, Every: sp.every}
 		c := model.TrendCompare{Total: totalOf[i], Top: []model.TrendDiff{}}
 		if one {
 			bar.Line = nil // the budget is of all spending
-			if a, ok := others(i, func(j int) model.Cents { return totalOf[j] }); ok {
-				bar.Line, c.Against = &a, &a
+			if averaged {
+				bar.Line = &line
+				if !alone(i) {
+					c.Against = &line
+				}
 			}
 		} else {
 			bar.LineShared = sp.shared
 			bar.Over = sp.budget != nil && totalOf[i] > *sp.budget
 			c.Against = sp.budget
-			c.Top = topThree(i, byCat, names, others, same)
+			if !alone(i) {
+				c.Top = topThree(byCat[i], byCat, names, average, same)
+			}
 		}
 		if c.Against != nil {
 			c.Diff = c.Total - *c.Against
@@ -277,17 +292,13 @@ func (s *sight) cardBudget(ctx context.Context, translating bool, first model.Da
 	return &a.Amount, !a.Exact, nil
 }
 
-// topThree is the three largest categories of bar i against their average over the other whole, finished bars.
-// With none there is nothing to set them against.
-func topThree(i int, byCat []map[int64]model.Cents, names map[int64]string,
-	others func(int, func(int) model.Cents) (model.Cents, bool), same func(model.Cents) bool) []model.TrendDiff {
+// topThree is the three largest categories of one bar against their average over the whole, finished bars.
+func topThree(bar map[int64]model.Cents, byCat []map[int64]model.Cents, names map[int64]string,
+	average func(func(int) model.Cents) (model.Cents, bool), same func(model.Cents) bool) []model.TrendDiff {
 	top := []model.TrendDiff{}
-	if _, ok := others(i, func(int) model.Cents { return 0 }); !ok {
-		return top
-	}
-	for id, total := range byCat[i] {
+	for id, total := range bar {
 		if total > 0 {
-			avg, _ := others(i, func(j int) model.Cents { return byCat[j][id] })
+			avg, _ := average(func(j int) model.Cents { return byCat[j][id] })
 			top = append(top, model.TrendDiff{Category: id, Name: names[id], Total: total, Before: avg, Diff: total - avg, Same: same(total - avg)})
 		}
 	}
