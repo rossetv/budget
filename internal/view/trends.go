@@ -26,7 +26,7 @@ type span struct {
 	budget      *model.Cents
 	shared      bool         // see model.TrendBar.LineShared
 	every       model.Length // of a week bar
-	cut         bool         // the period is shorter than its rhythm's, so it counts in no average
+	cut         bool         // not a whole period of the current rhythm, so it counts in no average
 }
 
 // Trends gives the counted spending of the last 8 budget periods or 6 calendar months, for all spending or for
@@ -350,7 +350,7 @@ func (s *sight) trendSpans(by model.TrendBy) ([]span, []model.PeriodSum) {
 			if p.First >= since {
 				t, _ := time.Parse(time.DateOnly, string(p.First))
 				out = append(out, span{first: p.First, last: p.Last, key: string(p.First), label: t.Format("2 Jan"), every: p.Every,
-					cut: p.First.DaysTo(p.Last)+1 < r.Length(ago)})
+					cut: p.First.DaysTo(p.Last)+1 < r.Length(ago) || p.Every != periods[0].Every})
 			}
 		}
 		return out, periods

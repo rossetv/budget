@@ -341,3 +341,25 @@ func TestTrendAllBarsCarryOneAverageOfTheWholeFinishedWeeks(t *testing.T) {
 		t.Errorf("the running week: %+v and %+v", one[1].Compare, all[1].Compare.Top)
 	}
 }
+
+func TestTrendAveragesOnlyWholePeriodsOfTheCurrentRhythm(t *testing.T) {
+	t.Parallel()
+	// 800 in February and in March, then 200 every week from Monday 5 April.
+	entries := []model.Entry{bought("2027-02-01", "1111", 80000), bought("2027-03-01", "1111", 80000)}
+	for d := model.Date("2027-04-05"); d <= "2027-05-03"; d = d.AddDays(7) {
+		entries = append(entries, bought(d, "1111", 20000))
+	}
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	h.budgets(monthlyFrom("", 90000), weeklyFrom("2027-04-05", 40000))
+	h.spendIn("Corner Grocer", model.CategoryGroceries)
+	one := h.trends(h.alex, model.TrendWeek, model.CategoryGroceries).Bars
+	for _, b := range one {
+		if b.Line == nil || *b.Line != 20000 {
+			t.Errorf("%s average %v, want that of the whole weeks", b.First, b.Line)
+		}
+	}
+	all := h.trends(h.alex, model.TrendWeek, 0).Bars
+	if top := all[len(all)-2].Compare.Top; len(top) != 1 || top[0].Before != 20000 {
+		t.Errorf("the category against its average: %+v", top)
+	}
+}
