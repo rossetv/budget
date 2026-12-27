@@ -276,7 +276,12 @@ func (r *Rules) itemFrom(in model.BudgetInput, old *model.BudgetItem) (model.Bud
 	case in.Every == model.Weekly:
 		b.Day = weekdayNumber(in.First)
 	case in.Every == model.Monthly:
-		_, _, b.Day = dateParts(in.First)
+		_, _, day := dateParts(in.First)
+		_, _, next := dateParts(in.First.AddDays(1))
+		// On the last day of a shorter month, the later day sent is kept.
+		if next != 1 || in.Day < day {
+			b.Day = day
+		}
 	default:
 		b.Day = 0
 	}

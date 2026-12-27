@@ -303,6 +303,17 @@ func TestABudgetOnThe31stKeepsItsDayWhenOnlyItsAmountChanges(t *testing.T) {
 	}
 }
 
+func TestABudgetAddedOnTheLastDayOfAShorterMonthKeepsTheDaySent(t *testing.T) {
+	h := newHistory(t)
+	h.Budgets = []model.BudgetItem{{First: "2026-01-31", Budget: model.Budget{Amount: 90000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 31}}}}
+	in := byHand("2026-04-30", 95000, model.Monthly)
+	in.Day = 31
+	r := h.edit("2026-05-02 12:00", adding(in))
+	if b := h.Budgets[1]; b.Day != 31 || r.Period(0).First != "2026-04-30" || r.Period(0).Last != "2026-05-30" {
+		t.Errorf("stored %+v, the month is %+v", b, r.Period(0))
+	}
+}
+
 func TestAfterARemovalTheBudgetBeforeCarriesOn(t *testing.T) {
 	h := mondays(t, 11)
 	const now = "2026-11-18 12:00"
