@@ -26,8 +26,10 @@
   }
 
   // refused says why a change did not happen, as the rest of the sheet does.
-  budget.receiptsPart = (p, refused) => {
-    const address = `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
+  // followed takes the id an answer carries, which a purchase booked since it was opened has changed.
+  budget.receiptsPart = (p, refused, followed) => {
+    // Asked each time, as the id can change under an open sheet.
+    const address = () => `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
     let list = [...(p.receipts || [])];
     let unfolded = false;
     let adding = false;
@@ -115,6 +117,7 @@
     async function refill() {
       try {
         const { purchases } = await kit.api('GET', `/api/purchases/${encodeURIComponent(p.id)}`);
+        followed(purchases[0].id);
         list = [...(purchases[0].receipts || [])];
       } catch {
         return; // why the file was not added has been said, and is what matters
@@ -138,7 +141,7 @@
         const body = isPDF ? new Blob([picked], { type: 'application/pdf' }) : await kit.shrink(picked, 'long');
         // In a header, as an address is written to logs.
         const name = encodeURIComponent(isPDF ? picked.name.replace(/\.pdf$/i, '') : 'Photo');
-        const { receipt, already } = await kit.api('POST', address, body, { 'X-Receipt-Name': name });
+        const { receipt, already } = await kit.api('POST', address(), body, { 'X-Receipt-Name': name });
         if (!list.some((r) => r.id === receipt.id)) list.push(receipt);
         adding = false;
         unfolded = true;
@@ -256,7 +259,7 @@
         if (removing) return;
         removing = true;
         try {
-          await kit.api('DELETE', `${address}/${gone.id}`);
+          await kit.api('DELETE', `${address()}/${gone.id}`);
         } catch (failure) {
           // Somebody else may have removed it first, which leaves nothing to keep on show.
           if (failure.code !== 'not-found') {

@@ -58,6 +58,179 @@ export default async function purchase({
   };
 
   await withState('details', '', async (dev) => {
+    await check('purchase a note that fails on closing is kept, said so, and sent by Try again', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await answer(page, 'PUT', '/note$', 500);
+      await setField(page, NOTE, 'Milk for Sunday');
+      await close(page);
+      await toasts(page, 'Your note is not saved');
+      await openPurchaseSheet(page, 'City Trams');
+      expect((await value(page, NOTE)) === '', 'the kept note shows on another purchase');
+      await close(page);
+      await openPurchaseSheet(page, 'Corner Grocer');
+      expect((await value(page, NOTE)) === 'Milk for Sunday', `the field holds ${await value(page, NOTE)}`);
+      await says(page, '#sheet .unsaved', 'Not saved');
+      await letThrough(page);
+      await press(page, '#sheet .unsaved button', 'Try again');
+      await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+      expect((await named(page, 'Corner Grocer')).note === 'Milk for Sunday', 'the note was not stored');
+      await finished(page);
+    });
+
+    await check('purchase a kept note is sent again by itself, once, when the app is back online', async () => {
+      const page = await up(dev, 'City Trams');
+      await answer(page, 'PUT', '/note$', 500);
+      await setField(page, NOTE, 'To the station');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .unsaved', 'Not saved');
+      expect((await value(page, NOTE)) === 'To the station', 'the field lost the text');
+      await page.run(`dispatchEvent(new Event('online'))`);
+      await pause(300);
+      await page.run(`dispatchEvent(new Event('online'))`);
+      await pause(300);
+      expect((await sent(page, 'PUT', '/note')) === 2, `it was sent ${await sent(page, 'PUT', '/note')} times`);
+      await finished(page);
+    });
+
+    await check('purchase Escape in the note takes back a kept text and forgets it', async () => {
+      const page = await up(dev, 'Pantry Lane');
+      await answer(page, 'PUT', '/note$', 500);
+      await setField(page, NOTE, 'A draft');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .unsaved', 'Not saved');
+      await page.run(`document.querySelector(${quoted(NOTE)}).focus()`);
+      await pressKey(page, 'Escape');
+      expect((await value(page, NOTE)) === '', 'Escape did not restore the stored note');
+      await close(page);
+      await openPurchaseSheet(page, 'Pantry Lane');
+      expect((await value(page, NOTE)) === '', 'the text came back');
+      await finished(page);
+    });
+
+    await check('purchase a shop name that fails on closing is kept and shown on reopening', async () => {
+      const page = await up(dev, 'Pantry Lane');
+      await answer(page, 'PATCH', '/api/merchants', 500);
+      await press(page, '#sheet .titlebtn');
+      await setField(page, '#sheet input.titleedit', 'The Pantry');
+      await close(page);
+      await toasts(page, 'The new name is not saved');
+      await openPurchaseSheet(page, 'Pantry Lane');
+      expect((await value(page, '#sheet input.titleedit')) === 'The Pantry', 'the name is gone');
+      await says(page, '#sheet .unsaved', 'Not saved');
+      await letThrough(page);
+      await press(page, '#sheet .unsaved button', 'Try again');
+      await page.until(`document.getElementById('sheet-title').textContent === 'The Pantry'`, 'the new title');
+      await finished(page);
+    });
+
+    await check('purchase a category name that fails on closing is kept and shown on reopening', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await answer(page, 'PATCH', '/api/categories/', 500);
+      await editCategory(page, 'Transport');
+      await setField(page, '#sheet input.catrename', 'Getting about');
+      await close(page);
+      await toasts(page, 'The category’s name is not saved');
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await page.until(`document.querySelector('#sheet input.catrename')?.value === 'Getting about'`, 'the kept name');
+      await says(page, '#sheet .unsaved', 'Not saved');
+      await letThrough(page);
+      await press(page, '#sheet .unsaved button', 'Try again');
+      await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+      const { categories } = await asJson(page, '/api/period?ago=0');
+      expect(categories.some((c) => c.name === 'Getting about'), 'the name was not stored');
+      await finished(page);
+    });
+
+    await check('purchase a new category’s name survives the sheet closing before Add', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await openList(page);
+      await setField(page, '#sheet .catpick .search', 'Garden');
+      await press(page, '#sheet .catadd');
+      await setField(page, '#sheet input.catname', 'Gardening');
+      await close(page);
+      await toasts(page, 'Your new category is not saved');
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await page.until(`document.querySelector('#sheet input.catname')?.value === 'Gardening'`, 'the kept name');
+      await says(page, '#sheet .unsaved', 'Not saved');
+      await press(page, '#sheet .catcancel');
+      await close(page);
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await pause(500);
+      expect((await value(page, '#sheet input.catname')) === undefined, 'a cancelled name came back');
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('purchase a note written on another device is shown, not overwritten', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      const { id } = await named(page, 'Corner Grocer');
+      const note = `/api/purchases/${encodeURIComponent(id)}/note`;
+      expect((await ask(page, 'PUT', note, { note: 'From the other phone' }))[0] === 204, 'the other write failed');
+      await setField(page, NOTE, 'Mine');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .unsaved', 'Changed on another device: From the other phone');
+      expect((await value(page, NOTE)) === 'Mine', 'the field lost what was typed');
+      expect((await named(page, 'Corner Grocer')).note === 'From the other phone', 'the other note was overwritten');
+      await press(page, '#sheet .unsaved button', 'Keep mine');
+      await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+      expect((await named(page, 'Corner Grocer')).note === 'Mine', 'mine was not stored');
+
+      expect((await ask(page, 'PUT', note, { note: 'Theirs again' }))[0] === 204, 'the other write failed');
+      await setField(page, NOTE, 'Mine again');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .unsaved', 'Theirs again');
+      await press(page, '#sheet .unsaved button', 'Use that one');
+      expect((await value(page, NOTE)) === 'Theirs again', 'the other text did not take the field');
+      await close(page);
+      expect((await named(page, 'Corner Grocer')).note === 'Theirs again', 'closing wrote over it');
+      await finished(page, ['409']);
+    });
+
+    await check('purchase a category changed on another device is shown, and can be picked again', async () => {
+      const page = await up(dev, 'City Trams');
+      const { id } = await named(page, 'City Trams');
+      const { categories } = await asJson(page, '/api/period?ago=0');
+      const travel = categories.find((c) => c.name === 'Travel').id;
+      await openList(page);
+      await ask(page, 'PUT', `/api/purchases/${encodeURIComponent(id)}/category`, { categoryId: travel });
+      await press(page, '#sheet .catpick label.way', 'Home');
+      await says(page, '#sheet .catbox small', 'Already changed to Travel');
+      expect((await named(page, 'City Trams')).category === 'Travel', 'the other pick was overwritten');
+      await press(page, '#sheet .catpick label.way', 'Home');
+      await says(page, '#sheet .catbox small', 'Home, also for City Trams from now on');
+      await finished(page, ['409']);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('purchase a note typed into a purchase that books under another entry is kept to copy', async () => {
+      const page = await up(dev, 'TIDEWATER');
+      const gone = { code: 'not-found' };
+      await answer(page, 'PUT', '/note$', 404, gone);
+      await answer(page, 'GET', '/api/purchases/', 404, gone);
+      await setField(page, NOTE, 'Water for May');
+      await page.run(`budget.reread()`);
+      await pause(1500);
+      expect(await sheetOpen(page), 'the sheet closed over what was typed');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .unsaved', 'The bank has booked this under a new entry. Your note is kept here:');
+      expect((await value(page, NOTE)) === 'Water for May', 'the field lost the text');
+      await finished(page);
+    });
+
+    await check('purchase the same after the sheet closed shows the text in a sheet of its own', async () => {
+      const page = await up(dev, 'TIDEWATER');
+      await answer(page, 'PUT', '/note$', 404, { code: 'not-found' });
+      await setField(page, NOTE, 'Water for June');
+      await page.run(`document.querySelector('#sheet button.shut').click()`);
+      await says(page, '#sheet .panel:not([data-leaving])', 'The bank has booked this under a new entry. Your note is kept here:');
+      expect((await value(page, '#sheet textarea.keptcopy')) === 'Water for June', 'the text is not there to copy');
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
     await check('purchase a tap on a category’s name chooses it', async () => {
       const page = await up(dev, 'Corner Grocer');
       await openList(page);
@@ -129,7 +302,8 @@ export default async function purchase({
       await press(page, '#sheet .catpick label.way', 'Groceries');
       await says(page, '#sheet .catbox small', 'Groceries');
       expect(!(await text(page, '#sheet .catbox small')).includes('from now on'), 'it speaks of the shop');
-      await finished(page);
+      // The made-up purchase is one the server does not have.
+      await finished(page, ['404']);
     });
   });
 }

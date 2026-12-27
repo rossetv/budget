@@ -17,6 +17,7 @@
   let closing = null; // ends the close that is under way
   let closes = 0; // how many there have been
   let pending = null; // saves what the open purchase's fields still hold
+  let keepsTyped = null; // says whether the open purchase holds a note not stored, and sends it
   let shown = null; // the purchase the sheet shows
   let shared = new Set(); // the motions of the shade and the page behind, which a sheet opened over this one keeps
 
@@ -367,12 +368,172 @@
     move(el, [{ height: `${from}px`, overflow: 'hidden' }, { height: `${to}px`, overflow: 'hidden' }], { duration: 280, easing: EASE });
   }
 
+  // ---- what was typed and is not stored, kept for as long as the app is open
+
+  // By field: note:<purchase id>, shop:<bank name>, category:<id>, new:<purchase id>. text is what was typed, was
+  // what it was typed over, on the purchase it was typed on, and problem why it is not stored: 'failed', 'changed'
+  // to theirs elsewhere, or 'moved' when a pending purchase has booked under another entry.
+  const drafts = new Map();
+  // Passes for a form with changes, so that a sign-in run out does not reload the page over what is kept.
+  const holding = app.appendChild(h('form', { hidden: true }));
+  const holdPage = () => holding.toggleAttribute('data-changed', drafts.size > 0);
+  const MOVED = 'The bank has booked this under a new entry. Your note is kept here:';
+  const isOpen = (el) => el.isConnected && !el.closest('[data-leaving]');
+
+  function draft(key, about) {
+    const d = { key, problem: '', ...about };
+    drafts.set(key, d);
+    holdPage();
+    return d;
+  }
+  function forget(d) {
+    if (drafts.get(d.key) === d) drafts.delete(d.key);
+    holdPage();
+  }
+
   // Writes of one field go one after another, in the order they were made.
   const turns = new Map();
   function inTurn(key, write) {
     const next = (turns.get(key) || Promise.resolve()).catch(() => {}).then(write);
     turns.set(key, next);
     return next;
+  }
+
+  // Stores a draft, with whatever is typed while it goes. Says whether it is stored.
+  function send(d) {
+    d.problem = '';
+    d.sending ||= (async () => {
+      // Started a turn late, so that what shows the draft sees it on its way.
+      await null;
+      try {
+        while (d.text !== d.was) {
+          const text = d.text;
+          await inTurn(d.key, () => d.put(text, d.was));
+          d.was = text;
+          d.wrote = true;
+          d.stored(text);
+        }
+      } catch (failure) {
+        d.sending = null;
+        await unstored(d, failure);
+        return false;
+      }
+      d.sending = null;
+      forget(d);
+      d.show?.();
+      return true;
+    })();
+    d.show?.();
+    return d.sending;
+  }
+
+  async function unstored(d, failure) {
+    d.failure = failure;
+    d.problem = failure.code === 'not-found' && d.pending ? 'moved' : 'failed';
+    if (failure.code === 'changed') {
+      try {
+        d.theirs = await d.other(failure);
+        d.problem = 'changed';
+      } catch {}
+    }
+    // Taken back meanwhile.
+    if (drafts.get(d.key) !== d) return;
+    if (!d.show?.()) {
+      if (d.problem === 'moved' && (sheet.hidden || closing)) handOver(d);
+      else tell(d);
+    } else if (d.problem === 'failed' && goneCodes.includes(failure.code)) refused(failure);
+  }
+
+  // Never over a field being typed in.
+  function tell(d) {
+    const at = document.activeElement;
+    if (at?.matches('#sheet :is(input[type=text], textarea)')) at.addEventListener('blur', () => tell(d), { once: true });
+    else kit.toast(`${d.what} is not saved`);
+  }
+
+  // The purchase can't be opened any more, so what was typed into it comes up by itself, to be copied.
+  function handOver(d) {
+    const copy = h('textarea.keptcopy', { readonly: true, rows: 3, 'aria-label': 'Your note' });
+    copy.value = d.text;
+    const done = () => {
+      forget(d);
+      shut();
+    };
+    raise(
+      [
+        h('h2', { id: 'sheet-title' }, 'Not saved'),
+        h('p.ask', MOVED),
+        copy,
+        h(
+          'button.btn.wide.main',
+          {
+            onclick: () => Promise.resolve(navigator.clipboard?.writeText(d.text)).then(done, () => copy.select()),
+          },
+          h('span', 'Copy'),
+        ),
+        h('button.btn.wide.keep', { onclick: done }, h('span', 'Discard')),
+      ],
+      { role: 'alertdialog' },
+    );
+  }
+
+  // Once, when the app is next online or back in view, and only over what it was typed over.
+  function catchUp() {
+    if (document.visibilityState !== 'visible') return;
+    for (const d of drafts.values()) {
+      if (d.problem === 'failed' && d.put && !d.retried) {
+        d.retried = true;
+        send(d);
+      } else if (d.problem === 'moved' && sheet.hidden) handOver(d);
+    }
+  }
+  addEventListener('online', catchUp);
+  document.addEventListener('visibilitychange', catchUp);
+
+  // The line under a field whose text is not stored, which folds away when there is nothing to say.
+  const unsavedLine = () => h('.unsaved', { hidden: true, role: 'status' });
+  function paintLine(el, d, theirs) {
+    if (!d?.problem) {
+      if (!el.hidden && el.isConnected) fold(el, false);
+      else el.hidden = true;
+      return;
+    }
+    const act = (words, onclick) => h('button.quiet', { type: 'button', onclick }, words);
+    const why = ['name-taken', 'bad-request'].includes(d.failure?.code) ? `. ${kit.words(d.failure)}` : '';
+    const parts = {
+      moved: () => [MOVED],
+      failed: () => [h('span', `Not saved${why}`), act('Try again', () => (d.put ? send(d) : d.again()))],
+      changed: () => [
+        h('span', theirs(d.theirs)),
+        act('Keep mine', () => {
+          d.was = d.theirs;
+          send(d);
+        }),
+        act('Use that one', () => {
+          d.text = d.was = d.theirs;
+          d.problem = '';
+          d.stored(d.theirs);
+          forget(d);
+          d.take(d.theirs);
+          d.show();
+        }),
+      ],
+    }[d.problem]();
+    el.replaceChildren(h('p', ...parts));
+    if (!el.isConnected) el.hidden = false;
+    else if (el.hidden || el.inert) fold(el, true);
+  }
+
+  // The id a pending purchase had leads the server to the booked one, which has its own.
+  function renamedTo(p, id) {
+    if (!id || id === p.id) return;
+    const d = drafts.get(`note:${p.id}`);
+    if (d) {
+      drafts.delete(d.key);
+      drafts.set(Object.assign(d, { key: `note:${id}`, id }).key, d);
+    }
+    for (const kept of drafts.values()) if (kept.on === p.id) kept.on = id;
+    p.id = id;
   }
 
   // Without a row it may take the place of an open sheet; a second tap on a row does nothing.
@@ -415,6 +576,7 @@
     // What the sheet's own changes reach beyond this purchase, said until it closes.
     let renamed = '';
     let shopToo = false;
+    let already = false; // the category was changed elsewhere, under this sheet
     // A transfer's or a payer's name stands on money both ways.
     const bothWays = p.way.kind === 'transfer' || p.kind === 'move' || p.as === 'income' || p.topUp;
     function reach(custom) {
@@ -454,6 +616,11 @@
       placeholder: state.merchant,
     });
     let editing = false;
+    const nameLine = unsavedLine();
+    const shopKey = `shop:${state.merchant}`;
+    // The name the server holds for the shop: empty for the bank's own.
+    const customName = () => (state.name === state.merchant ? '' : state.name);
+    const nameOf = (custom) => custom || state.merchant;
     function editName() {
       nameInput.value = state.name;
       showField();
@@ -465,44 +632,77 @@
       nameText.hidden = true;
       // A field already shown stays put: moving it would blur it, and the blur would save again.
       if (nameInput.parentNode !== title) title.replaceChildren(nameInput, nameText);
-      // A failed save on leaving the field must not pull focus back from where the person went.
-      const at = document.activeElement;
-      if (!at || at === document.body || title.contains(at)) nameInput.focus();
+      if (title.contains(document.activeElement)) nameInput.focus();
     }
     function stopEditing() {
       editing = false;
       paintName();
     }
+    function watchName(d) {
+      return Object.assign(d, {
+        on: p.id,
+        put: (name, was) => kit.api('PATCH', '/api/merchants', { merchant: state.merchant, name, was }),
+        other: async () => {
+          const [now] = (await kit.api('GET', `/api/purchases/${encodeURIComponent(p.id)}`)).purchases;
+          return now.name === now.merchant ? '' : now.name;
+        },
+        stored: (custom) => {
+          state.name = p.name = nameOf(custom);
+          budget.reread();
+        },
+        take: () => {
+          renamed = '';
+        },
+        show: () => {
+          if (!isOpen(title)) return false;
+          if (d.problem) {
+            if (!editing) nameInput.value = nameOf(d.text);
+            showField();
+          } else if (!d.sending) {
+            if (d.wrote) renamed = reach(d.was);
+            // More typed since stays in the field.
+            const typed = nameInput.value.trim();
+            if (document.activeElement !== nameInput || nameOf(typed) === nameOf(d.was)) stopEditing();
+            paintButton();
+          }
+          paintLine(nameLine, d, (custom) => `Already changed to ${nameOf(custom)}`);
+          return true;
+        },
+      });
+    }
     // Saved on Enter or on leaving the field; empty puts the bank's name back.
-    async function saveName() {
+    function saveName() {
       if (!editing) return;
       const typed = nameInput.value.trim();
-      const send = typed === state.merchant ? '' : typed;
-      const next = send || state.merchant;
-      if (next === state.name) return stopEditing();
-      editing = false;
-      try {
-        await kit.api('PATCH', '/api/merchants', { merchant: state.merchant, name: send });
-        state.name = next;
-        renamed = reach(send);
-        paintButton();
-        budget.reread();
-      } catch (failure) {
-        // What was typed stays in the field, to try again or to leave with Escape.
-        kit.toast(`Not saved. ${kit.words(failure)}`);
-        return showField();
-      }
-      paintName();
+      const custom = typed === state.merchant ? '' : typed;
+      let d = drafts.get(shopKey);
+      if (!d && custom === customName()) return stopEditing();
+      // Left as it failed: Try again, closing and coming back send it.
+      if (d && custom === d.text && d.problem) return;
+      d ||= draft(shopKey, { what: 'The new name', was: customName() });
+      d.text = custom;
+      d.retried = false;
+      watchName(d);
+      if (d.problem !== 'changed') return send(d);
     }
     nameInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        saveName().then(() => {
+        Promise.resolve(saveName()).then(() => {
           if (!editing) titleBtn.focus();
         });
       } else if (e.key === 'Escape') {
         // Escape cancels the edit, and does not reach the sheet's own Escape.
         e.stopPropagation();
+        const d = drafts.get(shopKey);
+        if (d) {
+          d.text = d.problem === 'changed' ? d.theirs : d.was;
+          if (!d.sending) {
+            state.name = nameOf(d.text);
+            forget(d);
+          }
+          paintLine(nameLine);
+        }
         stopEditing();
         titleBtn.focus();
       }
@@ -608,6 +808,7 @@
       );
     }
 
+    let opened = []; // the rows that can be edited, as last drawn
     function categoryRow(c, wanted) {
       const line = h('.catline');
       const row = h('.catrow', line);
@@ -619,6 +820,7 @@
         );
       }
       fill(wanted);
+      opened.push(at);
       return row;
     }
 
@@ -645,17 +847,52 @@
       return () => fold(holder, false).then((done) => done && holder.remove());
     }
 
-    function addHere(row, line) {
+    const newKey = () => `new:${p.id}`;
+    function addHere(row, line, quiet) {
       if (busy) return;
-      const { form, focus, back } = budget.addForm({
-        typed: search.value.trim(),
+      const key = newKey();
+      const why = unsavedLine();
+      const kept = drafts.get(key);
+      const problem = kept?.problem;
+      const paint = () => {
+        const d = drafts.get(key);
+        if (!why.isConnected || !isOpen(why)) return false;
+        paintLine(why, d);
+        if (d?.problem) follow(row);
+        return true;
+      };
+      const note = (name, icon) => {
+        const d = drafts.get(key);
+        if (!name) {
+          if (d) forget(d);
+        } else {
+          Object.assign(d || draft(key, { on: p.id, what: 'Your new category', income }), { text: name, icon, problem: '' });
+          Object.assign(drafts.get(key), { show: paint, again: () => made.save() });
+        }
+        paint();
+      };
+      const drop = () => {
+        const d = drafts.get(key);
+        if (d) forget(d);
+      };
+      const made = budget.addForm({
+        typed: kept?.text ?? search.value.trim(),
+        icon: kept?.icon,
         income,
-        refused,
+        refused: (failure) => {
+          const d = drafts.get(key);
+          if (!d) return refused(failure);
+          Object.assign(d, { problem: 'failed', failure });
+          if (!paint()) tell(d);
+        },
+        changed: note,
         cancelled: () => {
+          drop();
           close();
           search.focus({ preventScroll: true });
         },
         saved: async (now) => {
+          drop();
           const known = new Set(categoriesOf().map((c) => c.id));
           await readCategories();
           const added = categoriesOf().find((c) => !known.has(c.id) && c.name === now.name);
@@ -665,15 +902,23 @@
           return choose(added.id);
         },
       });
+      const { form, focus, back } = made;
       const away = unfold(row, form);
+      row.append(why);
       const close = () => {
         editor = null;
+        why.remove();
         fold(line, true);
         away();
       };
       editor = { close, back };
       fold(line, false);
-      focus();
+      note(form.querySelector('.catname').value.trim(), kept?.icon || 'tag');
+      if (kept) {
+        drafts.get(key).problem = problem;
+        paint();
+      }
+      if (!quiet) focus();
     }
 
     // What was stored shows in the row, if it is still there, and in the purchase when it is its category.
@@ -694,7 +939,7 @@
     }
 
     // The name in the row becomes a field, with the pictures and Delete under it.
-    function editCategory(at) {
+    function editCategory(at, quiet) {
       if (busy) return;
       const mine = editor?.at === at;
       editor?.close();
@@ -712,30 +957,46 @@
         'aria-label': 'Name',
         value: category.name,
       });
-      let sending = null;
-      let sent = category.name;
+      const key = `category:${id}`;
+      const why = unsavedLine();
+      let open = true;
+      function watch(d) {
+        return Object.assign(d, {
+          on: p.id,
+          // The server compares no name, so one sent again is compared here.
+          put: async (name, was) => {
+            if (d.failure) {
+              await readCategories();
+              const now = categoryOf(id)?.name;
+              if (now === undefined) throw Object.assign(new Error(), { code: 'not-found' });
+              if (now !== was && now !== name) throw Object.assign(new Error(), { code: 'changed', now });
+            }
+            await kit.api('PATCH', `/api/categories/${id}`, { name, icon: stored().icon });
+          },
+          other: (failure) => failure.now,
+          stored: (name) => changed(at, { name }).catch(() => {}),
+          take: (name) => (field.value = name),
+          show: () => {
+            if (!open || !isOpen(row)) return false;
+            if (d.problem && d.failure?.code === 'name-taken') kit.shake(field);
+            paintLine(why, d, (name) => `Already changed to ${name}`);
+            if (d.problem) follow(row);
+            return true;
+          },
+        });
+      }
       // Saved on Enter or on leaving the field; an empty name leaves it as it was.
       const save = () => {
         const name = field.value.trim();
-        if (!name) field.value = sent;
-        if (!name || name === sent) return sending || Promise.resolve(true);
-        const before = sent;
-        sent = name;
-        return (sending = inTurn(`category:${id}`, () =>
-          kit.api('PATCH', `/api/categories/${id}`, { name, icon: stored().icon }),
-        ).then(
-          async () => {
-            await changed(at, { name });
-            return true;
-          },
-          (failure) => {
-            // What was typed stays in the field, to try again or to leave with Escape.
-            sent = before;
-            refused(failure);
-            if (field.isConnected && failure.code === 'name-taken') kit.shake(field);
-            return false;
-          },
-        ));
+        let d = drafts.get(key);
+        if (!name) field.value = d ? d.text : stored().name;
+        if (!name || (!d && name === stored().name)) return Promise.resolve(true);
+        if (d && name === d.text && d.problem) return Promise.resolve(false);
+        d ||= draft(key, { what: 'The category’s name', was: stored().name });
+        d.text = name;
+        d.retried = false;
+        watch(d);
+        return d.problem === 'changed' ? Promise.resolve(false) : send(d);
       };
       const { form, focus, back } = budget.pictureForm({
         category,
@@ -744,7 +1005,12 @@
         repicture: (icon) =>
           inTurn(`category:${id}`, () => kit.api('PATCH', `/api/categories/${id}`, { name: stored().name, icon })),
         cancelled: () => {
-          field.value = sent;
+          const d = drafts.get(key);
+          if (d) {
+            d.text = d.problem === 'changed' ? d.theirs : d.was;
+            field.value = d.text;
+            if (!d.sending) forget(d);
+          } else field.value = stored().name;
           close();
           button().focus({ preventScroll: true });
         },
@@ -764,10 +1030,13 @@
         },
       });
       $('.t b', line).replaceWith(field);
+      row.append(why);
       const away = unfold(row, form);
       const close = () => {
         editor = null;
         save();
+        open = false;
+        why.remove();
         if (row.isConnected) at.fill();
         away();
       };
@@ -781,7 +1050,16 @@
       });
       button().setAttribute('aria-expanded', 'true');
       editor = { at, close, back, save };
-      focus();
+      const d = drafts.get(key);
+      if (d) {
+        if (!d.sending && d.text === stored().name) forget(d);
+        else {
+          if (!d.sending && d.was !== stored().name) Object.assign(d, { problem: 'changed', theirs: stored().name });
+          field.value = d.text;
+          watch(d).show();
+        }
+      }
+      if (!quiet) focus();
     }
 
     // Keeps a row in view while its form grows, or a phone's keyboard comes up, and the list makes room.
@@ -804,18 +1082,28 @@
 
     function draw() {
       editor = null;
+      opened = [];
       const typed = search.value.trim();
       const wanted = typed.toLowerCase();
       const mine = categoriesOf().filter((c) => !!c.income === income);
       const rows = mine.filter((c) => c.name.toLowerCase().includes(wanted)).map((c) => categoryRow(c, wanted));
+      const adding = drafts.get(newKey());
       if ('uncategorised'.includes(wanted)) {
         rows.push(h('.catrow', option(0, icons.uncat(), 'Uncategorised', !state.categoryId, wanted)));
       }
       const same = categoriesOf().find((c) => c.name.toLowerCase() === wanted);
       if (same && !!same.income !== income) {
         rows.push(h('p.catempty', `“${same.name}” is ${income ? 'a spending' : 'an income'} category.`));
-      } else if (wanted && !same && wanted !== 'uncategorised') rows.push(addRow(typed));
+      } else if (wanted && !same && wanted !== 'uncategorised' && !adding) rows.push(addRow(typed));
+      const again = adding && adding.income === income && addRow(adding.text);
+      if (again) rows.push(again);
       list.replaceChildren(...rows);
+      // A name not stored comes back in its form.
+      if (again) addHere(again, again.firstChild, true);
+      else {
+        const at = opened.find((at) => drafts.get(`category:${at.category.id}`)?.on === p.id);
+        if (at) editCategory(at, true);
+      }
     }
 
     picker.append(
@@ -832,7 +1120,8 @@
       catIconBox.replaceChildren(state.categoryId && chosen ? kit.catIcon(chosen.icon) : icons.uncat());
       catIconBox.classList.toggle('unset', !state.categoryId);
       const name = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
-      grow(catName, () => (catName.textContent = shopToo ? `${name}, also for ${state.name} from now on` : name));
+      const also = shopToo ? `${name}, also for ${state.name} from now on` : name;
+      grow(catName, () => (catName.textContent = already ? `Already changed to ${name}` : also));
     }
 
     async function choose(categoryId) {
@@ -843,9 +1132,12 @@
       $$('input', list).forEach((i) => (i.disabled = true));
       try {
         // The answer is the purchase as it now stands.
-        const updated = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/category`, { categoryId });
-        state.category = updated.category || '';
-        state.categoryId = updated.categoryId || 0;
+        const address = `/api/purchases/${encodeURIComponent(p.id)}/category`;
+        const updated = await kit.api('PUT', address, { categoryId, was: state.categoryId });
+        renamedTo(p, updated.id);
+        state.category = p.category = updated.category || '';
+        state.categoryId = p.categoryId = updated.categoryId || 0;
+        already = false;
         // A private purchase changes alone, and a top-up takes the allowance's category whatever was picked.
         shopToo = !p.private && !p.topUp && !!state.merchant;
         budget.reread();
@@ -853,7 +1145,14 @@
         clearTimeout(settle);
         settle = setTimeout(() => showPicker(false), 380);
       } catch (failure) {
-        refused(failure);
+        if (failure.code !== 'changed') return refused(failure);
+        const now = failure.answer.categoryId || 0;
+        if (now && !categoryOf(now)) await readCategories().catch(() => {});
+        state.categoryId = p.categoryId = now;
+        state.category = p.category = categoryOf(now)?.name || '';
+        already = true;
+        shopToo = false;
+        budget.reread();
       } finally {
         busy = false;
         list.removeAttribute('aria-busy');
@@ -954,39 +1253,82 @@
       note.style.height = `${note.scrollHeight}px`;
     };
     note.addEventListener('input', fit);
+    const noteLine = unsavedLine();
+    const noteKey = () => `note:${p.id}`;
+    function watchNote(d) {
+      return Object.assign(d, {
+        on: p.id,
+        put: (text, was) => kit.api('PUT', `/api/purchases/${encodeURIComponent(d.id)}/note`, { note: text, was }),
+        other: (failure) => failure.answer.note,
+        stored: (text) => {
+          p.note = text;
+          budget.reread();
+        },
+        take: (text) => {
+          note.value = text;
+          fit();
+        },
+        show: () => {
+          if (!isOpen(note)) return false;
+          savedNote = d.problem === 'changed' ? d.theirs : d.was;
+          paintLine(noteLine, d, (text) => (text ? `Changed on another device: ${text}` : 'Removed on another device'));
+          if (d.problem && document.activeElement === note) follow(noteLine);
+          return true;
+        },
+      });
+    }
+    function saveNote() {
+      const text = note.value.trim();
+      let d = drafts.get(noteKey());
+      if (!d && text === savedNote) return;
+      if (d && text === d.text && d.problem) return;
+      d ||= draft(noteKey(), { id: p.id, what: 'Your note', was: savedNote, pending: p.pending });
+      d.text = text;
+      d.retried = false;
+      watchNote(d);
+      if (d.problem !== 'changed' && d.problem !== 'moved') send(d);
+    }
+    // Puts what is kept for this purchase back in the field.
+    function showKept() {
+      const d = drafts.get(noteKey());
+      if (!d) return;
+      if (!d.sending && d.text === savedNote) return forget(d);
+      if (!d.sending && d.problem !== 'moved' && d.was !== savedNote) {
+        Object.assign(d, { problem: 'changed', theirs: savedNote });
+      }
+      note.value = d.text;
+      fit();
+      watchNote(d).show();
+    }
     note.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         note.blur();
       } else if (e.key === 'Escape') {
         e.stopPropagation();
-        note.value = savedNote;
+        const d = drafts.get(noteKey());
+        if (d) {
+          d.text = d.problem === 'changed' ? d.theirs : d.was;
+          if (!d.sending) {
+            savedNote = d.text;
+            forget(d);
+          }
+          paintLine(noteLine);
+        }
+        note.value = d ? d.text : savedNote;
         fit();
         note.blur();
       }
     });
-    async function saveNote() {
-      const text = note.value.trim();
-      if (text === savedNote) return;
-      const before = savedNote;
-      savedNote = text; // so a blur and a close together send it once
-      try {
-        await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/note`, { note: text });
-        budget.reread();
-      } catch (failure) {
-        savedNote = before;
-        refused(failure);
-      }
-    }
     note.addEventListener('blur', saveNote);
     const noteRow = h('label.noterow', h('span.caticon', NOTE()), note);
     requestAnimationFrame(fit);
 
-    const receiptBox = budget.receiptsPart(p, refused);
+    const receiptBox = budget.receiptsPart(p, refused, (id) => renamedTo(p, id));
 
     raise(
       [
-        h('.titlebox', title, bankName),
+        h('.titlebox', title, bankName, nameLine),
         h(`.paid${back && !p.excluded ? '.back' : ''}${p.excluded ? '.off' : ''}`, back && p.amount !== 0 && '+', big),
         small && h('p.orig', small),
         h('p.orig.kindline', aboutPayment(p)),
@@ -1002,17 +1344,57 @@
           ),
           h('span.how', paidWith(p)),
         ),
-        h('.edits', h('.catbox', catBtn, picker), !p.private && excludeRow, noteRow, receiptBox),
+        h('.edits', h('.catbox', catBtn, picker), !p.private && excludeRow, noteRow, noteLine, receiptBox),
         idBlock,
       ],
       { row },
     );
     shown = p;
+    keepsTyped = () => {
+      saveNote();
+      return drafts.has(noteKey());
+    };
     pending = () => {
       editor?.save?.();
       saveName();
       saveNote();
+      for (const d of drafts.values()) {
+        if (d.on !== p.id) continue;
+        if (!d.put) {
+          d.problem = 'failed';
+          tell(d);
+        } else if (d.problem === 'failed' && !goneCodes.includes(d.failure?.code)) send(d);
+        else if (d.problem) tell(d);
+      }
     };
+
+    showKept();
+    const shop = drafts.get(shopKey);
+    if (shop?.on === p.id) {
+      if (!shop.sending && shop.text === customName()) forget(shop);
+      else {
+        if (!shop.sending && shop.was !== customName()) Object.assign(shop, { problem: 'changed', theirs: customName() });
+        editing = true;
+        nameInput.value = nameOf(shop.text);
+        watchName(shop);
+        showField();
+        shop.show();
+      }
+    }
+    if ([...drafts.values()].some((d) => d.on === p.id && /^(category|new):/.test(d.key))) showPicker(true);
+    // One typed while this was pending may have booked as this one.
+    for (const d of drafts.values()) {
+      if (!d.pending || d.on === p.id) continue;
+      kit.api('GET', `/api/purchases/${encodeURIComponent(d.id)}`).then(
+        ({ purchases }) => {
+          if (purchases[0].id !== p.id || drafts.has(noteKey()) || shown !== p) return;
+          renamedTo({ id: d.on }, p.id);
+          Object.assign(d, { pending: p.pending, problem: 'failed' });
+          showKept();
+        },
+        () => {},
+      );
+    }
   }
 
   let asked = 0; // the latest tap wins, and an earlier request that stalls holds no other up
@@ -1053,10 +1435,12 @@
     const p = shown;
     if (!p) return;
     try {
-      await kit.api('GET', `/api/purchases/${encodeURIComponent(p.id)}`);
+      const { purchases } = await kit.api('GET', `/api/purchases/${encodeURIComponent(p.id)}`);
+      if (shown === p) renamedTo(p, purchases?.[0]?.id);
     } catch (failure) {
       if (shown !== p || !goneCodes.includes(failure.code)) return;
-      pending = null;
+      // The sheet stays where it holds a note for a pending purchase that may have booked under another entry.
+      if (failure.code === 'not-found' && p.pending && keepsTyped()) return;
       shut();
     }
   }

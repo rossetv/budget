@@ -54,8 +54,7 @@
     };
   }
 
-  function addForm({ typed, income, saved, cancelled, refused }) {
-    let icon = 'tag';
+  function addForm({ typed, icon = 'tag', income, changed, saved, cancelled, refused }) {
     const preview = h('span.caticon', kit.catIcon(icon));
     const name = h('input.catname', {
       type: 'text',
@@ -64,7 +63,10 @@
       enterkeyhint: 'done',
       value: typed.slice(0, NAME_ROOM),
       'aria-label': 'Name',
-      oninput: () => name.classList.remove('bad'),
+      oninput: () => {
+        name.classList.remove('bad');
+        changed(name.value.trim(), icon);
+      },
       onkeydown: (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
@@ -78,6 +80,7 @@
       catPictures(icon, (each) => {
         icon = each;
         preview.replaceChildren(kit.catIcon(icon));
+        changed(name.value.trim(), icon);
       }),
       h(
         '.catacts',
@@ -99,6 +102,7 @@
       // A phone's keyboard would cover the pictures, so there the form takes the focus and not its field.
       focus: () => (matchMedia('(hover: hover)').matches ? name : form).focus({ preventScroll: true }),
       back: cancelled,
+      save,
     };
   }
 
