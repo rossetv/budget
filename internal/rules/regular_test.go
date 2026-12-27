@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -287,6 +288,20 @@ func TestAnOffDayPurchaseIsNoNewPriceWhileTheUsualOneMayStillCome(t *testing.T) 
 	}
 	if g := only(t, FindRegular(rows, "2026-12-13", secret)); g.Amount != 6000 || g.Flag != model.RegularUp {
 		t.Errorf("once the allowance is over: got %+v", g)
+	}
+}
+
+func TestAPriceWithinAQuarterOfTheUsualOneIsTakenAtOnceOffItsDay(t *testing.T) {
+	usual := buy("rent", 100000, "2026-09-03", "2026-10-03", "2026-11-03")
+	cases := map[string]Purchase{
+		"a day late and dearer":   buy("rent", 105000, "2026-12-04")[0],
+		"a day early and cheaper": buy("rent", 95000, "2026-12-02")[0],
+	}
+	for name, p := range cases {
+		g := only(t, FindRegular(append(slices.Clone(usual), p), p.Day, secret))
+		if g.Amount != p.Amount || g.Previous == nil || g.Next != "2027-01-03" {
+			t.Errorf("%s: got %+v", name, g)
+		}
 	}
 }
 

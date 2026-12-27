@@ -67,8 +67,9 @@ func FindRegular(purchases []Purchase, today model.Date, secret []byte) []Regula
 // listed with a later date is paid already. A payment out to one place, of one amount,
 // that comes weekly on one weekday or monthly on one day at least three times is regular. Another amount where the
 // usual one did not come that cycle is the same payment at a new price: on its exact day, or else within the days'
-// allowance, once that is over without the usual one and when nothing else there since the last payment could be it.
-// An excluded purchase is never a new price.
+// allowance when nothing else there since the last payment could be it, at once if it is within a quarter of the usual
+// amount, and only once the allowance is over without the usual one if further off. An excluded purchase is never a
+// new price.
 // Each one's ID is keyed with secret, so that a member cannot try dates against it.
 func FindRegularUntil(purchases []Purchase, today, until model.Date, secret []byte) []Regular {
 	byKey := map[string][]Purchase{}
@@ -190,10 +191,11 @@ func readLines(r model.Rhythm, starts map[model.Cents]model.Date, regular map[mo
 			}
 			_, ownRhythm := starts[p.Amount]
 			i := slices.IndexFunc(lines, func(l *line) bool { return !paid[l] })
-			// Off its day, one is a new price only once the usual payment can no longer come.
+			// Off its day, an amount far from the usual one is a new price only once the usual payment can no longer
+			// come. A near one is not made to wait, or the bill would show as paid and still to come at once.
 			until := slot.AddDays(shift(r.Every))
-			if i >= 0 && !p.Excluded && (p.Day == slot || until < today && (ownRhythm || !regular[p.Amount]) &&
-				!anotherSince(all, p, lines, regular, lines[i].day, until)) {
+			if i >= 0 && !p.Excluded && (p.Day == slot || (until < today || nearPrice(p.Amount, lines[i].amount)) &&
+				(ownRhythm || !regular[p.Amount]) && !anotherSince(all, p, lines, regular, lines[i].day, until)) {
 				l := lines[i]
 				l.previous, l.previousDay, l.amount = l.amount, l.day, p.Amount
 				l.pay(slot, *p, true)
@@ -207,6 +209,11 @@ func readLines(r model.Rhythm, starts map[model.Cents]model.Date, regular map[mo
 		}
 	}
 	return lines
+}
+
+// nearPrice says whether amount is within a quarter of the usual one, above or below.
+func nearPrice(amount, usual model.Cents) bool {
+	return max(amount-usual, usual-amount)*4 <= usual
 }
 
 // anotherSince says whether there is, after after and up to until, a purchase other than p that no regular payment

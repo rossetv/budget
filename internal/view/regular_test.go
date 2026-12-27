@@ -305,6 +305,24 @@ func TestTheMoneyRunsOutOnTheDayTheDuePaymentTakesIt(t *testing.T) {
 	}
 }
 
+func TestRentPaidADayLateAtANewPriceIsNotStillToCome(t *testing.T) {
+	t.Parallel()
+	for _, rent := range []model.Cents{100000, 105000} {
+		rows := subscription("Rent", "03", 100000, "02", "03", "04")
+		rows = append(rows, purchaseAt("2027-05-04", "Rent", "", rent), purchaseAt("2027-05-04", "Corner Grocer", "", 2000))
+		h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 250000, rows...)
+		h.weeklyBudget(150000)
+		if got := h.regular(h.alex).ComingSum; got != 0 {
+			t.Errorf("rent of %d: still to come %d", rent, got)
+		}
+		// 20 in two days makes 50 in the five to come.
+		want := model.Pace{Kind: model.PaceLeft, Amount: 250000 - 5000}
+		if got := h.period(h.alex, 0).Period.Now.Pace; got == nil || *got != want {
+			t.Errorf("rent of %d: got %+v, want %+v", rent, got, want)
+		}
+	}
+}
+
 func TestOnePurchaseTakenByTwoRhythmsIsPaidOnce(t *testing.T) {
 	t.Parallel()
 	var rows []model.Entry
