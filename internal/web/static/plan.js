@@ -564,12 +564,14 @@
 
     async function load() {
       const mine = ++asked;
+      // A read that left before a save answers with what was there before it.
+      const since = writing;
       try {
         const [month, repeats] = await Promise.all([
           read(theirs ? `/api/plan?of=${p.id}` : '/api/plan'),
           theirs ? [] : read('/api/plan/repeats'),
         ]);
-        if (mine === asked) draw(month, repeats);
+        if (mine === asked && since === writing) draw(month, repeats);
       } catch (failure) {
         if (mine !== asked) return;
         if (theirs && failure.code === 'not-found') {

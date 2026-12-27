@@ -396,6 +396,50 @@ export default async function plan(helpers) {
   });
 
   await withState('several-no-plan', '', async (dev) => {
+    await check('plan adds the lines once though a read that left before the press answers during it', async () => {
+      const page = await open(dev.address, phone);
+      await openPlan(page);
+      await page.settled();
+      await page.run(`(() => {
+        const real = window.fetch;
+        const read = new Promise((done) => (window.answerReads_ = done));
+        const post = new Promise((done) => (window.release_ = done));
+        window.posts_ = 0;
+        window.fetch = async (address, options) => {
+          if (options?.method === 'POST') {
+            posts_++;
+            await post;
+            return real(address, options);
+          }
+          const answer = await real(address, options);
+          if (String(address).startsWith('/api/plan')) {
+            window.asked_ = true;
+            await read;
+            window.answered_ = true;
+          }
+          return answer;
+        };
+      })()`);
+      await comeBack(page);
+      await page.until(`window.asked_`, 'the plan to be read again');
+      await tap(page, 'button', 'Add all 10');
+      await page.run('answerReads_()');
+      await page.until(`window.answered_`, 'the read to be answered');
+      await page.settled();
+      await page.run(`top_().querySelector('.way input').click()`);
+      // The card's button, and the one under the list.
+      const buttons = `[...top_().querySelectorAll('[data-key^="add/"]')]`;
+      const off = await page.run(`${buttons}.map((b) => b.disabled)`);
+      expect(off.length === 2 && off.every(Boolean), `the buttons are off: ${quoted(off)}`);
+      await page.run(`${buttons}.forEach((b) => b.click())`);
+      expect((await page.run('posts_')) === 1, `the lines were sent ${await page.run('posts_')} times`);
+      await page.run('release_()');
+      await page.until(`!top_().querySelector('.plan-say') && !!top_().querySelector('.acc-list section .reg')`, 'the plan');
+      await finished(page);
+    });
+  });
+
+  await withState('several-no-plan', '', async (dev) => {
     await check('plan closes no page but its own when the lines are added after going back', async () => {
       const page = await adding(dev);
       await back(page, 'Plan');
@@ -444,12 +488,17 @@ export default async function plan(helpers) {
 
   await withState('several-accounts', '', async (dev) => {
     await check('plan shows every amount in the person’s currency, with the line’s own beside it', async () => {
-      const page = await open(dev.address, phone);
+      // A line paid over its plan, by an amount the server gives in the person's currency.
+      const page = await open(dev.address, phone, false, answering((body) => {
+        const phoneLine = body.lines.find((l) => l.name === 'Phone');
+        const paid = { due: phoneLine.times[0].due, state: 'paid', by: 'bank', day: '2027-02-08', amount: phoneLine.amount };
+        phoneLine.times = [{ ...paid, amount_now: phoneLine.amount_now, over_now: 12345 }];
+      }));
       const { me } = await asJson(page, '/api/period?ago=0');
       const [status] = await ask(page, 'PATCH', `/api/people/${me}`, { currency: 'KZT' });
       expect(status < 300, `choosing a currency answered ${status}`);
       await openPlan(page);
-      await says(page, '₸493,038', '€980', '₸90,558 a year');
+      await says(page, '₸493,038', '€980', '₸90,558 a year', 'Paid, ₸12,345 over');
       await fits(page);
       await finished(page);
     });
