@@ -10,9 +10,11 @@ export default async function calendar(helpers) {
   const gone = (page) => page.until(`!document.querySelector('.cal')`, 'the calendar to go');
   const onDay = (page) => page.run(`document.activeElement.getAttribute('aria-label')`);
   const back = (page) => page.run(`document.activeElement === ${FIELD}`);
+  // What is asked for replaces what the page was opened with, so its light colours are named again.
+  const CALM = { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] };
   async function tracking(dev, size) {
     const page = await open(dev.address, size);
-    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await page.send('Emulation.setEmulatedMedia', CALM);
     await page.settled();
     await inSettings(page);
     await tap(page, 'button.row', 'Tracking');
@@ -136,7 +138,7 @@ export default async function calendar(helpers) {
     page.until(`document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity)`, 'the movement to end');
   async function at(dev, size, show, moving = false) {
     const page = await open(dev.address, size);
-    if (!moving) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    if (!moving) await page.send('Emulation.setEmulatedMedia', CALM);
     await page.settled();
     await show(page);
     await page.until(`!!${visible}`, 'a date field');
@@ -443,7 +445,8 @@ export default async function calendar(helpers) {
           field: [field.left, field.top, field.right, field.bottom].map(Math.round),
           card: [card.left, card.top, card.right, card.bottom].map(Math.round),
           apart: field.bottom <= card.top || field.top >= card.bottom || field.right <= card.left || field.left >= card.right,
-          inside: field.top >= 0 && field.left >= 0 && field.bottom <= innerHeight && card.top >= 0 && card.bottom <= innerHeight && grid.bottom <= card.bottom,
+          // A page scrolls by whole pixels, so a field brought to its edge can end a fraction past it.
+          inside: field.top >= 0 && field.left >= 0 && field.bottom < innerHeight + 1 && card.top >= 0 && card.bottom <= innerHeight && grid.bottom <= card.bottom,
           day: [day.width, day.height],
         };
       })()`);

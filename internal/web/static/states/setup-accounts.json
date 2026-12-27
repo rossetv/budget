@@ -241,7 +241,8 @@
         "icon": "tag",
         "income": true
       }
-    ]
+    ],
+    "rate": null
   },
   "today": "",
   "earliest": ""

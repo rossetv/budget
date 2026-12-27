@@ -39,7 +39,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	for _, a := range accounts {
 		known = append(known, a.Account)
 	}
-	names := s.toldApart(known, shortName)
+	names := s.toldApart(known, s.short)
 	found := map[string]model.Repeat{} // what the payments of one key share
 	var payments []rules.Purchase
 	for _, e := range entries {

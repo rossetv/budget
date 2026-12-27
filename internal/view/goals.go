@@ -481,8 +481,8 @@ func (s goalSight) category(rules []model.CategoryRule, name string, price model
 }
 
 func checkGoalName(name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if n := utf8.RuneCountInString(name); !utf8.ValidString(name) || n < 1 || n > maxGoalName || strings.ContainsFunc(name, unicode.IsControl) {
+	name = strings.TrimSpace(model.Undirected(name))
+	if n := utf8.RuneCountInString(name); !utf8.ValidString(name) || n < 1 || n > maxGoalName || strings.ContainsFunc(name, unicode.IsControl) || !strings.ContainsFunc(name, model.Seen) {
 		return "", &model.FieldError{Field: "name", Message: "must be 1 to 40 characters"}
 	}
 	return name, nil

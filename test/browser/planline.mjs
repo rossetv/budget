@@ -182,6 +182,31 @@ export default async function planline(helpers) {
       await finished(page);
     });
 
+    await check('planline two accounts of one name and no number are told apart by their banks', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = async (...args) => {
+          const answer = await real(...args);
+          if (String(args[0]) !== '/api/accounts') return answer;
+          const body = await answer.json();
+          body.accounts.slice(0, 2).forEach((account, i) =>
+            Object.assign(account, { name: 'Savings', ending: '', bank: ['Example Bank', 'Sample Bank'][i] }),
+          );
+          return new Response(JSON.stringify(body), answer);
+        };
+      })()`);
+      await page.run(`budget.push('plan-line', null)`);
+      await page.until(`!!top_().querySelector('select[name=account]')`, 'the page of a new line');
+      const offered = await page.run(`[...top_().querySelector('select[name=account]').options].map((o) => o.textContent)`);
+      expect(
+        offered.includes('Savings (Example Bank)') && offered.includes('Savings (Sample Bank)'),
+        `offered ${quoted(offered)}`,
+      );
+      await finished(page);
+    });
+
     await check('planline the capitals of a section only the line uses are taken as typed', async () => {
       // The tram pass is the one line under its section.
       const page = await openLine(dev, 'Tram pass');

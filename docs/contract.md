@@ -60,11 +60,11 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/insights/day?date=2027-03-03` | site | person | | `InsightsDay`; 400 `bad-request` with field `date` for anything but a real day; 404 for a day after the current week or before tracking begins |
 | `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
 | `GET /api/profile` | site | person | | `Profile`, and `pushKey`: the public half of the alert key, which the browser subscribes with |
-| `PATCH /api/people/{id}` | site | admin; a person for their own `name` and `currency` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own. Choosing a currency other than the account's calls `Rates.Wake` |
+| `PATCH /api/people/{id}` | site | admin; a person for their own `name`, `currency` and `timeZone` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own, and with field `timeZone` for a name that is not a known time zone (empty is allowed). Choosing a currency other than the account's calls `Rates.Wake`. 409 `card-taken` for a way of paying another member holds, without `move` |
 | `GET /api/people/{id}/picture` | site | person | | JPEG |
 | `PUT /api/people/{id}/picture` | site | admin, or the person | JPEG or PNG | 204 |
 | `DELETE /api/people/{id}/picture` | site | admin, or the person | | 204 |
-| `POST /api/people` | site | admin | `NewPerson` | 204 |
+| `POST /api/people` | site | admin | `NewPerson` | 204; 409 `card-taken` for a card a member holds, without `move` |
 | `DELETE /api/people/{id}` | site | admin | | 204 |
 | `GET /api/settings` | site | admin | | `Settings` |
 | `PATCH /api/settings` | site | admin | `SettingsChange` | 204 |
@@ -79,7 +79,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PATCH /api/categories/{id}` | site | person | `CategoryInput` | 204; 400 as for `POST`; 404; 409 `name-taken` |
 | `GET /api/categories/{id}/uses` | site | person | | `CategoryUses`: the purchases in it that the person may see (`limited` when their look-back may hide more), whether it has a limit, and its number of rules; 404 |
 | `DELETE /api/categories/{id}` | site | person | | 204; 404. Purchases and merchants that had it become uncategorised, and goals lose it; its limit and its rules go |
-| `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name` |
+| `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name`; 404 for a shop or payer in no row the person may see, on the budget's list or an account's statement |
 | `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing one, 0 being uncategorised; 403 `out-of-reach` and 404 as `Period` |
 | `PUT /api/purchases/{id}/note` | site | person | `PurchaseNote` | 204; 400 with field `note` when missing or over 200 characters; 403 and 404 as above |
 | `GET /api/purchases/{id}` | site | person | | `PurchaseList` of that one purchase; 403 and 404 as above |
@@ -92,13 +92,14 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/regular/{stream}/out` | site | person | | `RegularPage` with that payment left out; 404 for a stream not listed |
 | `DELETE /api/regular/{stream}/out` | site | person | | `RegularPage` with it counted again; 404 |
 | `GET /api/limits` | site | person | | `Limits` |
-| `PUT /api/limits/{category}` | site | person | `{"amount": cents, "every": "week" or "month"}` | `Limits`; 400 with field `amount` or `every`; 404 |
+| `PUT /api/limits/{category}` | site | person | `{"amount": cents, "every": "week" or "month", "currency": code, optional}` | `Limits`; 400 with field `amount`, `every` or `categoryId`; 404; 409 `changed` |
 | `DELETE /api/limits/{category}` | site | person | | `Limits`; 404 |
 | `GET /api/trends?by=week&category=…` | site | person | | `Trends`; `by` is `week` (default) or `month`, `category` optional; 400 with field `category`; 404 for a category that does not exist or is of money in |
 | `GET /api/search?q=…&person=…&category=…&min=1&page=0` | site | person | | `SearchResult`, whose `older` says that some match, on this page or not, is from before tracking began; `person` and `category` repeat, `q` is at most 200 characters, `min=1` keeps only larger amounts; 400 with the field at fault |
 | `GET /api/rules` | site | person | | `RulesPage`, the rules in the order they are tried |
-| `POST /api/rules/preview` | site | person | `RuleDraft` | `RulePreview` of what the rule would change, without making it |
-| `POST /api/rules` | site | person | `RuleDraft` | `{rule, preview, rules}`; 400 with the field at fault |
+| `POST /api/rules/preview` | site | person | `RuleDraft`, with `id` for a change to that rule | `RulePreview` of what saving it would change, without saving; the refusals of saving; 404 for an unknown `id` |
+| `POST /api/rules` | site | person | `RuleDraft` | `{rule, preview, rules}`; 400 with the field at fault, or `rule-exists`; 409 `changed` |
+| `PUT /api/rules/{id}` | site | person | `RuleDraft` | as `POST /api/rules`, the rule changed in its place; 404 |
 | `PUT /api/rules/order` | site | person | `{"ids": [...]}`, every rule once | `RulesPage`; 400 with field `ids` |
 | `DELETE /api/rules/{id}` | site | person | | `RulesPage` as it now stands; 404 |
 | `GET /api/accounts` | site | person | | `AccountsPage`: the accounts and things kept by hand the person may see, and their total |
@@ -190,7 +191,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - Changes are refused when they come from another site (`http.CrossOriginProtection`). The two
   `/connect` pages are plain page loads, which the one-time state guards instead. The state lasts
   ten minutes, works once for each of the two, and is lost when the app restarts.
-- The purchase paths are open to every person, for a purchase within their look-back. The note is one line; a receipt is a photo or a PDF, reached only through its own purchase.
+- The purchase paths are open to every person, for a purchase within their look-back. The note is one line, without control or format characters (the joiners, the marks U+200E and U+200F, U+06DD and the tag characters U+E0020 to U+E007F stay); a receipt is a photo or a PDF, reached only through its own purchase.
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.
@@ -347,6 +348,43 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 | 400 `bad-request` | `field` is `moves.<row>.<kind, day, units, price or fee>`; `moves` alone for none or too many; the plain name when changing one move or the count. A wrong JSON type names no row |
 | 400 `too-large` | the figures would be too large to sum (413 `too-large` is a body over 64 KiB) |
 | 409 `short-sale` | a sale would be left without its units; `sale` is `{id, day, units}` (`id` empty for one being added), `held` what there was |
+
+## Limits and category rules
+
+- A week limit runs for the budget's period while the budget runs by the week, else Monday to Sunday. A month
+  limit runs for the calendar month.
+- `Limits` is `{currency, rate, rows, unset}`. Amounts are in the person's `currency`; `rate` is a `RateLine`,
+  null with nothing to translate. While it translates, each row has `own`, its amounts in the account's currency.
+- A row is `{category, name, icon, every, limit, spent, left, pace, forecast, over, early?, state?, since?,
+  first, last, usual, own?}`, and `own` is `{limit, spent, left, forecast}`. `first` and `last` are the window's
+  days. `since` is the day `spent` counts from when the tracking start or a look-back cuts the window.
+- Where the person's look-back cuts the window, `left` is null, `forecast` 0, `over` false and `state` absent,
+  unless what they see is already over, when it is `over`.
+- An unset category is `{id, name, icon, income, spent, since?, usual, own?}`, `spent` being this calendar
+  month's and `own` being `{spent}`.
+- `usual` is `{week, month}`: the average of up to the last three whole windows of that length that the person
+  may see and that begin no earlier than the first purchase, each null with no such window or an average of
+  nothing or less. It only offers a figure to type.
+- `RulesPage` is `{rules, categories, currency, rate, limited}`. A rule's `amount` is in `currency`, with `own`
+  beside it while translated. Every person sees every rule.
+- `RuleDraft` is `{contains, band, amount, currency?, category, past}`, and `id` in a preview.
+- A limit and a rule's amount are typed in the person's currency and kept in the account's, by the rules of a
+  goal's: `currency` is the code it was typed in, 409 `changed` if it would now be read in another, and a figure
+  sent back as it was shown stays as stored. A limit may also be sent in the account's currency, and is then
+  taken as it is.
+- Where one of the account's cents is worth two or more of the smallest unit of the person's currency, a
+  translated `limit`, `left` and rule `amount` are told as the roundest figure, up to the nearest ten (hundred
+  for a cent worth more than ten), that is within half a cent of them, unless that would make them nothing. The
+  other amounts are not rounded.
+- A rule is refused when another has the same words, as matching compares them, and the same amount band, or
+  when an earlier one's words are contained in its own and take the same amounts or wider. The answer is 400
+  `{code: "rule-exists", field: "contains", message, rule, category}`, the last two being the other rule's.
+  Claude's refusal names the other rule by its id alone.
+- Claude has the same through `list_category_limits`, `set_category_limit`, `remove_category_limit`,
+  `list_category_rules`, `preview_category_rule`, `create_category_rule`, `update_category_rule`,
+  `reorder_category_rules` and `delete_category_rule`.
+- A changed rule keeps its position. With `past` it is applied as a new one is; what it categorised before and
+  no longer takes keeps its category.
 
 ## The plan
 
@@ -676,6 +714,12 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   each once, newest first, at most 50. Searching matches digits or any of `shops`.
 - A way that is not listed still belongs to its person. A `PersonChange.pays` never changes the owner of a way
   it does not name, so saving a list does not untick what the list did not show.
+- A way of paying a member holds goes to another member only with `move`, a field of `NewPerson` and of `PersonChange`
+  (it covers every way in `pays`). Without it nothing of the request is saved and the answer is 409
+  `CardTakenProblem`: `{"code": "card-taken", "field": "", "holder": "Sam", "last4": "2222"}`. It names the first
+  such way only, its `last4` empty when it is no card. A way
+  nobody holds and one the new owner already holds need no `move`, nor does one the person being changed gives up
+  to the admin; one a third member holds does, also on its way to the admin.
 
 ## Each person's currency
 
@@ -691,7 +735,8 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   amount is `round(a * rate * 10^to.decimals / 10^from.decimals)`, half away from zero, for the account's amount
   `a`. `Shown` gives the decimals as shown: tenge none, so a translated tenge amount is whole tenge. A purchase's
   `original` keeps the bank's own currency and decimals, and carries `approximate` (boolean, present and true only when the amount was worked out and is not the only fit). When the person's currency is the account's, nothing is
-  translated: no `rate`, decimals as they are. The same holds for `from == to`. Settings stays in the account's currency.
+  translated: no `rate`, decimals as they are. The same holds for `from == to`. Settings keeps its amounts in the account's
+  currency and carries `rate` as `Profile` does, by which the page shows the current and later budgets.
 - A currency equal to the account's own is stored as empty. While no account counts, any of `OwnCurrencies` is
   allowed. If the account's currency later becomes the one chosen, nothing is translated.
 - `Rates.Rate(from, to, day)` is a pair worked out through the tenge from the days `Store.RatesOn` holds, and
@@ -756,12 +801,13 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   otherwise to `/`.
 - The setup code is eight characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`. Case, spaces and dashes do not matter.
   The fifth wrong one locks it.
-- Names are 1 to 30 characters. A picture is at most 1 MB and 1024 pixels a side; the page
+- Names are 1 to 30 characters, at least one of them visible; a goal's takes 40. Text-direction overrides,
+  embeddings and isolates (U+202A to U+202E, U+2066 to U+2069) are dropped from a name. A picture is at most 1 MB and 1024 pixels a side; the page
   draws it as a 512 pixel square JPEG first, which also turns a phone's own formats into one the server reads.
 - A purchase takes at most 10 receipts. The same file, by its bytes as sent or as stored, is kept once on a purchase, and sending it again is not an error, also when the purchase is full. A name is at most 80 characters; with none it is `Photo` or `Receipt`.
 - A receipt, from the page, over a link or from Claude's `attach_receipt`, is at most 3 MiB: a JPEG or PNG of up to 3200 pixels a side, or a PDF. A picture whose header says that opening it would hold more than 120 MB is refused unopened. The page shrinks a photo first and the server redraws it to fit 1600 pixels as a JPEG, the way up its EXIF orientation says; a PDF is kept as sent, once it starts and ends like one. It is kept in the database, so every receipt is in every daily copy: receipts grow the database and the copies.
 - A way unticked on a member's page goes to the admin. On the admin's own page a tick takes it from
-  its owner, and taking one away works only with exactly one member, who gets it.
+  its owner, and taking one away works only with exactly one member, who gets it, once the page has asked.
 
 ### A person's colour
 

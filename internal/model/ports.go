@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+// CardTakenError refuses a card that another member holds. Its text names neither, as errors may be logged.
+type CardTakenError struct{ Holder, Last4 string }
+
+func (e *CardTakenError) Error() string { return "another member holds this card" }
+
 var (
 	ErrNotFound      = errors.New("not found")
 	ErrTickerFixed   = errors.New("the ticker and the currency stay while there are purchases or sales")
@@ -232,8 +237,12 @@ type Store interface {
 
 	// Rules gives the category rules, lowest position first.
 	Rules(ctx context.Context) ([]CategoryRule, error)
-	// CreateRule puts the rule last and gives it with its id. ErrNoCategory, ErrWrongList for an income category.
+	// CreateRule puts the rule last and gives it with its id. ErrNoCategory, ErrWrongList for an income category,
+	// *RuleExistsError for one that Shadowing refuses.
 	CreateRule(ctx context.Context, r CategoryRule) (CategoryRule, error)
+	// UpdateRule changes the rule with r's id in place, keeping its position. ErrNotFound, and the errors of
+	// CreateRule.
+	UpdateRule(ctx context.Context, r CategoryRule) (CategoryRule, error)
 	// ReorderRules sets the order to ids, which must be every rule once.
 	ReorderRules(ctx context.Context, ids []int64) error
 	// DeleteRule removes a rule; the purchases it categorised keep their category.
@@ -516,6 +525,9 @@ type View interface {
 	Purchases(ctx context.Context, p Person, from, to Date) (PurchaseList, error)
 	// Purchase gives a list of one found by Purchase.ID, with the same limits as Period.
 	Purchase(ctx context.Context, p Person, id string) (PurchaseList, error)
+	// SeesMerchant says whether a row the person may see, on the budget's list or an account's statement, is
+	// of this shop or payer.
+	SeesMerchant(ctx context.Context, p Person, merchant string) (bool, error)
 	Profile(ctx context.Context, p Person) (Profile, error)
 	// The rest is the admin's; the caller checks that.
 	Settings(ctx context.Context) (Settings, error)
@@ -538,6 +550,9 @@ type View interface {
 	// The rest, up to Rules, is as the person: their look-back is kept, amounts are in their currency.
 	Regular(ctx context.Context, p Person) (RegularPage, error)
 	Limits(ctx context.Context, p Person) (Limits, error)
+	// SetLimit keeps a limit typed in the person's currency. ErrChanged, a *FieldError, and the errors of
+	// Store.SetLimit.
+	SetLimit(ctx context.Context, p Person, category int64, in LimitInput) error
 	// Trends with a category of 0 is for all of them.
 	Trends(ctx context.Context, p Person, by TrendBy, category int64) (Trends, error)
 	Search(ctx context.Context, p Person, q SearchQuery) (SearchResult, error)
@@ -548,6 +563,8 @@ type View interface {
 	PreviewRule(ctx context.Context, p Person, d RuleDraft) (RulePreview, error)
 	// CreateRule stores the rule and, when it says Past, applies it to the purchases the person may see.
 	CreateRule(ctx context.Context, p Person, d RuleDraft) (CategoryRule, RulePreview, error)
+	// UpdateRule changes the rule d names, in its place, and applies it as CreateRule does.
+	UpdateRule(ctx context.Context, p Person, d RuleDraft) (CategoryRule, RulePreview, error)
 	// CategoriseNew gives each new purchase without a category the one the first matching rule names.
 	CategoriseNew(ctx context.Context, keys []EntryKey) error
 }

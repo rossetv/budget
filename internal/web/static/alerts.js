@@ -2,7 +2,7 @@
 // Alerts on this phone: signing the device up for Web Push and choosing which kinds it gets. The section
 // sits in Your profile (budget.alerts); the service worker in sw.js shows what arrives.
 {
-  const { h, api, words, Failure } = kit;
+  const { h, api, words, toast, Failure } = kit;
 
   const KINDS = [
     {
@@ -136,52 +136,47 @@
   }
 
   budget.alerts = () => {
+    const phone = apple || matchMedia('(pointer: coarse)').matches ? 'phone' : 'computer';
     const holder = h('section.alerts');
-    let now = { reg: null, sub: null, kinds: [] };
+    let now = { reg: null, sub: null, kinds: [] }; // as the server has it
+    let want = []; // as the switches stand
     let busy = false;
+    let checking = false;
     let broken = '';
+    let unchecked = false; // nothing is known of what the server holds, so nothing may be changed
 
     const money = (amount) => budget.cash(amount, true);
     // A payment's price keeps its cents, as the alert itself does.
     const exact = (amount) => budget.cash(amount, amount % 100 === 0);
 
-    function guide() {
-      return h(
-        '.alerts-guide',
-        h('b', 'To get alerts on an iPhone, add budget to your Home Screen'),
-        h(
-          'ol',
-          h('li', 'Tap Share in Safari’s toolbar.'),
-          h('li', 'Tap Add to Home Screen.'),
-          h('li', 'Open budget from its icon and sign in once.'),
+    const notice = (title, ...text) => h('.alerts-guide', h('b', title), text);
+    const blocks = {
+      apple: () =>
+        notice(
+          'Add budget to your Home Screen first',
+          h(
+            'ol',
+            h('li', 'Tap Share in Safari’s toolbar.'),
+            h('li', 'Tap Add to Home Screen.'),
+            h('li', 'Open budget from its icon and come back here.'),
+          ),
         ),
-        h('p', 'Then come back here to switch alerts on.'),
-      );
-    }
-
-    function notice(title, text) {
-      return h('.alerts-guide', h('b', title), h('p', text));
-    }
-
-    function row(kind, live) {
-      const box = h('input.switch', {
-        type: 'checkbox',
-        role: 'switch',
-        checked: now.kinds.includes(kind.id),
-        disabled: !live || busy,
-      });
-      box.addEventListener('change', () => choose(kind.id, box));
-      return h(
-        'label.alerts-row',
-        h('span.alerts-text', h('span', kind.label), h('small', kind.detail)),
-        box,
-      );
-    }
+      unsupported: () =>
+        notice('This browser can’t show alerts', h('p', 'Safari and Chrome can on a phone; Chrome, Edge and Firefox on a computer.')),
+      denied: () =>
+        notice('Alerts are blocked', h('p', `Allow notifications for budget in this ${phone}’s settings, then come back here.`)),
+    };
+    const blocked = () => {
+      if (apple && !installed()) return 'apple';
+      if (!capable) return 'unsupported';
+      return Notification.permission === 'denied' ? 'denied' : '';
+    };
 
     function preview(kind) {
       const title = typeof kind.title === 'function' ? kind.title(money) : kind.title;
       return h(
         '.alerts-push',
+        { 'data-key': `push-${kind.id}` },
         h('img.alerts-icon', { src: '/static/icon-192.png', alt: '' }),
         h(
           '.alerts-note',
@@ -192,111 +187,120 @@
       );
     }
 
-    function draw(mode) {
-      const live = mode === 'on' || mode === 'off';
-      const switchedOn = mode === 'on';
-      holder.setAttribute('aria-busy', String(mode === 'checking'));
-      const lead = {
-        apple: guide(),
-        unsupported: notice('This browser can’t show alerts', 'Try budget in Safari or Chrome on a phone, or in a recent Chrome, Edge or Firefox on a computer.'),
-        denied: notice(
-          'Alerts are blocked on this phone',
-          'You said no when it asked, so it won’t ask again. To switch alerts on, allow notifications for budget in your phone’s or browser’s settings for this site, then come back here.',
-        ),
-      }[mode];
-      const shown = KINDS.filter((kind) => now.kinds.includes(kind.id));
-      const rows = h(
-        'div',
-        { class: switchedOn && !busy ? 'alerts-rows' : 'alerts-rows paused' },
-        KINDS.map((kind) => row(kind, switchedOn)),
-      );
-      rows.inert = !live;
-      // what is not there is left out, as h() leaves it out
-      const parts = [
-        h('h2.sec', 'Alerts on this phone'),
-        lead,
-        broken && h('p.wrong.alerts-wrong', { role: 'alert' }, broken),
-        mode === 'off' &&
-          h(
-            'button.btn.main.alerts-on',
-            { type: 'button', disabled: busy, onclick: enable },
-            h('span', 'Switch alerts on'),
-          ),
-        rows,
-        switchedOn &&
-          h('button.quiet.alerts-stop', { type: 'button', disabled: busy, onclick: stop }, 'Stop alerts on this phone'),
-        switchedOn && [
-          h('h2.sec', 'What they look like'),
-          shown.length ? shown.map(preview) : h('p.hint', 'Every alert is off.'),
-        ],
-        h('p.hint.alerts-private', 'Sent through Apple’s, Google’s, Microsoft’s or Mozilla’s notification service, encrypted so they cannot read it.'),
-      ];
-      holder.replaceChildren(...parts.flat(Infinity).filter(Boolean));
+    // The switches are made once, so that each slides from where it stood.
+    const boxes = new Map(
+      KINDS.map((kind) => [
+        kind.id,
+        h('input.switch', {
+          type: 'checkbox',
+          role: 'switch',
+          onchange: (e) => choose(KINDS.map((k) => k.id).filter((id) => (id === kind.id ? e.target.checked : want.includes(id)))),
+        }),
+      ]),
+    );
+    const rows = h(
+      '.alerts-rows',
+      { 'data-key': 'rows' },
+      KINDS.map((kind) => h('label.alerts-row', h('span.alerts-text', h('span', kind.label), h('small', kind.detail)), boxes.get(kind.id))),
+    );
+    const all = h('button.btn.main.alerts-on', { type: 'button', 'data-key': 'on', onclick: () => choose(DEFAULT) }, h('span', 'Switch alerts on'));
+    const stop = h('button.quiet.alerts-stop', { type: 'button', 'data-key': 'stop', onclick: () => choose([]) }, `Stop alerts on this ${phone}`);
+    const again = h('button.btn.alerts-again', { type: 'button', 'data-key': 'again', onclick: () => check() }, h('span', 'Try again'));
+    const heading = h('h2.sec', `Alerts on this ${phone}`);
+    const how = h('h2.sec', { 'data-key': 'how' }, 'What they look like');
+    const privately = h('p.hint.alerts-private', { 'data-key': 'private' }, 'Sent through Apple’s, Google’s, Microsoft’s or Mozilla’s notification service, encrypted so they cannot read it.');
+
+    function draw() {
+      const block = blocked();
+      holder.setAttribute('aria-busy', String(checking || busy));
+      for (const [id, box] of boxes) box.checked = want.includes(id);
+      rows.classList.toggle('paused', checking);
+      rows.inert = checking;
+      const on = want.length > 0;
+      const parts = block
+        ? [heading, blocks[block]()]
+        : unchecked
+          ? [heading, h('p.wrong.alerts-wrong', { role: 'alert' }, 'Alerts could not be checked just now.'), again]
+          : [
+              heading,
+              broken && h('p.wrong.alerts-wrong', { role: 'alert' }, broken),
+              !on && !checking && all,
+              rows,
+              on && stop,
+              on && how,
+              on && KINDS.filter((kind) => want.includes(kind.id)).map(preview),
+              privately,
+            ];
+      const change = () => holder.replaceChildren(...parts.flat().filter(Boolean));
+      const same = holder.contains(rows) && holder.contains(document.activeElement) && document.activeElement;
+      if (holder.isConnected && holder.children.length) kit.swap(() => [...holder.children], change, null, holder);
+      else change();
+      // Drawing the rows again takes the focus from the switch just used.
+      if (same) (same.isConnected ? same : boxes.get(KINDS[0].id)).focus({ preventScroll: true });
     }
 
-    const mode = () => {
-      if (apple && !installed()) return 'apple';
-      if (!capable) return 'unsupported';
-      if (Notification.permission === 'denied') return 'denied';
-      return now.sub ? 'on' : 'off';
-    };
-
-    // One change at a time; a failure leaves the switches as the server has them.
-    async function work(task, failure) {
-      if (busy) return;
+    // Makes the server's side what the switches say, one change at a time. A switch pressed meanwhile is taken
+    // after it; a failure puts the switches back as the server has them.
+    async function choose(kinds) {
+      want = kinds;
+      if (busy) return draw();
       busy = true;
       broken = '';
-      draw(mode());
+      draw();
+      let failed = '';
       try {
-        await task();
+        while (want.join() !== now.kinds.join()) {
+          const next = want;
+          if (!next.length) {
+            failed = 'Alerts could not be stopped.';
+            const { endpoint } = now.sub;
+            await now.sub.unsubscribe();
+            now = { ...now, sub: null, kinds: [] };
+            remember([]);
+            await api('DELETE', '/api/push', { endpoint }).catch(() => {});
+            if (!want.length) toast(`Alerts stopped on this ${phone}`, true);
+          } else if (!now.sub) {
+            failed = 'Alerts could not be switched on.';
+            const reg = await worker;
+            if (!reg) throw new Error('no worker');
+            // Asked here, from the tap, as iOS and Chrome only allow.
+            if ((await Notification.requestPermission()) !== 'granted') {
+              want = now.kinds;
+              break;
+            }
+            now = { reg, sub: await subscribe(reg, next), kinds: next };
+          } else {
+            failed = 'That was not saved.';
+            await send(now.sub, next);
+            now = { ...now, kinds: next };
+          }
+        }
       } catch (e) {
-        broken = e instanceof Failure ? `${failure} ${words(e)}` : failure;
+        broken = e instanceof Failure ? `${failed} ${words(e)}` : failed;
+        want = now.kinds;
       } finally {
         busy = false;
-        draw(mode());
+        draw();
       }
     }
 
-    const enable = () =>
-      work(async () => {
-        const reg = await worker;
-        if (!reg) throw new Error('no worker');
-        // Asked here, from the tap, as iOS and Chrome only allow.
-        if ((await Notification.requestPermission()) !== 'granted') return;
-        now = { reg, sub: await subscribe(reg, DEFAULT), kinds: DEFAULT };
-      }, 'Alerts could not be switched on.');
-
-    const stop = () =>
-      work(async () => {
-        const { endpoint } = now.sub;
-        await now.sub.unsubscribe();
-        now = { ...now, sub: null, kinds: [] };
-        remember([]);
-        await api('DELETE', '/api/push', { endpoint }).catch(() => {});
-      }, 'Alerts could not be stopped.');
-
-    function choose(id, box) {
-      const kinds = KINDS.map((k) => k.id).filter((k) => (k === id ? box.checked : now.kinds.includes(k)));
-      if (!kinds.length) return stop();
-      return work(async () => {
-        await send(now.sub, kinds);
-        now = { ...now, kinds };
-      }, 'That was not saved.');
-    }
-
-    draw(capable && !(apple && !installed()) ? 'checking' : mode());
-    if (capable && !(apple && !installed())) {
-      current().then(
-        (answer) => {
+    function check() {
+      checking = true;
+      unchecked = false;
+      draw();
+      current()
+        .then((answer) => {
           now = answer;
-          draw(mode());
-        },
-        () => {
-          broken = 'Alerts could not be checked just now.';
-          draw(mode());
-        },
-      );
+          want = now.kinds;
+        })
+        .catch(() => (unchecked = true))
+        .then(() => {
+          checking = false;
+          draw();
+        });
     }
+    if (blocked()) draw();
+    else check();
     return holder;
   };
 

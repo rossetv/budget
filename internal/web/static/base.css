@@ -66,6 +66,9 @@
 }
 :root {
   color-scheme: light dark;
+  /* What a phone on its side keeps behind its notch and corners: backgrounds reach it, words do not. */
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --paper: light-dark(#fff, #12141a);
   --ink: light-dark(#14161c, #f1f3f8);
   --mute: light-dark(#5a6070, #a0a7b8);
@@ -350,15 +353,11 @@ h2 {
   font-weight: 600;
 }
 .backto svg {
+  flex: none;
   transition: translate 0.3s var(--pop);
 }
 .backto:hover svg {
   translate: -3px 0;
-}
-.over h1 {
-  font-size: 32px;
-  line-height: 1.2;
-  margin: 0 0 14px;
 }
 .sec {
   font-size: 17px;
@@ -475,11 +474,18 @@ input.bad:focus {
   font-weight: 500;
 }
 
-.wrong {
+.wrong,
+.unfit {
   display: block;
   font-size: 14px;
   margin-top: 7px;
   color: light-dark(#b3260b, #ff9c85);
+}
+/* The bank's own amount, small beside one shown in another currency. */
+small.bankfig {
+  margin-left: 0.4em;
+  font: 400 14px/1.3 var(--text);
+  color: var(--mute);
 }
 .row:has(.wrong) {
   flex-wrap: wrap;
@@ -783,7 +789,7 @@ input::placeholder {
   margin-top: 4px;
   font-weight: 500;
 }
-.found small {
+.found > small {
   display: block;
   margin-top: 10px;
   font-size: 14px;
@@ -910,7 +916,7 @@ input.switch:checked::after {
   align-items: center;
   height: 64px;
 }
-.bones :nth-child(2) {
+.bones > span {
   flex: 1;
 }
 /* full-colour screens */
@@ -930,7 +936,7 @@ input.switch:checked::after {
   flex-direction: column;
   justify-content: flex-end;
   gap: 12px;
-  padding: 40px 28px 34px;
+  padding: 40px calc(28px + var(--safe-right)) 34px calc(28px + var(--safe-left));
   max-width: 520px;
   margin: auto;
 }
@@ -999,7 +1005,7 @@ input.switch:checked::after {
   position: absolute;
   z-index: 30;
   left: 50%;
-  bottom: 26px;
+  bottom: calc(26px + env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1030,7 +1036,28 @@ input.switch:checked::after {
   padding-left: 20px;
 }
 #toast.up {
-  bottom: 80px;
+  bottom: calc(80px + env(safe-area-inset-bottom));
+}
+/* the blue screen on Home ends in its button, which a message stands clear of */
+#app:has(> #home.new) > #toast {
+  bottom: calc(96px + env(safe-area-inset-bottom));
+}
+#toast button {
+  margin: -4px -12px -4px 0;
+  padding: 0 12px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: light-dark(#93aaff, #1d3fd1);
+  font-weight: 600;
+  /* A faded message keeps its button from the keyboard. The message itself stays: it is the status region. */
+  visibility: hidden;
+  transition: visibility 0.2s;
+}
+#toast.on button {
+  visibility: visible;
+  pointer-events: auto;
 }
 #toast svg {
   flex: none;
@@ -1178,10 +1205,11 @@ mark.hit {
 }
 .over .foot {
   position: sticky;
-  bottom: 0;
+  /* Sticking is measured inside the page's own padding, which the foot reaches across. */
+  bottom: -34px;
   z-index: 3;
-  margin: auto -24px -34px;
-  padding: 26px 24px calc(22px + env(safe-area-inset-bottom));
+  margin: auto calc(-24px - var(--safe-right)) -34px calc(-24px - var(--safe-left));
+  padding: 26px calc(24px + var(--safe-right)) calc(22px + env(safe-area-inset-bottom)) calc(24px + var(--safe-left));
   background: linear-gradient(transparent, var(--paper) 38%);
   pointer-events: none;
 }

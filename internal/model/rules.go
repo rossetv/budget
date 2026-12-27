@@ -1,6 +1,9 @@
 package model
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // RuleBand says which amounts a category rule takes.
 type RuleBand string
@@ -12,11 +15,12 @@ const (
 )
 
 // RulesPage is the rules in the order they are tried, with the categories they name and the currency of
-// their amounts (the account's, whatever a person views in).
+// their amounts: the person's, or the account's with no rate.
 type RulesPage struct {
 	Rules      []CategoryRule `json:"rules"`
 	Categories []Category     `json:"categories"`
 	Currency   Currency       `json:"currency"`
+	Rate       *RateLine      `json:"rate"` // null when there is nothing to translate
 	// Limited is set when the person's look-back hides some past purchases, which a rule they make then
 	// leaves as they are.
 	Limited bool `json:"limited"`
@@ -30,10 +34,72 @@ type CategoryRule struct {
 	Contains string   `json:"contains"`
 	Key      string   `json:"key"` // MerchantKey of Contains
 	Band     RuleBand `json:"band"`
-	Amount   *Cents   `json:"amount"` // in the account's currency; null for BandAny
+	Amount   *Cents   `json:"amount"` // in the account's currency, but in the page's on a RulesPage; null for BandAny
 	Category int64    `json:"category"`
 	Past     bool     `json:"past"`    // also applied to past purchases when made
 	Created  int64    `json:"created"` // unix seconds
+	// Own is Amount in the account's currency, there while a page translates Amount.
+	Own *Cents `json:"own,omitempty"`
+}
+
+// covers says whether r takes every purchase that o takes, as far as the two rules alone tell.
+func (r CategoryRule) covers(o CategoryRule) bool {
+	switch {
+	case !strings.Contains(o.Key, r.Key):
+		return false
+	case r.Band == BandAny:
+		return true
+	case r.Band != o.Band || r.Amount == nil || o.Amount == nil:
+		return false
+	case r.Band == BandUnder:
+		return *o.Amount <= *r.Amount
+	}
+	return *o.Amount >= *r.Amount
+}
+
+// sameTest says that two rules take purchases by the same words and amount.
+func (r CategoryRule) sameTest(o CategoryRule) bool {
+	return r.Key == o.Key && r.Band == o.Band && (r.Amount == nil) == (o.Amount == nil) && (r.Amount == nil || *r.Amount == *o.Amount)
+}
+
+// Shadowing refuses r, at its position among others: identical to another in words and amount, or left with
+// nothing to take by an earlier one. A rule saved as it already stands among others is not refused.
+func Shadowing(others []CategoryRule, r CategoryRule) error {
+	for _, o := range others {
+		if o.ID == r.ID && r.ID != 0 && o.sameTest(r) && o.Category == r.Category {
+			return nil
+		}
+	}
+	for _, o := range others {
+		if (r.ID == 0 || o.ID != r.ID) && (o.sameTest(r) || o.Position < r.Position && o.covers(r)) {
+			return &RuleExistsError{Rule: o.ID, Position: o.Position, Contains: o.Contains, Category: o.Category}
+		}
+	}
+	return nil
+}
+
+// RuleExistsError is Shadowing's refusal, which names the other rule. Every person who may make rules sees all
+// of them, so it tells nobody anything new.
+type RuleExistsError struct {
+	Rule     int64
+	Position int
+	Contains string
+	Category int64
+}
+
+func (e *RuleExistsError) Error() string {
+	return fmt.Sprintf("Rule %d, %q, already takes these.", e.Position, e.Contains)
+}
+
+// ProblemRuleExists is the code of a RuleExistsError, 400 with Field "contains".
+const ProblemRuleExists ProblemCode = "rule-exists"
+
+// RuleExistsProblem is the Problem of a RuleExistsError: the sentence to show, the other rule and its category.
+type RuleExistsProblem struct {
+	Problem
+	Message  string `json:"message"`
+	Rule     int64  `json:"rule"`
+	Category int64  `json:"category"`
 }
 
 // Where a purchase's category came from.

@@ -286,6 +286,8 @@ type Settings struct {
 	// Budgets are the budgets over time; Budget above describes the one in use, with the transfers to choose from.
 	Budgets    BudgetList `json:"budgets"`
 	Categories []Category `json:"categories"`
+	// Rate is as Profile.Rate, for the budgets, whose amounts stay in the account's currency. Setup has none.
+	Rate *RateLine `json:"rate"`
 }
 
 // BudgetPhase says where a budget stands against today.
@@ -425,6 +427,7 @@ type NewPerson struct {
 	Email    string   `json:"email"`
 	LookBack LookBack `json:"lookBack"`
 	Last4    string   `json:"last4"` // a card to give them, or empty
+	Move     bool     `json:"move"`  // take Last4 from the member who holds it
 }
 
 // PersonChange leaves alone what is missing.
@@ -435,6 +438,7 @@ type PersonChange struct {
 	Currency *string    `json:"currency"` // "" goes back to the account's currency; a member may change only their own
 	TimeZone *string    `json:"timeZone"` // "" follows the device's time zone; a member may change only their own
 	Pays     []WayOwner `json:"pays"`     // only the ways that change hands
+	Move     bool       `json:"move"`     // take the cards in Pays from the members who hold them
 }
 
 // WayOwner gives a way of paying to a person. A card that was never used can be given too.
@@ -541,6 +545,7 @@ const (
 	ProblemAdminFixed   ProblemCode = "admin-fixed"   // 409, removing the admin or changing their address
 	ProblemClaimed      ProblemCode = "claimed"       // 409
 	ProblemEmailTaken   ProblemCode = "email-taken"   // 409
+	ProblemCardTaken    ProblemCode = "card-taken"    // 409, a CardTakenProblem
 	ProblemNoneCounts   ProblemCode = "none-counts"   // 409, no account ticked
 	ProblemCurrencies   ProblemCode = "currencies"    // 409, the accounts ticked are not all in one currency
 	ProblemUnusable     ProblemCode = "unusable"      // 409, an account ticked anew cannot be read
@@ -563,6 +568,13 @@ const (
 type Problem struct {
 	Code  ProblemCode `json:"code"`
 	Field string      `json:"field"` // the JSON name of the field at fault, or empty
+}
+
+// CardTakenProblem is the Problem of a card that another member holds.
+type CardTakenProblem struct {
+	Problem
+	Holder string `json:"holder"` // the member's name
+	Last4  string `json:"last4"`
 }
 
 // ShortSaleProblem is the Problem of a change that leaves a sale without the units it sold.

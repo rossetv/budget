@@ -818,16 +818,17 @@
       h(
         '.menu',
         { role: 'menu', tabindex: '-1', hidden: true },
+        h('button', { role: 'menuitem', onclick: go('accounts') }, icons.check(), 'Accounts'),
         h('button', { role: 'menuitem', onclick: go('plan') }, icons.calendar(), 'Plan'),
         h('button.goals', { role: 'menuitem', onclick: go('goals') }, icons.flag(), 'Goals'),
-        h('hr', { role: 'separator' }),
         !bare && [
+          h('button', { role: 'menuitem', onclick: go('limits') }, icons.limits(), 'Limits'),
+          h('hr', { role: 'separator' }),
           h('button', { role: 'menuitem', onclick: go('trends') }, icons.trends(), 'Trends'),
           h('button', { role: 'menuitem', onclick: go('regular') }, icons.regular(), 'Regular payments'),
-          h('button', { role: 'menuitem', onclick: go('limits') }, icons.limits(), 'Limits'),
           h('button', { role: 'menuitem', onclick: go('rules') }, icons.rules(), 'Category rules'),
-          h('hr', { role: 'separator' }),
         ],
+        h('hr', { role: 'separator' }),
         h('button', { role: 'menuitem', onclick: go('profile') }, icons.face(), 'Your profile'),
         person.admin && h('button', { role: 'menuitem', onclick: go('settings') }, icons.knobs(), 'Settings'),
       ),
@@ -1428,6 +1429,7 @@
     try {
       take(await api('GET', '/api/period?ago=0'));
     } catch (failure) {
+      clearTimeout(slow);
       // Nobody has claimed the site yet, so this page has nothing to show.
       if (failure.code === 'setup') return location.replace('/setup');
       return screen({
@@ -1439,9 +1441,10 @@
           h('span', failure.code === 'signed-out' ? 'Sign in again' : 'Try again'),
         ),
       });
-    } finally {
-      clearTimeout(slow);
     }
+    // Opening the address's pages can wait on the server too, with the shape of this one to look at meanwhile.
+    await budget.arrive();
+    clearTimeout(slow);
     show();
     sayReturn();
     askBank();
@@ -1551,6 +1554,9 @@
     button.disabled = true;
     try {
       const { url } = await api('POST', '/api/connect', { connection, country, name });
+      // The browser may ask whether to leave; told no, this page stays and the button must work again. No time
+      // runs while it asks.
+      addEventListener('beforeunload', (e) => e.defaultPrevented && setTimeout(() => (button.disabled = false), 500), { once: true });
       location.assign(url);
     } catch (failure) {
       button.disabled = false;
@@ -1564,20 +1570,27 @@
     const result = address.searchParams.get('connect');
     if (!result) return;
     address.searchParams.delete('connect');
-    history.replaceState(null, '', address);
-    const { banks } = view.page;
-    if (result === 'done') toast(banks.length === 1 ? `${capital(banks[0])} connected` : 'Connected', true);
+    history.replaceState(history.state, '', address);
+    // Which bank was renewed the address does not say, so none is named.
+    if (result === 'done') toast('Connected', true);
+    else if (result === 'added' && !me().admin) toast('Connected', true);
     else if (result === 'added') {
-      toast('Connected. Tick the accounts that count.', true);
-      // Its accounts are ticked on its own page in Settings; it is the one connected last.
-      if (me().admin) {
-        budget.askHouse().then(({ banks: all }) => {
-          if (all.length && !budget.stack.length) budget.push('bank', all.at(-1).id);
-        });
-      }
+      // The one added is the one connected last.
+      budget.askHouse().then(
+        ({ banks: all }) => {
+          const added = all.at(-1);
+          const counted = all.flatMap((bank) => bank.accounts).find((account) => account.counts)?.currency;
+          const tickable = added?.accounts.some(
+            (account) => !account.owner && account.state === 'open' && account.currency && (!counted || account.currency === counted),
+          );
+          toast(tickable ? 'Connected. Tick the accounts that count.' : 'Connected. It has no account that can count.', true);
+          if (added && !budget.stack.length) budget.push('bank', added.id);
+        },
+        () => toast('Connected', true),
+      );
     } else if (result === 'cancelled') toast('Not approved. Nothing has changed.');
     else if (result === 'no-account')
-      toast('An account that counts wasn’t approved. Try again and include it.');
+      toast('The bank shared no account. Try again and include one.');
     else toast('The approval didn’t go through. Try again.');
   }
 

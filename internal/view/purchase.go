@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"math/big"
 	"net/url"
@@ -79,7 +80,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	for _, a := range s.ledger.Accounts {
 		if a.Hash == b.Account {
 			name, look := s.called(a, s.name(a))
-			out.Account = name
+			out.Account = cmp.Or(s.told[a.Hash], name)
 			if look.Icon != model.AccountIcons[0] {
 				out.AccountIcon = look.Icon
 			}
@@ -247,7 +248,7 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 					continue
 				}
 				p.Private, p.AccountID = true, a.Hash
-				p.Account, _ = s.called(a.Account, shortName(a.Account))
+				p.Account, _ = s.called(a.Account, s.short(a.Account))
 				// Only a card says who paid; any other way of paying here is the account owner's.
 				card, known := s.owners[b.Way]
 				known = known && b.Way.Kind == model.WayCard &&

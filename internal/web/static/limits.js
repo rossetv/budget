@@ -1,284 +1,425 @@
 'use strict';
 // Limits: what each spending category may take, shared by the household, each for a week or a month.
 {
-  const { h, vars, api, words, wholeCash, day, weekday, ordinal, toast, fold, swap } = kit;
+  const { h, vars, icons, api, words, wholeCash, parseAmount, writeNumber, currencySymbol, day, weekday, ordinal, toast, shake, swap, unfold, catIcon } = kit;
 
-  const STEP = 10; // whole units of the currency
-  const SAVE_AFTER = 500;
-  // The page never sends an amount of none, so a refused amount is one too large.
-  const text = (failure) => {
-    if (failure.code !== 'bad-request') return words(failure);
-    if (failure.field === 'every') return 'Choose each week or each month.';
-    return failure.field === 'amount' ? 'That amount is too large. Try a smaller one.' : words(failure);
-  };
-  const unit = (page) => 10 ** page.currency.decimals;
+  const text = (failure) =>
+    failure.code === 'bad-request' && failure.field === 'amount' ? 'That amount can’t be used. Try another one.' : words(failure);
   const meterTone = { caution: 'caution', over: 'problem' };
-  const flagWords = { caution: '80% used', over: 'Over the limit' };
+  const per = { week: 'a week', month: 'a month' };
+  const during = { week: 'this week', month: 'this month' };
+  const CLEARED = 'What was typed in other rows was cleared, as the currency changed';
 
-  budget.register('limits', () => {
+  budget.register('limits', (p) => {
     let page = null;
-    let sel = 0; // the category chosen, set or not
-    const drafts = new Map(); // category id -> { amount, every } being changed to, until it is saved
-    let timer = 0;
-    let saving = false;
-    const wrong = new Map(); // category id -> what its save was refused with, until it saves or is edited again
+    let open = null; // the row being edited: { id, li, box, form }
+    const typed = new Map(); // category id -> { text, every } typed and not saved, kept while the page is open
+    // Leaving asks first while a form on the page is marked. A row's fields go with the row when it closes, so
+    // the mark is on a form of its own.
+    const unsaved = h('form', { hidden: true });
+    const mark = () => unsaved.toggleAttribute('data-changed', typed.size > 0);
 
-    const card = h('.limits-card');
-    const list = h('.limits-list');
-    const body = h('div', list);
-    // Kept from one drawing to the next, so that it can fold in and out.
-    const removal = h(
-      '.limits-removal',
-      { hidden: true },
-      h('button.limits-remove', { type: 'button', 'data-go': 'limits-remove/', onclick: () => remove() }, 'Remove this limit'),
-    );
-    let offered = false;
+    const card = h('.lim-card');
+    const list = h('.lim-list');
 
-    const draftOf = () => drafts.get(sel);
-    const rowOf = (id) => page.rows.find((row) => row.category === id);
-    const chosen = () => rowOf(sel) || page.unset.find((c) => c.id === sel);
+    // Escape closes what is open under a row, and not the page.
+    list.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !open) return;
+      e.preventDefault();
+      e.stopPropagation();
+      open.box.querySelector('.cancel').click();
+    });
 
-    function take(answer) {
-      page = answer;
-      if (!chosen()) sel = page.rows[0]?.category || page.unset[0]?.id || 0;
-    }
-
+    const unit = () => 10 ** page.currency.decimals;
+    // What one unit of the bank's currency is in the person's.
+    const rate = () => page.rate?.rate || 1;
     const money = (amount) => wholeCash(amount, page.currency);
-    const wholeMoney = (amount) => money(Math.round(amount / unit(page)) * unit(page));
-    const period = (every) => (every === 'week' ? 'a week' : 'a month');
-    const thisPeriod = (every) => (every === 'week' ? 'this week' : 'this month');
+    const inBank = (amount) => wholeCash(amount, page.rate.from);
+    const rowOf = (id) => page.rows.find((row) => row.category === id);
+    const categoryOf = (id) => rowOf(id) || page.unset.find((c) => c.id === id);
+
+    // 1, 2 or 5 and noughts, nearest to n.
+    function round(n) {
+      const size = 10 ** Math.floor(Math.log10(n));
+      const lead = n / size;
+      return (lead < 1.5 ? 1 : lead < 3.5 ? 2 : lead < 7.5 ? 5 : 10) * size;
+    }
+    // What − and + move by: about ten of the bank's currency.
+    const step = () => Math.max(1, round(10 * rate())) * unit();
+
+    const shortDay = (date) => day(date, { day: 'numeric', month: 'short' });
     const endOf = (row) => (row.every === 'week' ? weekday(row.last) : `the ${ordinal(Number(row.last.slice(8)))}`);
-    const spentText = (row) =>
-      row.since
-        ? `${money(row.spent)} spent since ${day(row.since, { day: 'numeric', month: 'short' })}`
-        : `${money(row.spent)} spent ${thisPeriod(row.every)}`;
-    const leftText = (row) => (row.left < 0 ? `${money(-row.left)} over` : `${money(row.left)} left`);
-
-    // ---- saving
-
-    async function send(id, method, body) {
-      try {
-        take(await api(method, `/api/limits/${id}`, body));
-        wrong.delete(id);
-        return true;
-      } catch (failure) {
-        const said = text(failure);
-        wrong.set(id, said);
-        if (failure.field !== 'amount' && failure.field !== 'every') toast(`Not saved. ${said}`);
-        return false;
-      }
+    const cut = (row) => row.left == null; // the person sees only a part of what was spent
+    // limit is another amount to hold the spending against, as one being typed.
+    function pace(row, limit = row.limit) {
+      if (cut(row)) return '';
+      if (row.early) return 'Too early to tell where this lands.';
+      const rough = Math.max(1, 10 ** Math.floor(Math.log10(rate()))) * unit();
+      const gap = Math.round(Math.abs(row.forecast - limit) / rough) * rough;
+      return gap
+        ? `At this pace, about ${money(gap)} ${row.forecast > limit ? 'over' : 'to spare'} by ${endOf(row)}.`
+        : `On course to land right on the limit by ${endOf(row)}.`;
     }
 
-    const waiting = ([, d]) => d.amount > 0 && !d.refused; // an amount of none is only a chosen period, not yet a limit
-
-    async function save() {
-      clearTimeout(timer);
-      if (saving) return;
-      const next = [...drafts].find(waiting);
-      if (!next) return;
-      const [id, sent] = next;
-      saving = true;
-      const ok = await send(id, 'PUT', { amount: sent.amount, every: sent.every });
-      saving = false;
-      // A tap that came while this was on its way, or for another category, is saved as well; a refused one stays.
-      if (drafts.get(id) === sent) {
-        if (ok) drafts.delete(id);
-        else sent.refused = true;
-      }
-      if ([...drafts].some(waiting)) return save();
-      draw();
-    }
-    const later = () => {
-      clearTimeout(timer);
-      timer = setTimeout(save, SAVE_AFTER);
-    };
-
-    function nudge(by) {
-      const row = rowOf(sel);
-      const now = draftOf() || (row && { amount: row.limit, every: row.every }) || { amount: 0, every: 'month' };
-      const amount = now.amount + by * STEP * unit(page);
-      if (amount <= 0) return;
-      wrong.delete(sel);
-      drafts.set(sel, { amount, every: now.every });
-      later();
-      draw();
-    }
-
-    function every(choice) {
-      const row = rowOf(sel);
-      const draft = draftOf();
-      if (!row && !draft) {
-        drafts.set(sel, { amount: 0, every: choice });
-        return draw();
-      }
-      drafts.set(sel, { amount: draft ? draft.amount : row.limit, every: choice });
-      wrong.delete(sel);
-      later();
-      draw();
-    }
-
-    async function remove() {
-      const id = sel;
-      clearTimeout(timer);
-      drafts.delete(id);
-      // A save on its way answers with the limit set; the removal goes after it so the last word is the server's.
-      while (saving) await new Promise((done) => setTimeout(done, 20));
-      drafts.delete(id);
-      await send(id, 'DELETE');
-      draw();
-    }
-
-    // ---- drawing
+    // ---- the card: the limit that needs a look first
 
     function drawCard() {
-      const row = rowOf(sel);
-      const name = (row || chosen()).name;
-      const draft = draftOf();
-      const now = draft || (row && { amount: row.limit, every: row.every }) || { amount: 0, every: 'month' };
-      const set = now.amount > 0;
-      const lead = row && !draft && row;
-      const fig = lead ? money(Math.abs(row.left)) : '—';
-      const what = lead
-        ? `${row.left < 0 ? 'over the' : 'left of'} ${money(row.limit)} ${thisPeriod(row.every)}`
-        : set
-          ? draft?.refused
-            ? 'Not saved'
-            : 'Saving…'
-          : 'No limit yet';
-      const gap = lead ? Math.abs(row.forecast - row.limit) : 0;
-      const pace = !lead
-        ? 'Choose how often, then raise it with + to set a limit.'
-        : row.early
-          ? 'Too early to tell where this lands.'
-          : gap < unit(page) / 2
-            ? `On course to land right on the limit by ${endOf(row)}.`
-            : `At this pace, about ${wholeMoney(gap)} ${row.over ? 'over' : 'to spare'} by ${endOf(row)}.`;
-      const pick = (choice, label) =>
-        h('button', { type: 'button', 'data-go': `limits-every/${choice}`, 'aria-pressed': String(now.every === choice), onclick: () => every(choice) }, label);
-      const output = h('output', { 'aria-live': 'polite' }, set ? money(now.amount) : 'None');
-      const flags = wrong.has(sel) ? [h('small.limits-wrong', { role: 'alert' }, wrong.get(sel))] : [];
+      const used = (row) => row.spent / row.limit;
+      const first = page.rows.filter((row) => !cut(row)).sort((a, b) => used(b) - used(a))[0];
+      if (!first) {
+        card.replaceChildren(
+          h('.deck-fig', h('p.lim-say', page.rows.length ? 'Shared by the household' : 'No limits yet')),
+        );
+        return;
+      }
+      const over = first.left < 0;
       card.replaceChildren(
-        h('.deck-head', h('b', name), h('small', 'Shared by the household')),
-        h('.deck-fig', h('span.fig', fig), h('.what', what), h('p', pace)),
+        h('.deck-head', h('b', first.name), h('small', over ? 'Furthest over its limit' : 'Nearest its limit')),
         h(
-          '.deck-foot',
-          h('.segment', pick('week', 'Each week'), pick('month', 'Each month')),
-          h(
-            '.stepper',
-            h('button', {
-              type: 'button',
-              'data-go': 'limits-lower/',
-              'aria-label': `Lower the limit by ${STEP}`,
-              disabled: now.amount <= STEP * unit(page),
-              onclick: () => nudge(-1),
-            }, '−'),
-            output,
-            h('button', { type: 'button', 'data-go': 'limits-raise/', 'aria-label': `Raise the limit by ${STEP}`, onclick: () => nudge(1) }, '+'),
-          ),
-          ...flags,
-          h('p.limits-note', 'Limits sit inside the budget, never on top of it.'),
-          removal,
+          '.deck-fig',
+          h('.lim-fig', h('span.fig', money(Math.abs(first.left))), first.own && h('small', inBank(Math.abs(first.own.left)))),
+          h('.what', `${over ? 'over the' : 'left of'} ${money(first.limit)} ${during[first.every]}`),
+          h('p', pace(first)),
         ),
       );
     }
+
+    // ---- the list
 
     function drawRow(row) {
       const tone = meterTone[row.state] || '';
-      const meter = h(
-        tone ? `.meter.${tone}` : '.meter',
-        { 'aria-hidden': 'true' },
-        vars(h('i'), { '--v': `${Math.round((row.spent / row.limit) * 100)}%` }),
-        vars(h('b'), { '--at': `${Math.round(row.pace * 100)}%` }),
-      );
-      return h(
-        'button.limits-row',
-        { type: 'button', 'data-key': row.category, 'data-go': `limits-row/${row.category}`, 'aria-pressed': String(row.category === sel), onclick: () => pick(row.category) },
+      const used = Math.round((row.spent / row.limit) * 100);
+      const since = row.since ? `since ${shortDay(row.since)}` : during[row.every];
+      const left = cut(row)
+        ? `${money(row.spent)} spent`
+        : row.left < 0
+          ? `${money(-row.left)} over`
+          : `${money(row.left)} left`;
+      const own = row.own && (cut(row) ? row.own.spent : Math.abs(row.own.left));
+      return item(row.category, row.icon, [
         h(
-          '.top',
-          h('b.name', row.name),
-          h(
-            tone ? `span.left.${tone}` : 'span.left',
-            row.state !== 'ok' && h(`span.flag.${tone}`, flagWords[row.state]),
-            leftText(row),
-          ),
+          'span.lim-line',
+          h('b', row.name, row.state === 'caution' && h('span.flag.caution', `${used}% used`)),
+          h(tone ? `span.left.${tone}` : 'span.left', left),
         ),
-        h('.sub', h('span', spentText(row)), h('span', `of ${money(row.limit)} ${period(row.every)}`)),
-        meter,
-      );
+        h(
+          'span.lim-line.sub',
+          h('span', cut(row) ? `${since}, of ${money(row.limit)} ${per[row.every]}` : `${money(row.spent)} of ${money(row.limit)} ${since}`),
+          own != null && h('span', inBank(own)),
+        ),
+        // Part of the spending against the whole limit would look like room that may not be there.
+        !cut(row) &&
+          h(
+            tone ? `span.meter.${tone}` : 'span.meter',
+            { 'aria-hidden': 'true' },
+            vars(h('i'), { '--v': `${used}%` }),
+            vars(h('b'), { '--at': `${Math.round(row.pace * 100)}%` }),
+          ),
+      ]);
     }
 
-    const drawUnset = (category) =>
-      h(
-        'button.limits-row',
-        { type: 'button', 'data-key': category.id, 'data-go': `limits-row/${category.id}`, 'aria-pressed': String(category.id === sel), onclick: () => pick(category.id) },
-        h('.top', h('b.name', category.name), h('span.left.add', 'Set a limit')),
-        h('.sub', h('span', category.spent > 0 ? `${money(category.spent)} spent this month` : 'Nothing spent this month')),
-      );
+    const drawUnset = (c) =>
+      item(c.id, c.icon, [
+        h('span.lim-line', h('b', c.name), h(c.spent ? 'span.left' : 'span.left.none-yet', money(c.spent))),
+        h('span.lim-line.sub', h('span.add', 'Set a limit'), c.own && c.spent ? h('span', inBank(c.own.spent)) : null),
+      ]);
 
-    function pick(id) {
-      if (id === sel) return;
-      save();
-      sel = id;
-      draw();
+    function item(id, icon, lines) {
+      const li = h(
+        'li.lim',
+        { 'data-key': id },
+        h(
+          'button.lim-row',
+          { type: 'button', 'data-go': `limits-row/${id}`, 'aria-expanded': 'false', onclick: () => toggle(id, li) },
+          h('span.reg-icon', catIcon(icon)),
+          h('span.lim-text', lines),
+        ),
+      );
+      return li;
     }
 
-    const chosenRow = () => list.querySelector('[aria-pressed="true"]');
+    const heading = (key, words, end) => h('li.lim-head', { 'data-key': key }, h('h2', words), end && h('span', end));
 
     function draw() {
-      const first = !list.querySelector('.limits-row');
-      const parts = () => [body, ...list.children, ...(first ? card.children : [])];
-      budget.keepFocus([card, list], chosenRow, () => {
-        swap(parts, () => redraw(first), card.closest('.deck-card'));
-        const offer = !!rowOf(sel);
-        // Folded only now, so that the card's edge has been sent to where it ends up.
-        if (!first && offer !== offered) {
-          removal.hidden = !offered;
-          fold(removal, offer);
-        }
-        offered = offer;
-      });
-    }
-
-    function redraw(first) {
-      const held = removal.contains(document.activeElement);
+      open = null;
       drawCard();
-      // A fold still under way would be measured part way.
-      removal.getAnimations().forEach((motion) => motion.cancel());
-      removal.classList.remove('folding');
-      removal.hidden = !rowOf(sel);
+      const since = page.unset[0]?.since;
       list.replaceChildren(
         h(
-          '.limits-key',
-          { 'data-key': 'key' },
-          h('span', h('i.tick'), 'even pace today'),
-          h('span', h('i.swatch.caution'), '80% or more'),
-          h('span', h('i.swatch.problem'), 'over'),
+          'ul',
+          page.rows.length > 0 && heading('set', 'For the household', page.rows.some((row) => !cut(row)) && [h('i.lim-tick'), 'even pace today']),
+          page.rows.map(drawRow),
+          page.unset.length > 0 && heading('unset', 'No limit', since ? `spent since ${shortDay(since)}` : 'spent this month'),
+          page.unset.map(drawUnset),
         ),
-        ...page.rows.map(drawRow),
-        ...page.unset.map(drawUnset),
       );
-      // Drawing the card again moves the button, which takes the focus from it; one going away passes it on.
-      if (held) (rowOf(sel) ? removal.firstElementChild : chosenRow()).focus({ preventScroll: true });
+    }
+    // What the server answered, drawn over what was there: a row that got or lost its limit glides to its place.
+    // Gives whether amounts typed under other rows had to go.
+    function take(answer, id) {
+      // Digits typed in one currency are another amount in the next.
+      const gone = answer.currency.code === page.currency.code ? [] : [...typed.keys()].filter((key) => key !== id);
+      for (const key of gone) typed.delete(key);
+      mark();
+      const parts = () => list.querySelectorAll('li');
+      // A row other than the one just saved stays open over the new figures.
+      const other = open && open.id !== id ? open.id : null;
+      // A field being typed in is drawn again with its row, and takes the focus back where it was.
+      const was = other !== null && open.box.querySelector('input');
+      const at = was === document.activeElement && [was.selectionStart, was.selectionEnd];
+      budget.keepFocus([list], () => list.querySelector(`[data-go="limits-row/${other ?? id}"]`), () =>
+        swap(() => [...parts()], () => {
+          page = answer;
+          draw();
+          if (other !== null) attach(other);
+        }, card.closest('.deck-card')),
+      );
+      const field = at && open?.box.querySelector('input');
+      if (field) {
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(...at);
+      }
+      return gone.length > 0;
+    }
+
+    // Puts the fields under the category's row, without the movement of opening it.
+    function attach(id, said) {
+      const row = list.querySelector(`[data-go="limits-row/${id}"]`);
+      if (!row) return null;
+      const li = row.closest('li');
+      const box = h('.lim-fold', { id: 'limit-edit' }, editor(id, said));
+      li.append(box);
+      li.classList.add('open');
+      row.setAttribute('aria-expanded', 'true');
+      open = { id, li, row, box };
+      return box;
+    }
+
+    // ---- one limit, changed under its row
+
+    function toggle(id, li) {
+      const was = open;
+      if (was) {
+        open = null;
+        was.row.setAttribute('aria-expanded', 'false');
+        was.li.classList.remove('open');
+        unfold(was.box, false).then((shut) => shut && was.box.remove());
+        if (was.id === id) return;
+      }
+      li.querySelector('.lim-fold')?.remove();
+      const box = attach(id);
+      box.hidden = true;
+      unfold(box, true, li);
+      const input = box.querySelector('input');
+      // A keyboard coming up over an amount already filled in would hide more than it helps.
+      if (!input.value || matchMedia('(hover: hover)').matches) {
+        input.focus({ preventScroll: true });
+        input.select();
+      }
+    }
+
+    // said is why the last save was not taken, when the fields are drawn again after one.
+    function editor(id, said) {
+      const row = rowOf(id);
+      const c = categoryOf(id);
+      const kept = typed.get(id);
+      // What a new limit starts from: what is usually spent, rounded up to a step.
+      const guess = (every) => (c.usual?.[every] ? Math.ceil(c.usual[every] / step()) * step() : 0);
+      let every = kept?.every || row?.every || 'month';
+      let hand = !!kept; // whether the amount is the person's own, and no longer the guess
+      const symbol = currencySymbol(page.currency.code) || page.currency.code;
+
+      const written = (amount) => (amount ? writeNumber(amount / unit(), page.currency.decimals, { grouped: true }) : '');
+      const input = h('input', {
+        type: 'text',
+        name: 'amount',
+        inputmode: page.currency.decimals ? 'decimal' : 'numeric',
+        enterkeyhint: 'done',
+        autocomplete: 'off',
+        placeholder: '0',
+        'aria-label': `Limit for ${c.name}, in ${kit.currencyName(page.currency.code)}`,
+        oninput: () => changed(),
+      });
+      input.value = kept ? kept.text : written(row ? row.limit : guess(every));
+      const amount = () => parseAmount(input.value, page.currency.decimals) || 0;
+      const own = h('small.lim-own');
+      const note = h('p.lim-note', { 'aria-live': 'polite' });
+      const wrong = h('small.wrong', { role: 'alert', hidden: true });
+      const verb = row ? 'Save' : 'Set limit';
+      const label = h('span', verb);
+      const save = h('button.btn.main', { type: 'submit' }, label, icons.tick());
+
+      const same = () => row && every === row.every && amount() === row.limit;
+      function show() {
+        own.textContent = page.rate && amount() ? inBank(Math.round((amount() / unit() / rate()) * 10 ** page.rate.from.decimals)) : '';
+        note.textContent = row && every === row.every && amount() ? pace(row, amount()) : c.usual?.[every] ? `Usually ${money(c.usual[every])} ${per[every]}` : '';
+        note.hidden = !note.textContent;
+        // A suggestion stays quiet until the person takes it up.
+        input.classList.toggle('guess', !hand && !row);
+        // A long figure has no room beside it for the account's.
+        fields.classList.toggle('long', input.value.length + own.textContent.length > 16);
+        lower.disabled = amount() <= step();
+        save.disabled = !amount() || same();
+        for (const button of segment.children) button.setAttribute('aria-pressed', String(button.value === every));
+        if (hand && !same()) typed.set(id, { text: input.value, every });
+        else typed.delete(id);
+        mark();
+      }
+      function changed() {
+        hand = true;
+        wrong.hidden = true;
+        label.textContent = verb;
+        show();
+      }
+      // Goes to the next whole step, so that an uneven amount becomes an even one.
+      function nudge(by) {
+        const at = amount() / step();
+        input.value = written((by > 0 ? Math.floor(at + 1) : Math.ceil(at - 1)) * step());
+        changed();
+      }
+      const lower = h('button', { type: 'button', 'aria-label': `Lower by ${money(step())}`, onclick: () => nudge(-1) }, '−');
+      const raise = h('button', { type: 'button', 'aria-label': `Raise by ${money(step())}`, onclick: () => nudge(1) }, '+');
+      const choose = (value, words) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            value,
+            onclick: () => {
+              every = value;
+              if (!hand && !row) input.value = written(guess(every));
+              else hand = true;
+              wrong.hidden = true;
+              show();
+            },
+          },
+          words,
+        );
+      const segment = h('.segment', choose('week', 'Each week'), choose('month', 'Each month'));
+
+      async function send(method, body, done) {
+        form.inert = true;
+        label.textContent = method === 'PUT' ? 'Saving…' : label.textContent;
+        if (method === 'PUT') p.isSaving = Date.now();
+        try {
+          const answer = await api(method, `/api/limits/${id}`, body);
+          typed.delete(id);
+          mark();
+          p.isSaving = false;
+          const cleared = take(answer, id);
+          budget.saveDone();
+          // The fields went with the focus; it goes back to the row they stood under, unless another is open.
+          if (!open) list.querySelector(`[data-go="limits-row/${id}"]`)?.focus({ preventScroll: true });
+          done(cleared ? `. ${CLEARED}` : '');
+        } catch (failure) {
+          p.isSaving = false;
+          budget.saveFailed();
+          const not = `${method === 'PUT' ? 'Not saved' : 'Not removed'}. ${text(failure)}`;
+          if (failure.code === 'changed') return again(not);
+          // Its row has been closed meanwhile, so nothing under it can say why.
+          if (!form.isConnected) toast(not);
+          form.inert = false;
+          wrong.textContent = not;
+          wrong.hidden = false;
+          label.textContent = method === 'PUT' ? 'Try again' : verb;
+          if (failure.field === 'amount') shake(input);
+        }
+      }
+      // The amounts are read in another currency than the one they were shown in, or the limit is gone: what was
+      // typed stays in the field, over the figures as they now are.
+      async function again(said) {
+        const fresh = await api('GET', '/api/limits').catch(() => null);
+        if (!fresh) {
+          form.inert = false;
+          wrong.textContent = said;
+          wrong.hidden = false;
+          label.textContent = 'Try again';
+          return;
+        }
+        typed.set(id, { text: input.value, every });
+        if (open?.id === id) open = null;
+        const cleared = take(fresh, id);
+        if (!attach(id, said)) {
+          typed.delete(id);
+          toast(said);
+        } else if (cleared) toast(CLEARED);
+        mark();
+      }
+      const put = (limit, currency = page.currency.code) => ({ amount: limit.amount, every: limit.every, currency });
+
+      function remove() {
+        // The figure shown is rounded, so what is stored is what goes back.
+        const before = { amount: row.own ? row.own.limit : row.limit, every: row.every };
+        const currency = row.own ? page.rate.from.code : page.currency.code;
+        send('DELETE', undefined, (cleared) =>
+          toast(`${c.name} has no limit now${cleared}`, true, {
+            label: 'Undo',
+            act: async () => {
+              try {
+                if (take(await api('PUT', `/api/limits/${id}`, put(before, currency)), id)) toast(CLEARED);
+              } catch (failure) {
+                toast(`Not put back. ${text(failure)}`);
+              }
+            },
+          }),
+        );
+      }
+
+      const fields = h('.lim-amount', lower, vars(h('span.money', h('span.unit', symbol), input, own), { '--unit': symbol.length }), raise);
+      const form = h(
+        'form.lim-edit',
+        { novalidate: true },
+        fields,
+        segment,
+        note,
+        wrong,
+        h(
+          '.catacts',
+          row && h('button.quiet.catdel', { type: 'button', onclick: remove }, 'Remove'),
+          h('button.quiet.cancel', { type: 'button', onclick: cancel }, 'Cancel'),
+          save,
+        ),
+      );
+      function cancel() {
+        const { li, row: button } = open;
+        typed.delete(id);
+        mark();
+        toggle(id, li);
+        button.focus({ preventScroll: true });
+      }
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (save.disabled || form.inert) return;
+        const limit = { amount: amount(), every };
+        document.activeElement?.blur();
+        send('PUT', put(limit), (cleared) => toast(`${c.name}: ${money(rowOf(id).limit)} ${per[limit.every]}${cleared}`, true));
+      });
+      show();
+      if (said) {
+        wrong.textContent = said;
+        wrong.hidden = false;
+        label.textContent = 'Try again';
+      }
+      return form;
     }
 
     async function load() {
       try {
-        take(await api('GET', '/api/limits'));
-        if (!chosen()) {
-          card.replaceChildren(h('.deck-head', h('b', 'Limits')));
+        page = await api('GET', '/api/limits');
+        if (!page.rows.length && !page.unset.length) {
+          card.replaceChildren(h('.deck-head', h('b', 'No limits yet')));
           list.replaceChildren(h('p', 'There are no spending categories to limit yet.'));
           return;
         }
-        draw();
+        // The card grows to its figures, and the list goes along.
+        swap(() => [list, ...list.children, ...card.children], draw, card.closest('.deck-card'));
       } catch (failure) {
-        card.replaceChildren(h('.deck-head', h('b', 'Limits')));
-        list.replaceChildren(
-          h('.none', h('h3', 'This didn’t load'), words(failure), h('button.btn', { onclick: load }, h('span', 'Try again'))),
-        );
+        card.replaceChildren();
+        list.replaceChildren(kit.didNotLoad(failure, load));
       }
     }
     load();
 
-    return budget.screen({ title: 'Limits', card, body });
+    return budget.screen({ title: 'Limits', card, body: [list, unsaved] });
   });
 }

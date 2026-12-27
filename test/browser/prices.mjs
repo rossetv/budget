@@ -133,7 +133,7 @@ export default async function prices(helpers) {
       expect(!/Sam’s account[\s\S]*(ending|€|\$)/.test(await text(page)), 'more than the name of a member’s account shows');
       await snap(page, 'bank-page-member');
       await tap(page, 'button.quiet', 'Disconnect Sample Bank');
-      await page.until(`/Pocket money[^.]*, which is Sam’s, goes too, with the notes and receipts/.test(document.querySelector('.ask')?.innerText)`, 'what goes with the bank');
+      await page.until(`/Pocket money[^.]*, which is Sam’s, goes too\./.test(document.querySelector('.ask')?.innerText)`, 'what goes with the bank');
       await tap(page, 'button', 'Keep it', 'document');
 
       await tap(page, 'button.backto', 'Settings');
@@ -141,7 +141,7 @@ export default async function prices(helpers) {
       await tap(page, 'button[data-go^="person/"]', 'Sam');
       await tap(page, 'button.quiet', 'Remove Sam');
       await page.until(
-        `/plan and the things they kept by hand are deleted[\\s\\S]*comes back to you/.test(document.querySelector('.ask')?.innerText)`,
+        `/Their plan and what they keep by hand are deleted[\\s\\S]*comes back to you/.test(document.querySelector('#sheet:not([hidden]) .losses')?.innerText)`,
         'what goes with the person',
       );
       await finished(page);
@@ -228,8 +228,8 @@ export default async function prices(helpers) {
       const sam = people.find((one) => one.name === 'Sam').id;
       const box = (name) => `byText_('label.way', ${quoted(name)}, top_()).querySelector('input')`;
       const asks = (bank) => page.until(
-        `document.querySelector('.ask')?.innerText.includes(${quoted(`If your plan has lines paid through ${bank}, they are then ticked off by hand.`)})`,
-        'what the plan loses',
+        `document.querySelector('.ask')?.innerText.includes(${quoted(`${bank} may not give older entries again.`)})`,
+        'the question',
       );
       const keep = async (bank) => {
         await tap(page, 'button.quiet', `Disconnect ${bank}`);
@@ -306,7 +306,7 @@ export default async function prices(helpers) {
       await inSettings(page);
       await tap(page, 'button[data-go^="person/"]', 'Sam');
       await tap(page, 'button.quiet', 'Remove Sam');
-      await page.until(`/lose the notes, receipts and categories/.test(document.querySelector('.ask')?.innerText)`, 'what is told');
+      await page.until(`/back to you, without (its|their) notes, receipts and categories/.test(document.querySelector('#sheet:not([hidden]) .losses')?.innerText)`, 'what is told');
       await tap(page, 'button', 'Remove Sam', 'document');
       await page.until(`heading_() === 'Settings' && !byText_('button[data-go^="person/"]', 'Sam', top_())`, 'Sam to be gone');
 

@@ -1,0 +1,480 @@
+// Your profile, a person's page, the cards and the adding of a person: what is saved as it is changed, what is
+// asked first, and what each person is shown.
+export default async function people(helpers) {
+  const { withState, check, open, finished, phone, expect, pause, quoted, backWord, inProfile, inSettings, fromMenu, ask, asJson, tap, type } = helpers;
+
+  const ways = async (page) => Object.fromEntries((await asJson(page, '/api/settings')).ways.map((w) => [w.last4 || w.kind, w.person]));
+  const idOf = async (page, name) => (await asJson(page, '/api/settings')).people.find((p) => p.name === name).id;
+  const server = async (page, what, found) => {
+    let last;
+    for (let i = 0; i < 100; i++) {
+      last = await found();
+      if (last) return;
+      await pause(50);
+    }
+    throw new Error(`the server never ${what}`);
+  };
+  const sheet = (page) => page.run(`document.querySelector('#sheet:not([hidden])')?.innerText || ''`);
+  const press = (page, text) => tap(page, '#sheet button', text, 'document');
+  const box = (last4) => `top_().querySelector('[data-way="card/${last4}"] input')`;
+  const ticked = (page, last4) => page.run(`${box(last4)}.checked`);
+  const person = async (page, name) => {
+    await inSettings(page);
+    await tap(page, 'button.row', name);
+    await page.until(`heading_() === ${quoted(name)}`, name);
+  };
+  const cardsOf = async (page, name) => {
+    await person(page, name);
+    await tap(page, 'button.row', 'Cards');
+    await page.until(`heading_() === ${quoted(`${name}’s cards`)} && !!${box('2222')}`, `${name}’s cards`);
+  };
+  // Keeps what was sent in sent_, and holds or refuses the saves as told.
+  const watch = (page) =>
+    page.run(`(() => {
+      window.sent_ = [];
+      const send = window.fetch;
+      window.fetch = async (url, options) => {
+        if (!options || options.method === 'GET') return send(url, options);
+        sent_.push({ method: options.method, url: String(url), body: typeof options.body === 'string' ? options.body : '' });
+        if (window.hold_) await window.hold_;
+        if (window.refuse_ > 0) {
+          window.refuse_--;
+          throw new TypeError('gone');
+        }
+        return send(url, options);
+      };
+    })()`);
+  // The promise is not handed back, as running it would wait for it.
+  const hold = (page) => page.run(`void (window.hold_ = new Promise((go) => (window.letGo_ = () => ((window.hold_ = null), go()))))`);
+  const sent = (page) => page.run(`sent_.map((one) => [one.method, one.body])`);
+  const rename = async (page, label, value) => {
+    await page.run(`top_().querySelector('[aria-label=${quoted(label)}]').click()`);
+    await page.run(`(() => {
+      const field = top_().querySelector('input.titleedit');
+      field.value = ${quoted(value)};
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    })()`);
+  };
+
+  await withState('usual', '', async (dev) => {
+    await check('people a tick is saved at once, both ways, and nothing is asked of the admin’s own card', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Sam');
+      const [sam, alex] = [await idOf(page, 'Sam'), await idOf(page, 'Alex')];
+      await page.run(`${box('1111')}.click()`);
+      await server(page, 'gave 1111 to Sam', async () => (await ways(page))['1111'] === sam);
+      expect((await sheet(page)) === '', 'the admin’s card was asked about');
+      await page.run(`${box('1111')}.click()`);
+      await server(page, 'gave 1111 back', async () => (await ways(page))['1111'] === alex);
+      await finished(page);
+    });
+
+    await check('people another member’s card is asked about, and nothing is sent on a no', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Jamie');
+      await watch(page);
+      await page.run(`${box('2222')}.click()`);
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) h2')`, 'the question');
+      expect((await sheet(page)).includes('Move 2222 to Jamie?'), `the question reads ${await sheet(page)}`);
+      await press(page, 'Keep it Sam’s');
+      await page.settled();
+      expect(!(await ticked(page, '2222')) && !(await sent(page)).length, 'a card was ticked or sent on a no');
+      expect((await ways(page))['2222'] === (await idOf(page, 'Sam')), 'the card moved');
+      await page.run(`${box('2222')}.click()`);
+      await press(page, 'Move it');
+      const jamie = await idOf(page, 'Jamie');
+      await server(page, 'gave 2222 to Jamie', async () => (await ways(page))['2222'] === jamie);
+      expect(/"move":true/.test((await sent(page))[0][1]), 'the move was not said to be meant');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people unticking the admin’s own card, with one member to get it, asks first', async () => {
+      const first = await open(dev.address, phone);
+      const jamie = await idOf(first, 'Jamie');
+      expect((await ask(first, 'DELETE', `/api/people/${jamie}`))[0] === 204, 'Jamie was not removed');
+      const page = await open(dev.address, phone);
+      const [sam, alex] = [await idOf(page, 'Sam'), await idOf(page, 'Alex')];
+      await fromMenu(page, 'Accounts', 'Accounts');
+      await tap(page, 'button.reg', 'Your cards');
+      await page.until(`heading_() === 'Your cards' && !!${box('1111')}`, 'the cards');
+      await watch(page);
+      await page.run(`${box('1111')}.click()`);
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) h2')`, 'the question');
+      expect((await sheet(page)).includes('Move 1111 to Sam?'), `the question reads ${await sheet(page)}`);
+      await press(page, 'Keep it yours');
+      await page.settled();
+      expect((await ticked(page, '1111')) && !(await sent(page)).length, 'the card was unticked or sent on a no');
+      expect((await ways(page))['1111'] === alex, 'the card moved');
+      await page.run(`${box('1111')}.click()`);
+      await press(page, 'Move it');
+      await server(page, 'gave 1111 to Sam', async () => (await ways(page))['1111'] === sam);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people a card taken since the page was read is asked about, naming who holds it', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Jamie');
+      const [sam, jamie] = [await idOf(page, 'Sam'), await idOf(page, 'Jamie')];
+      const [status] = await ask(page, 'PATCH', `/api/people/${sam}`, { pays: [{ kind: 'card', last4: '1111', person: sam }] });
+      expect(status === 204, `giving 1111 to Sam answered ${status}`);
+      await page.run(`${box('1111')}.click()`);
+      await page.until(`document.querySelector('#sheet:not([hidden]) h2')?.textContent === 'Move 1111 to Jamie?'`, 'the question');
+      expect((await sheet(page)).includes('Keep it Sam’s'), `the question reads ${await sheet(page)}`);
+      expect(!(await ticked(page, '1111')), 'the card stayed ticked before the answer');
+      await press(page, 'Move it');
+      await server(page, 'gave 1111 to Jamie', async () => (await ways(page))['1111'] === jamie);
+      expect(await ticked(page, '1111'), 'the card is not ticked');
+      await finished(page, ['409 (Conflict)', '409 ']);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people leaving while a tick is being saved loses nothing and asks nothing', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Sam');
+      await watch(page);
+      await hold(page);
+      await page.run(`${box('1111')}.click()`);
+      await tap(page, 'button.backto', 'Sam');
+      await page.until(`heading_() === 'Sam'`, 'Sam’s page');
+      expect((await sheet(page)) === '', 'leaving asked something');
+      await page.run(`letGo_()`);
+      const sam = await idOf(page, 'Sam');
+      await server(page, 'gave 1111 to Sam', async () => (await ways(page))['1111'] === sam);
+      await page.until(`top_().innerText.includes('1111')`, 'the card on Sam’s page');
+      await finished(page);
+    });
+
+    await check('people a tick that is not saved is taken off again, and the next one stays', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Sam');
+      await watch(page);
+      await page.run(`window.refuse_ = 1; ${box('3333')}.click()`);
+      await page.until(`!${box('3333')}.checked`, 'the tick to be taken off');
+      expect((await ways(page))['3333'] !== (await idOf(page, 'Sam')), 'the server took it');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people a card just added is listed once', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Sam');
+      await page.run(`(() => { const i = top_().querySelector('input.digits'); i.value = '4444'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      const sam = await idOf(page, 'Sam');
+      await server(page, 'gave 4444 to Sam', async () => (await ways(page))['4444'] === sam);
+      await page.settled();
+      await page.run(`(() => { const s = top_().querySelector('input.search'); s.value = '4444'; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      const rows = await page.run(`top_().querySelectorAll('[data-way="card/4444"]').length`);
+      expect(rows === 1, `4444 is listed ${rows} times`);
+      await finished(page);
+    });
+  });
+
+  const find = (page, text) =>
+    page.run(`(() => { const s = top_().querySelector('input.search'); s.value = ${quoted(text)}; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+
+  await withState('usual', '', async (dev) => {
+    await check('people a list drawn again while a tick is saved shows what became of it', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Sam');
+      await watch(page);
+      await hold(page);
+      await page.run(`window.refuse_ = 1; ${box('3333')}.click()`);
+      await find(page, '3333');
+      await page.run(`letGo_()`);
+      await page.until(`!${box('3333')}.checked`, 'the tick to be taken off the row drawn again');
+
+      await find(page, '');
+      const jamie = await idOf(page, 'Jamie');
+      expect((await ask(page, 'PATCH', `/api/people/${jamie}`, { pays: [{ kind: 'card', last4: '1111', person: jamie }] }))[0] === 204, 'Jamie did not get 1111');
+      await hold(page);
+      await page.run(`${box('1111')}.click()`);
+      await find(page, '1111');
+      await page.run(`letGo_()`);
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) h2')`, 'the question');
+      await press(page, 'Keep it Jamie’s');
+      await page.settled();
+      expect(!(await ticked(page, '1111')), 'Jamie’s card stayed ticked after a no');
+      await finished(page, ['409 (Conflict)', '409 ']);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people direct debits refused after the page was left are named', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Jamie');
+      const sam = await idOf(page, 'Sam');
+      expect((await ask(page, 'PATCH', `/api/people/${sam}`, { pays: [{ kind: 'debit', last4: '', person: sam }] }))[0] === 204, 'Sam did not get them');
+      await watch(page);
+      await hold(page);
+      await page.run(`top_().querySelector('[data-way="debit/"] input').click()`);
+      await tap(page, 'button.backto', 'Jamie');
+      await page.run(`letGo_()`);
+      await page.until(`document.body.innerText.includes('Not saved. Direct debits are Sam’s.')`, 'what was refused');
+      await finished(page, ['409 (Conflict)', '409 ']);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people a list drawn again after Settings was read again keeps the newest tick', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Sam');
+      await watch(page);
+      const sam = await idOf(page, 'Sam');
+      await page.run(`${box('1111')}.click()`);
+      await server(page, 'gave 1111 to Sam', async () => (await ways(page))['1111'] === sam);
+      await page.settled();
+      await hold(page);
+      await page.run(`${box('3333')}.click()`);
+      await find(page, '3333');
+      expect(await ticked(page, '3333'), '3333 is drawn unticked');
+      await page.run(`letGo_()`);
+      await server(page, 'gave 3333 to Sam', async () => (await ways(page))['3333'] === sam);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people a quick second pick is not undone by the first one failing', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`!!top_().querySelector('input[value=KZT]')`, 'the currencies');
+      await watch(page);
+      await page.run(`window.refuse_ = 1; ['KZT', 'GBP'].forEach((code) => top_().querySelector('input[value=' + code + ']').click())`);
+      await server(page, 'took pounds', async () => (await asJson(page, '/api/profile')).person.currency === 'GBP');
+      await page.settled();
+      expect(await page.run(`top_().querySelector('input[value=GBP]').checked`), 'pounds are not ticked');
+      await finished(page);
+    });
+
+    await check('people an empty name says why, and a name is saved by Enter', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`!!top_().querySelector('[aria-label="Change your name"]')`, 'the pencil');
+      await rename(page, 'Change your name', '  \u200b ');
+      expect((await page.run(`top_().innerText`)).includes('Enter a name of 1 to 30 characters.'), 'nothing says why');
+      expect(await page.run(`!!top_().querySelector('input.titleedit')`), 'the field closed');
+      await page.run(`top_().querySelector('input.titleedit').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await rename(page, 'Change your name', 'Alexandra');
+      await server(page, 'took the name', async () => (await asJson(page, '/api/profile')).person.name === 'Alexandra');
+      await page.until(`top_().innerText.includes('Alexandra')`, 'the new name');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people each way back names the page it goes to', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      expect((await backWord(page)) === 'Home', `Settings leads back to ${await backWord(page)}`);
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`heading_() === 'Sam'`, 'Sam');
+      expect((await backWord(page)) === 'Settings', `Sam leads back to ${await backWord(page)}`);
+      await tap(page, 'button.row', 'Cards');
+      await page.until(`heading_() === 'Sam’s cards'`, 'the cards');
+      expect((await backWord(page)) === 'Sam', `the cards lead back to ${await backWord(page)}`);
+      await finished(page);
+    });
+
+    await check('people a line being typed in stays while another line’s save is answered', async () => {
+      const page = await open(dev.address, phone);
+      await person(page, 'Sam');
+      await watch(page);
+      await hold(page);
+      await rename(page, 'Change Sam’s name', 'Samuel');
+      await page.run(`top_().querySelector('[aria-label="Change Sam’s email address"]').click()`);
+      await page.run(`[...top_().querySelectorAll('input.titleedit')].at(-1).value = 'typed@example.com'`);
+      await page.run(`letGo_()`);
+      await server(page, 'took the name', async () => (await asJson(page, '/api/settings')).people.some((p) => p.name === 'Samuel'));
+      await pause(500);
+      const held = await page.run(`[...top_().querySelectorAll('input.titleedit')].map((i) => i.value)`);
+      expect(held.includes('typed@example.com'), `the fields hold ${held}`);
+      await finished(page);
+    });
+
+    await check('people a time zone is saved when picked, and the page it came from shows it', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await tap(page, 'button.row', 'Time zone');
+      await page.until(`heading_() === 'Time zone'`, 'the zones');
+      expect((await backWord(page)) === 'Your profile', `the zones lead back to ${await backWord(page)}`);
+      await page.run(`top_().querySelector('input[value="Asia/Tokyo"]').click()`);
+      await server(page, 'took Tokyo', async () => (await asJson(page, '/api/profile')).person.timeZone === 'Asia/Tokyo');
+      await tap(page, 'button.backto', 'Your profile');
+      await page.until(`heading_() === 'Your profile' && top_().innerText.includes('Asia/Tokyo')`, 'Tokyo on the profile');
+      expect((await backWord(page)) === 'Home', `the profile leads back to ${await backWord(page)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', 'sam', async (dev) => {
+    await check('people a member is shown their own cards, with nothing to press, and nothing of the admin’s', async () => {
+      const page = await open(dev.address, phone);
+      await fromMenu(page, 'Accounts', 'Accounts');
+      await tap(page, 'button.reg', 'Your cards');
+      await page.until(`heading_() === 'Your cards' && !!top_().querySelector('.ways .row')`, 'the cards');
+      const text = await page.run(`top_().innerText`);
+      expect(text.includes('2222') && !/1111|3333/.test(text), `the cards page reads ${text}`);
+      expect(await page.run(`!top_().querySelector('input, .ways button')`), 'there is something to press');
+      expect((await ask(page, 'GET', '/api/settings'))[0] === 403, 'a member reads Settings');
+      await finished(page, ['403 (Forbidden)', '403 ']);
+    });
+
+    await check('people a member’s card with no use within their look-back says nothing of when it was used', async () => {
+      const page = await open(dev.address, phone);
+      // Cookies are not kept apart by port, so it is taken off again for the checks that follow.
+      const signIn = (cookie) => page.run(`document.cookie = 'dev-as=${cookie}; path=/'`);
+      await signIn('alex@example.com');
+      const sam = await idOf(page, 'Sam');
+      const [status] = await ask(page, 'PATCH', `/api/people/${sam}`, { pays: [{ kind: 'card', last4: '4444', person: sam }] });
+      expect(status === 204, `giving 4444 to Sam answered ${status}`);
+      await signIn('; max-age=0');
+      await fromMenu(page, 'Accounts', 'Accounts');
+      await tap(page, 'button.reg', 'Your cards');
+      await page.until(`heading_() === 'Your cards' && top_().innerText.includes('4444')`, 'the cards');
+      const text = await page.run(`top_().innerText`);
+      expect(!text.includes('Not used yet'), `the cards page reads ${text}`);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people removing someone lists only what goes with them', async () => {
+      const page = await open(dev.address, phone);
+      await person(page, 'Sam');
+      await tap(page, 'button.leave', 'Remove Sam');
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) .losses')`, 'the list');
+      const text = await sheet(page);
+      expect(/Card 2222 becomes yours/.test(text), `the question reads ${text}`);
+      expect(!/account/i.test(text), `an account is named though Sam owns none: ${text}`);
+      await finished(page);
+    });
+
+    // Sam gets another name here, so the checks after it have a household of their own.
+    await check('people removing someone names every way of paying that comes back', async () => {
+      const page = await open(dev.address, phone);
+      const sam = await idOf(page, 'Sam');
+      const pays = ['debit', 'transfer'].map((kind) => ({ kind, last4: '', person: sam }));
+      expect((await ask(page, 'PATCH', `/api/people/${sam}`, { pays }))[0] === 204, 'Sam did not get them');
+      await person(page, 'Sam');
+      // No card here was last used before tracking began, so one is added to what Settings answers.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await send(url, options);
+          if (!String(url).endsWith('/api/settings')) return answer;
+          const settings = await answer.json();
+          settings.olderWays = [{ last4: '9999', network: 'visa', person: ${sam} }];
+          return new Response(JSON.stringify(settings), { status: answer.status, headers: answer.headers });
+        };
+      })()`);
+      await rename(page, 'Change Sam’s name', 'Samuel');
+      await page.settled();
+      await tap(page, 'button.leave', 'Remove Samuel');
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) .losses')`, 'the list');
+      const text = await sheet(page);
+      expect(text.includes('Cards 2222 and 9999, direct debits and bank transfers become yours'), `the question reads ${text}`);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people removing someone names an account a bank renewal left out', async () => {
+      const page = await open(dev.address, phone);
+      const sam = await idOf(page, 'Sam');
+      await person(page, 'Sam');
+      // No account here was left out by a renewal, so one is added to what Settings answers.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await send(url, options);
+          if (!String(url).endsWith('/api/settings')) return answer;
+          const settings = await answer.json();
+          settings.banks[0].gone = [{ id: 'gone', name: 'Old Pot', owner: ${sam} }];
+          return new Response(JSON.stringify(settings), { status: answer.status, headers: answer.headers });
+        };
+      })()`);
+      await rename(page, 'Change Sam’s name', 'Sammy');
+      await page.settled();
+      await tap(page, 'button.leave', 'Remove Sammy');
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) .losses')`, 'the list');
+      const text = await sheet(page);
+      expect(/without its notes, receipts and categories\s+Old Pot/.test(text), `the question reads ${text}`);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people adding someone with a card that is another’s asks first, and sends nothing on a no', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      await tap(page, 'button.row', 'Add a person');
+      await page.until(`heading_() === 'Add a person'`, 'the form');
+      await watch(page);
+      await type(page, 'input[name=name]', 'Kim');
+      await type(page, 'input[name=email]', 'kim@example.com');
+      await type(page, 'input[name=last4]', '2222');
+      await page.run(`top_().querySelector('form').requestSubmit()`);
+      await page.until(`document.querySelector('#sheet:not([hidden]) h2')?.textContent === 'Move 2222 to Kim?'`, 'the question');
+      await press(page, 'Keep it Sam’s');
+      await page.settled();
+      expect(!(await sent(page)).length, 'something was sent on a no');
+      await page.run(`top_().querySelector('form').requestSubmit()`);
+      await press(page, 'Move it');
+      await server(page, 'added Kim', async () => (await asJson(page, '/api/settings')).people.some((p) => p.name === 'Kim'));
+      expect((await ways(page))['2222'] === (await idOf(page, 'Kim')), 'the card did not move');
+      await finished(page);
+    });
+  });
+
+  await withState('setup-people', '', async (dev) => {
+    await check('people setup asks before a card moves to someone new', async () => {
+      const page = await open(dev.address, phone);
+      await tap(page, 'button.row', 'Add a person', 'document');
+      await page.until(`!!document.querySelector('input[name=last4]')`, 'the form');
+      await watch(page);
+      const fill = (name, value) => page.run(`(() => { const i = [...document.querySelectorAll('input[name=${name}]')].at(-1); i.value = ${quoted(value)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await fill('name', 'Kim');
+      await fill('email', 'kim@example.com');
+      await fill('last4', '2222');
+      const submit = `[...document.querySelectorAll('form')].at(-1).requestSubmit()`;
+      await page.run(submit);
+      await page.until(`[...document.querySelectorAll('.note.sure')].some((n) => n.textContent.includes('Move 2222 to Kim?'))`, 'the question');
+      expect(!(await sent(page)).length, 'something was sent before the answer');
+      await page.run(`[...document.querySelectorAll('.note.sure button')].find((b) => b.textContent === 'Move it').click()`);
+      await server(page, 'added Kim', async () => (await asJson(page, '/api/setup')).settings.people.some((p) => p.name === 'Kim'));
+      await finished(page);
+    });
+  });
+
+  await withState('setup-people', '', async (dev) => {
+    await check('people setup leaves a card that has moved since with whoever has it', async () => {
+      const page = await open(dev.address, phone);
+      await tap(page, 'button.row', 'Sam', 'document');
+      await page.until(`!!document.querySelector('input[name=last4]')?.value`, 'Sam’s card');
+      const [status] = await ask(page, 'POST', '/api/people', { name: 'Kim', email: 'kim@example.com', lookBack: 'period', last4: '2222', move: true });
+      expect(status === 204, `adding Kim answered ${status}`);
+      await page.run(`(() => { const i = document.querySelector('input[name=last4]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit(); })()`);
+      await page.until(`!document.querySelector('input[name=last4]')`, 'the form to be saved');
+      const { people, ways } = (await asJson(page, '/api/setup')).settings;
+      const kim = people.find((one) => one.name === 'Kim').id;
+      expect(ways.find((way) => way.last4 === '2222').person === kim, 'the card left Kim');
+      await finished(page, ['409 (Conflict)', '409 ']);
+    });
+  });
+
+  await withState('no-rate', '', async (dev) => {
+    await check('people with no rate the profile says amounts stay as they are', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`/No rate for .+ yet, so amounts stay in euros/.test(top_().innerText)`, 'the note');
+      await finished(page);
+    });
+  });
+}

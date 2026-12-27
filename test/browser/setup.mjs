@@ -1,0 +1,312 @@
+// First setup, step by step, at a phone's size.
+export default async function setup({ withState, check, open, finished, reload, phone, expect, quoted, tap, type, pressKey, failRequests, fits }) {
+  const heading = (page, text) => page.until(`heading_() === ${quoted(text)}`, text);
+  const has = (page, expression, what) => page.until(expression, what);
+
+  // Each check gets a program of its own, as most of them move setup on.
+  const inState = (state, name, work) =>
+    withState(state, '', (dev) => check(`setup ${name}`, () => work(dev)));
+
+  await inState('setup-claim', 'a refused code is cleared, and a selected one is typed over', async (dev) => {
+    const page = await open(dev.address, phone);
+    const CODE = `top_().querySelector('input[name=code]')`;
+    await type(page, 'input[name=code]', 'AAAAAAAA');
+    await page.run(`top_().querySelector('button[type=submit]').click()`);
+    await has(page, `!!top_().querySelector('.wrong').textContent`, 'the refusal');
+    await has(page, `${CODE}.value === ''`, 'the refused code to be cleared');
+    await page.run(`${CODE}.focus()`);
+    await page.send('Input.insertText', { text: 'bbbb' });
+    await page.run(`${CODE}.select(); ${CODE}.dispatchEvent(new Event('select', { bubbles: true }));
+      ${CODE}.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'a' }))`);
+    await page.send('Input.insertText', { text: 'cd' });
+    const value = await page.run(`${CODE}.value`);
+    expect(value === 'CD', `typing over the selection left ${value}`);
+    await finished(page, ['/api/setup/claim']);
+  });
+
+  await inState('setup-claim', 'a tab left behind moves on once the site has its admin', async (dev) => {
+    const page = await open(dev.address, phone);
+    await page.run(`kit.api('POST', '/api/setup/claim', { code: ${quoted(dev.code())} })`);
+    await type(page, 'input[name=code]', dev.code());
+    await page.run(`top_().querySelector('button[type=submit]').click()`);
+    await heading(page, 'You’re the admin');
+    await finished(page, ['/api/setup/claim']);
+  });
+
+  await inState('setup-claim', 'a code accepted before a reading that fails leaves a way on', async (dev) => {
+    const page = await open(dev.address, phone);
+    await type(page, 'input[name=code]', dev.code());
+    await page.run(`window.real_ = window.fetch`);
+    await failRequests(page, 'GET', '/api/setup');
+    await page.run(`top_().querySelector('button[type=submit]').click()`);
+    await heading(page, 'This didn’t load');
+    await page.run(`window.fetch = window.real_`);
+    await tap(page, 'button', 'Try again');
+    await heading(page, 'You’re the admin');
+    await finished(page);
+  });
+
+  await inState('setup-people', 'leaving once a person is added does not ask about changes', async (dev) => {
+    const page = await open(dev.address, phone);
+    await tap(page, 'button.row', 'Add a person');
+    await type(page, 'input[name=name]', 'Kim');
+    await type(page, 'input[name=email]', 'kim@example.com');
+    // Holds the page where it is between the save and its closing.
+    await page.run(`const real = window.fetch;
+      const held = new Promise((done) => (window.release_ = done));
+      window.fetch = async (url, options) => {
+        if (String(url).endsWith('/api/setup')) await held;
+        return real(url, options);
+      }`);
+    await page.run(`top_().querySelector('form .btn.main').click()`);
+    await has(page, `document.getElementById('toast').textContent.includes('Kim added')`, 'the person added');
+    await pressKey(page, 'Escape');
+    await heading(page, 'Who else can see it?');
+    await page.run(`window.release_()`);
+    await has(page, `!!byText_('button.row', 'Kim')`, 'the person listed');
+    await finished(page);
+  });
+
+  await inState('setup-people', 'a save whose second reading fails is not called unsaved', async (dev) => {
+    const page = await open(dev.address, phone);
+    await tap(page, 'button.row', 'Add a person');
+    await type(page, 'input[name=name]', 'Kim');
+    await type(page, 'input[name=email]', 'kim@example.com');
+    await page.run(`window.real_ = window.fetch`);
+    await failRequests(page, 'GET', '/api/setup');
+    await page.run(`top_().querySelector('form .btn.main').click()`);
+    await heading(page, 'This didn’t load');
+    expect(!(await page.run(`document.getElementById('toast').textContent.includes('Not saved')`)), 'it says Not saved');
+    await page.run(`window.fetch = window.real_`);
+    await tap(page, 'button', 'Try again');
+    await has(page, `!!byText_('button.row', 'Kim')`, 'the person added');
+    await finished(page);
+  });
+
+  await inState('setup-people', 'leaving a person page with typed text asks first', async (dev) => {
+    const page = await open(dev.address, phone);
+    await tap(page, 'button.row', 'Add a person');
+    await type(page, 'input[name=name]', 'Kim');
+    await pressKey(page, 'Escape');
+    await has(page, `!!byText_('b', 'Discard your changes?')`, 'the question');
+    await tap(page, 'button', 'Keep editing');
+    expect((await page.run(`top_().querySelector('input[name=name]').value`)) === 'Kim', 'the name is gone');
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await tap(page, 'button', 'Discard changes');
+    await heading(page, 'Who else can see it?');
+    await tap(page, 'button.row', 'Add a person');
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await heading(page, 'Who else can see it?');
+    await finished(page);
+  });
+
+  await inState('setup-accounts', 'ticks not yet saved survive a reload, and are forgotten once saved', async (dev) => {
+    const page = await open(dev.address, phone);
+    const first = `top_().querySelector('input[type=checkbox]')`;
+    await page.run(`${first}.click()`);
+    await reload(page);
+    await has(page, `!!top_()?.querySelector('input[type=checkbox]')`, 'the accounts');
+    expect(await page.run(`${first}.checked`), 'the tick is gone');
+    await tap(page, 'button.row', 'Connect another bank');
+    await heading(page, 'Connect another bank');
+    const step = await page.run(`top_().querySelector('.dots').getAttribute('aria-label')`);
+    expect(step === 'Step 3 of 6', `another bank is ${step}`);
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await heading(page, 'Which accounts do you spend from?');
+    await tap(page, 'button', 'Continue');
+    await page.until(`!!byText_('button.danger', 'Share') || heading_() === 'Track from when?'`, 'the question or the next step');
+    if (await page.run(`!!byText_('button.danger', 'Share')`)) await tap(page, 'button.danger', 'Share');
+    await heading(page, 'Track from when?');
+    const kept = await page.run(`Object.keys(sessionStorage).filter((key) => key.startsWith('setup'))`);
+    expect(!kept.length, `still kept: ${kept}`);
+    await finished(page);
+  });
+
+  await inState('setup-budget-outside', 'one transfer from outside is offered, ready to use', async (dev) => {
+    const page = await open(dev.address, phone);
+    await heading(page, 'Is this your budget?');
+    expect(await page.run(`!!byText_('button', 'Set it myself')`), 'no way to set it by hand');
+    await tap(page, 'button', 'Use this');
+    await heading(page, 'Everything is ready');
+    await finished(page);
+  });
+
+  await inState('setup-budget-several', 'no account is told by the end of the bank’s own id', async (dev) => {
+    const page = await open(dev.address, phone);
+    await has(page, `!!top_().querySelector('input[name=transfer]')`, 'the transfers');
+    const text = await page.run(`top_().textContent`);
+    expect(text.includes('From Holidays') && !/d377|From Holidays,/.test(text), text);
+    await finished(page);
+  });
+
+  await inState('setup-budget-none', 'a huge amount is called too large', async (dev) => {
+    const page = await open(dev.address, phone);
+    await tap(page, 'button', 'Set it myself');
+    for (const amount of ['99999999999999999', '99 999 999 999']) {
+      await type(page, 'input[name=amount]', amount);
+      await tap(page, 'button', 'Use this budget');
+      await has(page, `top_().querySelector('.wrong')?.textContent === 'That amount is too large.'`, `too large: ${amount}`);
+    }
+    await finished(page);
+  });
+
+  await inState('setup-budget-found', 'the wait for a first reading shows its bars', async (dev) => {
+    const page = await open(dev.address, phone, false, (page) =>
+      page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `const real = window.fetch;
+          window.fetch = async (url, options) => {
+            const answer = await real(url, options);
+            if (!String(url).endsWith('/api/setup')) return answer;
+            const body = await answer.json();
+            body.settings.budget.looked = false;
+            return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+          };`,
+      }),
+    );
+    await heading(page, 'Looking for your budget');
+    const widths = await page.run(`[...top_().querySelectorAll('.linebone')].map((b) => b.getBoundingClientRect().width)`);
+    expect(widths.length === 3 && widths.every((w) => w > 80), `the bars are ${widths} wide`);
+    await finished(page);
+  });
+
+  // Whether the button is wholly in the window, with nothing over its middle.
+  const inSight = (button) => `(() => {
+    const el = ${button};
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  })()`;
+  const short = { width: 360, height: 480 };
+  const GO = `byText_('button.btn.main', 'Go to')`;
+
+  await inState('setup-bank', 'the way to the bank stays in sight, under no message', async (dev) => {
+    const page = await open(`${dev.address}?connect=cancelled`, short);
+    await has(page, `!!top_().querySelector('input[name=bank]')`, 'the banks');
+    await page.run(`top_().querySelector('input[name=bank]').click()`);
+    await has(page, inSight(GO), 'the button in sight');
+    await has(
+      page,
+      `document.getElementById('toast').getBoundingClientRect().bottom <= ${GO}.getBoundingClientRect().top`,
+      'the message above the button',
+    );
+    await fits(page);
+    await finished(page);
+  });
+
+  await withState('usual', '', (dev) =>
+    check('setup the way to another bank stays in sight in Settings', async () => {
+      const page = await open(new URL('/', dev.address).href, short);
+      await page.settled();
+      await page.run(`document.querySelector('button.me').click()`);
+      await tap(page, '[role=menuitem]', 'Settings', 'document');
+      await tap(page, 'button.row', 'Connect another bank');
+      await has(page, `!!top_().querySelector('input[name=bank]')`, 'the banks');
+      await page.run(`top_().querySelector('input[name=bank]').click()`);
+      await has(page, inSight(GO), 'the button in sight');
+      await has(
+        page,
+        `${GO}.closest('.foot').getBoundingClientRect().bottom >= innerHeight - 1`,
+        'no rows under the button',
+      );
+      await fits(page);
+      await finished(page);
+    }),
+  );
+
+  await inState('setup-accounts', 'another bank starts with none ticked', async (dev) => {
+    const page = await open(dev.address, phone);
+    await tap(page, 'button.row', 'Connect another bank');
+    await has(page, `!!top_().querySelector('input[name=bank]')`, 'the banks');
+    expect(!(await page.run(`!!top_().querySelector('input[name=bank]:checked')`)), 'a bank is ticked already');
+    await finished(page);
+  });
+
+  await inState('setup-tracking', 'another bank given up on leads back to the accounts and their ticks', async (dev) => {
+    const page = await open(dev.address, phone);
+    const first = `top_().querySelector('input[type=checkbox]')`;
+    const accounts = 'Which accounts do you spend from?';
+    const away = async () => {
+      await tap(page, 'button.row', 'Connect another bank');
+      await heading(page, 'Connect another bank');
+      // As the bank sends back someone who chose not to approve.
+      await page.run(`history.replaceState(null, '', '?connect=cancelled')`);
+      await reload(page);
+      await heading(page, accounts);
+    };
+    await heading(page, 'Track from when?');
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await heading(page, accounts);
+    await away();
+    const was = await page.run(`${first}.checked`);
+    await page.run(`${first}.click()`);
+    await away();
+    expect((await page.run(`${first}.checked`)) !== was, 'the tick is gone');
+    await finished(page);
+  });
+
+  // Whether the message is there and lies over none of the buttons of the screen on top.
+  const clear = (buttons) => `(() => {
+    const said = document.getElementById('toast');
+    if (!said.classList.contains('on') || said.getAnimations().some((a) => a.playState === 'running')) return false;
+    const t = said.getBoundingClientRect();
+    return [...document.querySelectorAll(${quoted(buttons)})].every((b) => {
+      const r = b.getBoundingClientRect();
+      return t.bottom <= r.top || t.top >= r.bottom || t.right <= r.left || t.left >= r.right;
+    });
+  })()`;
+
+  await inState('setup-budget-outside', 'a message covers neither of two buttons', async (dev) => {
+    const page = await open(`${dev.address}?connect=cancelled`, short);
+    await heading(page, 'Is this your budget?');
+    await has(page, clear('#app .step .btn, #app .step .quiet'), 'the message clear of the buttons');
+    await finished(page);
+  });
+
+  await inState('new-admin', 'a message does not cover the way to the bank on Home', async (dev) => {
+    const page = await open(new URL('/?connect=cancelled', dev.address).href, short);
+    await has(page, clear('#home .first button'), 'the message clear of the buttons');
+    await finished(page);
+  });
+
+  await inState('setup-people', 'the question about leaving keeps each answer on one line', async (dev) => {
+    const page = await open(dev.address, short);
+    await tap(page, 'button.row', 'Add a person');
+    await type(page, 'input[name=name]', 'Kim');
+    await pressKey(page, 'Escape');
+    await has(page, `!!byText_('button.danger', 'Discard changes')`, 'the question');
+    const lines = await page.run(`(() => {
+      const words = document.createRange();
+      words.selectNodeContents(byText_('button.danger', 'Discard changes').querySelector('span'));
+      return words.getClientRects().length;
+    })()`);
+    expect(lines === 1, `Discard changes takes ${lines} lines`);
+    await finished(page);
+  });
+
+  // On a computer the button follows its step, lower with every person added.
+  for (const [width, height] of [[1280, 800], [1440, 740], [1280, 720]]) {
+    await inState('setup-people', `a message never lies over Continue at ${width}x${height}`, async (dev) => {
+      const page = await open(dev.address, { width, height });
+      for (const [i, name] of ['Kim', 'Lee', 'Max', 'Noa'].entries()) {
+        await tap(page, 'button.row', 'Add a person');
+        await type(page, 'input[name=name]', name);
+        await type(page, 'input[name=email]', `${name.toLowerCase()}@example.com`);
+        await page.run(`top_().querySelector('form .btn.main').click()`);
+        const listed = `document.querySelectorAll('#app .screen').length === 1 && !!byText_('button.row', '${name}')`;
+        await has(page, listed, `${name} listed`);
+        if (i % 2) {
+          // With enough people the button is below the fold, so it is measured where scrolling brings it.
+          await page.run(`[top_(), ...top_().querySelectorAll('*')].forEach((e) => (e.scrollTop = e.scrollHeight))`);
+          await has(page, clear('#app .step .btn.main'), `the message clear of the button with ${i + 1} added`);
+        }
+      }
+      await finished(page);
+    });
+  }
+
+  await inState('setup-bank', 'on a computer a message stands clear of the pinned button', async (dev) => {
+    const page = await open(`${dev.address}?connect=cancelled`, { width: 1280, height: 720 });
+    await has(page, `!!top_().querySelector('input[name=bank]')`, 'the banks');
+    await has(page, clear('#app .step .btn'), 'the message clear of the button');
+    await finished(page);
+  });
+}

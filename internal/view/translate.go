@@ -85,6 +85,41 @@ func (c conv) cents(a model.Cents) model.Cents {
 	return model.Cents(n.Int64())
 }
 
+// told translates an amount that was typed, or is read beside one. Where a cent of the account's currency is worth
+// two or more of the smallest units of the person's, as in tenge, 120,000 typed would come back as 120,002: it
+// is told as the roundest figure, up to the nearest ten, or hundred for a cent worth more than ten, that is within
+// half a cent of it, unless that would make it nothing.
+func (c conv) told(a model.Cents) model.Cents {
+	t := c.cents(a)
+	if !c.active() || c.mul.Cmp(big.NewRat(2, 1)) < 0 {
+		return t
+	}
+	grain := model.Cents(10)
+	for c.mul.Cmp(big.NewRat(int64(grain), 1)) > 0 {
+		grain *= 10
+	}
+	for ; grain >= 10; grain /= 10 {
+		half := grain / 2
+		if t < 0 {
+			half = -half
+		}
+		near := (t + half) / grain * grain
+		// Both t and the half cent are of rounded figures, so one unit more is allowed.
+		if off := max(near-t, t-near); near != 0 && big.NewRat(2*int64(off)-1, 1).Cmp(c.mul) <= 0 {
+			return near
+		}
+	}
+	return t
+}
+
+func (c conv) maybeTold(a *model.Cents) *model.Cents {
+	if a == nil || !c.active() {
+		return a
+	}
+	t := c.told(*a)
+	return &t
+}
+
 func (c conv) maybe(a *model.Cents) *model.Cents {
 	if a == nil || !c.active() {
 		return a

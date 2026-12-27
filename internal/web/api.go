@@ -94,7 +94,13 @@ func told(err error) *problem {
 // amount, name or entry: those are never put in an error.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var short *growth.ShortSaleError
+	var taken *model.CardTakenError
 	switch {
+	case errors.As(err, &taken):
+		writeJSONStatus(w, http.StatusConflict, model.CardTakenProblem{
+			Problem: model.Problem{Code: model.ProblemCardTaken}, Holder: taken.Holder, Last4: taken.Last4,
+		})
+		return
 	case errors.As(err, &short):
 		writeJSONStatus(w, http.StatusConflict, model.ShortSaleProblem{
 			Problem: model.Problem{Code: model.ProblemShortSale},

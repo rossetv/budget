@@ -2,11 +2,15 @@ package rules
 
 import "github.com/rossetv/budget/internal/model"
 
-// LimitWindow gives the first and last day a limit runs on the given day: a week limit
-// takes the budget period holding it, a month limit the calendar month.
-func LimitWindow(every model.LimitEvery, day, periodFirst, periodLast model.Date) (first, last model.Date) {
+// LimitWindow gives the first and last day a limit runs on the given day. A week limit takes the budget's
+// period when that runs by the week, else Monday to Sunday; a month limit takes the calendar month.
+func LimitWindow(every model.LimitEvery, day model.Date, period model.Period) (first, last model.Date) {
 	if every == model.LimitWeek {
-		return periodFirst, periodLast
+		if period.Every == model.Weekly {
+			return period.First, period.Last
+		}
+		first = day.AddDays(1 - weekdayNumber(day))
+		return first, first.AddDays(6)
 	}
 	first = day[:len(day)-2] + "01"
 	next := first.AddDays(31)
@@ -19,10 +23,11 @@ func LimitFigures(limit, spent model.Cents, first, last, today model.Date) model
 	days := max(first.DaysTo(last)+1, 1)
 	elapsed := min(max(first.DaysTo(today)+1, 1), days)
 
+	left := limit - spent
 	row := model.LimitRow{
 		Limit: limit,
 		Spent: spent,
-		Left:  limit - spent,
+		Left:  &left,
 		Pace:  float64(elapsed) / float64(days),
 		Last:  last,
 	}
