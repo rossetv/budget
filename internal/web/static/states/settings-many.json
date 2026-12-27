@@ -528,7 +528,9 @@
         },
         "every": "week",
         "day": 1,
-        "periods": 0
+        "periods": 0,
+        "translated": null,
+        "rate": null
       },
       {
         "first": "2026-11-02",
@@ -544,7 +546,9 @@
         },
         "every": "week",
         "day": 1,
-        "periods": 14
+        "periods": 14,
+        "translated": null,
+        "rate": null
       },
       {
         "first": "2026-10-05",
@@ -560,7 +564,9 @@
         },
         "every": "week",
         "day": 1,
-        "periods": 4
+        "periods": 4,
+        "translated": null,
+        "rate": null
       }
     ],
     "current": {
@@ -577,7 +583,9 @@
       },
       "every": "week",
       "day": 1,
-      "periods": 14
+      "periods": 14,
+      "translated": null,
+      "rate": null
     },
     "next": {
       "first": "2027-03-01",
@@ -593,7 +601,9 @@
       },
       "every": "week",
       "day": 1,
-      "periods": 0
+      "periods": 0,
+      "translated": null,
+      "rate": null
     }
   },
   "categories": [

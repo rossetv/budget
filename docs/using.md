@@ -49,7 +49,7 @@ Open a holding in Accounts for its price over time and, if it is yours, how much
 | To | Do this |
 |---|---|
 | add a purchase | **I bought**: day, units, price of one and, if you like, a fee |
-| add several | **Add several at once**: a row each, or paste day, units and price from a spreadsheet. Check the days before saving |
+| add several | **Add several at once**: a row each, or copy day, units and price in a spreadsheet and press **Paste rows**. Check the days before saving |
 | add a sale | **I sold**; the oldest units are sold first |
 | see its worth against what you paid | switch the chart to **Worth**; units with no date are left out |
 | date units you typed earlier | **Add the date**, for all of them or a part |
@@ -60,8 +60,12 @@ Open a holding in Accounts for its price over time and, if it is yours, how much
 A purchase or sale dated up to the day you typed your count is taken to be in it already, so it usually leaves
 the total as it was; a later one changes it. The form says which before you save.
 
-**Last 12 months** and each year show how much the price changed, from the last close before that time. The money
-beside it is what that did for the units you had then, from the purchases you entered.
+**Price** beside **Last 12 months** and each year is how much the price changed, from the last close before that
+time. **Yours** is what that did for the units you had then, from the purchases you entered. A **~** before what
+sales made means units with no date, or with no purchase behind them, may still change it.
+
+With **Show amounts in** set to another currency than the holding's, your money is shown in it, at today's rate.
+The price of one, and what you type, stay in the holding's.
 
 ## Alerts
 

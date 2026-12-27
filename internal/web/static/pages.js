@@ -1172,8 +1172,7 @@
 
   // A budget's amount in the currency this person chose, translated to the last digit as the server does it, or
   // null where they see it as the bank has it.
-  function inOwn(amount, currency) {
-    const line = house.rate;
+  function inOwn(amount, currency, line = house.rate) {
     if (!line?.rate || line.why || line.from.code !== currency.code) return null;
     const [digits, exponent = 0] = String(line.rate).split('e');
     const [whole, part = ''] = digits.split('.');
@@ -1184,10 +1183,11 @@
   }
   const shownCash = (amount, currency) => inOwn(amount, currency) ?? wholeCash(amount, currency);
   // The server names the rate's day only where it is an old one.
-  const rateDay = () => (house.rate?.day ? `, rate of ${shortDay(house.rate.day)}` : '');
+  const rateDay = (line = house.rate) => (line?.day ? `, rate of ${shortDay(line.day)}` : '');
   // The bank's own amount, to stand small beside one that is translated.
+  const bankFigure = (amount, currency, line) => h('small.bankfig', wholeCash(amount, currency), rateDay(line));
   const bankCash = (amount, currency) =>
-    amount !== null && inOwn(amount, currency) !== null && h('small.bankfig', wholeCash(amount, currency), rateDay());
+    amount !== null && inOwn(amount, currency) !== null && bankFigure(amount, currency);
 
   function budgetTitle() {
     const { matched, amount, looked } = house.budget;
@@ -1368,16 +1368,23 @@
 
   const BEGINNING = 'beginning';
   const keyOfBudget = (entry) => entry.first || BEGINNING;
+  // An earlier budget comes translated at the rate of its own time, one of several it had: so it is only about that.
+  const earlierCash = (entry) =>
+    entry.translated === null ? wholeCash(entry.amount, entry.currency) : `~${wholeCash(entry.translated, entry.rate.to)}`;
   const entryTitle = (entry) => {
     if (entry.amount !== null) {
-      // Each week of an earlier budget had its own rate, so no one rate says what it was.
-      const cash = entry.phase === 'earlier' ? wholeCash : shownCash;
-      return `${cash(entry.amount, entry.currency)} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
+      const cash = entry.phase === 'earlier' ? earlierCash(entry) : shownCash(entry.amount, entry.currency);
+      return `${cash} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
     }
     if (entry.phase === 'now') return budgetTitle();
     return entry.phase === 'earlier' ? 'No budget' : 'No regular transfer yet';
   };
-  const titled = (entry) => [entryTitle(entry), entry.phase !== 'earlier' && bankCash(entry.amount, entry.currency)];
+  const titled = (entry) => [
+    entryTitle(entry),
+    entry.phase === 'earlier'
+      ? entry.translated !== null && bankFigure(entry.amount, entry.currency, entry.rate)
+      : bankCash(entry.amount, entry.currency),
+  ];
   // The transfer's name up to its first comma; the whole of it only where two budgets would read the same.
   const entryKind = (entry, all = []) => {
     // A name its owner gave an account is never cut; the bank's label is.
@@ -1755,13 +1762,23 @@
       );
     }
 
+    // Set for an earlier budget that is translated, whose own rate this page goes by.
+    const past = entry && entry.translated !== null ? entry : null;
+
     // The transfer that is the budget, or would be once saved.
     function found() {
-      const shown = transfer() || (entry?.matched && entry.amount !== null && draft.pick === (entry.pick || usual) ? { ...entry, from: entry.source, last: '' } : null);
+      const kept = entry?.matched && entry.amount !== null && draft.pick === (entry.pick || usual) && { ...entry, from: entry.source, last: '' };
+      // An earlier budget had its own amount, not what the transfer brings now, and reads as it does in the list.
+      const had = entry?.phase === 'earlier' && kept;
+      const shown = had || transfer() || kept;
       return shown
         ? h(
             '.found',
-            h('b', shownCash(shown.amount, currency), bankCash(shown.amount, currency)),
+            h(
+              'b',
+              had ? earlierCash(entry) : shownCash(shown.amount, currency),
+              had ? past && bankFigure(past.amount, past.currency, past.rate) : bankCash(shown.amount, currency),
+            ),
             h('span', [rhythm(shown), shown.from && `, from ${shown.from}`]),
             shown.last &&
               h(
@@ -1864,8 +1881,9 @@
               : 'Type a plain number, such as 300.';
         unfit.textContent = said;
         unfit.hidden = !said;
-        const shown = !over && value > 0 && inOwn(value, currency);
-        translated.textContent = shown ? shown + rateDay() : '';
+        const line = past ? past.rate : house.rate;
+        const shown = !over && value > 0 && inOwn(value, currency, line);
+        translated.textContent = shown ? `${past ? '~' : ''}${shown}${rateDay(line)}` : '';
       };
       amount.addEventListener('input', () => {
         const value = kit.parseAmount(amount.value, currency.decimals) ?? 0;

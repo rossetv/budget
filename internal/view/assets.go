@@ -209,27 +209,36 @@ func (s *sight) worthIn(ctx context.Context, a model.Cents, from, to model.Curre
 		}
 		return a, "", nil
 	}
+	c, old, err := s.atRate(ctx, from, to, today)
+	if err != nil {
+		return 0, "", err
+	}
+	if new(big.Rat).Mul(new(big.Rat).SetInt64(int64(a)), c.mul).Cmp(new(big.Rat).SetInt64(model.MaxFigure)) > 0 {
+		return 0, "", errTooLarge
+	}
+	return c.cents(a), old, nil
+}
+
+// atRate is the translation from one currency to another at today's rate, or ErrNoRate.
+func (s *sight) atRate(ctx context.Context, from, to model.Currency, today model.Date) (conv, model.Date, error) {
 	rate := model.Rate{Value: 1, Day: today}
 	if from.Code != to.Code {
 		if s.rates == nil {
-			return 0, "", model.ErrNoRate
+			return conv{}, "", model.ErrNoRate
 		}
 		var err error
 		if rate, err = s.rates.Rate(ctx, from.Code, to.Code, today); err != nil {
-			return 0, "", err
+			return conv{}, "", err
 		}
 	}
 	mul, ok := new(big.Rat).SetString(strconv.FormatFloat(rate.Value, 'f', -1, 64))
 	if !ok || mul.Sign() <= 0 {
-		return 0, "", model.ErrNoRate
+		return conv{}, "", model.ErrNoRate
 	}
-	c := conv{mul: mul.Mul(mul, new(big.Rat).SetFrac(pow10(to.Decimals), pow10(from.Decimals)))}
-	if new(big.Rat).Mul(new(big.Rat).SetInt64(int64(a)), c.mul).Cmp(new(big.Rat).SetInt64(model.MaxFigure)) > 0 {
-		return 0, "", errTooLarge
-	}
+	c := conv{mul: mul.Mul(mul, new(big.Rat).SetFrac(pow10(to.Decimals), pow10(from.Decimals))), line: &model.RateLine{From: from, To: to}}
 	var old model.Date
 	if rate.Day.DaysTo(today) > oldRate {
 		old = rate.Day
 	}
-	return c.cents(a), old, nil
+	return c, old, nil
 }

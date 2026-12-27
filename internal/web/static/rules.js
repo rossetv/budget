@@ -21,6 +21,22 @@
     const list = h('ul.rl-list');
     const rulesHead = h('h2.sec', 'Rules, first match wins');
     const rules = h('section.rl-rules', { 'data-key': 'rules' }, rulesHead, list);
+    // With no rules yet, the shops paid most often stand where they will be, to start one from.
+    const shopList = h('ul.rl-list');
+    const shopsPart = h('section.rl-shops', { 'data-key': 'shops', hidden: true }, h('h2.sec', 'Frequent shops'), shopList);
+    let shops = null;
+    const typed = new Map(); // rule id -> { code, state } changed and not saved, kept while the page is open
+    // Leaving asks first while a form on the page is marked. A rule's fields go when it closes, so the mark is
+    // on a form of its own.
+    const unsaved = h('form', { hidden: true });
+    const mark = () => unsaved.toggleAttribute('data-changed', typed.size > 0);
+    const forget = (id) => {
+      typed.delete(id);
+      mark();
+    };
+    // The requests that answer with rules, numbered as they are sent.
+    let sent = 0;
+    let latest = 0;
 
     // Escape closes what is open under a row, and not the page.
     list.addEventListener('keydown', (e) => {
@@ -44,12 +60,13 @@
     // fields are drawn again after the page changed under them.
     function ruleForm({ rule, shown, saved, extra, kept }) {
       const id = (part) => `rule-${rule?.id || 'new'}-${part}`;
-      const state = { contains: '', band: 'any', amount: '', category: 0, past: !rule };
+      const state = { contains: '', band: 'any', amount: '', category: 0, past: true };
       if (rule) {
-        const { contains, band, category } = rule;
+        const { contains, band, category, past } = rule;
         const amount = rule.amount ? writeNumber(rule.amount / 10 ** page.currency.decimals, page.currency.decimals, { grouped: true }) : '';
-        Object.assign(state, { contains, band, category, amount });
+        Object.assign(state, { contains, band, category, amount, past });
       }
+      const was = JSON.stringify(state);
       if (kept) Object.assign(state, kept);
       const spending = page.categories.filter((c) => !c.income);
       let preview = null;
@@ -91,7 +108,7 @@
         summary.textContent = say();
         const rows =
           preview && ready(draft()) && !refused
-            ? [...preview.changes.map((c) => ({ ...c, why: 'change' })), ...(preview.stays || [])].sort((a, b) =>
+            ? [...preview.changes.map((c) => ({ ...c, why: 'change' })), ...preview.stays].sort((a, b) =>
                 (b.purchase.date + (b.purchase.time || '')).localeCompare(a.purchase.date + (a.purchase.time || '')),
               )
             : [];
@@ -122,7 +139,11 @@
           );
         };
         // Only their coming and going moves the rules under them; while someone types they change in place.
-        if (!rule && shown.hidden === !!rows.length) swap(() => [shown, rules].filter((el) => !el.hidden), fill);
+        if (!rule && shown.hidden === !!rows.length)
+          swap(() => [shown, rules, shopsPart].filter((el) => !el.hidden), () => {
+            fill();
+            placeShops();
+          });
         else fill();
       }
 
@@ -167,8 +188,10 @@
       }
       function tell(failure) {
         const holder = failure.field && form.querySelector(`[data-field="${failure.field}"]`);
-        if (!holder) return toast(`Not saved. ${words(failure)}`);
-        note(failure.field, failure.message_ || MESSAGES[failure.field] || words(failure));
+        const why = failure.message_ || (holder && MESSAGES[failure.field]) || words(failure);
+        // A row that has been closed has nowhere to say it.
+        if (!holder || !form.isConnected || form.closest('.rl-rule:not(.open)')) return toast(`Not saved. ${why}`);
+        note(failure.field, why);
         holder.scrollIntoView({ block: 'nearest' });
         const control = holder.querySelector('input, select');
         if (control) kit.shake(control);
@@ -253,7 +276,17 @@
         h('label.rl-line', 'Past purchases too', past),
         h('.rl-foot', summary, extra ? h('.catacts', extra, save) : save),
       );
-      form.addEventListener('input', () => (form.dataset.changed = ''));
+      function touched() {
+        if (!rule) return (form.dataset.changed = '');
+        const changed = JSON.stringify(state) !== was;
+        form.toggleAttribute('data-changed', changed);
+        if (changed) typed.set(rule.id, { code: page.currency.code, state: { ...state } });
+        else typed.delete(rule.id);
+        mark();
+      }
+      // A list or a switch has its new value only once "change" has run.
+      form.addEventListener('input', touched);
+      form.addEventListener('change', touched);
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (save.disabled) return;
@@ -261,20 +294,26 @@
         const missing = !d.contains ? 'contains' : !d.category ? 'category' : state.band !== 'any' && !d.amount ? 'amount' : '';
         if (missing) return tell(new Failure('bad-request', missing));
         if (refused) return kit.shake(contains);
+        const had = form.contains(document.activeElement) && document.activeElement;
+        const sentState = JSON.stringify(state);
         save.disabled = true;
+        form.inert = true;
+        label.textContent = 'Saving…';
         // A preview still waiting would be asked after the save, and judge the rule against itself.
         clearTimeout(timer);
         p.isSaving = Date.now();
+        const mine = ++sent;
         try {
-          const { id: _, ...sent } = d;
-          const made = await (rule ? api('PUT', `/api/rules/${rule.id}`, sent) : api('POST', '/api/rules', sent));
+          const { id: _, ...draftSent } = d;
+          const made = await (rule ? api('PUT', `/api/rules/${rule.id}`, draftSent) : api('POST', '/api/rules', draftSent));
           delete form.dataset.changed;
           p.isSaving = false;
           budget.saveDone();
           asked++;
-          // Only this form's keyboard is put away: another rule may be being typed in by now.
-          if (form.contains(document.activeElement)) document.activeElement.blur();
-          saved(made);
+          // What was typed in the row opened again meanwhile stays.
+          if (rule && JSON.stringify(typed.get(rule.id)?.state) === sentState) forget(rule.id);
+          take(mine, { rules: made.rules });
+          saved();
           toast(
             d.past && made.preview.change
               ? `Rule saved. ${plural(made.preview.change, 'past purchase', 'past purchases')} changed.`
@@ -284,6 +323,10 @@
         } catch (failure) {
           p.isSaving = false;
           budget.saveFailed();
+          form.inert = false;
+          save.disabled = false;
+          label.textContent = rule ? 'Save' : 'Save rule';
+          if (had && document.activeElement === document.body) had.focus({ preventScroll: true });
           tell(failure);
           if (failure.code === 'changed') {
             await reload();
@@ -293,8 +336,6 @@
             await reload();
           }
           if (failure.code !== 'changed') ask();
-        } finally {
-          save.disabled = false;
         }
       });
       if (kept) form.dataset.changed = '';
@@ -319,9 +360,8 @@
         ruleForm({
           kept,
           shown: hits,
-          saved: ({ rules: now }) =>
+          saved: () =>
             glide(() => {
-              page.rules = now;
               hits.hidden = true;
               newForm();
               drawRules();
@@ -338,6 +378,8 @@
       const held = was?.box.contains(document.activeElement) && document.activeElement;
       open = null;
       const all = page.rules;
+      for (const id of typed.keys()) if (!all.some((r) => r.id === id)) forget(id);
+      if (!all.length) findShops();
       list.replaceChildren(
         ...all.map((rule, i) => {
           const band = bandWords(rule);
@@ -347,7 +389,7 @@
               'aria-label': `${label}: ${rule.contains}`,
               'data-go': `rules-move/${rule.id}/${by}`,
               disabled: i + by < 0 || i + by >= all.length,
-              onclick: () => move(i, i + by, rule.id),
+              onclick: () => move(rule.id, by),
             }, shape);
           const li = h(
             'li.rl-rule',
@@ -367,6 +409,7 @@
         }),
       );
       rules.hidden = !all.length;
+      placeShops();
       // A rule being changed stays open, with what was typed, while the others move about it.
       const row = was && list.querySelector(`[data-go="rules-row/${was.id}"]`);
       if (row) {
@@ -383,11 +426,57 @@
       arrow.style.transform = 'rotate(180deg)';
       return arrow;
     };
-    // Redraws what is under the card: what stays glides to its place and what is new fades in.
+    // Redraws what is under the card: what stays glides to its place and what is new fades in. With a rule open the
+    // others would slide across its fields, so then they change places at once.
     function glide(change, focus) {
       budget.keepFocus([list], () => list.querySelector(`[data-go="${focus}"]:enabled`) || list.querySelector('.rl-open') || formHost.querySelector('input'), () =>
-        swap(() => [hits, rules, ...list.children].filter((el) => !el.hidden), change, formHost.closest('.deck-card'), list),
+        open ? change() : swap(() => [hits, rules, shopsPart, ...list.children].filter((el) => !el.hidden), change, formHost.closest('.deck-card'), list),
       );
+    }
+
+    // ---- the shops to start a first rule from
+
+    async function findShops() {
+      if (shops) return;
+      shops = [];
+      let rows;
+      try {
+        ({ rows } = await api('GET', '/api/search'));
+      } catch {
+        return; // only a short cut: the form does without
+      }
+      const times = new Map();
+      for (const p of rows) {
+        if (p.as !== 'spending' || p.excluded || p.kind || p.amount <= 0) continue;
+        const name = p.name || p.merchant;
+        const seenAt = times.get(name) || times.set(name, { name, category: p.category, n: 0 }).get(name);
+        seenAt.n++;
+      }
+      shops = [...times.values()].sort((a, b) => b.n - a.n).slice(0, SHOWN);
+      shopList.replaceChildren(
+        ...shops.map((shop) =>
+          h(
+            'li.rl-shop',
+            h(
+              'button.rl-open',
+              { type: 'button', onclick: () => startFrom(shop.name) },
+              h('span.t', h('b', shop.name), shop.category && h('small', shop.category)),
+            ),
+          ),
+        ),
+      );
+      swap(() => [shopsPart].filter((el) => !el.hidden), placeShops);
+    }
+    // The matches of what is being typed take their place.
+    function placeShops() {
+      shopsPart.hidden = !!page.rules.length || !shops?.length || !hits.hidden;
+    }
+    function startFrom(name) {
+      const contains = formHost.querySelector('input');
+      contains.value = name;
+      contains.dispatchEvent(new Event('input', { bubbles: true }));
+      contains.scrollIntoView({ block: 'nearest' });
+      formHost.querySelector('select').focus({ preventScroll: true });
     }
 
     // Folds the open rule shut, and settles once its fields are gone.
@@ -411,19 +500,21 @@
       li.querySelector('.rl-fold')?.remove();
       const found = h('.rl-hits', { hidden: true });
       const close = () => {
+        forget(rule.id);
         const { li: at, row: button } = open;
         toggle(rule, at);
         button.focus({ preventScroll: true });
       };
+      // An amount typed in one currency is another amount in the next.
+      if (typed.has(rule.id) && typed.get(rule.id).code !== page.currency.code) forget(rule.id);
       const form = ruleForm({
         rule,
-        kept,
+        kept: kept || typed.get(rule.id)?.state,
         shown: found,
-        saved: ({ rules: now }) =>
+        saved: () =>
           shutOf(rule.id).then(() =>
             glide(() => {
               if (open?.id === rule.id) open = null;
-              page.rules = now;
               drawRules();
             }, `rules-row/${rule.id}`),
           ),
@@ -440,15 +531,28 @@
       unfold(box, true, li);
     }
 
-    async function move(from, to, id) {
+    // Puts the answer to request number mine on the page. One overtaken by a later request's may lack its change, or
+    // undo it, so the list is read again instead.
+    function take(mine, answer) {
+      if (mine < latest) return reload();
+      latest = mine;
+      page = { ...page, ...answer };
+    }
+
+    async function move(id, by) {
       const ids = page.rules.map((r) => r.id);
+      const from = ids.indexOf(id);
+      const to = from + by;
+      if (from < 0 || !ids[to]) return;
       [ids[from], ids[to]] = [ids[to], ids[from]];
+      const mine = ++sent;
       try {
-        const answer = await api('PUT', '/api/rules/order', { ids });
+        take(mine, await api('PUT', '/api/rules/order', { ids }));
         glide(() => {
-          page = { ...page, ...answer };
           drawRules();
-        }, `rules-move/${id}/${from - to}`);
+          // The rule pressed passes over the one it changes places with.
+          list.querySelector(`[data-go="rules-row/${id}"]`)?.closest('li').classList.add('moved');
+        }, `rules-move/${id}/${by}`);
       } catch (failure) {
         toast(words(failure));
         await reload();
@@ -457,12 +561,10 @@
 
     // reload redraws the rules from the server, for when the list on screen may be out of date.
     async function reload() {
+      const mine = ++sent;
       try {
-        const answer = await api('GET', '/api/rules');
-        glide(() => {
-          page = { ...page, ...answer };
-          drawRules();
-        });
+        take(mine, await api('GET', '/api/rules'));
+        glide(drawRules);
       } catch {
         // The failure already shown stands.
       }
@@ -475,13 +577,9 @@
         yes: 'Delete rule',
         no: 'Keep it',
         act: async () => {
-          const answer = await api('DELETE', `/api/rules/${rule.id}`);
-          shutOf(rule.id).then(() =>
-            glide(() => {
-              page = { ...page, ...answer };
-              drawRules();
-            }),
-          );
+          const mine = ++sent;
+          take(mine, await api('DELETE', `/api/rules/${rule.id}`));
+          shutOf(rule.id).then(() => glide(drawRules));
         },
       });
     }
@@ -497,12 +595,12 @@
       // Only what takes the place of the waiting words comes in moving; the card's heading stays as it was.
       swap(() => [...body.children, ...formHost.children], () => {
         newForm();
-        body.replaceChildren(hits, rules);
+        body.replaceChildren(hits, rules, shopsPart);
         drawRules();
       }, formHost.closest('.deck-card'));
     }
     load();
 
-    return budget.screen({ title: 'Category rules', card: [h('.deck-head', h('b', 'New rule')), formHost], body });
+    return budget.screen({ title: 'Category rules', card: [h('.deck-head', h('b', 'New rule')), formHost], body: [body, unsaved] });
   });
 }

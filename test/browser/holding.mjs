@@ -90,7 +90,7 @@ export default async function holding(helpers) {
     for (const [go_, words, name] of [
       ['holding-buy/', 'What you bought', 'holding-buy'],
       ['holding-sell/', 'What you sold', 'holding-sell'],
-      ['holding-count/', 'Your count', 'holding-count'],
+      ['holding-count/', 'Units you had on a day', 'holding-count'],
     ]) {
       await onPage(page, go_);
       await sheetSays(page, words);
@@ -137,7 +137,9 @@ export default async function holding(helpers) {
 
     await tap(page, 'label', 'Worth');
     await shows(page, 'what you paid');
-    await shows(page, 'Units with no date are not counted here.');
+    const counted = await page.run(`top_().querySelector('.sh-said small').textContent`);
+    const { dated } = (await holdingOf(page, id)).own;
+    expect(counted === `${dated / UNIT} units with a date`, `the worth is labelled ${counted}`);
     await tap(page, 'button', '6M');
     await tap(page, 'label', 'By month');
     await shows(page, 'May 2027 so far');
@@ -273,6 +275,44 @@ export default async function holding(helpers) {
   );
 
   // ---- one purchase or sale
+
+  await run('shares-history', 'a fee typed whole or with one decimal is saved as typed', async (dev) => {
+    const { page, id } = await on(dev);
+    for (const [typed, cents] of [['10', 1000], ['1.5', 150]]) {
+      await onPage(page, 'holding-buy/');
+      await put(page, 'input[name=units]', '1');
+      await put(page, 'input[name=price]', '100');
+      await put(page, 'input[name=fee]', typed);
+      await summed(page, `You paid ${await moneyWords(page, 10000 + cents)}`);
+      const known = (await holdingOf(page, id)).own.moves.map((move) => move.id);
+      await press(page, 'Add it');
+      await gone(page);
+      const added = (await holdingOf(page, id)).own.moves.find((move) => !known.includes(move.id));
+      expect(added.fee === cents, `a fee typed as ${typed} is kept as ${added.fee}`);
+    }
+    await finished(page);
+  });
+
+  await run('shares-history', 'a move with a fee opens to be changed with its fee, and saves it', async (dev) => {
+    const { page, id } = await on(dev);
+    const move = { kind: 'buy', day: TODAY, units: UNIT, price: 100_000_000, fee: 1000 };
+    const [status, said] = await ask(page, 'POST', `/api/assets/${id}/moves`, { moves: [move], skip_known: false, dry: false });
+    expect(status === 200, `${status} ${said}`);
+    const added = JSON.parse(said).added[0];
+    await page.run(`budget.leave(); budget.leave()`);
+    await page.until(`!top_().querySelector('.sh-chart')`, 'the page to close');
+    await go(page, id);
+    await page.until(`!!top_().querySelector('[data-go="holding-move/${added}"]')`, 'the move');
+    await onPage(page, `holding-move/${added}`);
+    await press(page, 'Change it');
+    await sheetSays(page, 'Fee, in euros');
+    expect((await value(page, 'input[name=fee]')) === '10.00', `the fee opens as ${await value(page, 'input[name=fee]')}`);
+    await press(page, 'Save');
+    await gone(page);
+    const kept = (await holdingOf(page, id)).own.moves.find((one) => one.id === added);
+    expect(kept.fee === 1000, `the fee is kept as ${kept.fee}`);
+    await finished(page);
+  });
 
   await run('shares-history', 'a purchase fills in the known close, keeps a typed price, says about the total and updates the page', async (dev) => {
     const { page, id } = await on(dev);
@@ -527,6 +567,59 @@ export default async function holding(helpers) {
       await finished(page);
     });
   }
+
+  await run('shares-history', 'in another currency the page and its sheets show money in it, and the price stays in euros', async (dev) => {
+    const page = await app(dev);
+    const me = await page.run('budget.view.page.me');
+    const [status, said] = await ask(page, 'PATCH', `/api/people/${me}`, { currency: 'KZT' });
+    expect(status === 204, `${status} ${said}`);
+    const id = await idOf(page, FUND);
+    await go(page, id);
+    await drawn(page);
+    const { theirs, own } = await holdingOf(page, id);
+    const tenge = (cents) => page.run(`kit.cash(${cents}, ${JSON.stringify(theirs.currency)})`);
+    const foot = () => page.run(`top_().querySelector('.deck-foot').innerText`);
+    const paid = await foot();
+    expect(paid.includes(await tenge(theirs.own.paid)) && paid.includes(await moneyWords(page, own.paid)), paid);
+    expect((await page.run(`top_().querySelector('.sh-said').innerText`)).includes('€'), 'the price of one is not in euros');
+    // Nothing but what was paid, and the price of one, has euros beside it.
+    const listed = await page.run(`[...top_().querySelectorAll('.tr-top, .reg-head, .sh-list .reg-end')].map((e) => e.innerText).join()`);
+    expect(listed.includes('₸') && !listed.includes('€') && listed.includes('~+\u2060₸'), listed);
+    expect((await page.run(`top_().querySelector('.sh-cols').innerText.replace(/\\s+/g, ' ')`)) === 'Yours Price', 'the columns of growth');
+    await tap(page, 'label', 'Worth');
+    await shows(page, 'what you paid');
+    expect((await page.run(`top_().querySelector('.sh-said').innerText`)).includes(await tenge(theirs.own.line.at(-1)[1])), 'the worth is not in tenge');
+
+    await page.run(`top_().querySelector('.sh-list [data-go^="holding-move/"]').click()`);
+    await sheetSays(page, 'Remove it');
+    const fact = await page.run(`${field('.mv-facts dd')}.innerText`);
+    expect(fact.includes('₸') && fact.includes('€'), fact);
+    await close(page);
+    await onPage(page, 'holding-buy/');
+    await put(page, 'input[name=units]', '2');
+    await summed(page, 'You paid ₸');
+    await sheetSays(page, '€');
+    await close(page);
+    await onPage(page, 'holding-several/');
+    await sheetSays(page, 'Several you bought');
+    await put(page, '.mv-row:not(.mv-top) [aria-label="How many, row 1"]', '2');
+    await summed(page, '1 purchase, ₸');
+    await summed(page, 'Worth ₸');
+    await finished(page);
+  });
+
+  await run('shares-history', 'a button pastes rows, and on the narrowest phone each box is named', async (dev) => {
+    const { page } = await on(dev, FUND, { ...phone, width: 360 });
+    await onPage(page, 'holding-several/');
+    await sheetSays(page, 'Several you bought');
+    const [header, labels] = await page.run(`[getComputedStyle(${field('.mv-row.mv-top')}).display, [...${SHEET}.querySelectorAll('.mv-box > span')].filter((s) => s.offsetParent).map((s) => s.textContent)]`);
+    expect(header === 'none' && labels.join() === 'Day,How many,Price', `header ${header}, labels ${labels}`);
+    await page.run(`navigator.clipboard.readText = async () => '2026-03-02\\t1.5\\t100\\n2026-04-02\\t2\\t101'`);
+    await press(page, 'Paste rows');
+    await summed(page, '2 purchases');
+    expect((await rowValues(page, 'How many')).join() === '1.5,2', `the rows hold ${await rowValues(page, 'How many')}`);
+    await finished(page);
+  });
 
   await run('shares-history', 'pasted rows leave out and name what is there, and one bad row saves none', async (dev) => {
     const { page, id } = await on(dev);
@@ -794,6 +887,7 @@ export default async function holding(helpers) {
       await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: true });
       await go(page, id);
       await drawn(page);
+      const onPrice = await page.run(`top_().querySelector('.sh-said').offsetHeight`);
       await tap(page, 'label', 'Worth');
       await page.settled();
       const got = await page.run(`(() => {
@@ -809,7 +903,8 @@ export default async function holding(helpers) {
       })()`);
       expect(got.lines === 2, `at ${width} the words take ${got.lines} lines`);
       expect(got.rest[0] === got.pointed[0], `at ${width} the chart moves ${got.pointed[0] - got.rest[0]} pixels under the finger`);
-      expect(got.rest[1] <= 30 && got.pointed[1] === got.rest[1], `at ${width} the row is ${got.rest[1]} and then ${got.pointed[1]} pixels tall`);
+      expect(got.rest[1] <= 42 && got.pointed[1] === got.rest[1], `at ${width} the row is ${got.rest[1]} and then ${got.pointed[1]} pixels tall`);
+      expect(onPrice === got.rest[1], `at ${width} the row is ${onPrice} pixels tall on Price and ${got.rest[1]} on Worth`);
       await page.run(`budget.leave(); budget.leave()`);
       await page.until(`!top_().querySelector('.sh-chart')`, 'the page to close');
     }

@@ -136,6 +136,33 @@ export default async function planline(helpers) {
       await finished(other);
     });
 
+    await check('planline two payments of one day and amount are told apart', async () => {
+      const page = await openLine(dev, 'Rent');
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.sent_ = [];
+        window.fetch = async (...args) => {
+          if (args[1]?.method === 'PUT') {
+            sent_.push(JSON.parse(args[1].body));
+            return new Response(null, { status: 204 });
+          }
+          const answer = await real(...args);
+          if (!String(args[0]).includes('/payments?')) return answer;
+          const list = await answer.json();
+          const rent = list.find((x) => x.amount === 98000);
+          return new Response(JSON.stringify([rent, { ...rent, id: 'twin' }]), answer);
+        };
+      })()`);
+      await tap(page, '.plan-line-time button', 'Pick payment');
+      await page.until(`top_().querySelectorAll('.plan-line-picks button').length === 2`, 'both payments');
+      const now = await page.run(`[...top_().querySelectorAll('.plan-line-picks button')].map((b) => !!b.querySelector('[aria-label="This one now"]'))`);
+      expect(quoted(now) === quoted([true, false]), `in use are ${quoted(now)}`);
+      await page.run(`top_().querySelector('[data-k="pay twin"]').click()`);
+      await page.until(`sent_.length === 1`, 'the other to be picked');
+      expect((await page.run(`sent_[0].payment`)) === 'twin', 'another payment was picked');
+      await finished(page);
+    });
+
     await check('planline a time of last month that is still late is listed with its tick', async () => {
       const page = await open(dev.address, phone);
       await page.settled();

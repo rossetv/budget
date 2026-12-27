@@ -294,7 +294,13 @@ func placeKey(p model.Purchase) string {
 	return noMerchantKey
 }
 
-func byPlace(p model.Purchase) (string, string) { return placeKey(p), p.Name }
+// byPlace names a place by its purchase, but for a move by the shop: its moves may go to different accounts.
+func byPlace(p model.Purchase) (string, string) {
+	if p.MoveName != "" {
+		return placeKey(p), p.Merchant
+	}
+	return placeKey(p), p.Name
+}
 
 func (in insights) total() model.Cents { return in.spent }
 

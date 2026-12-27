@@ -13,14 +13,42 @@ const (
 )
 
 // HoldingPage is one holding of shares as one person may see it. Prices and money are in the holding's currency,
-// all but the Worth of Asset, which is in the list's.
+// all but the Worth of Asset, which is in the list's, and what Theirs holds.
 type HoldingPage struct {
 	Asset   AssetRow      `json:"asset"`
 	History string        `json:"history"`
 	Closes  []ClosePoint  `json:"closes"` // oldest first
 	Years   []SharePeriod `json:"years"`
 	Months  []SharePeriod `json:"months"`
-	Own     *OwnShares    `json:"own"` // only for the owner
+	Own     *OwnShares    `json:"own"`             // only for the owner
+	Theirs  *TheirPage    `json:"theirs,omitzero"` // only for the owner, when the list's currency is another with a rate
+}
+
+// TheirPage is the money of a HoldingPage in the list's currency, all at the rate of the Worth of Asset. Each amount
+// is translated on its own, and each Grown is the shown worth less the shown Paid. What was typed, the price and the
+// fee of a move, stays in the holding's currency.
+type TheirPage struct {
+	Currency Currency         `json:"currency"`
+	Own      OwnShares        `json:"own"`
+	Years    []SharePeriod    `json:"years"`
+	Months   []SharePeriod    `json:"months"`
+	Bought   map[string]Cents `json:"bought"` // what the purchases of each year, such as "2026", cost in all
+}
+
+// TheirChange is the money of a HoldingChange, as TheirPage is of a page.
+type TheirChange struct {
+	Currency     Currency      `json:"currency"`
+	Own          OwnShares     `json:"own"`
+	ChangedSales []ChangedSale `json:"changed_sales"`
+	Added        AddedSum      `json:"added"`
+}
+
+// AddedSum is what the purchases a change adds come to: InAll of all of them, the rest of the units still held.
+type AddedSum struct {
+	InAll Cents  `json:"in_all"`
+	Paid  *Cents `json:"paid"`
+	Worth *Cents `json:"worth"`
+	Grown *Cents `json:"grown"`
 }
 
 // ClosePoint is a close, written as [day, price].
@@ -89,6 +117,8 @@ type OwnMove struct {
 	// Of a sale: what it made on the MadeOn units whose cost is known.
 	Made   *Cents `json:"made"`
 	MadeOn Units  `json:"made_on"`
+	// What changed hands, units at the price with the fee on top or taken off: only in a translated answer.
+	InAll *Cents `json:"in_all,omitzero"`
 }
 
 // HoldingChange is what a change to a holding's purchases, sales or count does, saved or only tried.
@@ -100,6 +130,7 @@ type HoldingChange struct {
 	Known        []KnownMove   `json:"known"`
 	InCount      []string      `json:"in_count"`      // of the moves added or changed, those the typed count already has
 	ChangedSales []ChangedSale `json:"changed_sales"` // other than the one entered
+	Theirs       *TheirChange  `json:"theirs,omitzero"`
 	// The move changed or removed, and the typed count, as they were before; nil when there was none.
 	Before      *OwnMove    `json:"-"`
 	CountBefore *TypedCount `json:"-"`

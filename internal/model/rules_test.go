@@ -82,3 +82,20 @@ func TestClassify(t *testing.T) {
 		}
 	}
 }
+
+func TestShadowingRefusesASaveThatLeavesALaterRuleNothing(t *testing.T) {
+	saved := []CategoryRule{rule(1, 1, "cafe", BandAny, nil, 5), rule(2, 2, "fuel", BandOver, ptr(4000), 6)}
+	err := Shadowing(saved, rule(1, 1, "fuel", BandAny, nil, 5))
+	if err == nil || err.Error() != `Rule 2, "fuel", would never match.` {
+		t.Fatalf("covering the later rule: %v", err)
+	}
+	// One that could not be reached before the save is no reason to refuse it.
+	dead := []CategoryRule{rule(1, 1, "fuel", BandAny, nil, 5), rule(2, 2, "fuel", BandOver, ptr(4000), 6)}
+	if err := Shadowing(dead, rule(1, 1, "fue", BandAny, nil, 5)); err != nil {
+		t.Fatalf("widening over a rule already dead: %v", err)
+	}
+	above := []CategoryRule{rule(3, 1, "uel", BandAny, nil, 5), rule(1, 2, "cafe", BandAny, nil, 5), rule(2, 3, "fuel", BandAny, nil, 6)}
+	if err := Shadowing(above, rule(1, 2, "fue", BandAny, nil, 5)); err != nil {
+		t.Fatalf("a later rule dead under one above: %v", err)
+	}
+}

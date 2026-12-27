@@ -72,7 +72,7 @@ func (p Plan) Month(convert Convert) Month {
 				line.Times = append(line.Times, t)
 			case pastOneOff:
 				// It stays until it is paid, also where it was added after its month.
-				if t.State == StateDue && t.Maybe == nil {
+				if t.State == StateDue && (t.Maybe == nil || t.Doubt) {
 					t.State = StateLate
 				}
 				switch {
@@ -108,6 +108,13 @@ func (p Plan) Month(convert Convert) Month {
 			return sum
 		}
 		paidNow, restNow := each(paid), each(rest)
+		// The rest of a time paid in part is what its part leaves of it, so that the two add up to the amount shown.
+		for _, t := range line.Times {
+			if t.State != StatePaid && len(t.Parts) > 0 {
+				part, known := convert(t.Part(), l.Currency)
+				paidNow, restNow, ok = paidNow+part, restNow-part, ok && known
+			}
+		}
 		// What was paid in another currency is converted from that one, not by way of the line's.
 		for _, t := range made {
 			worth, known := convert(*t.Made.Amount, t.Made.Made)
@@ -148,7 +155,7 @@ func (l Line) share() model.Cents {
 }
 
 // counted splits what the line comes to this month into what is paid or has arrived and what is not, an amount
-// for each time. made are the times paid in another currency than the line's, which are in neither.
+// for each time, one paid in part being in the latter. made are the times paid in another currency than the line's, which are in neither.
 func counted(l Line, times []Time) (paid, rest []model.Cents, made []Time) {
 	if n := l.share(); n != 0 {
 		part := []model.Cents{(l.Amount + n/2) / n}

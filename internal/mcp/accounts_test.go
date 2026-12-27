@@ -318,3 +318,43 @@ func TestAStatementCutByALookBackSaysFromWhen(t *testing.T) {
 		t.Errorf("the owner is told since %q", own.Since)
 	}
 }
+
+func TestAStatementIsGivenInOnesOwnCurrencyBesideTheAccounts(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.samsOwn()
+	h.chooseTenge()
+	var got entriesAnswer
+	call(t, h.claude("sam@example.com"), "list_account_transactions", map[string]any{"account": "rainy"}, &got)
+	if got.Currency != "KZT" || len(got.Transactions) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	pairOf(t, "the amount", &got.Transactions[0].Amount, "3500", "7.00")
+	pairOf(t, "the signed amount", &got.Transactions[0].Signed, "-3500", "-7.00")
+}
+
+func TestAMoveIsNamedByTheOtherAccountAndThatIsNoNameOfTheHouseholds(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	move := bought("2027-05-04", "", 2500)
+	move.Account, move.Kind, move.Card, move.Text = "rainy", model.EntryTransfer, model.Card{}, []string{"Put by"}
+	move.Creditor = model.Party{Name: "Alex Sample", IBAN: "GB33BUKB20201555555555"}
+	h.samsOwnRead(noon.Add(-time.Minute), noon.AddDate(0, 0, 30), move)
+	sam := h.claude("sam@example.com")
+	row := func() entry {
+		t.Helper()
+		var got entriesAnswer
+		call(t, sam, "list_account_transactions", map[string]any{"account": "rainy", "text": "put by"}, &got)
+		if len(got.Transactions) != 1 {
+			t.Fatalf("%+v", got.Transactions)
+		}
+		return got.Transactions[0]
+	}
+	if got := row().Untrusted; got.Shop != "To Main" || got.Merchant != "Put by" || got.CustomName != "" {
+		t.Errorf("the move reads %+v", got)
+	}
+	h.must(h.store.RenameMerchant(t.Context(), "Put by", "Holiday jar"))
+	if got := row().Untrusted; got.Shop != "Holiday jar" || got.CustomName != "Holiday jar" {
+		t.Errorf("renamed, the move reads %+v", got)
+	}
+}

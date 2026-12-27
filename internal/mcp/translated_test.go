@@ -387,3 +387,28 @@ func TestOnlyAnAnswerWhoseAmountsHaveAnAccountAmountSaysSo(t *testing.T) {
 		t.Errorf("a category has no account amount, but the rate says %+v", cats.Rate)
 	}
 }
+
+func TestClaudeGetsAnEarlierBudgetInThePersonsCurrencyAsItDoesThePresentOne(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	week := model.Rhythm{Every: model.Weekly, Day: 1}
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{
+			{Budget: model.Budget{Amount: 40000, Currency: "EUR", Rhythm: week}},
+			{First: "2027-05-03", Budget: model.Budget{Amount: 30000, Currency: "EUR", Rhythm: week}},
+		}}, nil
+	}))
+	code := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &code}))
+	h.served(view.WithFX(fiveHundred{}))
+	var f figures
+	call(t, h.claude("alex@example.com"), "get_budget", nil, &f)
+	if len(f.Budgets) != 2 {
+		t.Fatalf("budgets %+v", f.Budgets)
+	}
+	earlier := f.Budgets[1].Amount
+	pairOf(t, "the earlier budget", earlier, "200000", "400.00")
+	if !earlier.Approximate {
+		t.Errorf("an amount at a past rate is about: %+v", earlier)
+	}
+}

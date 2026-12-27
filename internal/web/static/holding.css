@@ -51,6 +51,25 @@
 .sh-said span b {
   font: 600 14px/15px var(--text);
 }
+.sh-said.labelled {
+  min-height: 42px;
+}
+.sh-fig b {
+  display: block;
+}
+.sh-fig small {
+  display: block;
+  font-size: 12px;
+  line-height: 15px;
+  color: var(--mute);
+}
+/* What was paid, in the holding's own currency. */
+.sh .acc-legend b small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+  opacity: 0.75;
+}
 
 /* A finger still scrolls the page up and down over the chart. */
 .sh-chart {
@@ -228,6 +247,19 @@
 }
 .sh .tr-top em {
   font-variant-numeric: tabular-nums;
+}
+.sh-cols {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--mute);
+}
+.sh-cols b {
+  min-width: 68px;
+  font-weight: 400;
+  text-align: right;
 }
 
 .sh-two {
