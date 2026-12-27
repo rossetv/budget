@@ -242,4 +242,28 @@ export default async function setup({ withState, check, open, finished, reload, 
     expect((await page.run(`${first}.checked`)) !== was, 'the tick is gone');
     await finished(page);
   });
+
+  // Whether the message is there and lies over none of the buttons of the screen on top.
+  const clear = (buttons) => `(() => {
+    const said = document.getElementById('toast');
+    if (!said.classList.contains('on') || said.getAnimations().some((a) => a.playState === 'running')) return false;
+    const t = said.getBoundingClientRect();
+    return [...document.querySelectorAll(${quoted(buttons)})].every((b) => {
+      const r = b.getBoundingClientRect();
+      return t.bottom <= r.top || t.top >= r.bottom || t.right <= r.left || t.left >= r.right;
+    });
+  })()`;
+
+  await inState('setup-budget-outside', 'a message covers neither of two buttons', async (dev) => {
+    const page = await open(`${dev.address}?connect=cancelled`, short);
+    await heading(page, 'Is this your budget?');
+    await has(page, clear('#app .step .btn, #app .step .quiet'), 'the message clear of the buttons');
+    await finished(page);
+  });
+
+  await inState('new-admin', 'a message does not cover the way to the bank on Home', async (dev) => {
+    const page = await open(new URL('/?connect=cancelled', dev.address).href, short);
+    await has(page, clear('#home .first button'), 'the message clear of the buttons');
+    await finished(page);
+  });
 }

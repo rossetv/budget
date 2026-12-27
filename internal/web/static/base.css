@@ -1032,6 +1032,10 @@ input.switch:checked::after {
 #toast.up {
   bottom: 80px;
 }
+/* the blue screen on Home ends in its button, which a message stands clear of */
+#app:has(> #home.new) > #toast {
+  bottom: calc(96px + env(safe-area-inset-bottom));
+}
 #toast svg {
   flex: none;
   color: light-dark(#7fd6a4, #17693c);

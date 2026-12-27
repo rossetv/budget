@@ -107,6 +107,10 @@
 #toast {
   bottom: calc(92px + env(safe-area-inset-bottom));
 }
+/* higher where a second button sits under the main one */
+#app:has(.step .ghost) > #toast {
+  bottom: calc(136px + env(safe-area-inset-bottom));
+}
 .fixed {
   min-height: 48px;
   display: flex;
