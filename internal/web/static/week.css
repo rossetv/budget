@@ -2012,6 +2012,10 @@ h1 input[type='text'].titleedit {
 .way:has(.titleedit:active, .pencil:active) {
   scale: 1;
 }
+/* Inside the button, so that the ring leaves the line under the title clear. */
+.titlebox .titlebtn:focus-visible {
+  outline-offset: -3px;
+}
 .bankname {
   font-size: 14px;
   color: var(--mute);
