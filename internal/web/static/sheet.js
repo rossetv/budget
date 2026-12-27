@@ -438,6 +438,13 @@
     }
     // Taken back meanwhile.
     if (drafts.get(d.key) !== d) return;
+    // A category since deleted has no field left to show its name in.
+    if (failure.code === 'not-found' && d.key.startsWith('category:')) {
+      forget(d);
+      d.problem = '';
+      d.show?.();
+      return tell(d);
+    }
     if (!d.show?.()) {
       if (d.problem === 'moved' && (sheet.hidden || closing)) handOver(d);
       else tell(d);
@@ -499,7 +506,13 @@
       return;
     }
     const act = (words, onclick) => h('button.quiet', { type: 'button', onclick }, words);
-    const why = ['name-taken', 'bad-request'].includes(d.failure?.code) ? `. ${kit.words(d.failure)}` : '';
+    // Reloading, which signs in again, would lose what is kept.
+    const why =
+      d.failure?.code === 'signed-out'
+        ? '. Your sign-in has run out. Copy what you typed, then reload.'
+        : ['name-taken', 'bad-request'].includes(d.failure?.code)
+          ? `. ${kit.words(d.failure)}`
+          : '';
     const parts = {
       moved: () => [MOVED],
       failed: () => [h('span', `Not saved${why}`), act('Try again', () => (d.put ? send(d) : d.again()))],
@@ -527,10 +540,11 @@
   // The id a pending purchase had leads the server to the booked one, which has its own.
   function renamedTo(p, id) {
     if (!id || id === p.id) return;
-    const d = drafts.get(`note:${p.id}`);
-    if (d) {
+    for (const kind of ['note', 'new']) {
+      const d = drafts.get(`${kind}:${p.id}`);
+      if (!d) continue;
       drafts.delete(d.key);
-      drafts.set(Object.assign(d, { key: `note:${id}`, id }).key, d);
+      drafts.set(Object.assign(d, { key: `${kind}:${id}`, id }).key, d);
     }
     for (const kept of drafts.values()) if (kept.on === p.id) kept.on = id;
     p.id = id;
@@ -650,8 +664,9 @@
           state.name = p.name = nameOf(custom);
           budget.reread();
         },
-        take: () => {
+        take: (custom) => {
           renamed = '';
+          nameInput.value = nameOf(custom);
         },
         show: () => {
           if (!isOpen(title)) return false;
@@ -850,29 +865,28 @@
     const newKey = () => `new:${p.id}`;
     function addHere(row, line, quiet) {
       if (busy) return;
-      const key = newKey();
       const why = unsavedLine();
-      const kept = drafts.get(key);
+      const kept = drafts.get(newKey());
       const problem = kept?.problem;
       const paint = () => {
-        const d = drafts.get(key);
+        const d = drafts.get(newKey());
         if (!why.isConnected || !isOpen(why)) return false;
         paintLine(why, d);
         if (d?.problem) follow(row);
         return true;
       };
       const note = (name, icon) => {
-        const d = drafts.get(key);
+        const d = drafts.get(newKey());
         if (!name) {
           if (d) forget(d);
         } else {
-          Object.assign(d || draft(key, { on: p.id, what: 'Your new category', income }), { text: name, icon, problem: '' });
-          Object.assign(drafts.get(key), { show: paint, again: () => made.save() });
+          Object.assign(d || draft(newKey(), { on: p.id, what: 'Your new category', income }), { text: name, icon, problem: '' });
+          Object.assign(drafts.get(newKey()), { show: paint, again: () => made.save() });
         }
         paint();
       };
       const drop = () => {
-        const d = drafts.get(key);
+        const d = drafts.get(newKey());
         if (d) forget(d);
       };
       const made = budget.addForm({
@@ -880,7 +894,7 @@
         icon: kept?.icon,
         income,
         refused: (failure) => {
-          const d = drafts.get(key);
+          const d = drafts.get(newKey());
           if (!d) return refused(failure);
           Object.assign(d, { problem: 'failed', failure });
           if (!paint()) tell(d);
@@ -915,7 +929,7 @@
       fold(line, false);
       note(form.querySelector('.catname').value.trim(), kept?.icon || 'tag');
       if (kept) {
-        drafts.get(key).problem = problem;
+        drafts.get(newKey()).problem = problem;
         paint();
       }
       if (!quiet) focus();
@@ -960,22 +974,28 @@
       const key = `category:${id}`;
       const why = unsavedLine();
       let open = true;
+      let seen = category.name; // what the field was filled with: what is typed over it, and only that, is sent
+      // A field not typed in takes a name that another device has given since.
+      const catchName = () => {
+        if (field.value.trim() === seen && !drafts.has(key)) field.value = seen = stored().name;
+      };
       function watch(d) {
         return Object.assign(d, {
           on: p.id,
-          // The server compares no name, so one sent again is compared here.
+          // The server compares no name, so it is compared here.
           put: async (name, was) => {
-            if (d.failure) {
-              await readCategories();
-              const now = categoryOf(id)?.name;
-              if (now === undefined) throw Object.assign(new Error(), { code: 'not-found' });
-              if (now !== was && now !== name) throw Object.assign(new Error(), { code: 'changed', now });
-            }
+            await readCategories();
+            const now = categoryOf(id)?.name;
+            if (now === undefined) throw Object.assign(new Error(), { code: 'not-found' });
+            if (now !== was && now !== name) throw Object.assign(new Error(), { code: 'changed', now });
             await kit.api('PATCH', `/api/categories/${id}`, { name, icon: stored().icon });
           },
           other: (failure) => failure.now,
-          stored: (name) => changed(at, { name }).catch(() => {}),
-          take: (name) => (field.value = name),
+          stored: (name) => {
+            seen = name;
+            changed(at, { name }).catch(() => {});
+          },
+          take: (name) => (field.value = seen = name),
           show: () => {
             if (!open || !isOpen(row)) return false;
             if (d.problem && d.failure?.code === 'name-taken') kit.shake(field);
@@ -990,9 +1010,10 @@
         const name = field.value.trim();
         let d = drafts.get(key);
         if (!name) field.value = d ? d.text : stored().name;
-        if (!name || (!d && name === stored().name)) return Promise.resolve(true);
+        if (!d && name === seen) catchName();
+        if (!name || (!d && (name === seen || name === stored().name))) return Promise.resolve(true);
         if (d && name === d.text && d.problem) return Promise.resolve(false);
-        d ||= draft(key, { what: 'The category’s name', was: stored().name });
+        d ||= draft(key, { what: 'The category’s name', was: seen });
         d.text = name;
         d.retried = false;
         watch(d);
@@ -1002,8 +1023,13 @@
         category,
         refused,
         passed: show,
+        // The name goes back with the picture, so it is read first: another device may have changed it.
         repicture: (icon) =>
-          inTurn(`category:${id}`, () => kit.api('PATCH', `/api/categories/${id}`, { name: stored().name, icon })),
+          inTurn(key, async () => {
+            await readCategories();
+            catchName();
+            await kit.api('PATCH', `/api/categories/${id}`, { name: stored().name, icon });
+          }),
         cancelled: () => {
           const d = drafts.get(key);
           if (d) {
@@ -1101,7 +1127,7 @@
       // A name not stored comes back in its form.
       if (again) addHere(again, again.firstChild, true);
       else {
-        const at = opened.find((at) => drafts.get(`category:${at.category.id}`)?.on === p.id);
+        const at = opened.find((at) => drafts.has(`category:${at.category.id}`));
         if (at) editCategory(at, true);
       }
     }
@@ -1370,7 +1396,7 @@
 
     showKept();
     const shop = drafts.get(shopKey);
-    if (shop?.on === p.id) {
+    if (shop && !p.private) {
       if (!shop.sending && shop.text === customName()) forget(shop);
       else {
         if (!shop.sending && shop.was !== customName()) Object.assign(shop, { problem: 'changed', theirs: customName() });
@@ -1381,7 +1407,12 @@
         shop.show();
       }
     }
-    if ([...drafts.values()].some((d) => d.on === p.id && /^(category|new):/.test(d.key))) showPicker(true);
+    for (const d of drafts.values()) {
+      const [kind, id] = d.key.split(':');
+      if (kind === 'category' && !d.sending && !categoryOf(Number(id))) forget(d);
+    }
+    const listsKept = categoriesOf().some((c) => !!c.income === income && drafts.has(`category:${c.id}`));
+    if (listsKept || drafts.has(newKey())) showPicker(true);
     // One typed while this was pending may have booked as this one.
     for (const d of drafts.values()) {
       if (!d.pending || d.on === p.id) continue;

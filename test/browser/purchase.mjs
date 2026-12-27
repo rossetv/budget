@@ -35,7 +35,7 @@ export default async function purchase({
     };
   `;
   const answer = (page, method, path, status, body = { code: 'internal' }) =>
-    page.run(`stubs_.push(${JSON.stringify({ method, path, status, body: JSON.stringify(body) })})`);
+    page.run(`stubs_.push(${JSON.stringify({ method, path, status, body: typeof body === 'string' ? body : JSON.stringify(body) })})`);
   const letThrough = (page) => page.run(`stubs_.length = 0`);
   const sent = (page, method, part) => page.run(`sent_.filter(([m, u]) => m === ${quoted(method)} && u.includes(${quoted(part)})).length`);
 
@@ -289,6 +289,126 @@ export default async function purchase({
       await says(page, '#sheet .catbox small', 'Travel, also for Corner Grocer from now on');
       await finished(page);
     });
+  });
+
+  // A fresh program for each, as each changes what the household shares.
+  const alone = (name, work) => withState('details', '', (dev) => check(`purchase ${name}`, () => work(dev)));
+  const nthRow = (page, name, n) =>
+    page.run(`[...document.querySelectorAll('.list button.buy')].filter((b) => b.textContent.includes(${quoted(name)}))[${n}].click()`);
+  const categoryCalled = async (page, name) => (await asJson(page, '/api/period?ago=0')).categories.find((c) => c.name === name);
+
+  await alone('a shop’s name changed on another device is shown, and Use that one takes it', async (dev) => {
+    const page = await up(dev, 'Pantry Lane');
+    expect((await ask(page, 'PATCH', '/api/merchants', { merchant: 'Pantry Lane', name: 'Theirs' }))[0] === 204, 'the other write failed');
+    await press(page, '#sheet .titlebtn');
+    await setField(page, '#sheet input.titleedit', 'Mine');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .titlebox .unsaved', 'Already changed to Theirs');
+    expect(!!(await named(page, 'Theirs')), 'the other name was overwritten');
+    // The focus stays in the field, as it does for a press that does not move it.
+    await press(page, '#sheet .unsaved button', 'Use that one');
+    const shownName = await page.run(`document.querySelector('#sheet input.titleedit')?.value || document.getElementById('sheet-title').textContent`);
+    expect(shownName === 'Theirs', `the heading holds ${shownName}`);
+    await close(page);
+    expect(!!(await named(page, 'Theirs')), 'closing wrote over it');
+    await finished(page, ['409']);
+  });
+
+  await alone('a category renamed on another device is asked about at the first save', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    const { id, icon } = await categoryCalled(page, 'Transport');
+    await editCategory(page, 'Transport');
+    expect((await ask(page, 'PATCH', `/api/categories/${id}`, { name: 'Their name', icon: 'paw' }))[0] === 204, 'the other write failed');
+    await setField(page, '#sheet input.catrename', 'Mine');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .catrow .unsaved', 'Already changed to Their name');
+    const theirs = await categoryCalled(page, 'Their name');
+    expect(theirs?.icon === 'paw', `the other device’s category is now ${JSON.stringify(theirs)}`);
+    await finished(page);
+  });
+
+  await alone('a picture chosen for a category renamed elsewhere keeps the new name', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    const { id } = await categoryCalled(page, 'Transport');
+    await editCategory(page, 'Transport');
+    expect((await ask(page, 'PATCH', `/api/categories/${id}`, { name: 'Their name', icon: 'paw' }))[0] === 204, 'the other write failed');
+    await page.run(`document.querySelector('#sheet .cateditor input[value=star]').click()`);
+    await page.until(`!document.querySelector('#sheet .cateditor')`, 'the pictures to fold');
+    expect((await categoryCalled(page, 'Their name'))?.icon === 'star', 'the picture went with the old name');
+    await finished(page);
+  });
+
+  await alone('a kept shop name shows on the shop’s other purchase', async (dev) => {
+    const page = await up(dev);
+    await answer(page, 'PATCH', '/api/merchants', 500);
+    await nthRow(page, 'Quickdish.example', 0);
+    await press(page, '#sheet .titlebtn');
+    await setField(page, '#sheet input.titleedit', 'Takeaway');
+    await close(page);
+    await toasts(page, 'The new name is not saved');
+    await nthRow(page, 'Quickdish.example', 1);
+    await page.until(`document.querySelector('#sheet input.titleedit')?.value === 'Takeaway'`, 'the kept name');
+    await says(page, '#sheet .titlebox .unsaved', 'Not saved');
+    await finished(page);
+  });
+
+  await alone('a kept category name shows wherever the category is listed', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await answer(page, 'PATCH', '/api/categories/', 500);
+    await editCategory(page, 'Transport');
+    await setField(page, '#sheet input.catrename', 'Getting about');
+    await close(page);
+    await openPurchaseSheet(page, 'City Trams');
+    await page.until(`document.querySelector('#sheet input.catrename')?.value === 'Getting about'`, 'the kept name');
+    await finished(page);
+  });
+
+  await alone('the kept name of a category since deleted is forgotten', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await answer(page, 'PATCH', '/api/categories/', 500);
+    const { id } = await categoryCalled(page, 'Travel');
+    await editCategory(page, 'Travel');
+    await setField(page, '#sheet input.catrename', 'Trips');
+    await close(page);
+    await toasts(page, 'The category’s name is not saved');
+    await letThrough(page);
+    expect((await ask(page, 'DELETE', `/api/categories/${id}`))[0] === 204, 'the delete failed');
+    await page.run(`budget.reread()`);
+    await page.until(`!budget.view.page.categories.some((c) => c.id === ${id})`, 'the page to hear of it');
+    await page.run(`document.getElementById('toast').textContent = ''`);
+    await openPurchaseSheet(page, 'Corner Grocer');
+    await close(page);
+    await pause(1000);
+    const said = await page.run(`document.getElementById('toast').textContent`);
+    expect(!said, `it still says ${said}`);
+    await finished(page);
+  });
+
+  await alone('a new category typed on a pending purchase goes with it as it books', async (dev) => {
+    const page = await up(dev, 'TIDEWATER');
+    const pending = await named(page, 'TIDEWATER');
+    const booked = { ...pending, id: 'booked', pending: false };
+    await openList(page);
+    await setField(page, '#sheet .catpick .search', 'Garden');
+    await press(page, '#sheet .catadd');
+    await setField(page, '#sheet input.catname', 'Gardening');
+    await answer(page, 'GET', '/api/purchases/', 200, { purchases: [booked], currency: 'EUR' });
+    await page.run(`budget.reread()`);
+    await pause(1500);
+    await close(page);
+    await page.run(`budget.details(${JSON.stringify(booked)}, null, 'EUR')`);
+    await page.until(`document.querySelector('#sheet input.catname')?.value === 'Gardening'`, 'the name under the booked entry');
+    await finished(page);
+  });
+
+  await alone('a note kept after the sign-in ran out says so, and stays to be copied', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await answer(page, 'PUT', '/note$', 403, '');
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out. Copy what you typed, then reload.');
+    expect((await value(page, NOTE)) === 'Milk', 'the text is not there to copy');
+    await finished(page);
   });
 
   await withState('several-accounts', 'alex', async (dev) => {

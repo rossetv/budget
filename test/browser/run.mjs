@@ -1980,7 +1980,9 @@ try {
     await page.run(`document.activeElement.select()`);
     await page.send('Input.insertText', { text: 'Animals' });
     await pressKey(page, 'Enter');
-    await page.until(`!!${pictureOf('Animals')}`, 'the new name in the list');
+    // The form folds once the name is stored, and the rows move until it has.
+    await page.until(`!!${pictureOf('Animals')} && !document.querySelector('#sheet .cateditor')`, 'the new name in the list');
+    await settleSheet(page);
     expect((await page.run(categoryShown)).startsWith('Animals'), 'the purchase keeps the old name');
     expect((await serverCategory(page, 'Animals'))?.icon === 'paw', 'the rename lost the picture');
 
