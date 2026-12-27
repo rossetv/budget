@@ -325,8 +325,11 @@
     const from = isSent ? `sent from ${p.account}` : !back && !isIn && several && `from ${p.account}`;
     const kind = budget.rowKind(p);
     const line = capital([kind || back || isIn, from, !kind && p.pending && 'pending'].filter(Boolean).join(', '));
-    return p.excluded ? capital([line, 'excluded'].filter(Boolean).join(' · ')) : line;
+    return struck(p) ? capital([line, 'excluded'].filter(Boolean).join(' · ')) : line;
   }
+  // An account outside the budget is in no total to be excluded from: money that left it is crossed out only
+  // where a person left it out, or where none moved.
+  const struck = (p) => p.excluded && (!p.private || p.excludedBy === 'person' || ['cancelled', 'declined', 'scheduled', 'check', 'other'].includes(p.kind));
 
   const categoriesOf = () => view.page.categories || [];
   const SEARCH = kit.drawing(
@@ -933,7 +936,7 @@
     raise(
       [
         h('.titlebox', title, bankName),
-        h(`.paid${back && !p.excluded ? '.back' : ''}${p.excluded ? '.off' : ''}`, back && p.amount !== 0 && '+', big),
+        h(`.paid${back && !struck(p) ? '.back' : ''}${struck(p) ? '.off' : ''}`, back && p.amount !== 0 && '+', big),
         small && h('p.orig', small),
         h('p.orig.kindline', aboutPayment(p)),
         h(
