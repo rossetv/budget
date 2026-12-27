@@ -294,7 +294,7 @@
         const missing = !d.contains ? 'contains' : !d.category ? 'category' : state.band !== 'any' && !d.amount ? 'amount' : '';
         if (missing) return tell(new Failure('bad-request', missing));
         if (refused) return kit.shake(contains);
-        const focused = document.activeElement === save;
+        const had = form.contains(document.activeElement) && document.activeElement;
         const sentState = JSON.stringify(state);
         save.disabled = true;
         form.inert = true;
@@ -326,7 +326,7 @@
           form.inert = false;
           save.disabled = false;
           label.textContent = rule ? 'Save' : 'Save rule';
-          if (focused) save.focus({ preventScroll: true });
+          if (had && document.activeElement === document.body) had.focus({ preventScroll: true });
           tell(failure);
           if (failure.code === 'changed') {
             await reload();

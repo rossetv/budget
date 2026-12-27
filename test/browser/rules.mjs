@@ -38,6 +38,61 @@ export default async function rulesChecks({ withState, check, open, finished, ex
   const held = (page) => page.until(`!!window.release_`, 'the answer to be held');
   const release = (page) => page.run(`window.release_()`);
 
+  // Holds the next save and then fails it, with nothing reaching the server.
+  const failing = (page, method) =>
+    page.run(`(() => {
+      const real = window.fetch;
+      window.fetch = async (url, init) => {
+        if (init?.method !== ${quoted(method)} || String(url).endsWith('preview')) return real(url, init);
+        await new Promise((go) => (window.release_ = go));
+        return new Response('{}', { status: 500 });
+      };
+    })()`);
+  const notSaved = (page) => page.until(`/^Not saved/.test(document.getElementById('toast').textContent)`, 'the word that it was not saved');
+
+  await withState('rules', 'alex', async (dev) => {
+    await check('rules leave the focus where the person has gone when a save fails', async () => {
+      const page = await onRules(dev);
+      await failing(page, 'POST');
+      await type(page, '.rl-host input[type=text]', 'pier');
+      await page.run(`(() => {
+        const list = top_().querySelector('.rl-host select');
+        list.value = list.options[1].value;
+        list.dispatchEvent(new Event('change', { bubbles: true }));
+        const button = top_().querySelector('.rl-host button[type=submit]');
+        button.focus();
+        button.click();
+      })()`);
+      await held(page);
+      await openRule(page, 0);
+      await page.run(`top_().querySelector(${quoted(nameField)}).focus()`);
+      await release(page);
+      await notSaved(page);
+      expect(await page.run(`document.activeElement === top_().querySelector(${quoted(nameField)})`), 'the focus was taken from the field being typed in');
+      await finished(page);
+    });
+  });
+
+  await withState('rules', 'alex', async (dev) => {
+    await check('rules give the focus back to the field a failed save was sent from', async () => {
+      const page = await onRules(dev);
+      await failing(page, 'PUT');
+      await openRule(page, 0);
+      // As Enter in the field sends it.
+      await page.run(`(() => {
+        const input = top_().querySelector(${quoted(nameField)});
+        input.focus();
+        input.form.requestSubmit();
+      })()`);
+      await held(page);
+      await page.until(`document.activeElement === document.body`, 'the form to give up the focus');
+      await release(page);
+      await notSaved(page);
+      expect(await page.run(`document.activeElement === top_().querySelector(${quoted(nameField)})`), 'the focus did not come back to the name');
+      await finished(page);
+    });
+  });
+
   await withState('rules', 'alex', async (dev) => {
     await check('rules that take past purchases are not changed by being saved as they stand', async () => {
       const page = await onRules(dev);
