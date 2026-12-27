@@ -226,7 +226,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each part runs two of the 32 shards. Another number of parts needs another number of shards below.
+        # Numbered from 0 with none left out: each part runs two shards, and their number follows the parts'.
         part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
     steps:
@@ -247,10 +247,11 @@ jobs:
       - name: Run two shards side by side
         env:
           PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
         # Each line starts with its shard, as the two write at the same time.
         run: |
           set -o pipefail
-          run() { SHARD="$1/32" node test/browser/run.mjs 2>&1 | sed -u "s/^/[$1] /"; }
+          run() { SHARD="$1/$((PARTS * 2))" node test/browser/run.mjs 2>&1 | sed -u "s/^/[$1] /"; }
           run $((PART * 2)) & one=$!
           run $((PART * 2 + 1)) & two=$!
           failed=0
@@ -288,11 +289,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+      - id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
 
       - name: Compile the program and its tests
+        # A cache that was found is never saved again.
+        if: steps.go.outputs.cache-hit != 'true'
         run: |
           go build ./...
           go test -run '^$' ./...
