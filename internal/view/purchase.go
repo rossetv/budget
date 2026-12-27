@@ -26,6 +26,12 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	if rule.Custom != "" {
 		name = rule.Custom
 	}
+	moveName := ""
+	if b.Kind == model.KindMove && rule.Custom == "" {
+		if moveName = s.moveName(b); moveName != "" {
+			name = moveName
+		}
+	}
 	category, categoryID := s.categoryOf(b, rule)
 	set := SourceNone
 	switch b.CategorySource {
@@ -48,6 +54,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 		Date:        b.Day(),
 		Name:        name,
 		Merchant:    merchant,
+		MoveName:    moveName,
 		Amount:      b.Cost,
 		Pending:     b.Status != model.StatusBooked,
 		Way:         b.Way,
@@ -90,6 +97,21 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 		out.Time = b.At.Format("15:04")
 	}
 	return out
+}
+
+// moveName names a move by its other account, or not at all where that one is not known.
+func (s *sight) moveName(b model.Spending) string {
+	words := transferWords
+	if b.Credit {
+		words = "From "
+	}
+	for _, a := range s.ledger.Accounts {
+		if a.Hash == b.Moved && s.visible[a.Hash] {
+			name, _ := s.called(a, s.short(a))
+			return words + cmp.Or(s.told[a.Hash], name)
+		}
+	}
+	return ""
 }
 
 func (s *sight) receipt(purchase string, r model.StoredReceipt) model.Receipt {
@@ -236,8 +258,8 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 				b.TopUp, b.Locked = false, model.LockedNone
 			}
 			row := [2]string{b.Account, b.Key}
-			if _, isMove := moved[row]; isMove {
-				b.Kind = model.KindMove
+			if other, isMove := moved[row]; isMove {
+				b.Kind, b.Moved = model.KindMove, other
 				if _, chosen := l.Exclusions[row]; !chosen {
 					b.Excluded, b.ExcludedBy = true, model.ExcludedApp
 				}

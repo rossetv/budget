@@ -1051,6 +1051,37 @@ export default async function accounts({
     }),
   );
 
+  await withState('several-accounts', '', (dev) =>
+    check('accounts renaming a move named by its account starts from the bank’s words', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ window.sent_ = []; const real = fetch; window.fetch = async (url, options) => {
+        if (options?.method === 'PATCH') { sent_.push(JSON.parse(options.body)); return new Response(null, { status: 204 }); }
+        const answer = await real(url, options);
+        if (!String(url).includes('/entries')) return answer;
+        const data = await answer.json();
+        data.entries = [{ ...data.entries[0], kind: 'move', private: false, merchant: 'To EUR', name: 'To Rainy day', moveName: 'To Rainy day' }];
+        return new Response(JSON.stringify(data), answer);
+      }; }`);
+      await openAccount(page, 'Budget');
+      await page.until(`!!top_().querySelector('button.buy')`, 'the row');
+      await page.run(`top_().querySelector('button.buy').click()`);
+      await page.until(`!!document.querySelector('#sheet .titlebtn')`, 'the sheet');
+      await page.settled();
+      const title = () => page.run(`document.getElementById('sheet-title').textContent`);
+      await page.run(`document.querySelector('#sheet .titlebtn').click()`);
+      const filled = await page.run(`document.querySelector('#sheet .titleedit').value`);
+      expect(filled === 'To EUR', `the field starts from ${filled}`);
+      await page.run(`document.querySelector('#sheet .titleedit').blur()`);
+      expect((await title()) === 'To Rainy day', `left as it was, the sheet is titled ${await title()}`);
+      await page.run(`document.querySelector('#sheet .titlebtn').click(); { const f = document.querySelector('#sheet .titleedit'); f.value = 'Holiday'; f.blur(); }`);
+      await page.until(`sent_.length > 0`, 'the save');
+      const sent = await page.run('sent_');
+      expect(sent.length === 1 && sent[0].name === 'Holiday' && sent[0].was === '' && sent[0].merchant === 'To EUR', JSON.stringify(sent));
+      await finished(page);
+    }),
+  );
+
   await withState('disconnected-unread-admin', '', (dev) =>
     check('accounts one never read at a bank that ended leads to renewing it, not to waiting', async () => {
       const page = await open(dev.address, phone);

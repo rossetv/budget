@@ -86,7 +86,7 @@ func newRules(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 		}
 		s := model.Spending{
 			Entry: x.Entry, Way: r.sorter.wayOf(x.Entry), Other: r.sorter.otherSide(x.Entry), At: x.at,
-			Kind: x.row, As: x.Flow(),
+			Kind: x.row, As: x.Flow(), Moved: x.other,
 		}
 		if x.row == model.KindForeign {
 			s.Original = ownAmount(x.Entry)
