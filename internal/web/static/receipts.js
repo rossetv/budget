@@ -25,13 +25,42 @@
     return '';
   }
 
-  // ---- the files picked and not stored, kept for as long as the app is open
+  // ---- the files that got no answer, kept on this device over a closed app
 
-  // Each is {p, body, name, merchant, failure}: on its way while failure is null, else not added.
+  const store = (() => {
+    const run = (mode, act) =>
+      new Promise((done, fail) => {
+        const opening = indexedDB.open('budget-receipts', 1);
+        opening.onupgradeneeded = () => opening.result.createObjectStore('files', { keyPath: 'key' });
+        opening.onerror = () => fail(opening.error);
+        opening.onsuccess = () => {
+          const db = opening.result;
+          try {
+            const change = db.transaction('files', mode);
+            const asked = act(change.objectStore('files'));
+            change.oncomplete = () => (db.close(), done(asked.result));
+            change.onabort = () => (db.close(), fail(change.error));
+          } catch (failure) {
+            db.close();
+            fail(failure);
+          }
+        };
+      });
+    return {
+      all: () => run('readonly', (files) => files.getAll()),
+      put: (record) => run('readwrite', (files) => files.put(record)),
+      drop: (key) => run('readwrite', (files) => files.delete(key)),
+    };
+  })();
+  const tooOld = (u) => Date.now() - u.at > 14 * 24 * 60 * 60 * 1000;
+
+  // ---- the files picked and not stored
+
+  // Each is {key, at, p, body, name, merchant, failure, saved}: on its way while failure is null, else not added.
   const uploads = new Set();
-  // Passes for a form with changes, so that a sign-in run out does not reload the page over a file.
+  // Passes for a form with changes, so that a sign-in run out does not reload the page over a file held nowhere else.
   const holding = $('#app').appendChild(h('form', { hidden: true }));
-  const holdPage = () => holding.toggleAttribute('data-changed', uploads.size > 0);
+  const holdPage = () => holding.toggleAttribute('data-changed', [...uploads].some((u) => !u.saved));
   const addressOf = (p) => `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
   let part = null; // the receipts of the latest purchase sheet
   const partFor = (u) => (part?.isOpen() && part.has(u) ? part : null);
@@ -39,6 +68,38 @@
   function drop(u) {
     uploads.delete(u);
     holdPage();
+    if (u.saved) store.drop(u.key).catch(() => {});
+  }
+
+  // Says whether the device took it: private browsing or a full disk may not.
+  async function save(u) {
+    const record = { key: u.key, at: u.at, person: budget.view.page.me, purchase: u.p.id, pending: u.p.pending };
+    try {
+      await store.put({ ...record, merchant: u.merchant, name: u.name, file: u.body });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Only the signed-in person's own come back. Another's wait unseen until they are too old.
+  async function restore() {
+    try {
+      const records = await store.all();
+      for (const r of records.filter(tooOld)) await store.drop(r.key);
+      const waiting = records.filter((r) => !tooOld(r));
+      if (!waiting.length) return;
+      const me = budget.view.page?.me ?? (await kit.api('GET', '/api/period?ago=0')).me;
+      for (const r of waiting) {
+        if (r.person !== me || [...uploads].some((u) => u.key === r.key)) continue;
+        const p = { id: r.purchase, name: r.merchant, pending: r.pending };
+        const u = { key: r.key, at: r.at, p, body: r.file, name: r.name, merchant: r.merchant, saved: true, tried: true };
+        uploads.add(u);
+        send(u);
+      }
+    } catch {
+      // No store here, or no answer yet: they are looked for again when the app is next back.
+    }
   }
 
   // Never over a field being typed in.
@@ -52,9 +113,7 @@
   function turnedAway(u, failure) {
     drop(u);
     partFor(u)?.draw();
-    const words = why(failure);
-    if (words) kit.toast(`Not added. ${words}`);
-    else u.refused(failure, 'Not added.');
+    kit.toast(`Not added. ${why(failure) || kit.words(failure)}`);
   }
 
   async function send(u) {
@@ -70,16 +129,28 @@
       if (shown && already && !u.tried) kit.toast('That receipt is already here.');
       budget.reread();
     } catch (failure) {
-      if (why(failure) || ['not-found', 'out-of-reach'].includes(failure.code)) {
+      if (why(failure)) {
         turnedAway(u, failure);
         if (failure.code === 'receipts-full') await partFor(u)?.refill();
         return;
       }
+      if (['not-found', 'out-of-reach'].includes(failure.code)) {
+        drop(u);
+        partFor(u)?.draw();
+        tell(`The receipt for ${u.merchant} is not added. It was removed, or isn’t shared with you any more.`);
+        budget.reread();
+        return;
+      }
+      const noAnswer = ['offline', 'signed-out'].includes(failure.code) || failure.status >= 500;
+      if (noAnswer && !u.saved) u.saved = await save(u);
       u.failure = failure;
       u.tried = true;
+      holdPage();
       const shown = partFor(u);
       if (shown) shown.draw(u);
       else tell(`The receipt for ${u.merchant} is not added`);
+      // With the file safe, a read may now load the page again to sign in.
+      if (failure.code === 'signed-out' && u.saved) budget.reread();
     }
   }
 
@@ -87,13 +158,20 @@
   function catchUp() {
     if (document.visibilityState !== 'visible') return;
     for (const u of uploads) {
-      if (!u.failure || u.retried) continue;
-      u.retried = true;
-      send(u);
+      if (!u.failure) continue;
+      if (tooOld(u)) {
+        drop(u);
+        partFor(u)?.draw();
+      } else if (!u.retried) {
+        u.retried = true;
+        send(u);
+      }
     }
+    restore();
   }
   addEventListener('online', catchUp);
   document.addEventListener('visibilitychange', catchUp);
+  restore();
 
   // refused says why a change did not happen, as the rest of the sheet does.
   // followed takes the id an answer carries, which a purchase booked since it was opened has changed.
@@ -115,8 +193,10 @@
 
     function notAdded(u) {
       const act = (words, onclick) => h('button.quiet', { type: 'button', onclick }, words);
-      // As a note's line does, it says why only where trying again will not be enough.
-      const reason = ['signed-out', 'bad-request'].includes(u.failure.code) ? `. ${kit.words(u.failure)}` : '';
+      // As a note's line does, it says why only where trying again will not be enough. One safe on the device needs no
+      // reload by hand: the next request signs in again.
+      const { code } = u.failure;
+      const reason = code === 'bad-request' || (code === 'signed-out' && !u.saved) ? `. ${kit.words(u.failure)}` : '';
       const discard = () => {
         drop(u);
         repaint(() => addRow() || $('button', box));
@@ -124,7 +204,7 @@
       return h(
         '.unsaved',
         { role: 'status' },
-        h('p', h('span', `Not added${reason}`), act('Try again', () => send(u)), act('Discard', discard)),
+        h('p', h('span', `Not added${reason}`),act('Try again', () => send(u)), act('Discard', discard)),
       );
     }
 
@@ -236,6 +316,20 @@
       refill,
     };
 
+    // A pending purchase booked while a file waited has a new id, which the server still gives for the old one.
+    for (const u of uploads) {
+      if (!u.p.pending || has(u)) continue;
+      kit.api('GET', `/api/purchases/${encodeURIComponent(u.p.id)}`).then(
+        ({ purchases }) => {
+          if (purchases[0].id !== p.id || !uploads.has(u)) return;
+          u.p = p;
+          if (u.saved) save(u);
+          partFor(u)?.draw();
+        },
+        () => {},
+      );
+    }
+
     file.addEventListener('change', async () => {
       const picked = file.files[0];
       file.value = '';
@@ -245,7 +339,7 @@
       const isPDF = picked.type === 'application/pdf' || (/^(|application\/octet-stream)$/.test(picked.type) && /\.pdf$/i.test(picked.name));
       // The name goes in a header, as an address is written to logs.
       const name = encodeURIComponent(isPDF ? picked.name.replace(/\.pdf$/i, '') : 'Photo');
-      const u = { p, name, merchant: p.name || p.merchant, refused, failure: null };
+      const u = { key: `${Date.now()}.${Math.random()}`, at: Date.now(), p, name, merchant: p.name || p.merchant, failure: null };
       uploads.add(u);
       holdPage();
       repaint(addRow);

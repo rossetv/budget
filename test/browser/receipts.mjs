@@ -515,6 +515,25 @@ export default async function receipts(helpers) {
     const back = (page) => page.run(`void window.dispatchEvent(new Event('online'))`);
     const pantry = async (page) => (await purchasesOf(page, 'Pantry Lane'))[0].receipts.length;
     const stored = (page, count) => page.until(`${rows}.length === ${count} && !${line} && !(${held})`, `${count} receipts and none waiting`);
+    // What waits on the device, without the files. Changed by patch where one is given.
+    const onDevice = (patch) => `new Promise((done, fail) => {
+      const opening = indexedDB.open('budget-receipts');
+      opening.onerror = () => fail(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        if (!db.objectStoreNames.contains('files')) return done([]);
+        const change = db.transaction('files', 'readwrite');
+        const files = change.objectStore('files');
+        const asked = files.getAll();
+        const patch = ${JSON.stringify(patch || null)};
+        asked.onsuccess = () => patch && asked.result.forEach((record) => files.put({ ...record, ...patch }));
+        change.oncomplete = () => {
+          db.close();
+          done(asked.result.map(({ file, ...record }) => record));
+        };
+      };
+    })`;
+    const waitsOnDevice = (page, count) => page.until(`${onDevice()}.then((all) => all.length === ${count})`, `${count} files on the device`);
     // Stands between the page and the server for what is added: net_ says what becomes of the next ones.
     async function wired(net) {
       const page = await sheetOf(dev, 'Pantry Lane');
@@ -551,7 +570,8 @@ export default async function receipts(helpers) {
       const { page, before } = await wired('offline');
       await pick(page, 'a.pdf', 'application/pdf', pdf('no network'));
       await lineSays(page, 'Not added');
-      expect(await page.run(`${held} && ${addRow}.getAttribute('aria-busy') !== 'true'`), 'the page holds nothing, or still says it is adding');
+      expect(await page.run(`!(${held}) && ${addRow}.getAttribute('aria-busy') !== 'true'`), 'the page is held over a saved file, or still says it is adding');
+      await waitsOnDevice(page, 1);
       await snap(page, 'not-added');
       await fits(page);
       await back(page);
@@ -566,7 +586,8 @@ export default async function receipts(helpers) {
       await pick(page, 'b.pdf', 'application/pdf', pdf('let go'));
       await lineSays(page, 'Not added');
       await inLine(page, 'Discard');
-      expect(await page.run(`!${line} && !(${held})`), 'a discarded file is still there');
+      expect(await page.run(`!${line}`), 'a discarded file is still there');
+      await waitsOnDevice(page, 0);
       expect((await pantry(page)) === before + 1, 'a discarded file was stored');
       await finished(page);
     });
@@ -623,11 +644,73 @@ export default async function receipts(helpers) {
       await finished(page);
     });
 
-    await check('receipts a sign-in that ran out keeps the file and does not reload', async () => {
-      const { page } = await wired('signed-out');
+    // A file left waiting, and the app closed.
+    async function left(words, patch) {
+      const { page, before } = await wired('offline');
+      await pick(page, `${words}.pdf`, 'application/pdf', pdf(words));
+      await lineSays(page, 'Not added');
+      if (patch) await page.run(onDevice(patch));
+      await finished(page);
+      return before;
+    }
+    async function opened() {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      return page;
+    }
+
+    await check('receipts a file that failed is sent once when the app is opened again, and leaves the device', async () => {
+      const before = await left('app closed');
+      const page = await opened();
+      await waitsOnDevice(page, 0);
+      await reopen(page);
+      await stored(page, before + 1);
+      await finished(page);
+    });
+
+    await check('receipts a file of another person is not shown, sent or deleted until it is 14 days old', async () => {
+      const before = await left('another person', { person: 999999 });
+      let page = await opened();
+      await reopen(page);
+      expect(await page.run(`!${line}`), 'another person’s file is shown');
+      expect((await pantry(page)) === before, 'another person’s file was sent');
+      await waitsOnDevice(page, 1);
+      await page.run(onDevice({ at: Date.now() - 15 * 24 * 60 * 60 * 1000 }));
+      await finished(page);
+      page = await opened();
+      await waitsOnDevice(page, 0);
+      expect((await pantry(page)) === before, 'a file too old was sent');
+      await finished(page);
+    });
+
+    await check('receipts a file whose purchase has gone is told by its name and deleted', async () => {
+      await left('gone', { purchase: '0'.repeat(32) });
+      const page = await open(dev.address, phone);
+      await says(page, 'The receipt for Pantry Lane is not added. It was removed');
+      await waitsOnDevice(page, 0);
+      await finished(page, ['404']);
+    });
+
+    await check('receipts a sign-in that ran out leaves the file on the device, and the page may load again', async () => {
+      const { page, before } = await wired('signed-out');
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => ((options?.method || 'GET') === 'GET' ? new Response('', { status: 403 }) : send(url, options));
+      })()`);
       await pick(page, 'g.pdf', 'application/pdf', pdf('signed out'));
+      // Loaded again, the page has lost what stood in the way, and sends the file.
+      await page.until(`window.net_ === undefined && document.readyState === 'complete'`, 'the page to load again');
+      await waitsOnDevice(page, 0);
+      expect((await pantry(page)) === before + 1, 'the file was not sent after signing in');
+    });
+
+    await check('receipts where the device refuses to store a file, the page holds on to it', async () => {
+      const { page } = await wired('signed-out');
+      await page.run(`IDBObjectStore.prototype.put = () => { throw new DOMException('full', 'QuotaExceededError'); }`);
+      await pick(page, 'h.pdf', 'application/pdf', pdf('no room'));
       await lineSays(page, 'sign-in has run out');
       expect((await page.run(`window.posts_`)) === 1 && (await page.run(held)), 'the page was loaded again, or holds nothing');
+      await waitsOnDevice(page, 0);
       await inLine(page, 'Discard');
       await finished(page);
     });
