@@ -46,8 +46,12 @@
     const ui = { chart: 'price', range: '1y', growth: 'year', all: false };
     let data = null;
     const code = () => data.asset.currency;
+    // Money is shown in the person's currency where the server gave it so; a price stays in the holding's.
+    const money = () => data.theirs?.own ?? data.own;
+    const inCurrency = () => data.theirs?.currency ?? { code: code(), decimals: kit.decimalsOf(code()) };
+    const show = (cents) => (data.theirs ? kit.cash(cents, data.theirs.currency) : amountOf(cents, code()));
     // The word joiner keeps a line from breaking between the sign and the amount.
-    const signed = (cents) => `${sign(cents)}\u2060${amountOf(Math.abs(cents), code())}`;
+    const signed = (cents) => `${sign(cents)}\u2060${show(Math.abs(cents))}`;
 
     // ---- the chart
 
@@ -78,9 +82,8 @@
       ),
     );
     const summary = h('p.sr');
-    const uncounted = h('p.tr-note', 'Units with no date are not counted here.');
     const jumps = h('p.tr-note');
-    const graph = h('div', said, box, axis, key, ranges, uncounted, summary);
+    const graph = h('div', said, box, axis, key, ranges, summary);
     const chart = h('section', { hidden: true }, chartSwitch, coming, graph, jumps);
 
     // What is drawn: the points, where each one stands, and the one being read.
@@ -91,7 +94,13 @@
     // The plot has no size until the page is on the screen, and another one when the screen turns.
     new ResizeObserver(() => placeLow()).observe(plot);
     const worthShown = () => ui.chart === 'worth' && data.own?.line.length > 1;
-    const valueOf = (value) => (worthShown() ? amountOf(value, code()) : priceOf(value, code()));
+    const valueOf = (value) => (worthShown() ? show(value) : priceOf(value, code()));
+    // The line of worth leaves out the units with no date, which the card's figure counts: it says what it counts.
+    const figure = (value) =>
+      worthShown() && data.own.undated > 0
+        ? h('.sh-fig', h('b', valueOf(value)), h('small', `${unitsOf(data.own.dated)} with a date`))
+        : h('b', valueOf(value));
+
 
     function rest() {
       picked = -1;
@@ -107,7 +116,7 @@
         const range = RANGES.find(([value]) => value === ui.range);
         against = [h(`b.${tone(by)}`, pct(by)), ` ${first.whole ? range[3] : `since ${long(first.day)}`}`];
       }
-      said.replaceChildren(h('b', valueOf(last.value)), h('span', against));
+      said.replaceChildren(figure(last.value), h('span', against));
       box.removeAttribute('data-day');
     }
 
@@ -117,7 +126,7 @@
       at.hidden = false;
       vars(at, { '--x': `${xOf(point.day)}%` });
       said.replaceChildren(
-        h('b', valueOf(point.value)),
+        figure(point.value),
         h('span', long(point.day), worthShown() && `, ${signed(point.value - point.paid)}`),
       );
       box.dataset.day = point.day;
@@ -199,11 +208,11 @@
       for (const button of ranges.children) button.setAttribute('aria-pressed', String(button.dataset.go === `holding-range/${ui.range}`));
 
       const worth = worthShown();
-      // The line of worth leaves out the units with no date, which the card's figure counts.
-      uncounted.hidden = !worth || !(data.own.undated > 0);
+      // Room for the label on both lines, so that the chart stays put between them.
+      said.classList.toggle('labelled', data.own?.line.length > 1 && data.own.undated > 0);
       points = pointsOf(
         worth
-          ? data.own.line.map(([day, value, paid]) => ({ day, value, paid }))
+          ? money().line.map(([day, value, paid]) => ({ day, value, paid }))
           : data.closes.map(([day, value]) => ({ day, value })),
       );
       const [first, last] = [points[0], points.at(-1)];
@@ -230,7 +239,7 @@
       const [top, bottom] = [Math.max(...shown), Math.min(...shown)];
       const label = (value) =>
         worth
-          ? kit.wholeCash(value, { code: code(), decimals: kit.decimalsOf(code()) })
+          ? kit.wholeCash(value, inCurrency())
           : // The edge of a chart needs no more digits than money has; a price under one keeps its own.
             priceOf(value >= 1e6 ? Math.round(value / 1e4) * 1e4 : value, code());
       const lowest = vars(h('span.sh-y.low', label(bottom)), { '--y': `${yOf(bottom)}%` });
@@ -272,10 +281,10 @@
     // ---- growth by year and by month
 
     const growthList = h('ul.tr-top');
-    const growthNote = h('p.tr-note');
+    const growthHead = h('.sh-cols');
     let growthSwitch = null;
     const growthHolder = h('.sh-seg');
-    const growth = h('section', { hidden: true }, h('.reg-head', h('h2', 'Growth')), growthHolder, growthList, growthNote);
+    const growth = h('section', { hidden: true }, h('.reg-head', h('h2', 'Growth')), growthHolder, growthHead, growthList);
 
     function periodName({ key: at, so_far: soFar }) {
       if (at === 'last-12') return 'Last 12 months';
@@ -307,7 +316,7 @@
       const both = data.years.length > 0 && data.months.length > 0;
       growthHolder.hidden = !both;
       const by = both ? ui.growth : data.years.length ? 'year' : 'month';
-      const periods = by === 'year' ? data.years : data.months;
+      const periods = (data.theirs ?? data)[by === 'year' ? 'years' : 'months'];
       growthList.replaceChildren(
         ...periods.map((period) =>
           h(
@@ -318,16 +327,17 @@
           ),
         ),
       );
-      const money = periods.some((period) => period.money != null);
-      growthNote.textContent = money
-        ? `The percentage is the price’s. The money is what it did for the units you held.${data.own.provisional ? ' It comes from the purchases entered so far.' : ''}`
-        : 'The percentage is how much the price changed.';
+      const yours = periods.some((period) => period.money != null);
+      growthHead.replaceChildren(...[yours && h('span', 'Yours'), h('b', 'Price')].filter(Boolean));
     }
 
     // ---- what was bought and sold
 
     const moves = h('section', { hidden: true });
     const open = (what, ...args) => budget.moves?.[what](...args);
+
+    // Of a sale that the purchases entered so far may not cover whole, the figure is about.
+    const about = (partial) => (partial ? '~' : '');
 
     function moveRow(move) {
       const bought = move.kind === 'buy';
@@ -337,7 +347,7 @@
           move.made == null || !move.made_on
             ? [h('small', data.asset.problem === 'too-large' ? 'No figure' : 'Made: not known')]
             : [
-                h(`b.${tone(move.made)}`, signed(move.made)),
+                h(`b.${tone(move.made)}`, about(data.own.provisional || move.made_on < move.units) + signed(move.made)),
                 h('small', move.made_on < move.units ? `made on ${unitsOf(move.made_on)}` : 'made'),
               ];
       } else if (!move.left) end = [h('small', 'All sold since')];
@@ -349,7 +359,7 @@
       const units = held ? `${(move.left / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 })} of ${unitsOf(move.units)}` : unitsOf(move.units);
       return h(
         'button.reg',
-        { type: 'button', 'data-go': `holding-move/${move.id}`, onclick: () => open('open', move, data) },
+        { type: 'button', 'data-go': `holding-move/${move.id}`, onclick: () => open('open', data.own.moves.find((one) => one.id === move.id), data) },
         h(
           'span.reg-text',
           h('span.reg-name', `${bought ? 'Bought' : 'Sold'} ${long(move.day)}`),
@@ -362,8 +372,8 @@
     // What a year's purchases cost, fees and all.
     function yearRow(year, all) {
       const bought = all.filter((move) => move.kind === 'buy' && move.day.startsWith(year));
-      const cost = bought.reduce((sum, move) => sum + budget.moves.inAll(move, code()), 0);
-      return h('.sh-year', h('h3', year), h('span', `${bought.length} ${bought.length === 1 ? 'purchase' : 'purchases'}, ${amountOf(cost, code())}`));
+      const cost = data.theirs ? data.theirs.bought[year] || 0 : bought.reduce((sum, move) => sum + budget.moves.inAll(move, code()), 0);
+      return h('.sh-year', h('h3', year), h('span', `${bought.length} ${bought.length === 1 ? 'purchase' : 'purchases'}, ${show(cost)}`));
     }
 
     // What was typed, or the offer to type it: a note under the list, as it is neither a purchase nor a sale.
@@ -383,7 +393,7 @@
     }
 
     function drawMoves() {
-      const { own } = data;
+      const own = money();
       moves.hidden = !own;
       if (!own) return;
       const sold = own.moves.some((move) => move.kind === 'sell');
@@ -410,9 +420,8 @@
               h(
                 '.reg-head',
                 h('h2', 'Bought and sold'),
-                sold && own.made != null && h('span', `${signed(own.made)} made on sales`),
+                sold && own.made != null && h('span', `${about(partial)}${signed(own.made)} made on sales`),
               ),
-              sold && partial && h('p.tr-note', 'What the sales made comes from the purchases entered so far.'),
               h('.sh-two', button('holding-buy/', 'I bought', () => open('add', 'buy', data)), button('holding-sell/', 'I sold', () => open('add', 'sell', data))),
               h(
                 '.sh-list',
@@ -446,18 +455,19 @@
 
     const foot = h('.deck-foot', { hidden: true });
     function drawFoot() {
-      const { own, asset } = data;
+      const { asset } = data;
+      const own = money();
       foot.hidden = !own?.moves.length || (!own.undated && (!own.dated || own.paid == null));
       if (foot.hidden) return foot.replaceChildren();
       const paid = own.dated > 0 && own.paid != null;
-      const line = (cls, label, figure) => h('div', h(`i${cls}`), h('span', label), h('b', figure));
+      const line = (cls, label, figure, typed) => h('div', h(`i${cls}`), h('span', label), h('b', figure, typed && h('small', typed)));
       foot.replaceChildren(
         h(
           '.acc-legend',
-          paid && line('', 'You paid', amountOf(own.paid, code())),
+          paid && line('', 'You paid', show(own.paid), data.theirs && amountOf(data.own.paid, code())),
           paid && own.grown != null && line('.left', 'Grown since', `${signed(own.grown)}${own.growth == null ? '' : `, ${pct(own.growth)}`}`),
           own.undated > 0 &&
-            line('.sh-nodate', `${unitsOf(own.undated)} with no date`, own.undated_worth != null ? amountOf(own.undated_worth, code()) : asset.price === null ? 'No price yet' : 'No figure'),
+            line('.sh-nodate', `${unitsOf(own.undated)} with no date`, own.undated_worth != null ? show(own.undated_worth) : asset.price === null ? 'No price yet' : 'No figure'),
         ),
       );
     }

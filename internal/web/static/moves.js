@@ -19,8 +19,7 @@
   // A number of units, as unitsOf writes it, without the word.
   const bare = (units) => (units / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 });
   // Of purchases partly sold: what is left, and what was paid for that, where it is known.
-  const stillYours = (left, paid, money) =>
-    `${unitsOf(left)} of them are still yours.${paid === null ? '' : ` You paid ${money(paid)} for those.`}`;
+  const stillYours = (left, paid) => [`${unitsOf(left)} of them are still yours.`, paid === null ? '' : [' You paid ', paid, ' for those.']];
   const percent = (g) => `${g < 0 ? '−' : '+'}${(Math.abs(g) / 100).toFixed(1)}%`;
   const tone = (n) => (n < 0 ? 'mv-down' : 'mv-up');
 
@@ -32,20 +31,31 @@
     return kind === 'buy' ? gross + fee : gross - fee;
   }
 
-  // Money of one holding, in its own currency.
-  function sums(holding) {
+  // Money of one holding: in the person's currency where the server's answer gave it so, else in its own. A price,
+  // and what was typed, are always in its own.
+  function sums(holding, theirs) {
     const code = holding.asset.currency;
-    const money = (cents) => amountOf(cents, code);
+    const own = (cents) => amountOf(cents, code);
+    const money = theirs ? (cents) => kit.cash(cents, theirs.currency) : own;
+    const sign = (say, cents) => `${cents < 0 ? '−' : '+'}\u2060${say(Math.abs(cents))}`;
+    const signed = (cents) => sign(money, cents);
+    // An amount with the holding's own small beside it, where the two differ.
+    const beside = (say) => (cents, typed) => (theirs ? [say(cents), ' ', h('small.mv-own', say === signed ? sign(own, typed) : own(typed))] : say(cents));
     return {
-      decimals: decimalsOf(code),
       money,
-      // The word joiner keeps a line from ending between the sign and the amount.
-      signed: (cents) => `${cents < 0 ? '−' : '+'}\u2060${money(Math.abs(cents))}`,
+      signed,
+      both: beside(money),
+      bothSigned: beside(signed),
       price: (micros) => priceOf(micros, code),
       inAll: (move) => inAll(move, code),
       name: kit.currencyName(code),
     };
   }
+
+  // A change's figures as they are shown.
+  const shown = (change) => (change.theirs ? { ...change, own: change.theirs.own, changed_sales: change.theirs.changed_sales } : change);
+  // What a sale made is about where the purchases entered so far may not cover it whole.
+  const about = (partial) => (partial ? '~' : '');
 
   // The last price known on or before a day, or null: a later price would make up what was paid.
   function knownPrice(holding, date) {
@@ -271,16 +281,14 @@
     const counted = change.in_count.includes(id) ? 'It is already in your count, so your' : 'Your';
     return `${counted} total stays ${unitsOf(change.held)}.`;
   }
-  // While some units have no date, dating them can still change what a sale made.
-  const SO_FAR = 'What it made comes from the purchases entered so far.';
-  // entered says the sale being entered has a result of its own, which the one caveat after these covers too.
-  function changedLines(change, { signed }, entered) {
-    const made = (cents) => (cents === null ? 'not known' : signed(cents));
-    const changed = change.changed_sales.map(
-      (sale) => `What your sale of ${unitsOf(sale.units)} on ${dayWords(sale.day)} made changes from ${made(sale.was)} to ${made(sale.made)}.`,
-    );
-    const known = entered || change.changed_sales.some((sale) => sale.made !== null);
-    return change.own.provisional && known ? [...changed, SO_FAR] : changed;
+  // A change can alter what other sales made.
+  function changedLines(change, { signed }) {
+    const view = shown(change);
+    return view.changed_sales.map((sale) => {
+      const after = view.own.moves.find((one) => one.id === sale.id);
+      const made = (cents) => (cents === null ? 'not known' : about(view.own.provisional || after?.made_on < sale.units) + signed(cents));
+      return `What your sale of ${unitsOf(sale.units)} on ${dayWords(sale.day)} made changes from ${made(sale.was)} to ${made(sale.made)}.`;
+    });
   }
   const lines = (texts) => texts.map((text) => h('span', text));
 
@@ -343,32 +351,35 @@
         : api('POST', url, { moves: [value], skip_known: false, dry });
 
     function sum(change, value) {
-      const money = sums(holding);
+      const money = sums(holding, change.theirs);
+      const view = shown(change);
       const id = move?.id || change.added[0];
-      const after = change.own.moves.find((one) => one.id === id);
-      const all = money.inAll(value);
+      const after = view.own.moves.find((one) => one.id === id);
+      // The same move in the holding's own currency.
+      const typed = change.own.moves.find((one) => one.id === id);
+      const paid = money.both(change.theirs ? after.in_all : money.inAll(value), money.inAll(value));
       const texts = [];
-      let head;
+      const head = [buy ? 'You paid ' : 'You got ', paid];
       if (buy) {
-        head = `You paid ${money.money(all)}`;
         if (!after.left) texts.push('These units are all sold since.');
         else {
-          if (after.left < after.units) texts.push(stillYours(after.left, after.paid, money.money));
+          if (after.left < after.units) texts.push(stillYours(after.left, after.paid === null ? null : money.both(after.paid, typed.paid)));
           texts.push(
             after.worth === null
               ? 'What it is worth now is not known.'
-              : `Worth ${money.money(after.worth)} ${worthAt(holding)}, ${money.signed(after.grown)}${after.growth === null ? '' : ` (${percent(after.growth)})`}`,
+              : ['Worth ', money.both(after.worth, typed.worth), ` ${worthAt(holding)}, `, money.bothSigned(after.grown, typed.grown), after.growth === null ? '' : ` (${percent(after.growth)})`],
           );
         }
       } else {
-        head = `You got ${money.money(all)}`;
-        if (after.made !== null) head += `, and made ${money.signed(after.made)}`;
+        if (after.made !== null) {
+          head.push(', and made ', about(view.own.provisional || after.made_on < after.units), money.bothSigned(after.made, typed.made));
+        }
         if (after.made === null) texts.push('What it made is not known: no purchase with a date covers it.');
         else if (after.made_on < after.units) {
           texts.push(`That is for ${unitsOf(after.made_on)} only: the rest have no date.`);
         } else texts.push('It takes the units you bought first.');
       }
-      return [h('b', head), ...lines([...texts, totalLine(change, id), ...changedLines(change, money, !buy && after.made !== null)])];
+      return [h('b', head), ...lines([...texts, totalLine(change, id), ...changedLines(change, money)])];
     }
 
     const summed = preview(() => {
@@ -638,7 +649,9 @@
         },
         icons.cross(),
       );
-      row.el = h('.mv-row', row.date, row.units, row.price, row.out, row.of, row.wrong, row.known);
+      // Each box has its own name where there is no room for a line of them over the rows.
+      const boxed = (name, control) => h('.mv-box', h('span', { 'aria-hidden': 'true' }, name), control);
+      row.el = h('.mv-row', boxed('Day', row.date), boxed('How many', row.units), boxed('Price', row.price), row.out, row.of, row.wrong, row.known);
       row.price.addEventListener('input', () => {
         row.own = true;
         // A field's description is read out even where it is hidden.
@@ -700,33 +713,36 @@
     const request = (moves, dry) => api('POST', url, { moves, skip_known: true, dry });
 
     function sum(change, good) {
-      const money = sums(holding);
+      const money = sums(holding, change.theirs);
+      const theirs = change.theirs?.added;
       for (const row of rows) row.known.hidden = !change.known.some((known) => good[known.row]?.row === row);
-      const added = change.own.moves.filter((move) => change.added.includes(move.id));
+      const added = shown(change).own.moves.filter((move) => change.added.includes(move.id));
       const left = rows.filter((row) => !blank(row)).length - good.length;
       const incomplete = left ? [`${left === 1 ? '1 row is' : `${left} rows are`} not complete yet.`] : [];
       if (!added.length) return [h('b', 'Nothing new to add'), ...lines(['These are all here already.', ...incomplete])];
       const total = (list, of) => list.reduce((all, move) => all + of(move), 0);
+      // What they come to in the holding's own currency, from what was typed.
+      const typed = total(change.own.moves.filter((move) => change.added.includes(move.id)), money.inAll);
       // A purchase all sold since has no worth of its own.
       const kept = added.filter((move) => move.left);
       const texts = [];
       if (!kept.length) texts.push('These units are all sold since.');
       else if (added.some((move) => move.left < move.units)) {
-        const paid = kept.some((move) => move.paid === null) ? null : total(kept, (move) => move.paid);
-        texts.push(stillYours(total(kept, (move) => move.left), paid, money.money));
+        const paid = kept.some((move) => move.paid === null) ? null : money.money(theirs ? theirs.paid : total(kept, (move) => move.paid));
+        texts.push(stillYours(total(kept, (move) => move.left), paid));
       }
       if (kept.some((move) => move.worth === null)) texts.push('What they are worth now is not known.');
       else if (kept.length) {
-        texts.push(
-          `Worth ${money.money(total(kept, (move) => move.worth))} ${worthAt(holding)}, ${money.signed(total(kept, (move) => move.grown))}`,
-        );
+        const worth = theirs ? theirs.worth : total(kept, (move) => move.worth);
+        const grown = theirs ? theirs.grown : total(kept, (move) => move.grown);
+        texts.push(`Worth ${money.money(worth)} ${worthAt(holding)}, ${money.signed(grown)}`);
       }
       texts.push(
         totalLine(change),
         ...changedLines(change, money),
         ...incomplete,
       );
-      return [h('b', `${purchases(added.length)}, ${money.money(total(added, money.inAll))}`), ...lines(texts)];
+      return [h('b', `${purchases(added.length)}, `, money.both(theirs ? theirs.in_all : typed, typed)), ...lines(texts)];
     }
 
     const summed = preview(() => {
@@ -757,18 +773,24 @@
     );
 
     function paste(e) {
-      const text = e.clipboardData.getData('text');
+      if (addCopied(e.clipboardData.getData('text'))) e.preventDefault();
+    }
+
+    // Whether the text was taken as rows.
+    function addCopied(text) {
       const copied = text.split(/\r\n?|\n/).filter((line) => line.trim());
       // A header names the columns and holds no figure.
       if (copied.length > 1 && !/\d/.test(copied[0])) copied.shift();
-      if (!copied.length) return;
+      if (!copied.length) return false;
       const table = copied.length > 1 || /[\t;]/.test(copied[0]);
       const first = cellsOf(copied[0]);
       // Anything else is a paste into the one field.
-      if (!table && !(first.length === 3 && readDay(first[0]))) return;
-      e.preventDefault();
+      if (!table && !(first.length === 3 && readDay(first[0]))) return false;
       const used = rows.filter((row) => !blank(row));
-      if (used.length + copied.length > MOST) return say(tooMany(used.length + copied.length));
+      if (used.length + copied.length > MOST) {
+        say(tooMany(used.length + copied.length));
+        return true;
+      }
       for (const row of rows.filter(blank)) takeOut(row);
       for (const line of copied) newRow({ cells: cellsOf(line), line });
       daysNote();
@@ -776,7 +798,25 @@
       say('');
       form.dataset.changed = '';
       summed.touch();
+      return true;
     }
+
+    const pasteRows = h(
+      'button.quiet.acc-link',
+      {
+        type: 'button',
+        onclick: async () => {
+          let text;
+          try {
+            text = await navigator.clipboard.readText();
+          } catch {
+            return toast('Couldn’t read what you copied');
+          }
+          if (!addCopied(text)) toast('No rows copied');
+        },
+      },
+      'Paste rows',
+    );
 
     const button = h('button.btn.main.wide', { type: 'submit' }, h('span', 'Add them'), icons.tick());
     const again = startAgain(key, () => several(holding));
@@ -784,11 +824,10 @@
       'form.mv-form',
       { novalidate: true },
       again,
-      h('p.ask', 'Type them, or paste rows from a spreadsheet.'),
       dayNote,
       h('.mv-row.mv-top', { 'aria-hidden': 'true' }, h('span', 'Day'), h('span', 'How many'), h('span', 'Price')),
       list,
-      another,
+      h('.mv-more', another, pasteRows),
       summed.box,
       h('.mv-foot', button),
     );
@@ -912,32 +951,34 @@
   }
 
   function open(move, holding) {
-    const money = sums(holding);
+    const money = sums(holding, holding.theirs);
+    const figures = holding.theirs?.own ?? holding.own;
+    // The move with its money as shown.
+    const seen = figures.moves.find((one) => one.id === move.id);
     const buy = move.kind === 'buy';
     const fact = (name, value, cls) => h('div', h('dt', name), h(`dd${cls ? `.${cls}` : ''}`, value));
-    const unknown = (cents, say, cls) => (cents === null ? 'Not known' : [say(cents), cls]);
-    const figure = (name, cents, say) => fact(name, unknown(cents, say));
+    const figure = (name, key, say, cls) => fact(name, seen[key] === null ? 'Not known' : say(seen[key], move[key]), seen[key] !== null && cls);
     const facts = [
-      fact(buy ? 'You paid' : 'You got', money.money(money.inAll(move))),
+      fact(buy ? 'You paid' : 'You got', money.both(holding.theirs ? seen.in_all : money.inAll(move), money.inAll(move))),
       fact('Units', bare(move.units)),
       fact('Price of one', money.price(move.price)),
-      move.fee > 0 && fact('Fee', money.money(move.fee)),
+      move.fee > 0 && fact('Fee', amountOf(move.fee, holding.asset.currency)),
     ];
     if (!buy) {
+      const partial = figures.provisional || move.made_on < move.units;
       facts.push(
-        fact('Made on it', move.made === null ? 'Not known' : money.signed(move.made), move.made !== null && tone(move.made)),
-        move.made !== null && move.made_on < move.units && fact('Known for', `${unitsOf(move.made_on)} only`),
+        figure('Made on it', 'made', (made, typed) => [about(partial), money.bothSigned(made, typed)], seen.made !== null && tone(seen.made)),
+        seen.made !== null && move.made_on < move.units && fact('Known for', `${unitsOf(move.made_on)} only`),
       );
     } else if (!move.left) facts.push(fact('Still yours', 'None, all sold since'));
     else {
+      const grown = (cents, typed) => [money.bothSigned(cents, typed), move.growth === null ? '' : `, ${percent(move.growth)}`];
       facts.push(
         move.left < move.units && fact('Still yours', unitsOf(move.left)),
         // "You paid" is for all of them, and the growth below for these only.
-        move.left < move.units && figure('Paid for those', move.paid, money.money),
-        figure(`Worth ${worthAt(holding)}`, move.worth, money.money),
-        move.grown === null
-          ? fact('Grown', 'Not known')
-          : fact('Grown', `${money.signed(move.grown)}${move.growth === null ? '' : `, ${percent(move.growth)}`}`, tone(move.grown)),
+        move.left < move.units && figure('Paid for those', 'paid', money.both),
+        figure(`Worth ${worthAt(holding)}`, 'worth', money.both),
+        figure('Grown', 'grown', grown, seen.grown !== null && tone(seen.grown)),
         move.yearly !== null && fact('That is, a year', percent(move.yearly), tone(move.yearly)),
       );
     }
@@ -953,7 +994,7 @@
           body: [
             `${title}, ${unitsOf(move.units)}.`,
             totalLine(change),
-            ...changedLines(change, money),
+            ...changedLines(change, sums(holding, change.theirs)),
           ].join(' '),
           yes: 'Remove it',
           done: 'Removed',
@@ -969,7 +1010,6 @@
       [
         h('h2', { id: 'sheet-title' }, title),
         h('dl.mv-facts', facts),
-        !buy && move.made !== null && holding.own.provisional && h('p.hint', SO_FAR),
         h('button.btn.wide', { type: 'button', onclick: change }, h('span', 'Change it')),
         refusal,
         remove,
@@ -981,7 +1021,6 @@
   // ---- the typed count
 
   function count(holding) {
-    const money = sums(holding);
     const typed = holding.own.count;
     const moved = holding.own.moves.length > 0;
     const url = `/api/assets/${holding.asset.id}/count`;
@@ -1004,7 +1043,7 @@
       return [
         total,
         `${unitsOf(change.own.dated)} with a date still held, ${unitsOf(change.own.undated)} with none.`,
-        ...changedLines(change, money),
+        ...changedLines(change, sums(holding, change.theirs)),
       ];
     }
 
@@ -1040,7 +1079,6 @@
     const form = h(
       'form.mv-form',
       { novalidate: true },
-      h('p.ask', 'On this day you had this many units in all. Purchases and sales up to then only explain it.'),
       kit.field('How many you had', units),
       kit.field('On this day', date),
       summed.box,
@@ -1064,7 +1102,7 @@
       },
       done: (_, stillOpen) => saved(stillOpen, 'Saved'),
     });
-    raise('Your count', form);
+    raise('Units you had on a day', form);
     summed.touch();
   }
 
