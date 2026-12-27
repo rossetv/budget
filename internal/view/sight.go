@@ -158,6 +158,8 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		names: ownNames(l.Accounts, people[me].ID), visible: map[string]bool{}}
 	for _, a := range l.Accounts {
 		s.visible[a.Hash] = maySee(a, s.me.ID)
+		// The accounts read apart from the ledger are named from it too.
+		s.names[a.Hash] = s.name(a)
 	}
 	for _, c := range l.Categories {
 		s.categories[c.ID] = c
@@ -205,7 +207,37 @@ func (v *View) ledger(ctx context.Context) (model.Ledger, time.Time, error) {
 	if err != nil {
 		return l, time.Time{}, err
 	}
-	return l, v.now().In(model.TimeZone(ctx)), nil
+	return knownLabels(l), v.now().In(model.TimeZone(ctx)), nil
+}
+
+// knownLabels takes the end of a bank's own id out of the labels that were saved with it, and numbers those
+// left alike, as a bank's labels are.
+func knownLabels(l model.Ledger) model.Ledger {
+	l.Accounts = slices.Clone(l.Accounts)
+	type label struct {
+		connection int64
+		name       string
+	}
+	taken := map[label]bool{}
+	var cut []int
+	for i, a := range l.Accounts {
+		name := strings.TrimSuffix(a.Name, repeated.FindString(a.Name))
+		if tail := "ending " + a.Tail(); a.Ending() == "" && a.Tail() != "" && strings.HasSuffix(name, tail) {
+			l.Accounts[i].Name = cmp.Or(strings.TrimSuffix(strings.TrimSuffix(name, tail), ", "), "Account")
+			cut = append(cut, i)
+		} else {
+			taken[label{a.Connection, a.Name}] = true
+		}
+	}
+	for _, i := range cut {
+		a := &l.Accounts[i]
+		name := a.Name
+		for n := 2; taken[label{a.Connection, a.Name}]; n++ {
+			a.Name = fmt.Sprintf("%s (%d)", name, n)
+		}
+		taken[label{a.Connection, a.Name}] = true
+	}
+	return l
 }
 
 // ledgers is ledger with the goals', both of one moment.
@@ -218,7 +250,7 @@ func (v *View) ledgers(ctx context.Context) (model.Ledger, model.GoalLedger, tim
 	if err != nil {
 		return l, g, time.Time{}, err
 	}
-	return l, g, v.now().In(model.TimeZone(ctx)), nil
+	return knownLabels(l), g, v.now().In(model.TimeZone(ctx)), nil
 }
 
 func (s *sight) connection(id int64) (model.Connection, bool) {
@@ -270,7 +302,8 @@ func (s *sight) countingNames(which func(model.Account) bool, told map[string]st
 }
 
 // toldApart gives what each of these accounts is called, by its hash, with something after it where two are called
-// the same: the ending of the number, or for one with no number the bank's name or a count. It takes only accounts whose names are about to be shown, so that no ending tells of another.
+// the same: the ending of the number, or for one with no known ending the bank's name, its currency or a count.
+// It takes only accounts whose names are about to be shown, so that no ending tells of another.
 func (s *sight) toldApart(accounts []model.Account, bank func(model.Account) string) map[string]string {
 	names, count := map[string]string{}, map[string]int{}
 	for _, a := range accounts {
@@ -280,13 +313,12 @@ func (s *sight) toldApart(accounts []model.Account, bank func(model.Account) str
 	var unnumbered []model.Account
 	taken := map[string]bool{}
 	for _, a := range accounts {
-		number := a.Number()
 		if count[names[a.Hash]] > 1 {
-			if number == "" {
+			if a.Ending() == "" {
 				unnumbered = append(unnumbered, a)
 				continue
 			}
-			names[a.Hash] += " ending " + number[max(0, len(number)-numberEnding):]
+			names[a.Hash] += " ending " + a.Ending()
 		}
 		taken[names[a.Hash]] = true
 	}
@@ -299,15 +331,19 @@ func (s *sight) toldApart(accounts []model.Account, bank func(model.Account) str
 		a.Name = s.name(a)
 		return name + " (" + shortName(a) + ")"
 	}
+	withCurrency := func(a model.Account) string { return names[a.Hash] + " (" + a.Currency + ")" }
 	alike := map[string]int{}
 	for _, a := range unnumbered {
 		alike[withBank(a)]++
+		alike[withCurrency(a)]++
 	}
 	slices.SortFunc(unnumbered, func(a, b model.Account) int { return cmp.Compare(a.Hash, b.Hash) })
 	for _, a := range unnumbered {
 		name := names[a.Hash]
 		if told := withBank(a); alike[told] == 1 {
 			name = told
+		} else if a.Currency != "" && alike[withCurrency(a)] == 1 {
+			name = withCurrency(a)
 		}
 		told := name
 		for n := 2; taken[told]; n++ {

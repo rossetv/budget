@@ -118,8 +118,8 @@ func (s *sight) searchNames(accounts []seenAccount) map[string]string {
 		short[names[i]]++
 	}
 	for i, a := range accounts {
-		if number := a.Number(); a.Given == "" && short[names[i]] > 1 && number != "" {
-			names[i] += " ending " + number[max(0, len(number)-numberEnding):]
+		if ending := a.Ending(); a.Given == "" && short[names[i]] > 1 && ending != "" {
+			names[i] += " ending " + ending
 		}
 		ended[names[i]]++
 	}

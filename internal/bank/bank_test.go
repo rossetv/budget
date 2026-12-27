@@ -342,7 +342,7 @@ func TestSessionKeepsAccountsApartByTheirOwnHash(t *testing.T) {
 	if m.IBAN != "IE29AIBK93115212345678" || p.IBAN != "" || m.Holder != "Alex Robin Sample" || p.Currency != "EUR" {
 		t.Fatalf("accounts %+v %+v", m, p)
 	}
-	if m.Name != "Current, EUR, ending 5678" || p.Name != "Savings, EUR, ending d377" {
+	if m.Name != "Current, EUR, ending 5678" || p.Name != "Savings, EUR" {
 		t.Fatalf("labels %q %q", m.Name, p.Name)
 	}
 	if m.Kind != model.AccountCurrent || p.Kind != model.AccountSavings || m.OtherID != "" ||
