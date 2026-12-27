@@ -420,7 +420,7 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   passed since it was set stays.
 - A change of price that ends below what a goal holds returns the rest to Extra in the same write, as taking it out
   does, and the `GoalChange` says how much in `back`, in the person's currency (absent when nothing went back). A
-  price left as shown moves nothing, and one that shows as what is saved means that amount. A bought goal keeps what
+  price the goal keeps moves nothing, and one that shows as what is saved means that amount. A bought goal keeps what
   it has.
 - A goal that has its price, however it came by it, is paused from the next period with its amount remembered, so
   that saving starts again only when somebody resumes it.
@@ -492,7 +492,8 @@ Claude has `list_goals`, `suggest_goal_plan`, `add_goal`, `change_goal`, `set_go
 `mark_goal_bought` and `remove_goal`, with the page's rules and rights. It is told to ask before marking a goal
 bought or removing one, that neither can be undone, and that a refused call spends its token. `change_goal`, `set_goal_saving`, `mark_goal_bought` and `remove_goal` refuse a call
 without `was`, what `list_goals` showed of what they change, except `mark_goal_bought` with only an id, which
-changes nothing. An answer to a change of saving says what is saved each period and from when, the finish
+changes nothing. `change_goal` also takes `saved` in `was`, which it need not be given: where a lower price gives
+money back and the goal no longer holds that much, the call is refused as `changed`. An answer to a change of saving says what is saved each period and from when, the finish
 (the earliest there is, when the target cannot be met; both count a period that waits for its transfer) and what can be spent of the next period's budget; the
 change answers carry `next`, `budget` and `nextBudget`. `list_goals` gives `visibleFrom`, how far back a person
 with a look-back limit sees. Goal amounts carry no `inAccount`.

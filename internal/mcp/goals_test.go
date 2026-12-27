@@ -893,6 +893,23 @@ func TestAGoalPriceLoweredUnderWhatItHoldsIsSaidPlainly(t *testing.T) {
 	spendable(t, out, "300.00")
 }
 
+func TestAGoalPriceIsNotLoweredOnASavedAmountThatHasChangedSinceItWasListed(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	sam := h.claude("sam@example.com")
+	g := addGoal(t, h, "sam@example.com", "Trip")
+	ask(t, sam, "move_goal_money", map[string]any{"id": g.ID, "kind": "put-in", "amount": "100.00", "token": "q-of-a-made-up-save"})
+	lower := func(saved string) map[string]any {
+		return map[string]any{"id": g.ID, "price": "50.00", "was": map[string]any{"price": "520.00", "saved": saved}}
+	}
+	if got := denied(t, sam, "change_goal", lower("80.00")); got.Code != model.ProblemChanged {
+		t.Errorf("refused as %+v", got)
+	}
+	if _, out := ask(t, sam, "change_goal", lower("100.00")); out.Before.Price.String() != "EUR 520.00" || out.Back == nil || out.Back.String() != "EUR 50.00" {
+		t.Errorf("before %+v, back %v", out.Before, out.Back)
+	}
+}
+
 func TestAGoalChangeThatChangesNothingIsSaidToChangeNothing(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
