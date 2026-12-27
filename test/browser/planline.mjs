@@ -298,6 +298,41 @@ export default async function planline(helpers) {
     });
   });
 
+  await withState('several-accounts', '', async (dev) => {
+    await check('planline an amount typed for another currency stays in it when None is picked', async () => {
+      const first = await open(dev.address, phone);
+      await first.settled();
+      const dollars = (await asJson(first, '/api/accounts')).accounts.find((a) => a.currency === 'USD').id;
+      const loose = { name: 'Allotment', amount: 3000, currency: 'EUR', every: 'month', monthday: 20, section: 'Home', by_hand: true };
+      const [status, answer] = await ask(first, 'POST', '/api/plan/lines', [loose]);
+      expect(status === 200, answer);
+      await finished(first);
+
+      // A new line, one through an account, and one ticked by hand with no account.
+      for (const [name, was] of [[null, ''], ['Rent', '980'], ['Allotment', '30']]) {
+        const page = await openLine(dev, name);
+        if (!name) await type(page, control('name'), 'Lessons');
+        if (!name) await type(page, control('amount'), '25');
+        const home = await value(page, 'account');
+        await type(page, control('account'), dollars);
+        expect((await value(page, 'amount')) === '', `${name}: ${quoted(await value(page, 'amount'))} was carried into dollars`);
+        // Going back brings back the figure that stood there.
+        await type(page, control('account'), home);
+        expect((await value(page, 'amount')) === (was || '25'), `${name}: back again it reads ${quoted(await value(page, 'amount'))}`);
+        await type(page, control('account'), dollars);
+        await type(page, control('amount'), '40');
+        await type(page, control('account'), '');
+        const shown = await labels(page);
+        expect((await value(page, 'amount')) === '40' && shown.some((l) => /dollar/i.test(l)), `${name}: it reads ${quoted(await value(page, 'amount'))} under ${quoted(shown)}`);
+        await page.run(`${save}.click()`);
+        await gone(page);
+        const line = await lineNamed(page, name || 'Lessons');
+        expect(line.amount === 4000 && line.currency === 'USD' && line.by_hand, `kept ${quoted(line)}`);
+        await finished(page);
+      }
+    });
+  });
+
   await withState('new-admin', '', async (dev) => {
     await check('planline with no currency yet a line says what is missing, and is kept once there is one', async () => {
       const page = await openLine(dev);

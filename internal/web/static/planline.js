@@ -81,8 +81,10 @@
     const currency = () => {
       const code = chosen()?.currency;
       if (code && code !== 'XXX') return code;
-      // Ticked off by hand, an amount already there keeps the currency it was typed in.
-      return line?.currency || d.typedIn || own || '';
+      // Ticked off by hand, an amount already there keeps the currency it was typed in. So does one typed since
+      // the account was changed, unless the line is back on the account it has, whose currency the server keeps.
+      const back = d.account === first && !!(first || line?.account || line?.account_gone);
+      return (!back && d.typedIn) || line?.currency || d.typedIn || own || '';
     };
     // Worth in the person's own currency, at the rate the plan's lines were converted at; null without one.
     const like = (code) =>
