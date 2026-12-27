@@ -30,6 +30,9 @@
     head.prepend(h('button.sx-back', { type: 'button', 'aria-label': `Back to ${name}`, onclick: () => budget.shut() }, icons.arrow()));
   }
   const panelNow = () => budget.sheet.querySelector('.panel:not([data-leaving])');
+  // A read on a hanging connection fails in time, as Close and Escape wait for the one on the way back.
+  const inTime = (read) =>
+    Promise.race([read, new Promise((_, fail) => setTimeout(() => fail(new Error('No answer in time')), 5000))]);
   const gone = (failure) => failure.code === 'not-found' || failure.code === 'out-of-reach';
 
   function parts(level) {
@@ -50,14 +53,14 @@
       const still = budget.latestTap();
       const read = saves;
       try {
-        const data = await level.load();
+        const data = await budget.busy(panelNow(), inTime(level.load()));
         if (!still()) return;
         level.data = data;
         level.read = read;
       } catch (failure) {
         if (!still()) return;
         // What it listed is gone, so it leads back past it.
-        if (gone(failure)) return level.from ? backTo(level.from) : budget.shut();
+        if (gone(failure)) return level.from ? backTo(level.from) : budget.shut({ whole: true });
       }
     }
     show(level, -1);
