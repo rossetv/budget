@@ -33,6 +33,40 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page, ['/api/setup/claim']);
   });
 
+  await inState('setup-claim', 'a code accepted before a reading that fails leaves a way on', async (dev) => {
+    const page = await open(dev.address, phone);
+    await type(page, 'input[name=code]', dev.code());
+    await page.run(`window.real_ = window.fetch`);
+    await failRequests(page, 'GET', '/api/setup');
+    await page.run(`top_().querySelector('button[type=submit]').click()`);
+    await heading(page, 'This didn’t load');
+    await page.run(`window.fetch = window.real_`);
+    await tap(page, 'button', 'Try again');
+    await heading(page, 'You’re the admin');
+    await finished(page);
+  });
+
+  await inState('setup-people', 'leaving once a person is added does not ask about changes', async (dev) => {
+    const page = await open(dev.address, phone);
+    await tap(page, 'button.row', 'Add a person');
+    await type(page, 'input[name=name]', 'Kim');
+    await type(page, 'input[name=email]', 'kim@example.com');
+    // Holds the page where it is between the save and its closing.
+    await page.run(`const real = window.fetch;
+      const held = new Promise((done) => (window.release_ = done));
+      window.fetch = async (url, options) => {
+        if (String(url).endsWith('/api/setup')) await held;
+        return real(url, options);
+      }`);
+    await page.run(`top_().querySelector('form .btn.main').click()`);
+    await has(page, `document.getElementById('toast').textContent.includes('Kim added')`, 'the person added');
+    await pressKey(page, 'Escape');
+    await heading(page, 'Who else can see it?');
+    await page.run(`window.release_()`);
+    await has(page, `!!byText_('button.row', 'Kim')`, 'the person listed');
+    await finished(page);
+  });
+
   await inState('setup-people', 'a save whose second reading fails is not called unsaved', async (dev) => {
     const page = await open(dev.address, phone);
     await tap(page, 'button.row', 'Add a person');

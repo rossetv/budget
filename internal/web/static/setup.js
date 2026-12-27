@@ -367,8 +367,8 @@
         button.classList.add('done');
         art.classList.add('open');
         input.disabled = true;
-        await Promise.all([reread(), wait(calm() ? 0 : 900)]);
-        route();
+        const [read] = await Promise.all([fresh(), wait(calm() ? 0 : 900)]);
+        if (read) route();
       });
       draw();
     }
@@ -461,10 +461,11 @@
     return `Can look back ${(seen ? seen[1] : value).toLowerCase()}`;
   }
 
+  let listing = null; // the list of people drawn last
   function peopleStep() {
     const others = house().people.filter((person) => !person.admin);
     const me = admin();
-    return step(
+    return (listing = step(
       2,
       {
         back: () => show(adminStep(), -1),
@@ -491,16 +492,19 @@
         ),
       ),
       h('button.btn.main.wide', { type: 'button', onclick: () => show(bankStep()) }, h('span', 'Continue')),
-    );
+    ));
   }
 
   function addPerson() {
     const form = personForm(async (person) => {
       await api('POST', '/api/people', person);
+      saved(form);
       toast(`${person.name} added. Allow their address in Cloudflare Access too.`, true);
       if (!(await fresh())) return;
       await wait(calm() ? 0 : 700);
       if (current === screen) show(peopleStep(), -1);
+      // Left already, for a list drawn before this person was read.
+      else if (current === listing) show(peopleStep(), 0);
     }, budget().every);
     $('input', form).dataset.first = '';
     if (!known()) $('option[value=period]', form).textContent = CURRENT.only;
