@@ -391,7 +391,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   a day of the window has no rate. `left` is `limit` less `spent` as both are told, and `state`, `forecast` and
   `over` follow from those two.
 - A rule is refused when another has the same words, as matching compares them, and the same amount band, or
-  when an earlier one's words are contained in its own and take the same amounts or wider. The answer is 400
+  when an earlier one's words are contained in its own and take the same amounts or wider. A changed rule is also
+  refused when it would come to do that to a later one, which could be reached until then. The answer is 400
   `{code: "rule-exists", field: "contains", message, rule, category}`, the last two being the other rule's.
   Claude's refusal names the other rule by its id alone.
 - Claude has the same through `list_category_limits`, `set_category_limit`, `remove_category_limit`,
