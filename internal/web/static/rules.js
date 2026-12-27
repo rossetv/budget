@@ -31,10 +31,9 @@
     });
 
     const money = (amount) => wholeCash(amount, page.currency);
-    const evenly = (amount) => money(kit.even(amount, page.rate));
     const nameOf = (id) => page.categories.find((c) => c.id === id)?.name || 'Another category';
     const bandWords = (rule) =>
-      rule.band === 'under' ? `under ${evenly(rule.amount)}` : rule.band === 'over' ? `${evenly(rule.amount)} or more` : '';
+      rule.band === 'under' ? `under ${money(rule.amount)}` : rule.band === 'over' ? `${money(rule.amount)} or more` : '';
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     // A member's rule reaches only the past purchases they can see.
     const seen = () => (page.limited ? ' you can see' : '');
@@ -48,7 +47,7 @@
       const state = { contains: '', band: 'any', amount: '', category: 0, past: !rule };
       if (rule) {
         const { contains, band, category } = rule;
-        const amount = rule.amount ? writeNumber(kit.even(rule.amount, page.rate) / 10 ** page.currency.decimals, page.currency.decimals, { grouped: true }) : '';
+        const amount = rule.amount ? writeNumber(rule.amount / 10 ** page.currency.decimals, page.currency.decimals, { grouped: true }) : '';
         Object.assign(state, { contains, band, category, amount });
       }
       if (kept) Object.assign(state, kept);
@@ -61,13 +60,11 @@
 
       const draft = () => {
         const amount = state.band === 'any' ? null : parseAmount(state.amount, page.currency.decimals);
-        // Told as it was shown, it is still the amount it was.
-        const same = rule?.amount && amount === kit.even(rule.amount, page.rate);
         return {
           ...(rule && { id: rule.id }),
           contains: state.contains.trim(),
           band: state.band,
-          amount: same ? rule.amount : amount > 0 ? amount : null,
+          amount: amount > 0 ? amount : null,
           currency: page.currency.code,
           category: state.category,
           past: state.past,

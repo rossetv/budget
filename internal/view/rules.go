@@ -27,7 +27,7 @@ func (v *View) Rules(ctx context.Context, p model.Person) (model.RulesPage, erro
 	if s.conv.active() {
 		for i, r := range rules {
 			if r.Amount != nil {
-				rules[i].Own, rules[i].Amount = r.Amount, s.conv.maybe(r.Amount)
+				rules[i].Own, rules[i].Amount = r.Amount, s.conv.maybeTold(r.Amount)
 			}
 		}
 	}
@@ -192,9 +192,9 @@ func (v *View) draft(ctx context.Context, gs goalSight, d model.RuleDraft) (mode
 		if err != nil {
 			return none(err)
 		}
-		if was != nil {
-			// The figure left as it was shown stays as it is stored.
-			own = gs.meant(*d.Amount, own, *was)
+		// The figure left as it was shown stays as it is stored.
+		if was != nil && *d.Amount == gs.conv.told(*was) {
+			own = *was
 		}
 		if own <= 0 {
 			return none(bad("amount", "Give an amount above nothing."))

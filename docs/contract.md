@@ -371,6 +371,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A limit and a rule's amount are typed in the person's currency and kept in the account's, by the rules of a
   goal's: `currency` is the code it was typed in, 409 `changed` if it would now be read in another, and a figure
   sent back as it was shown stays as stored.
+- Where one of the account's cents is worth two or more of the smallest unit of the person's currency, a
+  translated `limit`, `left` and rule `amount` are told to the nearest ten (hundred for a cent worth more than
+  ten), unless that would make them nothing. The other amounts are not rounded.
 - A rule is refused when another has the same words, as matching compares them, and the same amount band, or
   when an earlier one's words are contained in its own and take the same amounts or wider. The answer is 400
   `{code: "rule-exists", field: "contains", message, rule, category}`, the last two being the other rule's.

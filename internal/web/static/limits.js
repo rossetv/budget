@@ -29,8 +29,6 @@
     // What one unit of the bank's currency is in the person's.
     const rate = () => page.rate?.rate || 1;
     const money = (amount) => wholeCash(amount, page.currency);
-    const even = (amount) => kit.even(amount, page.rate);
-    const evenly = (amount) => money(even(amount));
     const inBank = (amount) => wholeCash(amount, page.rate.from);
     const rowOf = (id) => page.rows.find((row) => row.category === id);
     const categoryOf = (id) => rowOf(id) || page.unset.find((c) => c.id === id);
@@ -74,8 +72,8 @@
         h('.deck-head', h('b', first.name), h('small', over ? 'Furthest over its limit' : 'Nearest its limit')),
         h(
           '.deck-fig',
-          h('.lim-fig', h('span.fig', evenly(Math.abs(first.left))), first.own && h('small', inBank(Math.abs(first.own.left)))),
-          h('.what', `${over ? 'over the' : 'left of'} ${evenly(first.limit)} ${during[first.every]}`),
+          h('.lim-fig', h('span.fig', money(Math.abs(first.left))), first.own && h('small', inBank(Math.abs(first.own.left)))),
+          h('.what', `${over ? 'over the' : 'left of'} ${money(first.limit)} ${during[first.every]}`),
           h('p', pace(first)),
         ),
       );
@@ -90,8 +88,8 @@
       const left = cut(row)
         ? `${money(row.spent)} spent`
         : row.left < 0
-          ? `${evenly(-row.left)} over`
-          : `${evenly(row.left)} left`;
+          ? `${money(-row.left)} over`
+          : `${money(row.left)} left`;
       const own = row.own && (cut(row) ? row.own.spent : Math.abs(row.own.left));
       return item(row.category, row.icon, [
         h(
@@ -101,7 +99,7 @@
         ),
         h(
           'span.lim-line.sub',
-          h('span', cut(row) ? `${since}, of ${evenly(row.limit)} ${per[row.every]}` : `${money(row.spent)} of ${evenly(row.limit)} ${since}`),
+          h('span', cut(row) ? `${since}, of ${money(row.limit)} ${per[row.every]}` : `${money(row.spent)} of ${money(row.limit)} ${since}`),
           own != null && h('span', inBank(own)),
         ),
         // Part of the spending against the whole limit would look like room that may not be there.
@@ -223,7 +221,7 @@
         'aria-label': `Limit for ${c.name}, in ${kit.currencyName(page.currency.code)}`,
         oninput: () => changed(),
       });
-      input.value = kept ? kept.text : written(row ? even(row.limit) : guess(every));
+      input.value = kept ? kept.text : written(row ? row.limit : guess(every));
       const amount = () => parseAmount(input.value, page.currency.decimals) || 0;
       const own = h('small.lim-own');
       const note = h('p.lim-note', { 'aria-live': 'polite' });
@@ -232,7 +230,7 @@
       const label = h('span', verb);
       const save = h('button.btn.main', { type: 'submit' }, label, icons.tick());
 
-      const same = () => row && every === row.every && amount() === even(row.limit);
+      const same = () => row && every === row.every && amount() === row.limit;
       function show() {
         own.textContent = page.rate && amount() ? inBank(Math.round((amount() / unit() / rate()) * 10 ** page.rate.from.decimals)) : '';
         note.textContent = row && every === row.every && amount() ? pace(row, amount()) : c.usual?.[every] ? `Usually ${money(c.usual[every])} ${per[every]}` : '';
@@ -363,10 +361,9 @@
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         if (save.disabled || form.inert) return;
-        // Told as it was shown, it is still the limit it was.
-        const limit = { amount: row && amount() === even(row.limit) ? row.limit : amount(), every };
+        const limit = { amount: amount(), every };
         document.activeElement?.blur();
-        send('PUT', put(limit), () => toast(`${c.name}: ${evenly(limit.amount)} ${per[limit.every]}`, true));
+        send('PUT', put(limit), () => toast(`${c.name}: ${money(limit.amount)} ${per[limit.every]}`, true));
       });
       show();
       if (said) {

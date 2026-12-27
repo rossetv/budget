@@ -102,7 +102,7 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 		row.Category, row.Name, row.Icon, row.Every, row.Since, row.First = cat.ID, cat.Name, cat.Icon, l.Every, since, start
 		if c.active() {
 			row.Own = &model.LimitSums{Limit: row.Limit, Spent: row.Spent, Left: row.Left, Forecast: row.Forecast}
-			row.Limit, row.Spent, row.Left, row.Forecast = c.cents(row.Limit), c.cents(row.Spent), c.maybe(row.Left), c.cents(row.Forecast)
+			row.Limit, row.Spent, row.Left, row.Forecast = c.told(row.Limit), c.cents(row.Spent), c.maybeTold(row.Left), c.cents(row.Forecast)
 		}
 		out.Rows = append(out.Rows, row)
 	}
@@ -188,8 +188,9 @@ func (v *View) SetLimit(ctx context.Context, p model.Person, category int64, in 
 		return err
 	}
 	for _, l := range all {
-		if l.Category == category {
-			own = s.meant(in.Amount, own, l.Amount)
+		// Sent back as it was shown, it is still the limit it was.
+		if l.Category == category && in.Amount == s.conv.told(l.Amount) {
+			own = l.Amount
 		}
 	}
 	if own <= 0 {

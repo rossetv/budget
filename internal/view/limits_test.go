@@ -412,3 +412,46 @@ func TestALimitAboveWhatTheAppCanHoldIsNotToldToBeAboveNothing(t *testing.T) {
 		t.Errorf("both told %q", huge)
 	}
 }
+
+// A euro cent is five tenge and barely more than an American one.
+func TestATranslatedAmountIsToTheNearestTenOnlyWhereACentIsWorthSeveralUnits(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, cafe("2027-05-03", 1000))
+	h.with(dayRates{day: "2027-05-04"})
+	h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+	h.setLimit(model.CategoryEatingOut, 5001, model.LimitMonth)
+	stored := func() model.Cents {
+		all, err := h.store.Limits(t.Context())
+		h.must(err)
+		return all[0].Amount
+	}
+	rule, _, err := h.CreateRule(t.Context(), h.alex, model.RuleDraft{Contains: "cafe", Band: model.BandUnder, Amount: ptr(model.Cents(5001)), Category: model.CategoryEatingOut})
+	h.must(err)
+
+	h.currency(h.sam, "KZT")
+	row := eatingOut(t, h.limits(h.sam))
+	if row.Limit != 25010 || deref(row.Left) != 20010 || row.Spent != 5000 {
+		t.Errorf("in tenge: limit %d, left %d, spent %d", row.Limit, deref(row.Left), row.Spent)
+	}
+	page, err := h.Rules(t.Context(), h.sam)
+	h.must(err)
+	if got := deref(page.Rules[0].Amount); got != 25010 {
+		t.Errorf("the rule in tenge is under %d", got)
+	}
+	// Saved as shown, both are still what was stored.
+	h.must(h.SetLimit(t.Context(), h.sam, model.CategoryEatingOut, model.LimitInput{Amount: row.Limit, Every: model.LimitMonth, Currency: "KZT"}))
+	if got := stored(); got != 5001 {
+		t.Errorf("the limit left as shown is stored as %d", got)
+	}
+	saved, _, err := h.UpdateRule(t.Context(), h.sam, model.RuleDraft{ID: rule.ID, Contains: "cafe", Band: model.BandUnder, Amount: page.Rules[0].Amount, Currency: "KZT", Category: model.CategoryEatingOut})
+	h.must(err)
+	if got := deref(saved.Amount); got != 5001 {
+		t.Errorf("the rule left as shown is stored as %d", got)
+	}
+
+	h.currency(h.sam, "USD")
+	h.must(h.SetLimit(t.Context(), h.sam, model.CategoryEatingOut, model.LimitInput{Amount: 2599, Every: model.LimitMonth, Currency: "USD"}))
+	if got := eatingOut(t, h.limits(h.sam)).Limit; got != 2599 {
+		t.Errorf("25.99 dollars is shown as %d", got)
+	}
+}
