@@ -536,7 +536,7 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 	for n, s := range times {
 		before := bought
 		if s.tick != nil && (s.tick.Paid || s.tick.Day == "") || s.payment != nil && !mine(*s.payment) {
-			bought = s.tick == nil && len(own(s)) > 1
+			bought = (s.tick == nil || s.payment != nil) && len(own(s)) > 1
 			continue
 		}
 		// What ticks the time off alone goes before parts, and takes only those that make the amount whole with it.

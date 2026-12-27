@@ -379,6 +379,15 @@ func TestABillPaidInPartsIsPaidOnceTheyAddUp(t *testing.T) {
 			want:     []string{"03-01 late, 03-08 paid +p +q 10000 bank, 03-15 due, 03-22 due, 03-29 due"},
 			sums:     "10000 40000 -50000",
 		},
+		"purchases at a shop after a month ticked by hand": {
+			lines: []Line{taughtLine("Pass", 4000, "sample market")},
+			payments: []Payment{
+				out("f", "2027-02-05", 4000, "sample market"), out("g", "2027-02-07", 1300, "sample market"), out("h", "2027-02-09", 1300, "sample market"), out("i", "2027-02-11", 1300, "sample market"),
+				out("p", "2027-03-02", 1500, "sample market"), out("q", "2027-03-04", 1300, "sample market"), out("r", "2027-03-06", 1200, "sample market"),
+			},
+			ticks: []Tick{{Line: "Pass", Due: "2027-02-05", Paid: true, Amount: cents(4000), Day: "2027-02-05"}},
+			want:  []string{"03-05 late"}, sums: "0 4000 -4000",
+		},
 		"purchases at a payee where much is bought are no parts": {
 			lines:    []Line{stream},
 			payments: []Payment{paypal("a", "2027-02-10", 2400), paypal("b", "2027-02-14", 1900), paypal("p", "2027-03-03", 800), paypal("q", "2027-03-05", 500)},
