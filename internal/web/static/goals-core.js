@@ -114,6 +114,15 @@
     }
   }
 
+  // The period now running, as the week's page reads it.
+  async function week() {
+    try {
+      return (await timed(api('GET', '/api/period?ago=0'), SAVE_LIMIT)).period;
+    } catch (failure) {
+      throw worded(failure);
+    }
+  }
+
   // ---- saving: one at a time, its token kept until the server has said of it
 
   // The presses not known of yet, by the person whose they are: a list of { token, kind }, with known for one
@@ -539,6 +548,7 @@
     far,
     whyNoRoom,
     owners,
+    week,
     // The page's own: reading without the week, what its last read failed with, and being told of a new answer.
     read,
     failure: () => failed,

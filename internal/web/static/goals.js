@@ -404,7 +404,7 @@
       h(`button.gl-fix${cls}`, { type: 'button', 'data-key': `fix${g.id}`, onclick: () => budget.goalSheets.bought(g.id) }, h('b', label));
     if (place === 'done') under = ask('Bought it?', '');
     // One never tied to its purchase leaves that purchase in the week's spending, so it goes on asking.
-    if (place === 'bought' && !g.purchase && !g.purchaseHidden && !g.dormant) under = ask('Which purchase was it?', '.gl-soft');
+    if (place === 'bought' && !g.purchase && !g.purchaseHidden && !g.dormant) under = ask('Pick purchase', '.gl-soft');
     return h(
       '.gl-card.gl-row',
       { 'data-goal': g.id, 'data-glide': `goal${g.id}` },

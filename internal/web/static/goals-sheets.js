@@ -1393,7 +1393,7 @@
       const box = h('.gl-bought');
       const pick = (label) =>
         h('button.btn', { type: 'button', 'data-k': 'purchase', onclick: () => bought(id) }, h('span', label));
-      const none = () => box.replaceChildren(h('span.t', h('b', 'Which purchase was it?')), pick('Pick'));
+      const none = () => box.replaceChildren(h('span.t', h('b', 'Purchase')), pick('Pick'));
       // One that is not this person's to see can be neither named nor changed.
       if (goal.purchaseHidden) {
         box.replaceChildren(h('span.t', h('b', 'Purchase'), h('small', '–')));
@@ -1653,7 +1653,7 @@
           cut();
           paint();
           if (cap() > 0) return;
-        } else wrong(input, 'Enter an amount');
+        }
         shake(input);
       },
       {
@@ -1919,9 +1919,23 @@
     let shown = PAGE;
     const box = h('.gl-pick');
     const go = h('button.btn.main.wide', { type: 'submit' }, h('span', already ? 'Save' : 'Bought'), icons.tick());
-    // The purchase picked is paid from what was saved; with none, that is free again.
-    const released = () =>
-      h('.gl-flow', { hidden: already || !goal.saved }, h('span', chosen ? 'Paid from savings' : 'Back to Extra'), h('b', money(goal.saved)));
+    let week = null; // the period now running, which says what a purchase gives back to the budget
+    // What Extra becomes: what was saved is freed, and a purchase of this period, which leaves its spending, takes
+    // from that what the budget gets back.
+    const released = () => {
+      if (!week?.now) return h('.gl-flow', { hidden: true });
+      const { now, budget: whole, spent, first, last } = week;
+      const counted = (of) => {
+        const p = list.purchases.find((one) => one.id === of);
+        return p && p.date >= first && p.date <= last ? p.amount : 0;
+      };
+      const free = now.extra + now.budgetLeft + (already ? 0 : goal.saved);
+      const left = whole == null ? 0 : Math.max(0, Math.min(whole - spent + counted(chosen) - counted(goal.purchase), free));
+      const by = free - left - now.extra;
+      const line = flow('Extra', now.extra, by, '.gl-dotted');
+      line.hidden = !by && (already || !goal.saved);
+      return line;
+    };
     let back = released();
     const repaint = () => {
       const next = released();
@@ -1951,7 +1965,7 @@
       const apart = (p) => Math.abs(Math.abs(p.amount) - goal.price) / goal.price;
       const like = all.filter((p) => !p.currency && p.id !== goal.purchase && apart(p) <= 0.3).sort((a, b) => apart(a) - apart(b)).slice(0, 5);
       const others = all.filter((p) => !like.includes(p));
-      const later = { value: '', title: 'Not here yet', hint: 'Pick it later', lead: h('span.caticon.unset', icons.calendar()) };
+      const later = { value: '', title: 'Later', lead: h('span.caticon.unset', icons.calendar()) };
       const group = (title, items) => {
         const picks = choices('purchase', items, chosen);
         picks.setAttribute('aria-label', title);
@@ -1976,13 +1990,14 @@
           },
           h('span', 'More'),
         );
-      box.replaceChildren(...[h('p.gl-ask-which', h('b', 'Which purchase was it?'), h('small', `It then leaves the ${data().every}’s spending.`)), ...picks, more].filter(Boolean));
+      box.replaceChildren(...[h('p.gl-ask-which', h('b', 'Purchase')), ...picks, more].filter(Boolean));
     }
     async function load() {
       box.replaceChildren(h('p.hint', { role: 'status' }, 'Looking…'));
       try {
-        list = await G.get(`/${id}/purchases`);
+        [list, week] = await Promise.all([G.get(`/${id}/purchases`), G.week()]);
         draw();
+        repaint();
       } catch (failure) {
         if (failure.code === 'not-found' && (await G.load()) && !G.goal(id) && box.isConnected) return gone();
         box.replaceChildren(didNotLoad(failure, load));

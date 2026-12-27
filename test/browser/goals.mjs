@@ -1160,7 +1160,7 @@ export default async function goals(helpers) {
       await openGoal(page, washing);
       await press(page, action('bought'));
       await sheetWith(page, `.gl-pick input`);
-      await shows(page, '#sheet .gl-flow', 'Back to Extra €345');
+      await shows(page, '#sheet .gl-flow', `Extra ${await page.run(`budget.goals.money(${before.extra})`)} → ${await page.run(`budget.goals.money(${before.extra + 34500})`)}`);
       await fits(page);
       await press(page, SUBMIT, 'Bought');
       await saveEnded(page);
@@ -1170,7 +1170,8 @@ export default async function goals(helpers) {
       expect((await spent()) === first, 'bought with no purchase changed what was spent');
 
       await openGoal(page, washing);
-      await shows(page, '#sheet .gl-bought', 'Which purchase was it?');
+      await shows(page, '#sheet .gl-bought', 'Purchase Pick');
+      expect((await text(page, `.gl-card[data-goal="${washing.id}"] .gl-fixrow`)) === 'Pick purchase', 'the bought goal does not ask for its purchase');
       await press(page, action('purchase'), 'Pick');
       await sheetWith(page, '.gl-pick input');
       const pick = await page.run(`document.querySelectorAll('#sheet .gl-pick input')[1].value`);
@@ -1240,7 +1241,7 @@ export default async function goals(helpers) {
       const save = async (pick) => {
         await press(page, action('purchase'), 'Pick');
         await sheetWith(page, '.gl-pick input');
-        if (pick) await press(page, PURCHASES, 'Not here yet');
+        if (pick) await press(page, PURCHASES, 'Later');
         await press(page, SUBMIT, 'Save');
         await sheetWith(page, '.gl-bought b');
         await page.settled();
@@ -1274,6 +1275,51 @@ export default async function goals(helpers) {
       await elsewhere(page, 'DELETE', `/api/goals/${desk.id}`);
       await page.run('budget.goals.load()');
       await sheetGone(page);
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals the Bought sheet says what Extra becomes with the purchase picked', async () => {
+      const page = await goalsPage(dev);
+      const money = (amount) => page.run(`budget.goals.money(${amount})`);
+      const washing = await named(dev, 'Washing machine');
+      const list = (await server(dev, `/api/goals/${washing.id}/purchases`)).purchases;
+      const { first } = (await week(dev)).period;
+      const [now, older] = [list.find((p) => p.date >= first && p.amount > 100), list.find((p) => p.date < first)];
+      expect(now && older, 'no purchase of this week and no older one to pick');
+      const pick = (id) => page.run(`document.querySelector('#sheet .gl-pick input[value="${id}"]').click()`);
+      // What the line says is what Extra is once it is saved.
+      async function says(id, change, what) {
+        const { extra } = await server(dev);
+        await pick(id);
+        const expected = `Extra ${await money(extra)}${change ? ` → ${await money(extra + change)}` : ''}`;
+        expect((await text(page, '#sheet .gl-flow')) === expected, `${what}: it reads ${await text(page, '#sheet .gl-flow')}, not ${expected}`);
+        return extra + change;
+      }
+      async function ask() {
+        await openGoal(page, washing);
+        await press(page, '#sheet [data-k="bought"], #sheet [data-k="purchase"]');
+        await sheetWith(page, '.gl-pick input');
+      }
+      await ask();
+      await says(older.id, washing.saved, 'an older purchase');
+      await says(now.id, washing.saved - now.amount, 'one that cost less than was saved');
+      await closeSheet(page);
+
+      await elsewhere(page, 'POST', `/api/goals/${washing.id}/moves`, { kind: 'take-out', amount: washing.saved - 100, token: crypto.randomUUID() });
+      await page.run('budget.goals.load()');
+      await ask();
+      const then = await says(now.id, 100 - now.amount, 'one that cost more than was saved');
+      await press(page, SUBMIT, 'Bought');
+      await saveEnded(page);
+      expect((await server(dev)).extra === then, `Extra is ${(await server(dev)).extra}, not ${then}`);
+      await ask();
+      const back = await says('', now.amount, 'the purchase given back to the week');
+      await press(page, SUBMIT, 'Save');
+      await sheetWith(page, '.gl-bought b');
+      await page.settled();
+      expect((await server(dev)).extra === back, `Extra is ${(await server(dev)).extra}, not ${back}`);
       await finished(page);
     });
   });
