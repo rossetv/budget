@@ -435,7 +435,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   that make it whole within 1%, else none. A payment whose amount came back from its payee within 31 days ticks
   nothing off and is no part, nor are the parts of one time whose sum came back in one payment; one the person picked
   stays. Money that ticks off a line of its own, or moves between two accounts of one person, is not money back. A
-  payment in the next window that completes a time is that time's. A time gathers no part when more than one other
+  payment in the next window that completes a time is that time's, if it was made over 4 days before the next is due. A time gathers no part when more than one other
   payment to its payee was left over in the window before, as at a shop. An incomplete part is not told where the time
   is `unknown`, where its window begins before what can be seen, or where a viewer may not know what the maker said of
   the time. A viewer's has no `id`.

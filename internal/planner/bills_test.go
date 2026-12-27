@@ -541,6 +541,39 @@ func TestALateSecondHalfLeavesTheNextMonthItsOwn(t *testing.T) {
 	}
 }
 
+func TestAMissedHalfLeavesTheLaterMonthsWhole(t *testing.T) {
+	t.Parallel()
+	half := func(days ...model.Date) (all []Payment) {
+		for _, d := range days {
+			all = append(all, out(string(d[5:]), d, 50000, "rent"))
+		}
+		return all
+	}
+	for name, c := range map[string]struct {
+		monthday int
+		payments []Payment
+		want     string
+	}{
+		"January's second half missed": {1, half("2027-01-01", "2027-02-01", "2027-02-15", "2027-03-01", "2027-03-15"),
+			"01-01 late +01-01 part=50000, 02-01 paid +02-01 +02-15 100000 bank, 03-01 paid +03-01 +03-15 100000 bank"},
+		"the first halves a little before their day": {5, half("2027-01-01", "2027-02-01", "2027-02-15", "2027-03-01", "2027-03-15"),
+			"01-05 late +01-01 part=50000, 02-05 paid +02-01 +02-15 100000 bank, 03-05 paid +03-01 +03-15 100000 bank"},
+		"seen from the middle of January": {1, half("2027-01-15", "2027-02-01", "2027-02-15", "2027-03-01", "2027-03-15"),
+			"01-01 late +01-15 part=50000, 02-01 paid +02-01 +02-15 100000 bank, 03-01 paid +03-01 +03-15 100000 bank"},
+		"second halves a few days late": {1, half("2027-01-01", "2027-01-19", "2027-02-01", "2027-02-18", "2027-03-01", "2027-03-20"),
+			"01-01 paid +01-01 +01-19 100000 bank, 02-01 paid +02-01 +02-18 100000 bank, 03-01 paid +03-01 +03-20 100000 bank"},
+		"a second half late into the next one's days": {1, half("2027-01-01", "2027-01-25", "2027-02-01", "2027-02-15", "2027-03-01", "2027-03-15"),
+			"01-01 paid +01-01 +01-25 100000 bank, 02-01 paid +02-01 +02-15 100000 bank, 03-01 paid +03-01 +03-15 100000 bank"},
+	} {
+		l := monthly5("Rent", "Rent", 100000)
+		l.Monthday = c.monthday
+		p := Plan{Lines: []Line{l}, Accounts: readAccount(c.payments...), Today: "2027-03-30"}
+		if got := told(p.Match("2027-01-01", "2027-03-31"))[0]; got != c.want {
+			t.Errorf("%s:\ngot  %q\nwant %q", name, got, c.want)
+		}
+	}
+}
+
 func TestAPartIsAlertedAsTheTimeWithoutIt(t *testing.T) {
 	t.Parallel()
 	p := Plan{Lines: []Line{monthly5("Rent", "Rent", 100000)}, Accounts: readAccount(out("p", "2027-03-01", 50000, "rent")), Today: "2027-03-15"}

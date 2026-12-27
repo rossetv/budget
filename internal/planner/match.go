@@ -499,6 +499,8 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 const (
 	// partUnder is the percent of the planned amount under which a payment can only be a part of it.
 	partUnder = 100 - fixedOff
+	// partEarly is how many days before its own time a part may be paid; one paid earlier may complete the time before.
+	partEarly = 4
 	// backWithin is how many days after a payment the same amount back takes it out again.
 	backWithin = 31
 )
@@ -634,8 +636,9 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 			}
 		}
 		if !before && single == nil && len(parts) > 0 && !l.isWhole(sum) && n+1 < len(times) {
-			for _, pay := range own(times[n+1]) {
-				if fits(pay) && l.isWhole(sum+abs(pay.Amount)) {
+			next := times[n+1]
+			for _, pay := range own(next) {
+				if pay.Day < next.due.AddDays(-partEarly) && fits(pay) && l.isWhole(sum+abs(pay.Amount)) {
 					add(pay)
 					break
 				}
