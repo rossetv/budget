@@ -2734,6 +2734,15 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-never', async (dev) => {
+    await check('goals a finish years off is told at the top by its month and year', async () => {
+      const page = await goalsPage(dev);
+      const lines = await text(page, '.gl-figures .gl-lines');
+      expect(/finish by \w{3,4} \d{4}/i.test(lines), `it reads ${lines}`);
+      await finished(page);
+    });
+  });
+
   await household('goals-kzt', async (dev) => {
     await check('goals a price and a weekly amount typed in tenge read back as typed, and left alone are sent as shown', async () => {
       const page = await goalsPage(dev);

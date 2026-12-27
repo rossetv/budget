@@ -465,7 +465,7 @@
       h(
         'dl.gl-lines',
         line(`From each ${d.every}’s budget`, d.budget == null ? 'No budget' : money(G.even(d.saving))),
-        last && line(whose, G.far(last)),
+        last && line(whose, G.date(last)),
         line('Extra', money(d.extra), `.gl-x${d.extra < 0 ? '.gl-neg' : ''}`),
       ),
     ];
