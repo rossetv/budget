@@ -1336,27 +1336,16 @@
     const CHART = kit.drawing(
       '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V9m6 7V4m6 12v-5"></path></svg>',
     );
-    const locked = p.locked === 'top-up' || p.locked === 'currency';
-    const lockedLine = {
-      'top-up': 'This sets the budget. Set the budget by hand to exclude it.',
-      currency: 'In another currency, so it can’t be added to the totals.',
-    }[p.locked];
     const excludeBox = h('input.switch', {
       type: 'checkbox',
       role: 'switch',
       id: 'exclude-switch',
-      checked: p.locked ? p.locked === 'currency' : !!p.excluded,
-      disabled: locked,
+      checked: !!p.excluded,
     });
     const excludeRow = h(
       '.excluderow',
       h('span.caticon', CHART()),
-      h(
-        'label.t',
-        { for: 'exclude-switch' },
-        h('b', 'Exclude from analytics'),
-        h('span.hint', lockedLine || 'Not counted in any total, the budget or Claude’s figures'),
-      ),
+      h('label.t', { for: 'exclude-switch' }, h('b', 'Exclude from analytics')),
       excludeBox,
     );
     excludeBox.addEventListener('change', async () => {
@@ -1490,7 +1479,7 @@
           ),
           h('span.how', paidWith(p)),
         ),
-        h('.edits', h('.catbox', catBtn, picker), !p.private && excludeRow, noteRow, noteLine, receiptBox),
+        h('.edits', h('.catbox', catBtn, picker), !p.private && !p.locked && excludeRow, noteRow, noteLine, receiptBox),
         idBlock,
       ],
       { row, ...at },

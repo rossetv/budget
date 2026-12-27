@@ -630,4 +630,15 @@ export default async function purchase({
     expect((await value(page, '#sheet input.catname')) === 'Gardening', 'no category is offered where none matches');
     await finished(page);
   });
+
+  await alone('a switch that cannot be used is not shown, and the other says nothing under its name', async (dev) => {
+    const page = await up(dev);
+    await page.run(`for (const d of budget.view.page.period.days) for (const p of d.purchases) if (p.name === 'City Trams') p.locked = 'top-up'`);
+    await openPurchaseSheet(page, 'City Trams');
+    expect((await page.run(`!!document.querySelector('#sheet #exclude-switch')`)) === false, 'a switch that cannot be used is shown');
+    await close(page);
+    await openPurchaseSheet(page, 'Corner Grocer');
+    expect((await text(page, '#sheet .excluderow')) === 'Exclude from analytics', `the row says ${await text(page, '#sheet .excluderow')}`);
+    await finished(page);
+  });
 }
