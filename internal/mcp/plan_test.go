@@ -324,3 +324,29 @@ func TestThePlanSaysAPastOneOffIsStillUnpaid(t *testing.T) {
 		t.Errorf("ticked: %+v", got)
 	}
 }
+
+func TestThePlanSaysATimeMayBePaidByAPaymentOfAPayeeNotYetKnown(t *testing.T) {
+	t.Parallel()
+	paid := bought("2027-05-02", "", 5800)
+	paid.Kind, paid.Card, paid.Creditor = model.EntryTransfer, model.Card{}, model.Party{Name: "Northwind"}
+	h := newHome(t, paid)
+	alex := h.claude("alex@example.com")
+	var added planAdded
+	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{
+		monthly("Broadband", "52.00", 2, map[string]any{"account": "main", "varies": true})}}, &added)
+
+	var plan planAnswer
+	said, _ := call(t, alex, "get_plan", nil, &plan)
+	got := lineNamed(t, plan, "Broadband").Times[0]
+	if got.State != "due" || got.Maybe == nil || got.Maybe.Amount.String() != "EUR 58.00" || got.Maybe.Untrusted.Name != "Northwind" || got.Maybe.Day != "2027-05-02" {
+		t.Fatalf("got %+v %+v", got, got.Maybe)
+	}
+	if !strings.Contains(said, "1 time may be paid") {
+		t.Errorf("said %q", said)
+	}
+	// The id is the one tick_plan_line takes.
+	var changed struct{}
+	if _, failed := call(t, alex, "tick_plan_line", map[string]any{"id": added.Lines[0].ID, "due": "2027-05-02", "mark": "paid", "payment": got.Maybe.Payment}, &changed); failed {
+		t.Error("the payment was refused")
+	}
+}

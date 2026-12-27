@@ -30,7 +30,7 @@ func (t *tools) planRegister(s *sdk.Server) {
 	read(s, "get_plan", "This month of this person's own plan of what comes in and what goes out: left over (below 0 the month comes up short), "+
 		"in, out, paid, still to pay and still to arrive, and every line with its status (paid, due, late, aside, unknown when it cannot be told, "+
 		"or other-month) and its due days. lateBefore holds a due time before this month that is not shown as paid, such as a one-off "+
-		"still unpaid: it can be ticked by its due day. tickedBefore is a past one-off ticked by hand this month: clear takes that back. amountNow and overNow are amounts in the currency of the sums. rateDay, on the answer or a line, says a figure is converted at an old exchange rate, of that day: say so. of is the id of someone in shared, to look at their plan instead; theirs cannot be changed.", t.getPlan)
+		"still unpaid: it can be ticked by its due day. maybe on a due time is a payment that may have paid it, of a payee the line does not know yet: ask, and if so tick it with that payment; it is not late. tickedBefore is a past one-off ticked by hand this month: clear takes that back. amountNow and overNow are amounts in the currency of the sums. rateDay, on the answer or a line, says a figure is converted at an old exchange rate, of that day: say so. of is the id of someone in shared, to look at their plan instead; theirs cannot be changed.", t.getPlan)
 	read(s, "list_repeating_payments_for_plan", "The payments that repeat in the accounts this person may see and that no line of their plan covers yet "+
 		"(one line covers one of them at most), "+
 		"each ready to add with add_plan_lines: give its account and keep its words.", t.planRepeating)
@@ -116,6 +116,18 @@ type planTime struct {
 	// AmountNow and OverNow are in the currency of the sums.
 	AmountNow *money `json:"amountNow,omitempty"`
 	OverNow   *money `json:"overNow,omitempty"`
+	// Maybe is a payment that may be the one, until the person says: tick_plan_line takes it as payment.
+	Maybe *planMaybe `json:"maybe,omitempty"`
+}
+
+type planMaybe struct {
+	Payment   string     `json:"payment"`
+	Day       model.Date `json:"day"`
+	Amount    money      `json:"amount"`
+	AmountNow *money     `json:"amountNow,omitempty"`
+	Untrusted struct {
+		Name string `json:"name"`
+	} `json:"untrusted"`
 }
 
 func moneyOf(c *model.Cents, cur model.Currency) *money {
@@ -146,8 +158,13 @@ func (t *tools) monthOf(ctx context.Context, of int64) (planAnswer, error) {
 			one.Account, one.Untrusted.Account = &l.Account.ID, shortened(l.Account.Name)
 		}
 		told := func(at model.PlanTime) planTime {
-			return planTime{Due: at.Due, State: at.State, Day: at.Day, Amount: moneyOf(at.Amount, own), By: at.By, Over: moneyOf(at.Over, own),
+			one := planTime{Due: at.Due, State: at.State, Day: at.Day, Amount: moneyOf(at.Amount, own), By: at.By, Over: moneyOf(at.Over, own),
 				AmountNow: moneyOf(at.AmountNow, cur), OverNow: moneyOf(at.OverNow, cur)}
+			if m := at.Maybe; m != nil {
+				one.Maybe = &planMaybe{Payment: m.ID, Day: m.Day, Amount: amount(m.Amount, own), AmountNow: moneyOf(m.AmountNow, cur)}
+				one.Maybe.Untrusted.Name = shortened(m.Name)
+			}
+			return one
 		}
 		for _, at := range l.Times {
 			one.Times = append(one.Times, told(at))
@@ -268,6 +285,17 @@ func planSaid(m planAnswer) string {
 	}
 	count("late", "is late", "are late")
 	count("unknown", "cannot be told", "cannot be told")
+	asked := 0
+	for _, l := range m.Lines {
+		for _, at := range append(slices.Clip(l.LateBefore), l.Times...) {
+			if at.Maybe != nil {
+				asked++
+			}
+		}
+	}
+	if asked > 0 {
+		said = append(said, plural(asked, "time")+" may be paid: ask whether maybe is the payment.")
+	}
 	earlier := 0
 	for _, l := range m.Lines {
 		if len(l.LateBefore) > 0 {
