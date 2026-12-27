@@ -286,6 +286,8 @@ type Settings struct {
 	// Budgets are the budgets over time; Budget above describes the one in use, with the transfers to choose from.
 	Budgets    BudgetList `json:"budgets"`
 	Categories []Category `json:"categories"`
+	// Rate is as Profile.Rate, for the budgets, whose amounts stay in the account's currency. Setup has none.
+	Rate *RateLine `json:"rate"`
 }
 
 // BudgetPhase says where a budget stands against today.

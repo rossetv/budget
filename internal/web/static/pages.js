@@ -1080,9 +1080,26 @@
   // Every payment found comes from outside, so nothing is the budget until the admin picks one.
   const mustPick = () => house.budget.transfers.length > 0 && !house.budget.transfers.some((one) => one.own);
 
+  // A budget's amount in the currency this person chose, translated to the last digit as the server does it, or
+  // null where they see it as the bank has it.
+  function inOwn(amount, currency) {
+    const line = house.rate;
+    if (!line?.rate || line.why || line.from.code !== currency.code) return null;
+    const [digits, exponent = 0] = String(line.rate).split('e');
+    const [whole, part = ''] = digits.split('.');
+    const tens = Number(exponent) - part.length + line.to.decimals - line.from.decimals;
+    const num = BigInt(whole + part) * 10n ** BigInt(Math.max(0, tens)) * BigInt(amount);
+    const den = 10n ** BigInt(Math.max(0, -tens));
+    return wholeCash(Number((2n * num + den) / (2n * den)), line.to);
+  }
+  const shownCash = (amount, currency) => inOwn(amount, currency) ?? wholeCash(amount, currency);
+  // The bank's own amount, to stand small beside one that is translated.
+  const bankCash = (amount, currency) =>
+    amount !== null && inOwn(amount, currency) !== null && h('small.bankfig', wholeCash(amount, currency));
+
   function budgetTitle() {
     const { matched, amount, looked } = house.budget;
-    if (amount !== null) return `${wholeCash(amount, house.budget.currency)} ${rhythm(house.budget)}`;
+    if (amount !== null) return `${shownCash(amount, house.budget.currency)} ${rhythm(house.budget)}`;
     if (!matched) return 'Not set';
     if (mustPick()) return 'Not chosen yet';
     return looked ? 'No regular transfer found yet' : 'Looking for a regular transfer';
@@ -1104,18 +1121,20 @@
   };
   const keyHints = () => (house.priceKey ? [KEY_HINTS[house.priceKey.state]] : []);
 
+  const connectTitle = () => (house.banks.length ? 'Connect another bank' : 'Connect a bank');
+
   function settings() {
     const { banks, people, budget: wanted } = house;
     const { current, next } = house.budgets;
     const add = goRow('add', null, h('span.av.plus', icons.plus()), 'Add a person', []);
     add.classList.add('add');
-    const another = goRow('connect', null, h('span.av.plus', icons.plus()), 'Connect another bank', []);
+    const another = goRow('connect', null, h('span.av.plus', icons.plus()), connectTitle(), []);
     another.classList.add('add');
     return page('Settings', [
       h('h2.sec.one', 'Budget'),
       h(
         'div',
-        goRow('budgets', null, null, current && current.amount !== null ? entryTitle(current) : budgetTitle(), [
+        goRow('budgets', null, null, current ? titled(current) : budgetTitle(), [
           current
             ? `${current.matched ? 'Matched automatically' : 'Set by hand'}${current.first ? `, since ${longDay(current.first)}` : ''}`
             : wanted.matched
@@ -1227,8 +1246,9 @@
         }
       } catch (failure) {
         if (mine !== asked) return;
-        note.hidden = true;
+        note.hidden = failure.code === 'future';
         if (failure.code === 'future') refuse(failure, form);
+        else note.replaceChildren(UNCHECKED);
       }
     }
     form.append(kit.field('First day', input), note, h('div', all));
@@ -1239,6 +1259,8 @@
       act,
     );
   }
+
+  const UNCHECKED = 'Couldn’t check what this changes.';
 
   const weekdayDay = (date) =>
     day(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -1267,12 +1289,14 @@
 
   const BEGINNING = 'beginning';
   const keyOfBudget = (entry) => entry.first || BEGINNING;
-  const entryTitle = (entry) =>
-    entry.amount === null
-      ? entry.phase === 'earlier'
-        ? 'No budget'
-        : 'No regular transfer yet'
-      : `${wholeCash(entry.amount, entry.currency)} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
+  const entryTitle = (entry) => {
+    if (entry.amount !== null) {
+      return `${shownCash(entry.amount, entry.currency)} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
+    }
+    if (entry.phase === 'now') return budgetTitle();
+    return entry.phase === 'earlier' ? 'No budget' : 'No regular transfer yet';
+  };
+  const titled = (entry) => [entryTitle(entry), bankCash(entry.amount, entry.currency)];
   // The transfer's name up to its first comma; the whole of it only where two budgets would read the same.
   const entryKind = (entry, all = []) => {
     // A name its owner gave an account is never cut; the bank's label is.
@@ -1294,7 +1318,7 @@
   function budgetsPage() {
     const { entries } = house.budgets;
     const row = (entry) =>
-      goRow('budget', keyOfBudget(entry), null, entryTitle(entry), [entryDays(entry), entryKind(entry, entries)]);
+      goRow('budget', keyOfBudget(entry), null, titled(entry), [entryDays(entry), entryKind(entry, entries)]);
     const group = (title, phase) => {
       const them = entries.filter((entry) => entry.phase === phase);
       return (
@@ -1381,18 +1405,66 @@
             : draft.amount !== entry.amount || draft.every !== entry.every || draft.day !== entry.day);
 
     const act = saveButton(isNew ? 'Add' : 'Save');
+    // The budget of today, changed where it stands, is the budget of the past periods it covers too, so those
+    // are asked about: 'now' starts a budget of its own with this period, 'all' changes this one.
+    let choice = null;
+    let deciding = false;
+    const reachesBack = () => entry?.phase === 'now' && draft.first === entry.first && isChanged();
+    async function decide() {
+      if (deciding) return;
+      deciding = true;
+      const asked = JSON.stringify(change());
+      let outlook;
+      try {
+        outlook = await api('POST', `/api/budgets/${p.id}/preview`, change());
+      } catch (failure) {
+        return refuse(failure, form);
+      } finally {
+        deciding = false;
+      }
+      if (top() !== p || JSON.stringify(change()) !== asked) return;
+      const go = (chosen) => {
+        choice = chosen;
+        form.requestSubmit();
+      };
+      const current = view.page.period;
+      if (!current || !outlook.span || outlook.span.from >= current.first) return go('all');
+      const unit = outlook.length || 'period';
+      const from = `From ${current.every === 'day' ? 'today' : `this ${current.every}`}`;
+      budget.ask({
+        heading: `Change earlier ${current.every}s too?`,
+        body: `“${from}” leaves them as they were.`,
+        yes: from,
+        no: `All ${outlook.changes} ${unit}s too`,
+        plain: true,
+        act: async () => go('now'),
+        other: () => go('all'),
+      });
+    }
     const form = saving(p, act, {
       check: () => {
         if (!draft.first && !mayBlank) {
           beside(first, 'Choose the day it starts on.');
           return false;
         }
-        if (draft.matched || draft.amount > 0) return true;
-        explain(new kit.Failure('bad-request', 'amount'), form);
+        if (!draft.matched && !(draft.amount > 0)) {
+          explain(new kit.Failure('bad-request', 'amount'), form);
+          return false;
+        }
+        if (choice || !reachesBack()) return true;
+        decide();
         return false;
       },
-      save: () =>
-        isNew ? api('POST', '/api/budgets', change()) : api('PUT', `/api/budgets/${p.id}`, change()),
+      save: () => {
+        const chosen = choice;
+        choice = null;
+        if (isNew) return api('POST', '/api/budgets', change());
+        if (chosen !== 'now') return api('PUT', `/api/budgets/${p.id}`, change());
+        const start = view.page.period.first;
+        const added = { ...change(), first: start };
+        if (!draft.matched && draft.every !== 'day') added.day = dayOf(start, draft.every);
+        return api('POST', '/api/budgets', added);
+      },
     });
     const note = h('.note', { hidden: true, 'aria-live': 'polite' });
     p.changed = () => {
@@ -1428,8 +1500,9 @@
           }
         } catch (failure) {
           if (mine !== asked) return;
-          note.hidden = true;
+          note.hidden = failure.code === 'same-day';
           if (failure.code === 'same-day') refuse(failure, form);
+          else note.replaceChildren(UNCHECKED);
         }
       }, 250);
     }
@@ -1444,9 +1517,14 @@
       const words = [];
       if (o.changes) {
         const unit = o.length || 'period';
+        const today = view.page.today;
+        const present = o.changes === 1 && o.span && o.span.from <= today && !(o.span.to < today);
         words.push(
-          'Changes the ',
-          h('b', `${o.changes} ${o.changes === 1 ? unit : `${unit}s`}`),
+          o.changes === 1 ? 'Changes ' : 'Changes the ',
+          h(
+            'b',
+            present ? (unit === 'day' ? 'today' : `this ${unit}`) : `${o.changes} ${o.changes === 1 ? unit : `${unit}s`}`,
+          ),
           o.span ? ` from ${longDay(o.span.from)}${o.span.to ? ` to ${longDay(o.span.to)}` : ''}. ` : '. ',
         );
         if (o.hidden) {
@@ -1476,7 +1554,7 @@
       }
       const was = earlier();
       if (o.before && !(was && was.amount === null)) {
-        words.push(`${was ? entryTitle(was) : 'The budget before it'} ends on ${weekdayDay(o.before)}. `);
+        words.push(`${was && was.amount !== null ? entryTitle(was) : 'The budget before it'} ends on ${weekdayDay(o.before)}. `);
       }
       if (o.opens) {
         words.push(
@@ -1520,7 +1598,7 @@
     });
     const part = h('div');
     function swap(still) {
-      part.replaceChildren(...(draft.matched ? matchedParts() : handParts()));
+      part.replaceChildren(...(draft.matched ? matchedParts() : handParts()).filter(Boolean));
       if (still) return;
       [...part.children].forEach((el, i) =>
         move(
@@ -1540,7 +1618,7 @@
       return shown
         ? h(
             '.found',
-            h('b', wholeCash(shown.amount, currency)),
+            h('b', shownCash(shown.amount, currency), bankCash(shown.amount, currency)),
             h('span', [rhythm(shown), shown.from && `, from ${shown.from}`]),
             shown.last &&
               h(
@@ -1582,7 +1660,7 @@
             'pick',
             now.transfers.map((one) => ({
               value: one.id,
-              title: `${wholeCash(one.amount, currency)} ${rhythm(one)}`,
+              title: [`${shownCash(one.amount, currency)} ${rhythm(one)}`, bankCash(one.amount, currency)],
               hint: `${one.from ? `From ${one.from}` : one.own ? 'From one of your accounts' : 'From outside'}${one.choice ? ', the app’s choice' : ''}`,
             })),
             draft.pick,
@@ -1625,9 +1703,29 @@
           ? kit.writeNumber(draft.amount / 10 ** currency.decimals, currency.decimals, { least: 0, grouped: true })
           : '',
       });
+      const translated = h('small.bankfig', { 'aria-hidden': 'true' });
+      // Not a .wrong, which typing takes away from a field.
+      const unfit = h('small.unfit', { id: 'amount-unfit', role: 'alert', hidden: true });
+      amount.setAttribute('aria-describedby', unfit.id);
+      const check = () => {
+        const typed = amount.value.trim();
+        const value = kit.parseAmount(typed, currency.decimals);
+        const said = !typed || value > 0
+          ? ''
+          : value === 0 || typed.startsWith('-')
+            ? 'Type an amount above 0.'
+            : /^\d{14,}([.,]\d*)?$/.test(typed.replace(/[\s,]/g, ''))
+              ? 'That amount is too large.'
+              : 'Type a plain number, such as 300.';
+        unfit.textContent = said;
+        unfit.hidden = !said;
+        translated.textContent = value > 0 ? inOwn(value, currency) || '' : '';
+      };
       amount.addEventListener('input', () => {
         draft.amount = kit.parseAmount(amount.value, currency.decimals) ?? 0;
+        check();
       });
+      check();
       startsOn();
       const often = segments(
         'every',
@@ -1648,13 +1746,15 @@
         'How often',
         true,
       );
+      const sum = kit.field(
+        ['Amount', translated],
+        vars(h('span.money', symbol && h('span.unit', { 'aria-hidden': 'true' }, symbol), amount), {
+          '--unit': symbol ? symbol.length : 0,
+        }),
+      );
+      sum.append(unfit);
       return [
-        kit.field(
-          'Amount',
-          vars(h('span.money', symbol && h('span.unit', { 'aria-hidden': 'true' }, symbol), amount), {
-            '--unit': symbol ? symbol.length : 0,
-          }),
-        ),
+        sum,
         h('.field', h('b', 'How often'), often),
         starts,
       ];
@@ -1697,7 +1797,7 @@
     );
     swap(true);
     if (isNew || isChanged()) p.changed();
-    return page(isNew ? 'New budget' : entryTitle(entry), [form, !isNew && h('div', remove)], act);
+    return page(isNew ? 'New budget' : titled(entry), [form, !isNew && h('div', remove)], act);
   }
 
   function removeBudget(entry, button) {
@@ -1895,7 +1995,7 @@
       (account) => `${account.name}, which is ${house.people.find((one) => one.id === account.owner)?.name || 'someone'}’s,`,
     );
     if (!theirs.length) return '';
-    return ` ${both(theirs)} ${theirs.length === 1 ? 'goes' : 'go'} too, with the notes and receipts there.`;
+    return ` ${both(theirs)} ${theirs.length === 1 ? 'goes' : 'go'} too.`;
   }
 
   // Settings is read again first, as an account may have been given away on another device.
@@ -1924,9 +2024,12 @@
     p.el.scrollTop = scrollTop;
     $('.leave', p.el).focus({ preventScroll: true });
     const periods = periodOf(view.page.period?.every).units;
+    const counts = (one) => one.accounts.some((account) => account.counts);
+    // The budget's setting is kept, but shows nothing while no account counts.
+    const stops = counts(bank) && !house.banks.some((one) => one !== bank && counts(one)) && house.budgets.current;
     budget.ask({
       heading: `Disconnect ${bank.name}?`,
-      body: `The app stops reading ${bank.name} and deletes what it stored from its accounts.${othersAt(bank)} Their purchases leave earlier ${periods} too, so what those show as spent falls. What was recognised as your own transfers or top-ups stays so. ${bank.name} may not give older entries again, and the copies on the server keep them for about two weeks. If your plan has lines paid through ${bank.name}, they are then ticked off by hand.`,
+      body: `The app stops reading ${bank.name} and deletes what it stored from its accounts. The notes, receipts and categories on their purchases are deleted too, yours included.${othersAt(bank)}${stops ? ' The budget stops until another account counts.' : ''} Earlier ${periods} then show less spent. ${bank.name} may not give older entries again. If your plan has lines paid through ${bank.name}, they are then ticked off by hand.`,
       yes: `Disconnect ${bank.name}`,
       no: 'Keep it',
       act: async () => {
@@ -1946,20 +2049,32 @@
       placeholder: 'Search banks',
       autocomplete: 'off',
       'aria-label': 'Search banks',
-      oninput: () => {
-        const wanted = search.value.trim().toLowerCase();
-        for (const row of $$('.way', list)) row.hidden = !row.textContent.toLowerCase().includes(wanted);
-      },
+      oninput: () => filter(),
       onkeydown: (e) => e.key === 'Enter' && e.preventDefault(),
     });
     const list = h('div');
+    const none = h('p.hint.empty', { hidden: true }, 'No bank by that name');
+    // The chosen bank stays in sight whatever is searched for, as the button names it.
+    function filter() {
+      const wanted = search.value.trim().toLowerCase();
+      const rows = $$('.way', list);
+      let found = false;
+      for (const row of rows) {
+        const match = row.querySelector('b').textContent.toLowerCase().includes(wanted);
+        found ||= match;
+        row.hidden = !match && !row.querySelector('input').checked;
+      }
+      none.hidden = found || !rows.length;
+    }
     const go = h('button.btn.main.wide', { type: 'submit', disabled: true }, h('span', 'Choose a bank'));
-    const form = h('form', { novalidate: true }, countries, search, list, go);
+    const searching = kit.field('Bank', search);
+    const form = h('form', { novalidate: true }, countries, searching, list, none, go);
     const named = new Intl.DisplayNames(['en-IE'], { type: 'region' });
     let country = '';
 
     async function load(wanted) {
       country = wanted;
+      none.hidden = true;
       go.disabled = true;
       go.firstChild.textContent = 'Choose a bank';
       list.replaceChildren(
@@ -2009,8 +2124,9 @@
           );
         };
         // The first answer puts the country's field above the search, which glides down with the button.
-        if (first) kit.swap(() => [...countries.children, search, go], fill);
+        if (first) kit.swap(() => [...countries.children, searching, go], fill);
         else fill();
+        filter();
         $$('.way', list).forEach((row, i) =>
           move(
             row,
@@ -2048,7 +2164,7 @@
     });
     load(house.banks.at(-1)?.country || '');
     return page(
-      house.banks.length ? 'Connect another bank' : 'Connect a bank',
+      connectTitle(),
       [h('p.hint.under', 'The app can read it. It can never move money.'), form],
       null,
     );

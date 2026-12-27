@@ -1014,9 +1014,10 @@
 
   // ---- a question, before something that cannot be taken back
 
-  // act returns a promise; the sheet stays open, and says why, when that fails.
-  function ask({ heading, body, yes, no, act }) {
-    const go = h('button.btn.wide.danger', h('span', yes));
+  // act returns a promise; the sheet stays open, and says why, when that fails. other makes the second button a
+  // choice of its own rather than a way out, and plain is for a yes that takes nothing away.
+  function ask({ heading, body, yes, no, act, other, plain }) {
+    const go = h(`button.btn.wide.${plain ? 'main' : 'danger'}`, h('span', yes));
     go.addEventListener('click', async () => {
       go.disabled = true;
       try {
@@ -1033,7 +1034,7 @@
         h('h2', { id: 'sheet-title' }, heading),
         h('p.ask', body),
         go,
-        h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no)),
+        h('button.btn.wide.keep', { onclick: () => (shut(), other?.()) }, h('span', no)),
       ],
       { role: 'alertdialog' },
     );

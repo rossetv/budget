@@ -133,7 +133,7 @@ export default async function prices(helpers) {
       expect(!/Sam’s account[\s\S]*(ending|€|\$)/.test(await text(page)), 'more than the name of a member’s account shows');
       await snap(page, 'bank-page-member');
       await tap(page, 'button.quiet', 'Disconnect Sample Bank');
-      await page.until(`/Pocket money[^.]*, which is Sam’s, goes too, with the notes and receipts/.test(document.querySelector('.ask')?.innerText)`, 'what goes with the bank');
+      await page.until(`/Pocket money[^.]*, which is Sam’s, goes too\./.test(document.querySelector('.ask')?.innerText)`, 'what goes with the bank');
       await tap(page, 'button', 'Keep it', 'document');
 
       await tap(page, 'button.backto', 'Settings');

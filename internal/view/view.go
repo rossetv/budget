@@ -278,7 +278,15 @@ func (v *View) Settings(ctx context.Context) (model.Settings, error) {
 	if err != nil {
 		return model.Settings{}, err
 	}
-	return s.settings(), nil
+	out := s.settings()
+	if _, ok := s.wanted(); ok {
+		c, err := s.conversion(ctx, s.money.rules.Today())
+		if err != nil {
+			return model.Settings{}, err
+		}
+		out.Rate = c.line
+	}
+	return out, nil
 }
 
 func (v *View) Setup(ctx context.Context) (model.Setup, error) {

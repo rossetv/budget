@@ -149,3 +149,22 @@ func TestMoneyFromAnAccountCarriesTheOwnersNameForWhoMaySeeIt(t *testing.T) {
 	h.must(h.store.SetViewers(t.Context(), h.sam, "one", []int64{h.alex.ID}))
 	want("Sam lets the admin see it", "Rainy day money", "Treats", "Rainy day money", "Rainy day money")
 }
+
+func TestSettingsSayTheRateOfTheAdminsOwnCurrencyForTheBudgets(t *testing.T) {
+	t.Parallel()
+	h := translated(t, fakeRates{"2027-04-01": 500})
+	plain, err := h.Settings(t.Context())
+	h.must(err)
+	if plain.Rate != nil {
+		t.Errorf("in the account's currency there is nothing to translate: %+v", plain.Rate)
+	}
+	h.currency(h.alex, "KZT")
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	if s.Rate == nil || s.Rate.Rate != 500 || s.Rate.From.Code != "EUR" || s.Rate.To.Code != "KZT" || s.Rate.Why != "" {
+		t.Errorf("%+v", s.Rate)
+	}
+	if s.Budget.Currency.Code != "EUR" {
+		t.Errorf("amounts stay in the account's currency, not %s", s.Budget.Currency.Code)
+	}
+}
