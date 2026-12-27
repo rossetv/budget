@@ -511,7 +511,10 @@
         own: asset.name,
         label: 'Name',
         save: async (name) => {
-          await kit.api('PUT', `/api/assets/${p.id}`, { ...input(await fresh()), name });
+          // Each save sends the whole thing, so this one waits its turn behind a figure's.
+          const sent = saving.then(async () => kit.api('PUT', `/api/assets/${p.id}`, { ...input(await fresh()), name }));
+          saving = sent.catch(() => {});
+          await sent;
           await kit.released();
           if (asset) asset.name = name;
           naming();

@@ -454,6 +454,28 @@ export default async function assets({ withState, check, open, phone, finished, 
       await finished(page);
     });
 
+    await check('assets a rename waits for the figure on its way, and both are kept', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!budget.view.page`, 'the app');
+      const cash = (await owned(page)).find((a) => a.kind === 'cash');
+      await on(page, 'asset', cash.id);
+      await shows(page, 'Who sees it');
+      await page.run(`(() => { const send = window.fetch; window.held_ = []; window.puts_ = 0;
+        window.fetch = (url, options) => options?.method === 'PUT' && !puts_++ ? new Promise((go) => held_.push(go)).then(() => send(url, options)) : send(url, options); })()`);
+      await type(page, 'input[name=amount]', '321');
+      await page.until('window.held_.length === 1', 'the figure on its way');
+      await page.run(`top_().querySelector('h1 .titlebtn').click()`);
+      await page.run(`top_().querySelector('h1 .titleedit').value = 'Jar'`);
+      await page.run(`top_().querySelector('h1 .titleedit').blur()`);
+      await page.settled();
+      expect((await page.run('window.puts_')) === 1, 'the name was sent past the figure on its way');
+      await page.run('held_.shift()()');
+      await page.until(`heading_() === 'Jar' && !top_().querySelector('h1 .titleedit')`, 'the new name');
+      const kept = (await owned(page)).find((a) => a.id === cash.id);
+      expect(kept.name === 'Jar' && kept.amount === 32100, JSON.stringify(kept));
+      await finished(page);
+    });
+
     await check('assets a number too large to keep is called too large', async () => {
       const page = await open(dev.address, phone);
       await on(page, 'add-asset');
