@@ -996,7 +996,7 @@ try {
       await pressKey(page, 'Enter');
       await page.until(`document.getElementById('sheet-title').textContent.trim() === 'Fast food'`, 'the new name in the title');
       const bank = await page.run(`document.querySelector('#sheet .bankname').textContent.trim()`);
-      expect(bank.includes('Quickdish.example'), `the bank's name under the title is ${JSON.stringify(bank)}`);
+      expect(bank === 'Quickdish.example', `the bank's name under the title is ${JSON.stringify(bank)}`);
       expect(await sheetOpen(page), 'Enter closed the sheet');
       expect(await page.run(`document.activeElement === document.querySelector('#sheet .titlebtn')`), 'focus did not go back to the title after Enter');
       const names = (await purchasesOf(page, 'Quickdish.example')).map((p) => p.name);
@@ -1079,8 +1079,7 @@ try {
       await setField(page, '#sheet input.titleedit', '');
       await pressKey(page, 'Enter');
       await page.until(`document.getElementById('sheet-title').textContent.trim() === 'Harbour Cafe'`, 'the bank’s name in the title');
-      const under = await page.run(`document.querySelector('#sheet .bankname').textContent`);
-      expect(under.includes('show the bank’s name again'), `under the bank’s name it says ${JSON.stringify(under)}`);
+      expect(!(await page.run(`!!document.querySelector('#sheet .bankname')?.offsetParent`)), 'the bank’s name still shows under itself');
       const [coffee] = await purchasesOf(page, 'Harbour Cafe');
       expect(coffee.name === 'Harbour Cafe', `the purchase is still named ${coffee.name}`);
       await finished(page);

@@ -270,7 +270,7 @@ export default async function home(helpers) {
     return {
       rename: !!sheet.querySelector('[aria-label="Rename merchant"]'),
       leaveOut: !!sheet.querySelector('#exclude-switch'),
-      onlyThis: sheet.textContent.includes('only this transaction'),
+      onlyThis: sheet.textContent.includes('Only this one'),
       note: !!sheet.querySelector('textarea'),
       receipt: sheet.textContent.includes('Add a receipt'),
       line: sheet.querySelector('.kindline').textContent,

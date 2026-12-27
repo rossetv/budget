@@ -377,7 +377,6 @@
   // Passes for a form with changes, so that a sign-in run out does not reload the page over what is kept.
   const holding = app.appendChild(h('form', { hidden: true }));
   const holdPage = () => holding.toggleAttribute('data-changed', drafts.size > 0);
-  const MOVED = 'The bank has booked this under a new entry. Your note is kept here:';
   const isOpen = (el) => el.isConnected && !el.closest('[data-leaving]');
 
   function draft(key, about) {
@@ -469,7 +468,7 @@
     raise(
       [
         h('h2', { id: 'sheet-title' }, 'Not saved'),
-        h('p.ask', MOVED),
+        h('p.ask', d.about),
         copy,
         h(
           'button.btn.wide.main',
@@ -482,6 +481,15 @@
       ],
       { role: 'alertdialog' },
     );
+  }
+
+  function handOverOnClose(d) {
+    const wait = new MutationObserver(() => {
+      if (!sheet.hidden) return;
+      wait.disconnect();
+      if (drafts.get(d.key) === d) handOver(d);
+    });
+    wait.observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
   }
 
   // Once, when the app is next online or back in view, and only over what it was typed over.
@@ -514,7 +522,7 @@
           ? `. ${kit.words(d.failure)}`
           : '';
     const parts = {
-      moved: () => [MOVED],
+      moved: () => [`Not saved · ${d.about}`],
       failed: () => [h('span', `Not saved${why}`), act('Try again', () => (d.put ? send(d) : d.again()))],
       changed: () => [
         h('span', theirs(d.theirs)),
@@ -561,6 +569,7 @@
     let { big, small } = budget.amounts(p, currency);
     // A row in another currency has no figure of its own in the account's, only its original.
     if (p.kind === 'foreign' && p.amount === 0 && small) [big, small] = [small, null];
+    const amount = [big].flat().map((part) => part.textContent ?? part).join('');
     // What the sheet shows of the merchant name and the category, changed as the server takes each change.
     const state = {
       name: p.name,
@@ -587,21 +596,11 @@
 
     // ---- the merchant's own name: tap the title to change it, the bank's name shown under it
 
-    // What the sheet's own changes reach beyond this purchase, said until it closes.
-    let renamed = '';
+    // Whether a pick here is what the shop's next purchases start with.
     let shopToo = false;
     let already = false; // the category was changed elsewhere, under this sheet
     // A transfer's or a payer's name stands on money both ways.
     const bothWays = p.way.kind === 'transfer' || p.kind === 'move' || p.as === 'income' || p.topUp;
-    function reach(custom) {
-      const { merchant } = state;
-      if (bothWays) {
-        return custom
-          ? `Everything under “${merchant}”, in and out, is now “${custom}”`
-          : `Everything under “${merchant}” shows the bank’s name again`;
-      }
-      return custom ? `All ${merchant} payments are now ${custom}` : `All ${merchant} payments show the bank’s name again`;
-    }
 
     const bankName = h('small.bankname', { role: 'status' });
     function paintName() {
@@ -611,8 +610,15 @@
       titleBtn.replaceChildren(nameText);
       // A shop's name is everyone's, so it is not changed from an account the others may not see.
       title.replaceChildren(state.merchant && !p.private ? titleBtn : nameText);
+      paintBank();
+    }
+    // Under the title: while it is edited, what the name reaches; else the bank's own, where another shows.
+    function paintBank() {
+      const reach = bothWays
+        ? `${state.merchant} · in and out`
+        : `${nameInput.value.trim() ? state.merchant : 'Bank’s name'} · all payments`;
       grow(bankName, () => {
-        bankName.textContent = renamed || (state.name !== state.merchant ? state.merchant : '');
+        bankName.textContent = editing ? reach : state.name !== state.merchant ? state.merchant : '';
         bankName.hidden = !bankName.textContent;
       });
     }
@@ -647,6 +653,7 @@
       // A field already shown stays put: moving it would blur it, and the blur would save again.
       if (nameInput.parentNode !== title) title.replaceChildren(nameInput, nameText);
       if (title.contains(document.activeElement)) nameInput.focus();
+      paintBank();
     }
     function stopEditing() {
       editing = false;
@@ -665,7 +672,6 @@
           budget.reread();
         },
         take: (custom) => {
-          renamed = '';
           nameInput.value = nameOf(custom);
         },
         show: () => {
@@ -674,13 +680,12 @@
             if (!editing) nameInput.value = nameOf(d.text);
             showField();
           } else if (!d.sending) {
-            if (d.wrote) renamed = reach(d.was);
             // More typed since stays in the field.
             const typed = nameInput.value.trim();
             if (document.activeElement !== nameInput || nameOf(typed) === nameOf(d.was)) stopEditing();
             paintButton();
           }
-          paintLine(nameLine, d, (custom) => `Already changed to ${nameOf(custom)}`);
+          paintLine(nameLine, d, (custom) => `Now: ${nameOf(custom)}`);
           return true;
         },
       });
@@ -723,6 +728,7 @@
       }
     });
     nameInput.addEventListener('blur', () => saveName());
+    nameInput.addEventListener('input', paintBank);
     paintName();
 
     // ---- the category: this purchase's, and the one the merchant's next purchases start with
@@ -750,7 +756,10 @@
       spellcheck: 'false',
       enterkeyhint: 'done',
       'aria-label': 'Search categories',
-      oninput: () => glide(draw),
+      oninput: () => {
+        if (!search.value.trim()) dropNew();
+        glide(draw);
+      },
       onkeydown: (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
@@ -863,6 +872,11 @@
     }
 
     const newKey = () => `new:${p.id}`;
+    // Given up on before it was tried, a new category's name is not kept.
+    function dropNew() {
+      const d = drafts.get(newKey());
+      if (d && !d.tried) forget(d);
+    }
     function addHere(row, line, quiet) {
       if (busy) return;
       const why = unsavedLine();
@@ -896,7 +910,7 @@
         refused: (failure) => {
           const d = drafts.get(newKey());
           if (!d) return refused(failure);
-          Object.assign(d, { problem: 'failed', failure });
+          Object.assign(d, { problem: 'failed', failure, tried: true });
           if (!paint()) tell(d);
         },
         changed: note,
@@ -999,7 +1013,7 @@
           show: () => {
             if (!open || !isOpen(row)) return false;
             if (d.problem && d.failure?.code === 'name-taken') kit.shake(field);
-            paintLine(why, d, (name) => `Already changed to ${name}`);
+            paintLine(why, d, (name) => `Now: ${name}`);
             if (d.problem) follow(row);
             return true;
           },
@@ -1009,7 +1023,17 @@
       const save = () => {
         const name = field.value.trim();
         let d = drafts.get(key);
-        if (!name) field.value = d ? d.text : stored().name;
+        // Emptied: what was kept is given up.
+        if (!name && d) {
+          d.text = d.problem === 'changed' ? d.theirs : d.was;
+          field.value = seen = d.text;
+          if (!d.sending) {
+            forget(d);
+            paintLine(why);
+          }
+          return Promise.resolve(true);
+        }
+        if (!name) field.value = stored().name;
         if (!d && name === seen) catchName();
         if (!name || (!d && (name === seen || name === stored().name))) return Promise.resolve(true);
         if (d && name === d.text && d.problem) return Promise.resolve(false);
@@ -1135,7 +1159,7 @@
     picker.append(
       h(
         '.catbody',
-        p.private && h('p.onlyone', { id: 'category-only' }, 'This changes only this transaction.'),
+        p.private && h('p.onlyone', { id: 'category-only' }, 'Only this one'),
         h('.searchbox', search, SEARCH()),
         list,
       ),
@@ -1146,12 +1170,21 @@
       catIconBox.replaceChildren(state.categoryId && chosen ? kit.catIcon(chosen.icon) : icons.uncat());
       catIconBox.classList.toggle('unset', !state.categoryId);
       const name = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
-      const also = shopToo ? `${name}, also for ${state.name} from now on` : name;
-      grow(catName, () => (catName.textContent = already ? `Already changed to ${name}` : also));
+      const next = shopToo && !already ? [' ', h('span.tag', 'Next time too')] : [];
+      grow(catName, () => catName.replaceChildren(already ? `Now: ${name}` : name, ...next));
+    }
+
+    // A category rule that takes the shop goes before what was last picked there.
+    async function ruleTakes() {
+      if (income) return false;
+      const { rules } = await kit.api('GET', '/api/rules');
+      const shop = state.name.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+      return rules.some((rule) => shop.includes(rule.key));
     }
 
     async function choose(categoryId) {
       if (busy) return;
+      dropNew();
       const inList = list.contains(document.activeElement);
       busy = true;
       list.setAttribute('aria-busy', 'true');
@@ -1165,7 +1198,16 @@
         state.categoryId = p.categoryId = updated.categoryId || 0;
         already = false;
         // A private purchase changes alone, and a top-up takes the allowance's category whatever was picked.
-        shopToo = !p.private && !p.topUp && !!state.merchant;
+        shopToo = false;
+        if (!p.private && !p.topUp && state.merchant) {
+          ruleTakes().then(
+            (taken) => {
+              shopToo = !taken;
+              paintButton();
+            },
+            () => {},
+          );
+        }
         budget.reread();
         // The tick shows for a moment before the list folds away.
         clearTimeout(settle);
@@ -1192,6 +1234,7 @@
       clearTimeout(settle);
       if (show === open) return;
       open = show;
+      if (!show) dropNew();
       catBtn.setAttribute('aria-expanded', String(open));
       if (open) {
         search.value = '';
@@ -1297,7 +1340,7 @@
         show: () => {
           if (!isOpen(note)) return false;
           savedNote = d.problem === 'changed' ? d.theirs : d.was;
-          paintLine(noteLine, d, (text) => (text ? `Changed on another device: ${text}` : 'Removed on another device'));
+          paintLine(noteLine, d, (text) => `Theirs: ${text || 'empty'}`);
           if (d.problem && document.activeElement === note) follow(noteLine);
           return true;
         },
@@ -1308,7 +1351,8 @@
       let d = drafts.get(noteKey());
       if (!d && text === savedNote) return;
       if (d && text === d.text && d.problem) return;
-      d ||= draft(noteKey(), { id: p.id, what: 'Your note', was: savedNote, pending: p.pending });
+      const about = `${state.name} · ${amount}`;
+      d ||= draft(noteKey(), { id: p.id, what: 'Your note', was: savedNote, pending: p.pending, about });
       d.text = text;
       d.retried = false;
       watchNote(d);
@@ -1390,6 +1434,7 @@
           d.problem = 'failed';
           tell(d);
         } else if (d.problem === 'failed' && !goneCodes.includes(d.failure?.code)) send(d);
+        else if (d.problem === 'moved') handOverOnClose(d);
         else if (d.problem) tell(d);
       }
     };
@@ -1411,8 +1456,7 @@
       const [kind, id] = d.key.split(':');
       if (kind === 'category' && !d.sending && !categoryOf(Number(id))) forget(d);
     }
-    const listsKept = categoriesOf().some((c) => !!c.income === income && drafts.has(`category:${c.id}`));
-    if (listsKept || drafts.has(newKey())) showPicker(true);
+    if ([...drafts.values()].some((d) => d.on === p.id && /^(category|new):/.test(d.key))) showPicker(true);
     // One typed while this was pending may have booked as this one.
     for (const d of drafts.values()) {
       if (!d.pending || d.on === p.id) continue;
