@@ -62,7 +62,7 @@ func TestEveryFigureOfWhatCanBeSpentLeavesSavedMoneyOut(t *testing.T) {
 			if now.Pace == nil || now.Pace.Kind != model.PaceUseExtra || now.Pace.Amount != c.useExtra {
 				t.Errorf("pace %+v", now.Pace)
 			}
-			if regular := h.regular(h.alex); *regular.Left != c.left || *regular.Free != c.left {
+			if regular := h.regular(h.alex); *regular.Left != c.left || *regular.Free != c.left+c.extra {
 				t.Errorf("left %d, free %d", *regular.Left, *regular.Free)
 			}
 			trends, err := h.Trends(t.Context(), h.alex, model.TrendWeek, 0)
