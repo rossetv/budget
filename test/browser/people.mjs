@@ -137,6 +137,21 @@ export default async function people(helpers) {
   });
 
   await withState('usual', '', async (dev) => {
+    await check('people a card just added is listed once', async () => {
+      const page = await open(dev.address, phone);
+      await cardsOf(page, 'Sam');
+      await page.run(`(() => { const i = top_().querySelector('input.digits'); i.value = '4444'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      const sam = await idOf(page, 'Sam');
+      await server(page, 'gave 4444 to Sam', async () => (await ways(page))['4444'] === sam);
+      await page.settled();
+      await page.run(`(() => { const s = top_().querySelector('input.search'); s.value = '4444'; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      const rows = await page.run(`top_().querySelectorAll('[data-way="card/4444"]').length`);
+      expect(rows === 1, `4444 is listed ${rows} times`);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('people a quick second pick is not undone by the first one failing', async () => {
       const page = await open(dev.address, phone);
       await inProfile(page);

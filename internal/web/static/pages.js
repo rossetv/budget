@@ -412,7 +412,8 @@
     const others = house.people.filter((one) => one !== who && !one.admin);
     p.was = new Map(house.ways.map((way) => [keyOf(way), way.person]));
     p.added = [];
-    const ways = () => [...house.ways, ...p.added];
+    // A card just added is kept here too, until Settings read again holds it.
+    const ways = () => [...house.ways, ...p.added.filter((one) => !house.ways.some((way) => keyOf(way) === keyOf(one)))];
     const isTheirs = (way) => way.person === who.id;
     // Where a card stands is settled when the page opens, so that a tick does not make it jump.
     const first = new Set(ways().filter(isTheirs).map(keyOf));
