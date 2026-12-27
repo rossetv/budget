@@ -3422,6 +3422,17 @@ try {
     expect(fills.every(([bar, fill]) => fill <= bar + 0.5 && widest - bar <= 1), `the bars and their fills are ${fills.map(([b, f]) => `${Math.round(b)}/${Math.round(f)}`)}`);
     expect(shape.every(([, spill]) => spill <= 0), 'a bar’s label spills over its neighbour');
   }
+  // the bar still running is named as the page calls it, or “So far” where that does not fit, within its own room
+  async function namedSoFar(page, called) {
+    await pause(100);
+    const [said, spoken, spill] = await page.run(`(() => {
+      const bar = [...top_().querySelectorAll('.tr-bar')].at(-1);
+      const label = bar.querySelector('.tr-lab');
+      return [label.textContent, bar.getAttribute('aria-label'), Math.max(label.scrollWidth - label.clientWidth, label.scrollHeight - label.clientHeight)];
+    })()`);
+    expect((said === called || said === 'So far') && spill <= 0, `the running bar is labelled “${said}”, spilling ${spill}`);
+    expect(/so far/.test(spoken), `a screen reader hears ${spoken}`);
+  }
   // every bar that has a budget carries its own dashed tick across it, at the height of that budget against the bar's own figure
   async function ticksAlign(page, by) {
     const { bars } = await asJson(page, `/api/trends?by=${by}`);
@@ -3710,10 +3721,12 @@ try {
     await page.until(`top_().querySelectorAll('.tr-bar').length > 3`, 'the bars');
     await page.settled();
     const text = await page.run(`top_().innerText`);
-    for (const word of ['Week', 'Month', 'Over time', 'All', 'Groceries', 'Budget €', 'Against the average week', 'Counted spending only', 'Tap a bar to compare it.']) {
+    for (const word of ['Week', 'Month', 'Over time', 'All', 'Groceries', 'Budget €', 'Against the average week']) {
       expect(text.includes(word), `Trends lacks “${word}”: ${text.slice(0, 200)}`);
     }
+    expect(!/Counted spending|striped|Tap a bar/.test(text), 'the chart is explained in sentences');
     const weeks = await page.run(`top_().querySelectorAll('.tr-bar').length`);
+    await namedSoFar(page, 'This week');
     await barsFit(page);
     // an amount stands over each bar, and fits its width
     const amounts = await page.run(`[...top_().querySelectorAll('.tr-bar')].map((b) => [b.querySelector('.tr-amt').textContent, !!b.querySelector('.tr-amt').offsetParent, b.querySelector('.tr-amt').scrollWidth - b.clientWidth])`);
@@ -3735,6 +3748,7 @@ try {
     await tap(page, '.segment button', 'Month');
     await page.until(`top_().querySelectorAll('.tr-bar').length !== ${weeks} && /^[A-Z][a-z]{2}$/.test(top_().querySelector('.tr-lab').textContent)`, 'the months');
     await page.until(`/Budget €/.test(top_().innerText) && /Against the average month/.test(top_().innerText)`, 'the months against their budget');
+    await namedSoFar(page, 'This month');
     await ticksAlign(page, 'month');
     await keyClear(page);
     await everyBarCompares(page);
@@ -3773,12 +3787,14 @@ try {
         const page = await open(dev.address, { width: 360, height: 640 }, dark);
         await fromMenu(page, 'Trends', 'Trends');
         await page.until(`top_().querySelectorAll('.tr-bar').length > 6`, 'the weeks');
+        await namedSoFar(page, 'This week');
         await barsFit(page);
         await fits(page);
         await ticksAlign(page, 'week');
         await keyClear(page);
         await tap(page, '.segment button', 'Month');
         await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
+        await namedSoFar(page, 'This month');
         await barsFit(page);
         await fits(page);
         await ticksAlign(page, 'month');
@@ -3905,7 +3921,9 @@ try {
         })`);
         const what = `by the ${every} from the ${day}: ${JSON.stringify(seen)}`;
         expect(seen.spoken.every((said) => label.test(said)) && label.test(seen.head), `the bars are misnamed ${what}`);
-        expect(seen.axis.every((said) => lab.test(said)), `the axis is mislabelled ${what}`);
+        // The last bar is the one still running, which is named for that.
+        const running = (said, i) => (i === seen.axis.length - 1 ? /^(This month|So far)$/ : lab).test(said);
+        expect(seen.axis.every(running), `the axis is mislabelled ${what}`);
         expect(seen.cap === `Against the average ${noun}` && seen.chart === `Spending by ${noun}`, `the comparison is misnamed ${what}`);
         await tap(page, 'button.chip', 'Groceries');
         await page.until(`top_().querySelector('.tr-compare p').textContent.includes('average ${noun} (')`, `Groceries against the average ${noun}`);
@@ -3926,7 +3944,7 @@ try {
         axis: [...top_().querySelectorAll('.tr-lab')].map((l) => l.textContent),
         head: top_().querySelector('.tr-head').textContent.split(' · ')[0],
       })`);
-      expect(named.spoken.join() === 'Feb,1 Mar to 28 Mar,Apr' && named.axis.join() === 'Feb,1 Mar,Apr' && named.head === '1 Mar to 28 Mar', `a month cut short reads ${JSON.stringify(named)}`);
+      expect(named.spoken.join() === 'Feb,1 Mar to 28 Mar,Apr' && /^Feb,1 Mar,(This month|So far)$/.test(named.axis.join()) && named.head === '1 Mar to 28 Mar', `a month cut short reads ${JSON.stringify(named)}`);
       await finished(cut);
     });
   });
