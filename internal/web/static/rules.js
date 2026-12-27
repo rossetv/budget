@@ -475,7 +475,7 @@
       const contains = formHost.querySelector('input');
       contains.value = name;
       contains.dispatchEvent(new Event('input', { bubbles: true }));
-      contains.scrollIntoView({ block: 'nearest' });
+      contains.closest('[data-field]').scrollIntoView({ block: 'nearest' });
       formHost.querySelector('select').focus({ preventScroll: true });
     }
 

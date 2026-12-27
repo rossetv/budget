@@ -11,6 +11,10 @@
   display: flex;
   flex-direction: column;
 }
+/* brought into view, a field stops below the bar that stays at the top */
+.rl-form [data-field] {
+  scroll-margin-top: 72px;
+}
 .deck-card .rl-form {
   margin-top: 10px;
 }

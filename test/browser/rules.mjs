@@ -210,8 +210,12 @@ export default async function rulesChecks({ withState, check, open, finished, ex
       const page = await onRules(dev, 0);
       await page.until(`!!top_().querySelector('.rl-shop button')`, 'the shops');
       const shop = await page.run(`top_().querySelector('.rl-shop .t > b').textContent`);
+      // A shop pressed from further down the page, where the form is out of sight.
+      await page.run(`top_().scrollTop = top_().scrollHeight`);
       await press(page, '.rl-shop button');
       expect((await value(page, '.rl-host input[type=text]')) === shop, `the name reads ${await value(page, '.rl-host input[type=text]')}, not ${shop}`);
+      const [top, under] = await page.run(`[top_().querySelector('.rl-host input').getBoundingClientRect().top, top_().querySelector('.lead').getBoundingClientRect().bottom]`);
+      expect(top >= under, `the name stands at ${top}, under the header that ends at ${under}`);
       await page.until(`top_().querySelectorAll('.rl > .rl-hits .rl-hit').length > 0`, 'the purchases it matches');
       await finished(page);
     });
