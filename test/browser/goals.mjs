@@ -2638,6 +2638,22 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-usual', async (dev) => {
+    await check('goals an amount reads as it was typed, in whatever currency it is shown', async () => {
+      const page = await goalsPage(dev);
+      // What was typed is kept in the bank's cents, and shown from those.
+      for (const [name, typed, rate, decimals] of [['$25.75', 2575, 1.08, 2], ['$49.99', 4999, 1.08, 2], ['¥12,345', 12345, 165, 0], ['₸120,000', 120000, 600, 0], ['₸2,000', 2000, 600, 0]]) {
+        const read = await page.run(`(() => {
+          const rate = { rate: ${rate}, to: { decimals: ${decimals} }, from: { decimals: 2 } };
+          const cent = (rate.rate * 10 ** ${decimals}) / 100;
+          return kit.even(Math.round(Math.round(${typed} / cent) * cent), rate);
+        })()`);
+        expect(read === typed, `${name} reads ${read}`);
+      }
+      await finished(page);
+    });
+  });
+
   await household('goals-kzt', async (dev) => {
     await check('goals a price and a weekly amount typed in tenge read back as typed, and left alone are sent as shown', async () => {
       const page = await goalsPage(dev);
