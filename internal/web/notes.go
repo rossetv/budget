@@ -166,8 +166,7 @@ func downloadName(all []model.StoredReceipt, number int64) string {
 }
 
 func (s *server) addReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	id, err := s.reach(r, me)
-	if err != nil {
+	if _, err := s.reach(r, me); err != nil {
 		return err
 	}
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -198,7 +197,8 @@ func (s *server) addReceipt(w http.ResponseWriter, r *http.Request, me model.Per
 		name = ""
 	}
 	// An upload can take long enough for the sharing or the membership to change, or the purchase to book.
-	if id, err = s.reach(r, me); err != nil {
+	id, err := s.reach(r, me)
+	if err != nil {
 		if errors.Is(err, view.ErrNobody) {
 			return model.ErrNotFound
 		}

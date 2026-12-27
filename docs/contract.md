@@ -192,7 +192,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
   ten minutes, works once for each of the two, and is lost when the app restarts.
 - The purchase paths are open to every person, for a purchase within their look-back. The note is one line; a receipt is a photo or a PDF, reached only through its own purchase.
 - `was`, in the changes of a note, a purchase's category and a shop's name, is what the page showed. Without it nothing is compared, and a change sent again after its answer was lost is no conflict.
-- A request under `/api/purchases/{id}` with the id a purchase had while pending reaches the booked purchase, with the rights checked on that one. Where it cannot be told for certain which it became, or the app has restarted since it booked (the ids are kept in memory only), it is answered as an unknown id.
+- A request under `/api/purchases/{id}` with the id a purchase had while pending reaches the booked purchase, with the rights checked on that one, for 14 days. It does only where the bank's reference or an exact twin (content, direction, amount and currency, within seven days) tells for certain which it became; a booking with another amount or text is not followed by its likeness. Otherwise, and after a restart since it booked (the ids are kept in memory only), it is answered as an unknown id. A pending purchase's id holds its creditor, debtor, card and text too, so it never passes to another purchase that takes its place.
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.
@@ -544,9 +544,9 @@ No tool changes who sees anything or whose an account is, or reads or sets the p
 - `Entry.Key` tells an entry from the others of its account, and lasts across reads. It is the bank's reference
   where that is given to one entry only. Otherwise it is `reference/booking date/±amount/currency#n`, `n`
   counting among entries alike in all of that, which are told apart by the rest of their content. A pending
-  entry's key starts with `pending/`: every read replaces all that is not booked, so one that completes is
+  entry's key starts with `pending/`: every read replaces all that is not booked. Its id also holds its creditor, debtor, card and text, so that an id never passes to another purchase that takes its key, while two alike in all of those stay as one; a booked entry's id is its account and key alone. So one that completes is
   not counted twice. `internal/store` alone makes keys.
-- `Purchase.id` is `Entry.ID`, made from the account and the key; `reference` is the bank's, shown as the
+- `Purchase.id` is `Entry.ID`, made from the account and the key (and, while pending, what is above); `reference` is the bank's, shown as the
   transaction id.
 
 ### Traces

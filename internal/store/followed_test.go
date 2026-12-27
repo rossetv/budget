@@ -23,21 +23,35 @@ func dayGiven(e model.Entry) model.Entry {
 	return e
 }
 
+func at(shop string, e model.Entry) model.Entry {
+	e.Creditor.Name = shop
+	return e
+}
+
+func dinner(reference, status string, amount model.Cents, day model.Date) model.Entry {
+	return dayGiven(meal(reference, status, amount, day, "Dinner"))
+}
+
 func TestAPendingPurchaseIsFollowedToTheEntryItBecame(t *testing.T) {
 	t.Parallel()
-	hold := meal("", "PDNG", 2000, "2026-03-01", "Dinner")
-	booked := meal("final", "BOOK", 2300, "2026-03-02", "Dinner incl. service")
-	for name, reads := range map[string][][]model.Entry{
-		"books at once":             {{booked}},
-		"leaves and books later":    {nil, nil, {booked}},
-		"listed beside its booking": {{hold, meal("final", "BOOK", 2000, "2026-03-02", "Dinner")}, {meal("final", "BOOK", 2000, "2026-03-02", "Dinner")}},
+	hold, booked := dinner("", "PDNG", 2000, "2026-03-01"), dinner("final", "BOOK", 2000, "2026-03-02")
+	later := dinner("", "PDNG", 2000, "2026-03-02")
+	for name, c := range map[string]struct {
+		hold  model.Entry
+		reads [][]model.Entry
+	}{
+		"books as its twin":                            {hold, [][]model.Entry{{booked}}},
+		"books with a tip under its own reference":     {dinner("ref", "PDNG", 2000, "2026-03-01"), [][]model.Entry{{dinner("ref", "BOOK", 2300, "2026-03-02")}}},
+		"listed beside its booking":                    {hold, [][]model.Entry{{hold, booked}, {booked}}},
+		"another of that day and amount takes its key": {hold, [][]model.Entry{{booked, at("Zebra Shop", hold)}}},
+		"one of another day arrives afterwards":        {hold, [][]model.Entry{{booked}, {booked, later}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s, id := connected(t)
-			read(t, s, id, hold)
+			read(t, s, id, c.hold)
 			old := idsOf(t, s, "PDNG")[0]
-			for _, entries := range reads {
+			for _, entries := range c.reads {
 				read(t, s, id, entries...)
 			}
 			if got, want := s.Followed(old), idsOf(t, s, "BOOK")[0]; got != want {
@@ -47,16 +61,20 @@ func TestAPendingPurchaseIsFollowedToTheEntryItBecame(t *testing.T) {
 	}
 }
 
+// An id that is not followed stays as it is, and then names nothing: never another purchase.
 func TestAPendingPurchaseIsNotFollowedWhereItIsNotCertain(t *testing.T) {
 	t.Parallel()
-	hold := dayGiven(meal("", "PDNG", 2000, "2026-03-01", "Dinner"))
-	first := meal("first", "BOOK", 2000, "2026-03-02", "Dinner")
-	second := meal("second", "BOOK", 2100, "2026-03-02", "Supper")
-	third := meal("third", "BOOK", 2200, "2026-03-03", "Supper")
+	hold := dinner("", "PDNG", 2000, "2026-03-01")
+	first, second := dinner("first", "BOOK", 2000, "2026-03-02"), dinner("second", "BOOK", 2000, "2026-03-03")
+	tipped := dinner("tipped", "BOOK", 2300, "2026-03-02")
 	for name, reads := range map[string][][]model.Entry{
-		"either of two bookings":                {{first, second}},
-		"either of two, then a third":           {nil, {first, second}, {first, second, third}},
-		"another pending one like it, a day on": {{dayGiven(meal("", "PDNG", 2000, "2026-03-02", "Dinner"))}},
+		"either of two bookings":                              {{first, second}},
+		"a similar booking as it goes":                        {{tipped}},
+		"a similar booking while it is listed, and then goes": {{hold, tipped}, {tipped}},
+		"it goes, and another shop books the same amount":     {nil, {at("Kestrel Market", first)}},
+		"its booking comes after it has gone":                 {nil, {first}},
+		"another pending one like it, a day on":               {{dinner("", "PDNG", 2000, "2026-03-02")}},
+		"another shop takes its key":                          {{at("Zebra Shop", hold)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -66,9 +84,12 @@ func TestAPendingPurchaseIsNotFollowedWhereItIsNotCertain(t *testing.T) {
 			for _, entries := range reads {
 				read(t, s, id, entries...)
 			}
+			if got := s.Followed(old); got != old {
+				t.Errorf("followed to %q", got)
+			}
 			for _, e := range ledger(t, s).Entries {
-				if got := s.Followed(old); got == e.ID() && got != old {
-					t.Errorf("followed to %+v", e)
+				if e.ID() == old {
+					t.Errorf("the old id names %+v", e)
 				}
 			}
 		})
@@ -77,14 +98,57 @@ func TestAPendingPurchaseIsNotFollowedWhereItIsNotCertain(t *testing.T) {
 
 func TestOneOfTwoAlikePendingPurchasesIsNotFollowed(t *testing.T) {
 	t.Parallel()
-	hold := meal("", "PDNG", 2000, "2026-03-01", "Dinner")
+	hold := dinner("", "PDNG", 2000, "2026-03-01")
 	s, id := connected(t)
 	read(t, s, id, hold, hold)
 	old := idsOf(t, s, "PDNG")
-	read(t, s, id, hold, meal("first", "BOOK", 2000, "2026-03-02", "Dinner"))
+	read(t, s, id, hold, dinner("first", "BOOK", 2000, "2026-03-02"))
 	for _, was := range old {
 		if got := s.Followed(was); got != was {
 			t.Errorf("followed %q to %q", was, got)
 		}
 	}
+}
+
+func TestAnIDGivenOutAgainNamesItsNewPurchase(t *testing.T) {
+	t.Parallel()
+	hold, booked := dinner("", "PDNG", 2000, "2026-03-01"), dinner("final", "BOOK", 2000, "2026-03-02")
+	s, id := connected(t)
+	read(t, s, id, hold)
+	old := idsOf(t, s, "PDNG")[0]
+	read(t, s, id, booked)
+	read(t, s, id, booked, hold)
+	if got := s.Followed(old); got != old || got != idsOf(t, s, "PDNG")[0] {
+		t.Errorf("followed to %q", got)
+	}
+}
+
+func TestAFollowedIDIsForgottenAfterAFortnight(t *testing.T) {
+	t.Parallel()
+	booked := dinner("final", "BOOK", 2000, "2026-03-02")
+	s, id := connected(t)
+	read(t, s, id, dinner("", "PDNG", 2000, "2026-03-01"))
+	old := idsOf(t, s, "PDNG")[0]
+	read(t, s, id, booked)
+	later := func(days int) string {
+		r := readOf(t, s, id, booked)
+		r.At = noon.AddDate(0, 0, days)
+		must(t, noKeys(s.SaveRead(t.Context(), r)))
+		return s.Followed(old)
+	}
+	if later(13) == old {
+		t.Error("forgotten within the fortnight")
+	}
+	if later(15) != old {
+		t.Error("still followed after it")
+	}
+}
+
+func TestAGoalBoughtWithAPendingPurchaseNamesItAsThePageDoes(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, dinner("", "PDNG", 2000, "2026-03-01"))
+	hold := ledger(t, s).Entries[0]
+	bought(t, s, hold)
+	tiedTo(t, s, hold)
 }

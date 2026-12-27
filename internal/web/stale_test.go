@@ -45,7 +45,7 @@ func TestASheetStillOpenOnAPendingPurchaseWritesToTheBookedOne(t *testing.T) {
 	t.Parallel()
 	s, ids := withEntries(t, []model.Entry{waitingMeal("", "PDNG", 2000)})
 	old := "/api/purchases/" + ids[0]
-	l := readAgain(t, s, waitingMeal("final", model.StatusBooked, 2300))
+	l := readAgain(t, s, waitingMeal("final", model.StatusBooked, 2000))
 	if len(l.Entries) != 1 || l.Entries[0].ID() == ids[0] {
 		t.Fatalf("the meal did not book under another id: %+v", l.Entries)
 	}
@@ -76,6 +76,37 @@ func TestAnOldIDOfOneOfTwoAlikePendingPurchasesIsNotFound(t *testing.T) {
 	readAgain(t, s, waitingMeal("one", model.StatusBooked, 2000), waitingMeal("two", model.StatusBooked, 2000))
 	for _, id := range ids {
 		wantProblem(t, s.do(t, "PUT", "/api/purchases/"+id+"/note", alex, `{"note":"mine"}`), http.StatusNotFound, model.ProblemNotFound)
+	}
+}
+
+func TestASheetOpenOnOneShopNeverWritesToAnother(t *testing.T) {
+	t.Parallel()
+	zebra := waitingMeal("", "PDNG", 2000)
+	zebra.Creditor.Name = "Zebra Shop"
+	s, _ := withEntries(t, []model.Entry{waitingMeal("", "PDNG", 2000), zebra})
+	before := s.do(t, "GET", "/api/period?ago=0", sam, "")
+	var page model.PeriodPage
+	must(t, json.Unmarshal(before.Body.Bytes(), &page))
+	ids := map[string]string{}
+	for _, d := range page.Period.Days {
+		for _, p := range d.Purchases {
+			ids[p.Merchant] = p.ID
+		}
+	}
+	readAgain(t, s, waitingMeal("final", model.StatusBooked, 2000), zebra)
+	w := s.do(t, "PUT", "/api/purchases/"+ids["Kestrel Market"]+"/note", sam, `{"note":"for Kestrel"}`)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("note: %d %s", w.Code, w.Body)
+	}
+	after := s.do(t, "GET", "/api/period?ago=0", sam, "")
+	page = model.PeriodPage{}
+	must(t, json.Unmarshal(after.Body.Bytes(), &page))
+	for _, d := range page.Period.Days {
+		for _, p := range d.Purchases {
+			if (p.Note != "") != (p.Merchant == "Kestrel Market") {
+				t.Errorf("%s has the note %q", p.Merchant, p.Note)
+			}
+		}
 	}
 }
 

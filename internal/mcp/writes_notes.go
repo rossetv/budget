@@ -107,8 +107,7 @@ func Reach(v *view.View, people func(context.Context) ([]model.Person, error)) d
 	}
 }
 
-// shopWhilePending is what tells a link that its id now names another purchase. A pending purchase's id holds its
-// place among those of the same day and amount, which another can take after a read.
+// shopWhilePending is a second thing by which a link tells that a pending purchase's id names another one.
 func shopWhilePending(p model.Purchase) string {
 	if !p.Pending {
 		return ""

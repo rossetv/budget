@@ -135,13 +135,15 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 	}
 	// Money moved between accounts is matched among all the rows this person sees, and no others.
 	seenRows := model.Ledger{Accounts: narrow.ledger.Accounts}
+	ids := map[[2]string]string{}
 	for _, e := range entries {
 		seenRows.Entries = append(seenRows.Entries, e.Entry)
+		ids[[2]string{e.Account, e.Key}] = e.ID()
 	}
 	moved := rules.Moves(seenRows)
 	s.moved, s.own = map[string]string{}, map[string]bool{}
 	for row, other := range moved {
-		s.moved[model.Entry{Account: row[0], Key: row[1]}.ID()] = other
+		s.moved[ids[row]] = other
 	}
 	for _, a := range all {
 		s.own[a.Hash] = a.Mine
