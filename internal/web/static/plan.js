@@ -443,7 +443,7 @@
   // The payments that repeat, each to tick, and the buttons that add the ticked ones. A move between own accounts
   // starts unticked and is not counted. left holds the names of those the person ticked otherwise, so that the list
   // drawn again keeps them. added is called once they are in the plan.
-  function finder(repeats, currency, left, added) {
+  function finder(repeats, currency, left, added, reload) {
     const keyOf = (r) => [r.account.id, r.name, r.amount, r.every, r.weekday, r.monthday, r.incoming, r.own].join('|');
     const ticked = (r) => left.has(keyOf(r)) === r.own;
     const picked = () => repeats.filter(ticked);
@@ -467,9 +467,9 @@
       try {
         await write('POST', '/api/plan/lines', lines);
       } catch (failure) {
-        adding = false;
-        say();
+        // The lines may have been kept all the same, so the button stays off until this is drawn again from a new read.
         toast(words(failure));
+        reload();
         return;
       }
       button.classList.add('done');
@@ -589,7 +589,7 @@
     function draw(month, repeats) {
       const filled = kept && !kept.month.lines.length && month.lines.length > 0;
       kept = { month, repeats };
-      const found = month.mine && !month.lines.length && repeats.length ? finder(repeats, month.currency, left, () => budget.reread()) : null;
+      const found = month.mine && !month.lines.length && repeats.length ? finder(repeats, month.currency, left, () => budget.reread(), startAgain) : null;
       const next = card(month, found);
       const { scrollTop } = p.el;
       // The card of an empty plan holds buttons too.
@@ -635,10 +635,19 @@
           shown = true;
         } else if (!shown) {
           // A plan already on the screen stays as it is: what reads it again is not something the person asked for.
+          // Whether there is a plan is not known after an adding that failed.
+          if (kept) head.replaceChildren(h('b', title));
           figure.replaceChildren();
+          foot.hidden = true;
           list.replaceChildren(didNotLoad(failure, () => (list.replaceChildren(...bones()), load())));
         }
       }
+    }
+
+    // Unlike a page read again unasked, this one says so where it could not be read.
+    function startAgain() {
+      shown = false;
+      budget.reread();
     }
 
     p.again = load;
@@ -648,15 +657,17 @@
 
   budget.register('plan-found', (p) => {
     const list = h('.acc-list.plan', bones());
+    const left = new Set(); // the found payments that were unticked
 
     function draw(repeats, currency) {
       if (!repeats.length) return list.replaceChildren(h('p.hint', 'All added'));
-      const found = finder(repeats, currency, new Set(), async () => {
+      const added = async () => {
         // The plan under this page is read again first, so that it stands filled where this page leaves it.
         await budget.stack[budget.stack.indexOf(p) - 1]?.again?.();
         budget.reread();
         if (budget.stack.at(-1) === p) budget.leave();
-      });
+      };
+      const found = finder(repeats, currency, left, added, () => (budget.reread(), load()));
       list.replaceChildren(...found.rows().filter(Boolean), found.button('main'));
     }
 

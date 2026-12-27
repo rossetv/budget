@@ -571,7 +571,8 @@ export default async function plan(helpers) {
       await page.settled();
       const heading = await page.run('heading_()');
       expect(heading === 'Payments that repeat', `the page on top is ${quoted(heading)}`);
-      await says(page, 'All added');
+      // Of the ten, the move between own accounts was not ticked.
+      await page.until(`top_().querySelectorAll('.way input').length === 1`, 'the page to hold what was not added');
       await finished(page);
     });
   });
@@ -596,7 +597,7 @@ export default async function plan(helpers) {
           return real(address, options);
         };
       })()`);
-      await tap(page, 'button', '10');
+      await tap(page, 'button', 'Add all 9');
       await page.until(`window.asked_`, 'the plan to be read again');
       // Long enough for a page that does not wait to have gone.
       await new Promise((done) => setTimeout(done, 900));
@@ -604,6 +605,62 @@ export default async function plan(helpers) {
       expect(heading === 'Payments that repeat', `the page on top is ${quoted(heading)}, over a plan not yet read`);
       await page.run('release_()');
       await page.until(`heading_() === 'Plan' && !top_().querySelector('.way input')`, 'the plan');
+      await finished(page);
+    });
+  });
+
+  // Loses the answer to the lines sent, whose server has kept them unless unsent_ is set; with cut_ no plan can be read.
+  const losing = (page) =>
+    page.run(`(() => {
+      const real = window.fetch;
+      window.fetch = async (address, options) => {
+        const adds = options?.method === 'POST' && String(address) === '/api/plan/lines';
+        if ((adds && window.unsent_) || (!adds && window.cut_ && String(address).startsWith('/api/plan'))) throw new TypeError('gone');
+        const answer = await real(address, options);
+        if (adds) throw new TypeError('gone');
+        return answer;
+      };
+    })()`);
+  const canAdd = `[...top_().querySelectorAll('[data-key^="add/"]')].some((b) => !b.disabled && b.getClientRects().length)`;
+
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan adds nothing twice when the answer to the adding was lost', async () => {
+      const page = await open(dev.address, phone);
+      await openPlan(page);
+      await losing(page);
+      await page.run('window.cut_ = true');
+      await tap(page, 'button', 'Add all 9');
+      await page.until(`top_().innerText.includes('This didn’t load')`, 'the page to say it could not be read again');
+      expect(!(await page.run(canAdd)), 'the lines can be added again, unread');
+      await page.run('window.cut_ = false');
+      await tap(page, 'button', 'Try again');
+      await page.until(`!top_().querySelector('.plan-say') && !!top_().querySelector('.acc-list section .reg')`, 'the plan');
+      expect((await asJson(page, '/api/plan')).lines.length === 9, 'the lines were not added once');
+      await finished(page);
+    });
+  });
+
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan reads again what repeats when the adding failed, and keeps what was unticked', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await added(page, [byHand('Gym', 20)]);
+      await openPlan(page);
+      await tap(page, 'button', 'Look');
+      const rows = (n) => page.until(`top_().querySelectorAll('.way input').length === ${n} && !top_().querySelector('.bones')`, `${n} payments that repeat`);
+      await rows(10);
+      await losing(page);
+      await page.run(`window.unsent_ = true; top_().querySelector('.way input').click()`);
+      await page.run(`window.old_ = top_().querySelector('.way')`);
+      await tap(page, 'button', 'Add 8');
+      await page.until(`!window.old_.isConnected`, 'the payments to be read again');
+      await rows(10);
+      await page.run('window.unsent_ = false');
+      await tap(page, 'button', 'Add 8');
+      await rows(2);
+      await back(page, 'Plan');
+      expect((await asJson(page, '/api/plan')).lines.length === 9, 'the lines were not added once');
+      await page.until(`top_().querySelectorAll('.acc-list section .reg').length > 1`, 'the plan under it to have them');
       await finished(page);
     });
   });
