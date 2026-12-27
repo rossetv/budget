@@ -275,3 +275,33 @@ func TestNoTranslatedRowMovesByMoreThanOneUnitAndAMonthHasOneTotal(t *testing.T)
 		}
 	}
 }
+
+func TestAWeekReadsOneFigureInItsListAndInAStrip(t *testing.T) {
+	t.Parallel()
+	// The week's three amounts of 1.50 read 5 ₸ all together at one tenge a euro, so one of them reads 1.
+	h, _ := oneAccount(t, tuesday, 100000,
+		purchaseAt("2027-05-01", "Corner Books", "", 100),
+		purchaseAt("2027-05-03", "Kestrel Market", "", 150),
+		purchaseAt("2027-05-03", "Harbour Grill", "", 150),
+		purchaseAt("2027-05-04", "Bus Co", "", 150),
+	)
+	h.weekly(40000)
+	for merchant, category := range map[string]int64{"Kestrel Market": model.CategoryGroceries,
+		"Harbour Grill": model.CategoryEatingOut, "Bus Co": model.CategoryTransport} {
+		h.spendIn(merchant, category)
+	}
+	h.currency(h.alex, "KZT")
+	h.with(fakeRates{"2027-04-01": 1})
+
+	week, err := h.InsightsCategories(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	for _, c := range week.Categories {
+		sheet, err := h.InsightsCategoryPurchases(t.Context(), h.alex, model.InsightsMonth, c.ID)
+		h.must(err)
+		for _, w := range sheet.Weeks {
+			if w.First == week.Period.First && (w.Amount == nil || *w.Amount != c.Amount) {
+				t.Errorf("%s: %d in the week's list, %v in the month's strip", c.Name, c.Amount, w.Amount)
+			}
+		}
+	}
+}

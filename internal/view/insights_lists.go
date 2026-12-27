@@ -80,6 +80,8 @@ type insights struct {
 	hidden, lookBackHides bool
 	rate                  *model.RateLine
 	unrated               map[model.Date]bool // days of the history that have no rate while the amounts are translated
+	// weekTotals is what each of the frame's weeks spent, where its rows were translated.
+	weekTotals map[model.InsightsSpan]model.Cents
 	// strip is the weeks a trend shows: those of the frame but its first gone ones.
 	strip []model.InsightsWeekSpan
 	gone  int
@@ -124,7 +126,7 @@ func (v *View) insights(ctx context.Context, p model.Person, r model.InsightsRan
 func (g *glance) lists(ctx context.Context, r model.InsightsRange, rate *model.RateLine) (insights, error) {
 	s, f := g.s, g.frame(r)
 	in := insights{sight: s, f: f, purchases: []model.Purchase{}, currency: g.currency(rate), exact: !g.shown,
-		rate: rate, unrated: map[model.Date]bool{}, only: s.currentOnly(),
+		rate: rate, unrated: map[model.Date]bool{}, weekTotals: map[model.InsightsSpan]model.Cents{}, only: s.currentOnly(),
 		hidden: !g.visible(f.period.First), lookBackHides: g.lookBackHides(f.period)}
 	// The overview's own sum, so that the hero and the lists' total are one figure: the amounts of single
 	// purchases are each rounded after the rate, and they add up to a little more or less.
@@ -140,6 +142,14 @@ func (g *glance) lists(ctx context.Context, r model.InsightsRange, rate *model.R
 		}
 	}
 	in.weeks()
+	if g.shown {
+		for _, w := range f.weeks {
+			if in.rated(w) {
+				total, _ := g.tally(w.First, w.Last)
+				in.weekTotals[w] = g.amount(total).Amount
+			}
+		}
+	}
 	for _, b := range s.money.spending() {
 		if b.Day() < f.earliest() || !inSpending(b) {
 			continue
@@ -230,16 +240,26 @@ func (in insights) tallies(by func(model.Purchase) (key, name string)) []*tally 
 		}
 		t.add(in.f, p)
 	}
-	out = slices.DeleteFunc(out, func(t *tally) bool { return t.here == 0 })
-	for _, t := range out {
-		t.cur = in.once(t.mine)
-		for w := range t.weekly {
-			t.weekly[w] = in.once(t.inWeek[w])
-		}
-	}
 	slices.SortFunc(out, func(a, b *tally) int {
 		return cmp.Or(strings.Compare(a.name, b.name), strings.Compare(a.key, b.key))
 	})
+	// A week's rows add up as the list of that week's do, those with nothing in the range among them.
+	for w, span := range in.f.weeks {
+		rows := make([]*model.Cents, 0, len(out))
+		for _, t := range out {
+			t.weekly[w] = in.once(t.inWeek[w])
+			if len(t.inWeek[w]) > 0 {
+				rows = append(rows, &t.weekly[w])
+			}
+		}
+		if total, ok := in.weekTotals[span]; ok {
+			addUp(total, rows)
+		}
+	}
+	out = slices.DeleteFunc(out, func(t *tally) bool { return t.here == 0 })
+	for _, t := range out {
+		t.cur = in.once(t.mine)
+	}
 	rows := make([]*model.Cents, len(out))
 	for i, t := range out {
 		rows[i] = &t.cur
