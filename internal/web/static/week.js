@@ -605,7 +605,7 @@
     const rows = [];
     if (now.expected) {
       const { amount, late } = now.expected;
-      rows.push({ name: late ? 'awaited.late' : 'awaited', label: said.budget, amount: cash(amount), of: `due ${dueDay(now.expected)}` });
+      rows.push({ name: late ? 'awaited.late' : 'awaited', label: said.budget, amount: cash(amount), of: `${late ? 'was due' : 'due'} ${dueDay(now.expected)}` });
     }
     if (w.budget === null && !now.expected) rows.push({ name: 'bare', label: said.spent, amount: cash(w.spent) });
     if (w.stillToCome) {

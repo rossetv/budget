@@ -2439,7 +2439,7 @@ try {
     const weekday = new Date(`${expected.on}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
     await page.until(`!!document.querySelector('.split > .awaited.late')`, 'the hollow, late budget line');
     const line = await page.run(`document.querySelector('.split > .awaited.late').textContent`);
-    expect(line.includes(`due ${weekday}`), `the budget line reads “${line}”, expected due ${weekday}`);
+    expect(line.includes(`was due ${weekday}`), `the budget line reads “${line}”, expected was due ${weekday}`);
     await page.until(`document.querySelector('.week').dataset.tone === 'fast'`, 'the warning colour');
     const said = await page.run(`document.querySelector('p.say').textContent.trim()`);
     expect(said === '', `the sentence repeats the row: “${said}”`);
