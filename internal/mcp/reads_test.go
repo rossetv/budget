@@ -303,3 +303,41 @@ func TestTheTrendsByWeekNameTheBudgetPeriodsByWhatTheyAre(t *testing.T) {
 		})
 	}
 }
+
+func TestCategoryLimitsGiveTheUsualAndWhatIsSpentWithNoLimit(t *testing.T) {
+	t.Parallel()
+	at := func(day model.Date, name string, cents model.Cents) model.Entry {
+		return shop(bought(day, "1111", cents), name)
+	}
+	h := newHome(t, at("2027-04-20", "Tidewater Stores", 900), at("2027-04-20", "Tidewater Cafe", 600), at("2027-05-04", "Tidewater Stores", 450))
+	for name, category := range map[string]int64{"tidewater stores": model.CategoryGroceries, "tidewater cafe": model.CategoryEatingOut} {
+		call(t, h.claude(h.alex.Email), "create_category_rule", map[string]any{"contains": name, "band": "any", "category": category, "past": true}, &struct{}{})
+	}
+	h.must(h.store.SetLimit(t.Context(), model.CategoryLimit{Category: model.CategoryEatingOut, Amount: 1000, Every: model.LimitMonth}))
+	groceries := func(email string) (limitRow, unsetRow) {
+		var got limitList
+		call(t, h.claude(email), "list_category_limits", nil, &got)
+		for _, u := range got.Unset {
+			if u.Category == model.CategoryGroceries && len(got.Limits) == 1 {
+				return got.Limits[0], u
+			}
+		}
+		t.Fatalf("%+v", got)
+		return limitRow{}, unsetRow{}
+	}
+	is := func(m *money, want string) bool { return m != nil && *m == eur(want) }
+
+	row, unset := groceries(h.alex.Email)
+	if unset.Spent != eur("4.50") || unset.Since != "" || !is(unset.Usual.Week, "3.00") || !is(unset.Usual.Month, "3.00") {
+		t.Errorf("with no limit: %+v", unset)
+	}
+	if !is(row.Usual.Week, "2.00") || !is(row.Usual.Month, "2.00") {
+		t.Errorf("with a limit: %+v", row.Usual)
+	}
+
+	h.lookBack(h.sam, model.LookBackPeriod)
+	row, unset = groceries(h.sam.Email)
+	if unset.Since != "2027-05-03" || unset.Usual != (usual{}) || row.Usual != (usual{}) {
+		t.Errorf("the current period only: %+v and %+v", unset, row.Usual)
+	}
+}
