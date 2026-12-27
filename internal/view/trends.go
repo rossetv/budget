@@ -51,6 +51,7 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	type tally struct {
 		all model.Cents
 		cat map[int64]model.Cents
+		n   map[int64]int // the purchases of each category
 	}
 	tallies := make([]map[int]*tally, len(spans))
 	names := map[int64]string{0: "Uncategorised"}
@@ -73,11 +74,12 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		}
 		t := tallies[i][ago]
 		if t == nil {
-			t = &tally{cat: map[int64]model.Cents{}}
+			t = &tally{cat: map[int64]model.Cents{}, n: map[int64]int{}}
 			tallies[i][ago] = t
 		}
 		t.all += pu.Amount
 		t.cat[pu.CategoryID] += pu.Amount
+		t.n[pu.CategoryID]++
 		names[pu.CategoryID] = cmp.Or(pu.Category, names[pu.CategoryID])
 		agos[ago] = true
 	}
@@ -131,7 +133,7 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	size := map[int64]model.Cents{}
 	for i := range spans {
 		// A bar and each of its categories is translated once, over all the periods it takes in.
-		all, cat := new(big.Rat), map[int64]*big.Rat{}
+		all, cat, bought := new(big.Rat), map[int64]*big.Rat{}, map[int64]int{}
 		for ago, t := range tallies[i] {
 			c, err := at(ago)
 			if err != nil {
@@ -143,6 +145,7 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 					cat[id] = new(big.Rat)
 				}
 				cat[id].Add(cat[id], c.exact(sum))
+				bought[id] += t.n[id]
 			}
 		}
 		whole[i], byCat[i] = round(all), map[int64]model.Cents{}
@@ -155,10 +158,14 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		})
 		rows := make([]model.Cents, len(ids))
 		into := make([]*model.Cents, len(ids))
+		var lone []*model.Cents
 		for n, id := range ids {
 			rows[n], into[n] = byCat[i][id], &rows[n]
+			if bought[id] == 1 {
+				lone = append(lone, &rows[n])
+			}
 		}
-		addUp(whole[i], into)
+		addUp(whole[i], into, lone...)
 		for n, id := range ids {
 			byCat[i][id] = rows[n]
 			size[id] += rows[n]

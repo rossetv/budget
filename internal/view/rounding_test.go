@@ -354,3 +354,28 @@ func TestARowOfOnePurchaseReadsAsThatPurchaseWhereAnotherCanMove(t *testing.T) {
 	}
 	reads("categories", rows, "Eating out", "Groceries")
 }
+
+func TestTheChartGivesARowOfOnePurchaseWhatTheListDoes(t *testing.T) {
+	t.Parallel()
+	// 1.50 and 1.50 at one tenge a euro read 2 ₸ each and 3 ₸ together. The first category by name is one purchase.
+	h, _ := oneAccount(t, tuesday, 100000,
+		purchaseAt("2027-04-26", "Bus Co", "", 100),
+		purchaseAt("2027-05-03", "Aspen Books", "", 150),
+		purchaseAt("2027-05-03", "Kestrel Market", "", 100),
+		purchaseAt("2027-05-04", "Kestrel Market", "", 50),
+	)
+	h.weekly(40000)
+	h.spendIn("Aspen Books", model.CategoryEatingOut)
+	h.spendIn("Kestrel Market", model.CategoryGroceries)
+	h.currency(h.alex, "KZT")
+	h.with(fakeRates{"2027-04-01": 1})
+
+	chart := h.trends(h.alex, model.TrendWeek, 0)
+	rows := map[string]model.Cents{}
+	for _, d := range chart.Bars[len(chart.Bars)-1].Compare.Top {
+		rows[d.Name] = d.Total
+	}
+	if rows["Eating out"] != 2 || rows["Groceries"] != 1 {
+		t.Errorf("the chart reads %v, want the single purchase's category at 2", rows)
+	}
+}
