@@ -241,6 +241,25 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
+  await inState('setup-accounts', 'a bank with no accounts has no heading', async (dev) => {
+    const page = await open(dev.address, phone, false, (page) =>
+      page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `const real = window.fetch;
+          window.fetch = async (url, options) => {
+            const answer = await real(url, options);
+            if (!String(url).endsWith('/api/setup')) return answer;
+            const body = await answer.json();
+            body.settings.banks.unshift({ ...body.settings.banks[0], accounts: [] });
+            return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+          };`,
+      }),
+    );
+    await has(page, `!!top_().querySelector('input[type=checkbox]')`, 'the accounts');
+    const headings = await page.run(`top_().querySelectorAll('h2').length`);
+    expect(headings === 1, `${headings} bank headings`);
+    await finished(page);
+  });
+
   await inState('setup-tracking', 'another bank given up on leads back to the accounts and their ticks', async (dev) => {
     const page = await open(dev.address, phone);
     const first = `top_().querySelector('input[type=checkbox]')`;

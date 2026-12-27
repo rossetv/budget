@@ -898,7 +898,8 @@
         ? `${account.name} ending ${account.ending}`
         : account.name;
 
-    const banks = house().banks.map((bank) =>
+    // One connected a second time has no accounts left to head.
+    const banks = house().banks.filter((bank) => bank.accounts.length).map((bank) =>
       h(
         'section.bank',
         h('h2.bk', tile(bank.name), bank.name),
