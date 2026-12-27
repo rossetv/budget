@@ -1558,7 +1558,8 @@
     const paint = () => {
       const v = typedAmount();
       button.firstChild.textContent = v > 0 ? `${verb} ${money(v)}` : verb;
-      button.disabled = !(v > 0);
+      // Off until there is an amount. One cut to nothing stays on, to say what it would move once there is money again.
+      button.disabled = !(v > 0 || asked > 0);
       input.parentNode.classList.toggle('long', input.value.length > 8);
       prev.replaceChildren(...[preview(v > 0 && v <= cap() ? v : 0)].flat().filter(Boolean));
       drawn?.();

@@ -400,6 +400,8 @@
 @container gl-card (max-width: 335px) {
   .gl-wanted i {
     position: absolute;
+    width: 1px;
+    overflow: hidden;
     clip-path: inset(50%);
   }
 }
