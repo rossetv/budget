@@ -1525,7 +1525,7 @@
     // Figures read while the sheet stands: a step closed before its save ended, or somebody else's change. A save of
     // its own, out or marked, is told of by itself.
     body.redraw = async () => {
-      const busy = () => sheet.state.busy || failed;
+      const busy = () => sheet.state.busy || sheet.state.saved || failed;
       if (busy()) return;
       if (all) await fetchAll();
       if (busy() || away(body)) return;
