@@ -10,6 +10,7 @@ const (
 	WhyCard      = "card"
 	WhyLoan      = "loan"
 	WhyNoBalance = "no-balance"
+	WhyNotRead   = "not-read" // the bank has never been asked for this account, or has not answered yet
 )
 
 // Trouble is why the figure of an account may no longer be true.

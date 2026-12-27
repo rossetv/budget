@@ -554,3 +554,29 @@ func TestAnAccountSaysWhomItMayBeGivenTo(t *testing.T) {
 		t.Errorf("the member may give it to %v", got)
 	}
 }
+
+func TestAnAccountNeverReadSaysSoAndNothingOfItsAge(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	h.approve(conn, "Sample Bank", h.now.AddDate(0, 0, 90),
+		account("new", "new", "IE29AIBK93115212341111"), account("dark", "dark", ""))
+	for _, later := range []time.Duration{0, 91 * 24 * time.Hour} {
+		h.now = time.Date(2027, 4, 20, 12, 0, 0, 0, time.UTC).Add(later)
+		got, err := h.Account(t.Context(), h.alex, "new")
+		h.must(err)
+		if got.Why == nil || *got.Why != model.WhyNotRead || got.Balance != nil || got.Trouble != nil {
+			t.Errorf("after %s: why %v, balance %v, trouble %v", later, got.Why, got.Balance, got.Trouble)
+		}
+		// One that was read, but gave no balance, is told apart.
+		dark, err := h.Account(t.Context(), h.alex, "dark")
+		h.must(err)
+		if dark.Why == nil || *dark.Why != model.WhyNoBalance {
+			t.Errorf("after %s: the one read without a balance says %v", later, dark.Why)
+		}
+		page, err := h.Accounts(t.Context(), h.alex)
+		h.must(err)
+		if !slices.Contains(page.LeftOut, model.LeftOut{ID: "new", Name: "new", Why: model.WhyNotRead}) {
+			t.Errorf("after %s: left out %+v", later, page.LeftOut)
+		}
+	}
+}

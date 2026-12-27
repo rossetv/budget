@@ -182,7 +182,9 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 	if a.Mine {
 		row.Viewers = append([]int64{}, a.Viewers...)
 	}
+	never := a.ShownRead.IsZero() && a.LastRead.IsZero()
 	switch {
+	case never: // there is no figure to doubt
 	case !a.Approval.Connected(s.at):
 		trouble := model.TroubleEnded
 		row.Trouble = &trouble
@@ -222,6 +224,8 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 		return uncounted(model.WhyLoan)
 	case a.Currency == "" || in.Code == "":
 		return left(model.WhyCurrencies)
+	case never:
+		return left(model.WhyNotRead)
 	case !known:
 		return left(model.WhyNoBalance)
 	}

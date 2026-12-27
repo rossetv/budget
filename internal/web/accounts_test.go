@@ -232,7 +232,7 @@ func TestTheAccountsAreAnswered(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil {
 		t.Fatalf("got %d %q", w.Code, w.Body.String())
 	}
-	if len(page.Accounts) != 1 || page.Accounts[0].ID != "main" || !slices.Equal(page.LeftOut, []model.LeftOut{{ID: "main", Name: "main", Why: "no-balance"}}) {
+	if len(page.Accounts) != 1 || page.Accounts[0].ID != "main" || !slices.Equal(page.LeftOut, []model.LeftOut{{ID: "main", Name: "main", Why: "not-read"}}) {
 		t.Errorf("Sam gets %s", w.Body.String())
 	}
 	for path, want := range map[string]int{"/api/accounts/main": http.StatusOK, "/api/accounts/main/entries?before=2027-01-01": http.StatusOK, "/api/accounts/main/entries?before=soon": http.StatusBadRequest} {
