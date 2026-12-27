@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -36,4 +37,30 @@ func TestCreatingARuleWarnsThatDeletingItDoesNotUndoPastChanges(t *testing.T) {
 		}
 	}
 	t.Fatal("no create_category_rule tool")
+}
+
+func TestADoubledRuleIsRefusedByTheOtherRulesID(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	cat := h.newCategory("Ruled")
+	s := h.claude(h.alex.Email)
+	rule := func(contains string) map[string]any {
+		return map[string]any{"contains": contains, "band": "any", "category": cat}
+	}
+	var made [3]struct {
+		Rule struct {
+			ID int64 `json:"id"`
+		} `json:"rule"`
+	}
+	for i, contains := range []string{"one", "two", "three"} {
+		call(t, s, "create_category_rule", rule(contains), &made[i])
+	}
+	// With the first gone, the third is second in the list and keeps its id.
+	call(t, s, "delete_category_rule", map[string]any{"id": made[0].Rule.ID}, &struct{}{})
+
+	var no refusal
+	call(t, s, "create_category_rule", rule("three"), &no)
+	if want := fmt.Sprintf("id %d ", made[2].Rule.ID); !strings.Contains(no.Error.Message, want) {
+		t.Errorf("want the other rule named by %q: %s", want, no.Error.Message)
+	}
 }
