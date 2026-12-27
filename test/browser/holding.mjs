@@ -276,6 +276,44 @@ export default async function holding(helpers) {
 
   // ---- one purchase or sale
 
+  await run('shares-history', 'a fee typed whole or with one decimal is saved as typed', async (dev) => {
+    const { page, id } = await on(dev);
+    for (const [typed, cents] of [['10', 1000], ['1.5', 150]]) {
+      await onPage(page, 'holding-buy/');
+      await put(page, 'input[name=units]', '1');
+      await put(page, 'input[name=price]', '100');
+      await put(page, 'input[name=fee]', typed);
+      await summed(page, `You paid ${await moneyWords(page, 10000 + cents)}`);
+      const known = (await holdingOf(page, id)).own.moves.map((move) => move.id);
+      await press(page, 'Add it');
+      await gone(page);
+      const added = (await holdingOf(page, id)).own.moves.find((move) => !known.includes(move.id));
+      expect(added.fee === cents, `a fee typed as ${typed} is kept as ${added.fee}`);
+    }
+    await finished(page);
+  });
+
+  await run('shares-history', 'a move with a fee opens to be changed with its fee, and saves it', async (dev) => {
+    const { page, id } = await on(dev);
+    const move = { kind: 'buy', day: TODAY, units: UNIT, price: 100_000_000, fee: 1000 };
+    const [status, said] = await ask(page, 'POST', `/api/assets/${id}/moves`, { moves: [move], skip_known: false, dry: false });
+    expect(status === 200, `${status} ${said}`);
+    const added = JSON.parse(said).added[0];
+    await page.run(`budget.leave(); budget.leave()`);
+    await page.until(`!top_().querySelector('.sh-chart')`, 'the page to close');
+    await go(page, id);
+    await page.until(`!!top_().querySelector('[data-go="holding-move/${added}"]')`, 'the move');
+    await onPage(page, `holding-move/${added}`);
+    await press(page, 'Change it');
+    await sheetSays(page, 'Fee, in euros');
+    expect((await value(page, 'input[name=fee]')) === '10.00', `the fee opens as ${await value(page, 'input[name=fee]')}`);
+    await press(page, 'Save');
+    await gone(page);
+    const kept = (await holdingOf(page, id)).own.moves.find((one) => one.id === added);
+    expect(kept.fee === 1000, `the fee is kept as ${kept.fee}`);
+    await finished(page);
+  });
+
   await run('shares-history', 'a purchase fills in the known close, keeps a typed price, says about the total and updates the page', async (dev) => {
     const { page, id } = await on(dev);
     const before = await holdingOf(page, id);

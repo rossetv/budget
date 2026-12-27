@@ -42,6 +42,7 @@
     // An amount with the holding's own small beside it, where the two differ.
     const beside = (say) => (cents, typed) => (theirs ? [say(cents), ' ', h('small.mv-own', say === signed ? sign(own, typed) : own(typed))] : say(cents));
     return {
+      decimals: decimalsOf(code),
       money,
       signed,
       both: beside(money),
