@@ -15,7 +15,7 @@ import (
 const maxRepeatName = 60
 
 // Repeats lists the running regular payments of the accounts the person may see, each account and direction by
-// itself, less those a line of their plan covers.
+// itself, less those a line of their plan covers. A move between two accounts of one person is no money in.
 func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, error) {
 	s, err := v.look(ctx, p)
 	if err != nil {
@@ -36,10 +36,18 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 
 	// Only the accounts seen are known here, so that no other number changes what a payment is called.
 	var known []model.Account
+	owner := map[string]int64{}
 	for _, a := range accounts {
 		known = append(known, a.Account)
+		owner[a.Hash] = a.Owner
 	}
 	names := s.toldApart(known, s.short)
+	all := model.Ledger{Accounts: known}
+	for _, e := range entries {
+		all.Entries = append(all.Entries, e.Entry)
+	}
+	moved := rules.Moves(all)
+	balance := map[string]int{}        // of a key, its own moves less its other payments
 	found := map[string]model.Repeat{} // what the payments of one key share
 	var payments []rules.Purchase
 	for _, e := range entries {
@@ -55,6 +63,12 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		if e.Credit {
 			key += "\x00in"
 		}
+		// With no other side told, only the bank's own words for a move say it is one.
+		if other, is := moved[[2]string{e.Account, e.Key}]; is && (other == "" || owner[other] == owner[e.Account]) {
+			balance[key]++
+		} else {
+			balance[key]--
+		}
 		found[key] = model.Repeat{Incoming: e.Credit, Currency: e.Currency, Words: words,
 			Account: model.RepeatAccount{ID: e.Account, Name: names[e.Account]}}
 		payments = append(payments, rules.Purchase{Key: key, Name: merchant, Day: e.Day(), Amount: e.Amount})
@@ -67,6 +81,10 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 			continue
 		}
 		r := found[g.Key]
+		// One payment paired by chance does not make a payee an account of one's own.
+		if r.Own = balance[g.Key] > 0; r.Own && r.Incoming {
+			continue
+		}
 		name := []rune(g.Name)
 		r.Name = strings.TrimSpace(string(name[:min(len(name), maxRepeatName)]))
 		r.Amount = g.Amount

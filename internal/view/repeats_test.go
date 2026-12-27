@@ -93,7 +93,7 @@ func TestRepeatsAreOfferedMoneyInFirstThenTheLargest(t *testing.T) {
 		model.Repeat{Name: "Example Employer", Incoming: true, Amount: 250000, Currency: "EUR", Account: mainAccount,
 			Every: model.EveryMonth, Monthday: 25, Words: "example employer"},
 		model.Repeat{Name: "Monthly  RENT", Amount: 90000, Currency: "EUR", Account: mainAccount,
-			Every: model.EveryMonth, Monthday: 1, Words: "monthly rent"},
+			Every: model.EveryMonth, Monthday: 1, Words: "monthly rent", Own: true},
 		model.Repeat{Name: "Sample Cleaner", Amount: 3000, Currency: "EUR", Account: mainAccount,
 			Every: model.EveryWeek, Weekday: 4, Words: "sample cleaner"},
 	)
