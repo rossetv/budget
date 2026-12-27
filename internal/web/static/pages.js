@@ -134,7 +134,6 @@
     const ask = () => {
       budget.ask({
         heading: 'Discard your changes?',
-        body: 'What you changed on this page isn’t saved.',
         yes: 'Discard changes',
         no: 'Keep editing',
         act: () => {
