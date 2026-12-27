@@ -2,6 +2,7 @@
 // a phone's size and a computer's, light and dark. Run it from anywhere: node test/browser/run.mjs
 // It needs Go and an installed Chrome (or CHROME=/path/to/chrome), and skips with a message without one.
 // MODULE=home runs the checks of home.mjs alone, and ONLY=a pattern those whose names match it.
+// SHARD=0/4 runs the first of four parts of them, SHARD=3/4 the last; together the parts run each check once.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -40,9 +41,11 @@ const computer = { width: 1280, height: 800 };
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
+// Those with many checks in one state come first, so that the later ones can even out the shards.
 const parts = {
-  home, regular, back, people, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, limits, receipts,
-  piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch, quick, settings, setup, smooth,
+  receipts, calendar, piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch,
+  planline, quick, smooth, goals, home, regular, back, people, accounts, assets, holding, prices, plan, insights, 'insights-sheets': insightsSheets,
+  limits, settings, setup,
 };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
@@ -51,6 +54,13 @@ if (only && !Object.hasOwn(parts, only)) {
 }
 // True while the checks written in this file are passed over, so that nothing is started for them.
 let skipping = !!only;
+
+const shard = process.env.SHARD;
+const [mine, shards] = shard === undefined ? [0, 1] : (shard.match(/^(\d{1,4})\/(\d{1,4})$/)?.slice(1).map(Number) ?? []);
+if (!(mine < shards)) {
+  console.log(`SHARD=${shard} names no shard; it is a number from 0, a slash and how many there are, such as 0/4.`);
+  process.exit(1);
+}
 
 const chromePath = findChrome();
 if (!chromePath) {
@@ -99,9 +109,28 @@ let browser;
 const failures = [];
 let checks = 0;
 
+// What each shard has been given, and the shard of the state whose checks are running. The checks of a state share
+// its program and what earlier ones left in it, so they stay on one shard, the one with the least so far. Every
+// shard counts every check, run or not, and so comes to the same answer.
+const loads = Array(shards).fill(0);
+let found = 0;
+let placed;
+
+function inShard() {
+  found++;
+  if (placed === undefined) {
+    placed = loads.indexOf(Math.min(...loads));
+    // Starting a state's program takes about as long as a check.
+    loads[placed]++;
+  }
+  loads[placed]++;
+  return placed === mine;
+}
+
 async function check(name, work) {
   if (skipping) return;
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
+  if (!inShard()) return;
   checks++;
   try {
     await startProgram();
@@ -133,12 +162,13 @@ async function withState(state, as, checks, day) {
   if (skipping) return;
   const dev = {};
   let program;
-  const outer = startProgram;
+  const [outer, outerPlaced] = [startProgram, placed];
+  placed = undefined;
   startProgram = () => (program ??= startDev(binary, root, state, as, day).then((started) => Object.assign(dev, started)));
   try {
     await checks(dev);
   } finally {
-    startProgram = outer;
+    [startProgram, placed] = [outer, outerPlaced];
     // A program that would not start has already failed its checks.
     await (await program?.catch(() => {}))?.stop();
   }
@@ -4147,6 +4177,13 @@ try {
 } finally {
   await browser?.close();
   removeFolder(scratch);
+}
+if (shard !== undefined) {
+  console.log(`\nshard ${shard} ran ${checks} of ${found} checks`);
+  if (!checks) {
+    console.log('a shard with nothing to run checks nothing: ask for fewer shards');
+    process.exit(1);
+  }
 }
 console.log(failures.length ? `\n${failures.length} of ${checks} checks failed` : `\nall ${checks} checks passed`);
 process.exit(failures.length ? 1 : 0);
