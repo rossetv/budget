@@ -718,20 +718,22 @@
         !el.closest('.none, #toast:not(.on)') &&
         el.getClientRects().length,
     );
-  let writing = 0; // the writes not answered yet
+  // Writes with nothing typed or chosen in them, so loading the page over one loses nothing.
+  const LOSE_NOTHING = ['/api/refresh', '/api/push/check', '/api/goals/settle'];
+  let writing = 0; // the other writes not answered yet
 
   // Gives the answer, or throws a Failure with the code the page has words for.
   async function api(method, path, body, headers) {
-    if (method === 'GET') return request(method, path, body, headers);
+    if (method === 'GET' || LOSE_NOTHING.includes(path)) return request(true, method, path, body, headers);
     writing++;
     try {
-      return await request(method, path, body, headers);
+      return await request(false, method, path, body, headers);
     } finally {
       writing--;
     }
   }
 
-  async function request(method, path, body, headers) {
+  async function request(likeRead, method, path, body, headers) {
     const isFile = body instanceof Blob;
     let response;
     try {
@@ -768,8 +770,8 @@
     if (!problem && response.status === 409 && said) throw new Failure('conflict', '', said);
     // A sign-in that has run out sends the request to another site; an empty 403 has no valid sign-in.
     if (response.type === 'opaqueredirect' || (!problem && [401, 403].includes(response.status))) {
-      // Only a read loads the page: a write would be lost without a word, as would what someone has typed.
-      const mayLoad = method === 'GET' && !writing && !$('form[data-changed]') && !saidRunOut();
+      // A write with something in it never loads the page: it would be lost without a word, as would what is typed.
+      const mayLoad = likeRead &&!writing && !$('form[data-changed]') && !saidRunOut();
       if (mayLoad && signInAgain()) return new Promise(() => {});
       throw new Failure('signed-out');
     }

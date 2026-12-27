@@ -9,6 +9,22 @@ export default async function home(helpers) {
     });
   });
 
+  await withState('usual', '', async (dev) => {
+    await check('home pulled to refresh with the sign-in run out goes to sign in, once', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      // The refresh alone is refused, so that no read can be what loads the page.
+      await page.run(`{ const send = window.fetch; window.fetch = (url, options) => (url === '/api/refresh' ? Promise.resolve(new Response('', { status: 403 })) : send(url, options)); }`);
+      const loads = page.loads;
+      // What a pull does: it asks the bank, which is a write with nothing in it to lose.
+      await page.run(`document.querySelector('button.sync').click()`);
+      await page.until(() => page.loads > loads, 'the page to load again');
+      await pause(1500);
+      expect(page.loads === loads + 1, `the page loaded ${page.loads - loads} times`);
+      await finished(page, ['403']);
+    });
+  });
+
   await withState('several-accounts', '', async (dev) => {
     await check('home a key held down on a purchase presses once, whatever that opens or closes', async () => {
       const page = await open(dev.address, computer);

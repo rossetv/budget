@@ -199,7 +199,8 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. A read
   then reloads the page, once, unless that would lose what is typed, a write still unanswered or the message
-  that one was not saved. A write never reloads it: the page says it was not saved.
+  that one was not saved. A write does not reload it: the page says it was not saved. A write with nothing typed
+  or chosen in it, such as asking the bank for fresh figures, reloads it as a read does.
 
 ### A refresh
 
