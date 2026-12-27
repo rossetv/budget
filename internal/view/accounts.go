@@ -375,8 +375,8 @@ func (v *View) ticked(ctx context.Context, s *sight, account seenAccount, rows [
 			continue
 		}
 		for _, t := range times[i] {
-			if t.Payment != "" {
-				names[f.ids[f.plan.Lines[i].Account+"\x00"+t.Payment]] = line.Name
+			for _, id := range t.Payments() {
+				names[f.ids[f.plan.Lines[i].Account+"\x00"+id]] = line.Name
 			}
 		}
 	}

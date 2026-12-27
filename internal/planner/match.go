@@ -104,6 +104,17 @@ func (t Time) Part() (sum model.Cents) {
 	return sum
 }
 
+// Payments are the ids of all that the time was paid with, or in part.
+func (t Time) Payments() (ids []string) {
+	if t.Payment != "" {
+		ids = append(ids, t.Payment)
+	}
+	for _, p := range t.Parts {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}
+
 // Fits says whether a payment in the account could be one of the line's.
 func (l Line) Fits(account string, p Payment) bool {
 	_, ok := l.Fit(account, p)

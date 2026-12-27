@@ -470,12 +470,8 @@ func TestAnyPlanAddsUp(t *testing.T) {
 		used := map[string]bool{}
 		for i, times := range p.Match("2027-01-01", "2027-04-30") {
 			for _, x := range times {
-				ids := []string{x.Payment}
-				for _, part := range x.Parts {
-					ids = append(ids, part.ID)
-				}
-				for _, id := range ids {
-					if id != "" && used[id] {
+				for _, id := range x.Payments() {
+					if used[id] {
 						t.Errorf("seed %d: %s is used twice", seed, id)
 					}
 					used[id] = true

@@ -404,22 +404,41 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   that month's last day.
 - A line covers at most one `Repeat`, so another like it is still offered. A payment on the last day of each
   month is offered with `monthday` 31, whatever else that payee pays in the month.
-- A payment counts for a due time from 2 days before it (weekly), 4 (2 or 4 weeks), or 10 (monthly; 14 for money
-  in) until the day before the next one's window opens; for one due in a month, from 10 days before the month to
-  45 days after it.
+- A payment counts for a due time from 3 days before it to 4 after it (weekly, whose windows share a day: a payment
+  on it goes to the nearer due day), or from 4 days before it (2 or 4 weeks) or 10 (monthly; 14 for money in) until the
+  day before the next one's window opens; for one due in a month, from 10 days before the month to 45 days after it.
 - It must be booked or pending, in the line's account and go its way. With words that speak for the line (those
-  learned from a payment picked by hand, else the line's name) it may be half to double the amount. In a name, a
+  learned from a payment picked by hand, else the line's name) it ticks the line off within 25% of the amount, or from
+  half to double on a line that varies. In a name, a
   bank's own words ("card", "bank") and filler ("from", "monthly", "bill", "com", "Ltd") do not speak, and a word with a digit
   is not needed beside others. A payment with some of the name's words of 3 letters or more,
-  too few to speak for it, has to be within 25%; one with none within 1%, on a line that varies too, and it is not taken if its words speak for another line in that account and direction whose amount it is half to double. A payment goes to the
-  line with the most of its name's words in it, one with a digit counting half. One payment ticks off one time only: the one the person picked goes
-  first, then the best fit. `ticks_off` on a `PlanPayment` names the other line it ticks off now; only booked
-  ones are offered, and picking one takes it from the time that kept it.
-- A line knows its payee once it was taught words, a payment was picked for it or one was found by its name. Until
-  then a time that would be `late` is asked about, where a booked payment of about the amount (within 25% on a line
-  that varies, else 1%) is free in its window and account and speaks for no other line: it is `due`, counts as still
-  to come, sends no alert and has that payment as `maybe` (`id`, `day`, `name`, `amount`, `amount_now`), each payment
-  on one time only. A day from before the line was made (other than a one-off's) is not asked about. Only the plan's
+  too few to speak for it, has to be within 25%; one with none within 1%, on a line that varies too.
+- A payment whose words speak for another line in that account and direction is not taken for its amount alone,
+  whatever that amount; one with only some of the other's words is not where that line could take it. Nor is one taken
+  whose words speak better for another line, but by a line that has all its own words in it and its own amount within 1%.
+- A payment goes to the line with the most of its name's words in it, one with a digit counting half. It ticks off
+  one time only: the one the person picked goes first, then the best fit. `ticks_off` on a `PlanPayment` names the other
+  line it ticks off or is a part of now; only booked ones are offered, and picking one takes it from the time that kept it.
+- A time of a line of a fixed amount that is due on a day may be paid in parts: payments under 75% of the amount
+  whose words speak for the line and for no other as well, from its window, the oldest first, less those that would pass
+  the amount by more than 1%. It is `paid` once they add up to the amount within 1%. Until then it is `due` or `late`, and
+  alerted, as without them, and has what they come to in `part` (`amount`, `amount_now`, `payments` with `id` and `day`),
+  which counts as paid and the rest as still to pay. One payment that ticks the time off goes before parts. The same
+  amount back from the payee within 31 days takes a part out. A payment in the next window that completes a time is
+  that time's. A time gathers no part when more than one other payment to its payee was left over in the window
+  before, as at a shop. An incomplete part is not told where the time is `unknown`, where its window begins before what
+  can be seen, or where a viewer may not know what the maker said of the time. A viewer's has no `id`.
+- `payment` on a paid time is the `id` of its `PlanPayment`, for the maker alone.
+- A line knows its payee once it was taught words, a payment was picked for it or one was found by its name. A time
+  that would be `late` may be asked about, with a booked payment that is free in its window and account and speaks for no
+  other line as `maybe` (`id`, `day`, `name`, `amount`, `amount_now`), each payment on one time only:
+  - of a payee not known yet, one of about the amount (within 25% on a line that varies, else 1%): the time is `due`,
+    counts as still to come and sends no alert;
+  - else one within 50% on a line that varies, or 25%; or, on a line of a fixed amount whose words the payment has, one over
+    125% and up to double, also from half to 75% on a line due in a month. The time stays `late` and is alerted. This is asked of
+    one time of a line at once, the earliest payment first, and never of a payee with several payments in the window.
+
+  A day from before the line was made (other than a one-off's) is not asked about. Only the plan's
   maker is given it; to a viewer the time is as without it.
 - A time is `paid`, `due`, `late` (from the day after, or after the month) or `unknown`, when the account was not
   read since, it lies before what can be seen or the account can no longer be seen; it is then never `late`. A time
@@ -446,7 +465,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   times add up to what it counts.
 - `rate_day`, on the month, on a line, a `PlanPayment` and a `Repeat`, is there when a figure stands on an old exchange rate: that rate's day.
 - A change to a line turns the booked payments the bank ticked off since the start of last month into ticks by
-  hand of them, so that they stay; not a change of its section or group alone, nor one that has it look in another
+  hand of them, so that they stay, but for parts; not a change of its section or group alone, nor one that has it look in another
   account or for money the other way.
 - Ticks from last month on move with a line's changed day or rhythm, each to the day of its own week, else the
   nearest free one of its month, and return when the old day does. One with no day there counts for nothing until
@@ -586,7 +605,7 @@ and `trouble` `entries`, `list_account_transactions` gives `since` as the page's
 No tool changes who sees anything or whose an account is, or reads or sets the price key.
 `set_counted_accounts` counts only an account everyone sees already.
 `list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `tickedBefore`, `doneBefore`,
-`amountNow`, `overNow` and a time's `maybe` (its id as `payment`), as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `done_before`, `amount_now` and `over_now` above.
+`amountNow`, `overNow` and a time's `part` and `maybe` (its id as `payment`), as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `done_before`, `amount_now` and `over_now` above.
 
 ## Time zones
 

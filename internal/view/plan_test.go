@@ -777,7 +777,9 @@ func TestPlanAmountsComeInThePersonsCurrencyToo(t *testing.T) {
 	}
 	later := line("Later", "", "USD", 1000)
 	later.Every, later.Monthday, later.Start = model.EveryOnce, 0, "2027-09-01"
-	ids := h.planLines(h.alex, line("Gym", "many", "USD", 1000), line("Choir", "", "USD", 1000), line("Francs", "", "CHF", 100), later)
+	membership := line("Gym", "many", "USD", 1000)
+	membership.Varies = true
+	ids := h.planLines(h.alex, membership, line("Choir", "", "USD", 1000), line("Francs", "", "CHF", 100), later)
 	paid, amount := true, model.Cents(1250)
 	// Said of the choir while its line was in euros, so these are euros.
 	euros := line("Choir", "", "EUR", 1000)
@@ -1158,5 +1160,78 @@ func TestPlanASecondPaymentAfterNoIsAskedAboutAsTheFirstWas(t *testing.T) {
 	// Marked as by hand, the page would say it was not paid and ask nothing.
 	if got := h.planOf(h.alex, h.alex).Lines[0].Times[0]; got.State != "due" || got.By != nil || got.Maybe == nil || got.Maybe.Day != "2027-04-12" {
 		t.Errorf("got %+v %+v", got, got.Maybe)
+	}
+}
+
+func TestPlanSaysWhatPartOfABillIsPaidAndWithWhat(t *testing.T) {
+	t.Parallel()
+	landlord := model.Party{Name: "Example Lettings"}
+	h := planHome(t, paidOut("pot", "1", "2027-04-02", 50000, landlord), paidOut("pot", "2", "2027-04-19", 50000, landlord))
+	rent := monthlyLine("Rent", "pot", 5, 100000)
+	rent.Words = "example lettings"
+	whole := monthlyLine("Loan", "pot", 5, 60000)
+	h.planLines(h.alex, rent, whole)
+	got := h.planOf(h.alex, h.alex)
+	if at := got.Lines[0].Times[0]; at.State != "paid" || *at.Amount != 100000 || *at.Day != "2027-04-19" || at.Part == nil || len(at.Part.Payments) != 2 || at.Part.Payments[0].ID == "" {
+		t.Fatalf("both halves: %+v %+v", at, at.Part)
+	}
+
+	h = planHome(t, paidOut("pot", "1", "2027-04-02", 50000, landlord))
+	ids := h.planLines(h.alex, rent, whole)
+	h.sharePlan()
+	got = h.planOf(h.alex, h.alex)
+	at := got.Lines[0].Times[0]
+	if at.State != "late" || at.Amount != nil || at.Payment != "" || at.Part == nil || at.Part.Amount != 50000 || *at.Part.AmountNow != 50000 || at.Part.Payments[0].Day != "2027-04-02" {
+		t.Fatalf("one half: %+v %+v", at, at.Part)
+	}
+	if got.Paid != 50000 || got.ToPay != 110000 || got.Left != -160000 {
+		t.Errorf("paid %d, to pay %d, left %d", got.Paid, got.ToPay, got.Left)
+	}
+	// A viewer is told how much was paid and when, and no id of a payment.
+	theirs := h.planOf(h.sam, h.alex).Lines[0].Times[0]
+	if theirs.Part == nil || theirs.Part.Amount != 50000 || theirs.Part.Payments[0].ID != "" {
+		t.Errorf("Sam sees %+v %+v", theirs, theirs.Part)
+	}
+	free, err := h.PlanPayments(t.Context(), h.alex, ids[1], "2027-04-05")
+	h.must(err)
+	if len(free) != 1 || free[0].TicksOff != "Rent" {
+		t.Errorf("for another line: %+v", free)
+	}
+	rows, err := h.AccountEntries(t.Context(), h.alex, "pot", "")
+	h.must(err)
+	if len(rows.Entries) != 1 || rows.Entries[0].PlanLine != "Rent" {
+		t.Errorf("its account: %+v", rows.Entries)
+	}
+	// A change of the line keeps no part as if it had been all of it.
+	changed := rent
+	changed.ID, changed.Amount = ids[0], 90000
+	if _, ticks, err := h.PlanFound(t.Context(), h.alex, changed); err != nil || len(ticks) != 0 {
+		t.Errorf("kept %+v, %v", ticks, err)
+	}
+	// What the maker said of the time may not be the viewer's to know, so a part would say something else.
+	paid, amount := true, model.Cents(700)
+	h.jamiesAccount()
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[0], "2027-04-05", &paid, &amount, "theirs", "2027-04-02"))
+	h.must(h.store.SetViewers(t.Context(), h.personNamed("Jamie"), "theirs", []int64{h.alex.ID}))
+	month := h.planOf(h.sam, h.alex)
+	if at := month.Lines[0].Times[0]; at.State != "unknown" || at.Part != nil || month.Paid != 0 {
+		t.Errorf("Sam sees %+v %+v, paid %d", at, at.Part, month.Paid)
+	}
+}
+
+func TestPlanAPaidTimeGivesItsPaymentToItsMakerAlone(t *testing.T) {
+	t.Parallel()
+	gym := model.Party{Name: "Corner Gym"}
+	h := planHome(t, paidOut("pot", "1", "2027-04-02", 3000, gym), paidOut("pot", "2", "2027-04-02", 3000, gym))
+	ids := h.planLines(h.alex, monthlyLine("Gym", "pot", 1, 3000))
+	h.sharePlan()
+	at := h.planOf(h.alex, h.alex).Lines[0].Times[0]
+	payments, err := h.PlanPayments(t.Context(), h.alex, ids[0], "2027-04-01")
+	h.must(err)
+	if len(payments) != 2 || payments[0].ID == payments[1].ID || at.Payment != payments[0].ID && at.Payment != payments[1].ID {
+		t.Errorf("paid with %q of %+v", at.Payment, payments)
+	}
+	if theirs := h.planOf(h.sam, h.alex).Lines[0].Times[0]; theirs.State != "paid" || theirs.Payment != "" {
+		t.Errorf("Sam sees %+v", theirs)
 	}
 }

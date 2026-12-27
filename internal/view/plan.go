@@ -150,6 +150,7 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 		// A picked amount is of its payment's account and day, whatever the line names now.
 		case of != s.me.ID && t.Account != "" && (!seen || t.Day < a.Since):
 			f.withheld[planDue{t.Line, t.Due}] = true
+			f.plan.Untold = append(f.plan.Untold, planner.Untold{Line: t.Line, Due: t.Due})
 		default:
 			tick := planner.Tick{Line: t.Line, Due: t.Due, Paid: t.Paid, Amount: t.Amount, Day: t.Day}
 			if t.Amount != nil && t.Currency != lines[t.Line] {
@@ -402,6 +403,20 @@ func (f planFeed) untold(line string, t planner.Time) bool {
 
 func (f planFeed) time(line model.PlanMonthLine, t planner.Time, convert planner.Convert, account string) model.PlanTime {
 	one := model.PlanTime{Due: t.Due, State: string(t.State), Amount: t.Amount, Over: t.Over}
+	mine := f.stored.Owner == f.s.me.ID
+	if mine {
+		one.Payment = t.Payment
+	}
+	if len(t.Parts) > 0 {
+		one.Part = &model.PlanPart{Amount: t.Part(), AmountNow: worthNow(convert, t.Part(), line.Currency)}
+		for _, pay := range t.Parts {
+			part := model.PlanPartPayment{Day: pay.Day}
+			if mine {
+				part.ID = pay.ID
+			}
+			one.Part.Payments = append(one.Part.Payments, part)
+		}
+	}
 	if t.Maybe != nil {
 		amount := max(t.Maybe.Amount, -t.Maybe.Amount)
 		one.Maybe = &model.PlanMaybe{ID: t.Maybe.ID, Day: t.Maybe.Day, Name: f.names[account+"\x00"+t.Maybe.ID],
@@ -493,7 +508,7 @@ func (v *View) PlanFoundByWords(ctx context.Context, p model.Person, line string
 	l := f.plan.Lines[i]
 	for _, t := range f.plan.Match(due, due)[i] {
 		for _, pay := range f.plan.Accounts[l.Account].Payments {
-			if t.By == planner.ByBank && pay.ID == t.Payment {
+			if t.By == planner.ByBank && slices.Contains(t.Payments(), pay.ID) {
 				return l.Learned(pay.Words), nil
 			}
 		}
@@ -521,8 +536,10 @@ func (v *View) PlanPayments(ctx context.Context, p model.Person, line string, du
 	holders := map[string]*model.PlanTick{}
 	for j, times := range f.recent() {
 		for _, t := range times {
-			if j != i && f.plan.Lines[j].Account == l.Account && t.Payment != "" {
-				taken[t.Payment] = f.plan.Lines[j].Name
+			if j != i && f.plan.Lines[j].Account == l.Account {
+				for _, id := range t.Payments() {
+					taken[id] = f.plan.Lines[j].Name
+				}
 			}
 			if f.plan.Lines[j].Account == l.Account && t.Payment != "" && (j != i || t.Due != due) && slices.ContainsFunc(f.plan.Ticks, func(k planner.Tick) bool {
 				return k.Line == f.plan.Lines[j].ID && k.Due == t.Due && k.Day == t.Day
