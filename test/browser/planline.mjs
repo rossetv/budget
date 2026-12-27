@@ -160,6 +160,12 @@ export default async function planline(helpers) {
       await page.run(`top_().querySelector('[data-k="pay twin"]').click()`);
       await page.until(`sent_.length === 1`, 'the other to be picked');
       expect((await page.run(`sent_[0].payment`)) === 'twin', 'another payment was picked');
+      // The server cannot tell which of the two it kept, so the tick stays where the finger was.
+      await page.until(`!top_().querySelector('.plan-line-picks')`, 'the payments to close');
+      await tap(page, '.plan-line-time button', 'Pick payment');
+      await page.until(`top_().querySelectorAll('.plan-line-picks button').length === 2`, 'both payments again');
+      const then = await page.run(`[...top_().querySelectorAll('.plan-line-picks button')].map((b) => !!b.querySelector('[aria-label="This one now"]'))`);
+      expect(quoted(then) === quoted([false, true]), `after the tap, in use are ${quoted(then)}`);
       await finished(page);
     });
 

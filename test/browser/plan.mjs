@@ -724,6 +724,34 @@ export default async function plan(helpers) {
     });
   });
 
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan ticks the one tapped of two repeating payments that read alike', async () => {
+      const page = await open(dev.address, phone, false, (p) =>
+        p.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const real = window.fetch;
+            window.fetch = async (...args) => {
+              const answer = await real(...args);
+              if (String(args[0]) !== '/api/plan/repeats') return answer;
+              const one = (await answer.json()).find((r) => !r.own && !r.incoming);
+              return new Response(JSON.stringify([one, { ...one }]), answer);
+            };
+          })()`,
+        }),
+      );
+      await openPlan(page);
+      const boxes = () => page.run(`[...top_().querySelectorAll('.way input')].map((i) => i.checked)`);
+      await page.run(`top_().querySelectorAll('.way input')[1].click()`);
+      await says(page, 'Add 1');
+      // Drawn again, the list keeps the tap on the same one.
+      await page.run(`window.old_ = top_().querySelector('.way')`);
+      await comeBack(page);
+      await page.until(`!window.old_.isConnected`, 'the plan to be drawn again');
+      expect(quoted(await boxes()) === quoted([true, false]), `ticked are ${quoted(await boxes())}`);
+      await finished(page);
+    });
+  });
+
   await withState('several-accounts', '', async (dev) => {
     await check('plan shows every amount in the person’s currency, with the line’s own beside it', async () => {
       // A line paid over its plan, by an amount the server gives in the person's currency.

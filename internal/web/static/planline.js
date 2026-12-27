@@ -374,6 +374,8 @@
     let line = first.line;
     let { today } = first.plan;
     let picking = null; // { due, payments } or { due, failure }
+    // The payment last picked for a due day. The server keeps its day and amount, so of two alike it cannot say which.
+    const tapped = new Map();
     let busy = false;
     const box = h('.plan-line-times');
     const short = (date) => day(date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(date, today) });
@@ -468,14 +470,15 @@
       }
       if (!payments) return h('.plan-line-picks', h('p.hint', 'Looking…'));
       if (!payments.length) return h('.plan-line-picks', h('p.hint', 'No payment in that account fits these days.'));
+      const used = paidAs(t, payments);
       // Free and of about the amount: those it is likely to be. The rest wait behind one tap.
-      const likely = payments.filter((x) => paidWith(t).includes(x.id) || (!x.ticks_off && Math.abs(x.amount - line.amount) * 4 <= line.amount));
+      const likely = payments.filter((x) => used.includes(x.id) || (!x.ticks_off && Math.abs(x.amount - line.amount) * 4 <= line.amount));
       const rest = payments.filter((x) => !likely.includes(x));
       const open = picking.all || !likely.length;
       return h(
         '.plan-line-picks',
         !likely.length && h('p.hint', `No match near ${theirs(line.amount_now) || money(line.amount)}`),
-        likely.map((x) => choice(t, x)),
+        likely.map((x) => choice(t, x, used)),
         rest.length > 0 &&
           !open &&
           h(
@@ -494,17 +497,25 @@
             },
             rest.length === 1 ? 'Show 1 other' : `Show ${rest.length} others`,
           ),
-        open && rest.map((x) => choice(t, x)),
+        open && rest.map((x) => choice(t, x, used)),
       );
     }
 
     // The payments the time is paid with now, picked or found. One that is only a part can still be picked as all of it.
     const paidWith = (t) => [t.payment, ...(t.part?.payments || []).map((one) => one.id)];
-    const inUse = (t, x) => t.state === 'paid' && paidWith(t).includes(x.id);
+    // With the tapped one in the place of the one alike in all that is shown.
+    const alike = (a, b) => ['name', 'day', 'amount', 'amount_now', 'rate_day', 'ticks_off'].every((key) => a[key] === b[key]);
+    function paidAs(t, payments) {
+      const mine = payments.find((x) => x.id === tapped.get(t.due));
+      return paidWith(t).map((id) => (mine && payments.some((x) => x.id === id && alike(x, mine)) ? mine.id : id));
+    }
 
-    function choice(t, x) {
-      const use = () => tick(t, { paid: true, payment: x.id });
-      const here = inUse(t, x);
+    function choice(t, x, used) {
+      const use = () => {
+        tapped.set(t.due, x.id);
+        tick(t, { paid: true, payment: x.id });
+      };
+      const here = t.state === 'paid' && used.includes(x.id);
       return h(
         'button.row',
         {

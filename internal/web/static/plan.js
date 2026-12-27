@@ -447,7 +447,9 @@
   // The payments that repeat, each to tick, and the buttons that add the ticked ones. left holds the names of those the person ticked otherwise, so that the list
   // drawn again keeps them. added is called once they are in the plan.
   function finder(repeats, currency, left, added, reload) {
-    const keyOf = (r) => [r.account.id, r.name, r.amount, r.every, r.weekday, r.monthday, r.incoming, unticked(r)].join('|');
+    const shown = (r) => [r.account.id, r.name, r.amount, r.every, r.weekday, r.monthday, r.incoming, unticked(r)].join('|');
+    // Two that read alike are told apart by their order, so that a tap stays on the one tapped.
+    const keyOf = (r) => `${shown(r)}|${repeats.filter((x) => shown(x) === shown(r)).indexOf(r)}`;
     const ticked = (r) => left.has(keyOf(r)) === unticked(r);
     const picked = () => repeats.filter(ticked);
     const count = repeats.filter((r) => !unticked(r)).length;
