@@ -631,7 +631,7 @@
     const label = h('span', 'Choose a bank');
     const button = h('button.btn.main.wide', { type: 'submit', disabled: true }, label, icons.tick());
     const line = problem();
-    let chosen = setup.bank.name;
+    let chosen = another ? '' : setup.bank.name;
     let where = '';
 
     function filter() {

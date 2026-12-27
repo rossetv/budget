@@ -211,4 +211,12 @@ export default async function setup({ withState, check, open, finished, reload, 
       await finished(page);
     }),
   );
+
+  await inState('setup-accounts', 'another bank starts with none ticked', async (dev) => {
+    const page = await open(dev.address, phone);
+    await tap(page, 'button.row', 'Connect another bank');
+    await has(page, `!!top_().querySelector('input[name=bank]')`, 'the banks');
+    expect(!(await page.run(`!!top_().querySelector('input[name=bank]:checked')`)), 'a bank is ticked already');
+    await finished(page);
+  });
 }
