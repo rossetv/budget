@@ -211,14 +211,55 @@ func TestATimeThatWasPastWhenTheLineWasMadeIsNotLate(t *testing.T) {
 
 func TestALateTimeOfTheMonthBeforeStaysOnItsLineWhileItIsAlerted(t *testing.T) {
 	t.Parallel()
-	once := Line{ID: "o", Name: "Sofa", Amount: 100, Every: model.EveryOnce, Start: "2027-02-01", Account: "a", Created: "2027-01-01"}
-	newer := once
+	rent := monthly5("rent", "Rent", 100)
+	rent.Monthday, rent.Created = 28, "2027-01-01"
+	newer := rent
 	newer.Created = "2027-03-01"
 	for today, want := range map[model.Date]int{"2027-03-14": 1, "2027-03-15": 0} {
-		p := Plan{Lines: []Line{once, newer}, Accounts: map[string]Account{"a": {Read: today}}, Today: today}
+		p := Plan{Lines: []Line{rent, newer}, Accounts: map[string]Account{"a": {Read: today}}, Today: today}
 		m := p.Month(sameMoney)
-		if got := m.Lines[0]; len(got.LateBefore) != want || len(got.Times) != 0 || m.Out != 0 || len(m.Lines[1].LateBefore) != 0 {
+		if got := m.Lines[0]; len(got.LateBefore) != want || len(m.Lines[1].LateBefore) != 0 {
 			t.Errorf("%s: %+v, %+v", today, got, m.Lines[1])
 		}
+	}
+}
+
+func TestAOneOffOfAPastMonthStaysUntilItIsPaid(t *testing.T) {
+	t.Parallel()
+	once := Line{ID: "o", Name: "Sofa", Amount: 100, Currency: "EUR", Every: model.EveryOnce, Start: "2026-05-01", Account: "a", Created: "2026-04-01"}
+	addedLater := once
+	addedLater.Created = "2027-03-01"
+	byHand := once
+	byHand.ByHand = true
+	cases := map[string]struct {
+		line     Line
+		from     model.Date // of the account
+		payments []Payment
+		ticks    []Tick
+		want     State // of its late time; empty when it has none
+	}{
+		"not paid":                                 {once, "2026-01-01", nil, nil, StateLate},
+		"added after its day":                      {addedLater, "2026-01-01", nil, nil, StateLate},
+		"ticked by hand, not yet":                  {byHand, "2026-01-01", nil, nil, StateLate},
+		"before what can be seen of the account":   {once, "2026-06-01", nil, nil, StateUnknown},
+		"paid at the bank":                         {once, "2026-01-01", []Payment{out("p", "2026-05-20", 100, "")}, nil, ""},
+		"paid by hand":                             {byHand, "2026-01-01", nil, []Tick{{Line: "o", Due: "2026-05-31", Paid: true}}, ""},
+		"said not to be paid by the found payment": {once, "2026-01-01", []Payment{out("p", "2026-05-20", 100, "")}, []Tick{{Line: "o", Due: "2026-05-31"}}, StateLate},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			accounts := map[string]Account{"a": {From: c.from, Read: "2027-03-10", Payments: c.payments}}
+			p := Plan{Lines: []Line{c.line}, Accounts: accounts, Ticks: c.ticks, Today: "2027-03-10"}
+			m := p.Month(sameMoney)
+			got := m.Lines[0]
+			var state State
+			if len(got.LateBefore) == 1 && got.LateBefore[0].Due == "2026-05-31" {
+				state = got.LateBefore[0].State
+			}
+			if state != c.want || got.State != StateOtherMonth || len(got.Times) != 0 || sumsOf(m) != (sums{}) || len(p.Late()) != 0 {
+				t.Errorf("got %+v, sums %+v, alerted %v", got, sumsOf(m), p.Late())
+			}
+		})
 	}
 }

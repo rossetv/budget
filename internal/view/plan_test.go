@@ -728,3 +728,33 @@ func TestPlanAKeptPaymentTellsAViewerNoMoreThanTheBanksMatch(t *testing.T) {
 		t.Errorf("then Sam sees %+v", after)
 	}
 }
+
+// Payments and ticks of a one-off are read however old it is, so that a paid one is not shown as owed.
+func TestPlanAOneOffPaidLongAgoIsNotShownAsOwed(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2026-08-10", 700, model.Party{Name: "Sofa Shop"}))
+	h.store.SetClock(func() time.Time { return h.now })
+	once := func(name, account string, amount model.Cents) model.PlanLine {
+		return model.PlanLine{Name: name, Account: account, Amount: amount, Currency: "EUR", Every: model.EveryOnce, Start: "2026-08-01"}
+	}
+	ids := h.planLines(h.alex, once("Sofa", "main", 700), once("Lamp", "", 300), once("Desk", "main", 900))
+	paid := true
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[1], "2026-08-31", &paid, nil, "", ""))
+	lines := h.planOf(h.alex, h.alex).Lines
+	for i, want := range []int{0, 0, 1} {
+		if got := lines[i].LateBefore; len(got) != want {
+			t.Errorf("%s: late before %+v", lines[i].Name, got)
+		}
+	}
+	got, err := h.PlanPayments(t.Context(), h.alex, ids[2], "2026-08-31")
+	h.must(err)
+	if len(got) != 1 || got[0].TicksOff != "Sofa" {
+		t.Errorf("the payments of that month: %+v", got)
+	}
+	// What paid it is kept through a change that the bank's match would not survive.
+	dearer := once("Sofa", "main", 5000)
+	h.change(ids[0], dearer)
+	if got := h.planOf(h.alex, h.alex).Lines[0].LateBefore; len(got) != 0 {
+		t.Errorf("after a change: %+v", got)
+	}
+}

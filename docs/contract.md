@@ -371,7 +371,10 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   ticks it off), and so is one that fell due before the line's rhythm, day, start, account, direction or by hand last changed. A line with none this month
   is `aside` (3 months, year: a third or a twelfth of its planned amount counts every month) or `other-month`.
   Otherwise a paid time counts its real amount. What someone said by hand stands over what was found.
-  `late_before`, for the maker alone, holds earlier times that are late and still alerted.
+  `late_before`, for the maker alone, holds earlier times that are late and still alerted. A "just once" line of
+  a past month keeps its time there, `late` or `unknown`, until it is paid, however long ago and also if the line
+  was added later; it counts in no sum, alerts no more than any other and can be ticked. Without one there, such
+  a line is done with.
 - A tick keeps its amount with the currency of the line at the time. Should the line's change, the sums convert
   from the tick's, and the time's `amount` and `over` are in the line's: both null with no rate to it.
 - `rate_day`, on the month and on a line, is there when a figure stands on an old exchange rate: that rate's day.

@@ -19,24 +19,57 @@ type Month struct {
 type LineMonth struct {
 	State        State
 	Times        []Time       // those that fall due in the month
-	LateBefore   []Time       // earlier ones that are late and still worth an alert
+	LateBefore   []Time       // earlier ones: late and still worth an alert, or a past one-off's while unpaid
 	NotReadSince model.Date   // the account's last read, when that is why a time is unknown
 	AccountGone  bool         // the line names an account the person cannot see, so it is ticked by hand
 	Counts       model.Cents  // in the line's currency
 	CountsNow    *model.Cents // Counts in the person's own currency; nil without a rate
 }
 
+// PastOneOff says that the line was due just once, in a month before today's, and from which day a payment
+// counts for it.
+func (l Line) PastOneOff(today model.Date) (from model.Date, ok bool) {
+	if l.Every != model.EveryOnce || l.Start == "" || l.Start >= firstOfMonth(today) {
+		return "", false
+	}
+	from, _, ok = l.Window(lastOfMonth(l.Start))
+	return from, ok
+}
+
+// OldestPastOneOff is the start of the oldest of them, or empty. Their times are matched however long ago.
+func (p Plan) OldestPastOneOff() (oldest model.Date) {
+	for _, l := range p.Lines {
+		if _, ok := l.PastOneOff(p.Today); ok && (oldest == "" || l.Start < oldest) {
+			oldest = l.Start
+		}
+	}
+	return oldest
+}
+
 // Month gives the month holding today.
 func (p Plan) Month(convert Convert) Month {
 	first := firstOfMonth(p.Today)
-	times := p.Match(min(first, p.Today.AddDays(-alertUntil)), lastOfMonth(p.Today))
+	from := min(first, p.Today.AddDays(-alertUntil))
+	if oldest := p.OldestPastOneOff(); oldest != "" {
+		from = min(from, oldest)
+	}
+	times := p.Match(from, lastOfMonth(p.Today))
 	m := Month{Lines: make([]LineMonth, len(p.Lines))}
 	for i, l := range p.Lines {
 		line := &m.Lines[i]
+		_, pastOneOff := l.PastOneOff(p.Today)
 		for _, t := range times[i] {
 			switch {
 			case t.Due >= first:
 				line.Times = append(line.Times, t)
+			case pastOneOff:
+				// It stays until it is paid, also where it was added after its month.
+				if t.State == StateDue {
+					t.State = StateLate
+				}
+				if t.State != StatePaid {
+					line.LateBefore = append(line.LateBefore, t)
+				}
 			case t.State == StateLate && t.Due >= p.Today.AddDays(-alertUntil) && t.Due >= l.Created:
 				line.LateBefore = append(line.LateBefore, t)
 			}

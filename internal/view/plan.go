@@ -61,10 +61,25 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 	if err != nil {
 		return planFeed{}, err
 	}
-	stored, err := v.store.Plan(ctx, s.me, of, model.DateOf(month.AddDate(0, -planMonthsBack-1, 0)))
+	stored, err := v.store.Plan(ctx, s.me, of)
 	if err != nil {
 		return planFeed{}, err
 	}
+	// A one-off of a past month is matched however old it is, so its ticks and payments are read that far back.
+	oneOffs := map[string]model.Date{} // the lines, with the first day a payment counts for each
+	reach := map[string]model.Date{}   // the earliest of those days, by account
+	for _, l := range stored.Lines {
+		from, ok := planner.Line{Every: l.Every, Start: l.Start}.PastOneOff(today)
+		if !ok {
+			continue
+		}
+		oneOffs[l.ID] = from
+		if at, ok := reach[l.Account]; !ok || from < at {
+			reach[l.Account] = from
+		}
+	}
+	since := model.DateOf(month.AddDate(0, -planMonthsBack-1, 0))
+	stored.Ticks = slices.DeleteFunc(stored.Ticks, func(t model.PlanTick) bool { return t.Due < since && oneOffs[t.Line] == "" })
 	seen, err := v.seen(ctx, s)
 	if err != nil {
 		return planFeed{}, err
@@ -119,7 +134,11 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 					account.Read = model.DateOf(a.LastRead.In(s.at.Location()))
 				}
 				f.plan.Accounts[key] = account
-				*spans = append(*spans, model.AccountSpan{Account: a.Hash, Since: max(a.Since, floor)})
+				back := floor
+				if from, ok := reach[l.Account]; ok {
+					back = min(back, from)
+				}
+				*spans = append(*spans, model.AccountSpan{Account: a.Hash, Since: max(a.Since, back)})
 			}
 		case l.Account != "" && of != s.me.ID:
 			// Neither what the maker said of it nor whether the account is still there is passed on.
@@ -318,7 +337,11 @@ func (f planFeed) time(line string, t planner.Time) model.PlanTime {
 // recent gives what became of every time that the payments read can speak of, those of next month with them,
 // as they may have been paid early.
 func (f planFeed) recent() [][]planner.Time {
-	return f.plan.Match(model.DateOf(f.s.at.AddDate(0, 1-planMonthsBack, 0)), f.plan.Today.AddDays(31))
+	from := model.DateOf(f.s.at.AddDate(0, 1-planMonthsBack, 0))
+	if oldest := f.plan.OldestPastOneOff(); oldest != "" {
+		from = min(from, oldest)
+	}
+	return f.plan.Match(from, f.plan.Today.AddDays(31))
 }
 
 func (v *View) PlanFound(ctx context.Context, p model.Person, to model.PlanLine) (words string, ticks []model.PlanTick, err error) {
@@ -348,7 +371,9 @@ func (v *View) PlanFound(ctx context.Context, p model.Person, to model.PlanLine)
 		if teaches && pay.Day > last && l.Named(pay.Words) {
 			words, last = pay.Words, pay.Day
 		}
-		if t.By == planner.ByBank && t.Due >= lastMonth {
+		// A past one-off is looked for however old, so what paid it is kept too.
+		_, oneOff := l.PastOneOff(f.plan.Today)
+		if t.By == planner.ByBank && (t.Due >= lastMonth || oneOff) {
 			amount := max(pay.Amount, -pay.Amount)
 			ticks = append(ticks, model.PlanTick{Line: l.ID, Due: t.Due, Paid: true, Amount: &amount, Currency: stored.Currency, Account: stored.Account, Day: pay.Day})
 		}
