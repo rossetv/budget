@@ -435,6 +435,7 @@
       busy = true;
       try {
         await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, ...body });
+        keepTapped(t, body.payment);
         picking = null;
         await budget.reread();
       } catch (failure) {
@@ -442,6 +443,9 @@
       }
       busy = false;
     }
+
+    // Ticked or unticked with no payment picked, the tap says nothing of the time any more.
+    const keepTapped = (t, payment) => (payment ? tapped.set(t.due, payment) : tapped.delete(t.due));
 
     async function pick(t) {
       if (picking?.due === t.due) {
@@ -511,10 +515,7 @@
     }
 
     function choice(t, x, used) {
-      const use = () => {
-        tapped.set(t.due, x.id);
-        tick(t, { paid: true, payment: x.id });
-      };
+      const use = () => tick(t, { paid: true, payment: x.id });
       const here = t.state === 'paid' && used.includes(x.id);
       return h(
         'button.row',
@@ -547,6 +548,7 @@
         no: `Leave it with ${x.ticks_off}`,
         act: async () => {
           await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, paid: true, payment: x.id });
+          keepTapped(t, x.id);
           picking = null;
           budget.reread();
         },
