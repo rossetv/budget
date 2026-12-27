@@ -913,7 +913,7 @@ input.switch:checked::after {
   align-items: center;
   height: 64px;
 }
-.bones :nth-child(2) {
+.bones > span {
   flex: 1;
 }
 /* full-colour screens */
@@ -1034,6 +1034,10 @@ input.switch:checked::after {
 }
 #toast.up {
   bottom: calc(80px + env(safe-area-inset-bottom));
+}
+/* the blue screen on Home ends in its button, which a message stands clear of */
+#app:has(> #home.new) > #toast {
+  bottom: calc(96px + env(safe-area-inset-bottom));
 }
 #toast svg {
   flex: none;
@@ -1181,7 +1185,8 @@ mark.hit {
 }
 .over .foot {
   position: sticky;
-  bottom: 0;
+  /* Sticking is measured inside the page's own padding, which the foot reaches across. */
+  bottom: -34px;
   z-index: 3;
   margin: auto calc(-24px - var(--safe-right)) -34px calc(-24px - var(--safe-left));
   padding: 26px calc(24px + var(--safe-right)) calc(22px + env(safe-area-inset-bottom)) calc(24px + var(--safe-left));

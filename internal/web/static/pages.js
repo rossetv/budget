@@ -1965,7 +1965,8 @@
     });
     const list = h('div');
     const go = h('button.btn.main.wide', { type: 'submit', disabled: true }, h('span', 'Choose a bank'));
-    const form = h('form', { novalidate: true }, countries, search, list, go);
+    const foot = h('.foot', go);
+    const form = h('form', { novalidate: true }, countries, search, list, foot);
     const named = new Intl.DisplayNames(['en-IE'], { type: 'region' });
     let country = '';
 
@@ -2020,7 +2021,7 @@
           );
         };
         // The first answer puts the country's field above the search, which glides down with the button.
-        if (first) kit.swap(() => [...countries.children, search, go], fill);
+        if (first) kit.swap(() => [...countries.children, search, foot], fill);
         else fill();
         $$('.way', list).forEach((row, i) =>
           move(

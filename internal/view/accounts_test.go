@@ -424,10 +424,10 @@ func TestANameNeverTellsOfAnAccountThatMayNotBeSeen(t *testing.T) {
 		out = append(out, h.purchases(p).Purchases[0].Account)
 		return append(out, h.period(p, 0).Accounts...)
 	}
-	if got, want := named(h.sam), []string{"Budget", "Joint", "Budget", "Budget", "Joint", "Budget", "Joint, EUR", "Main account", "Joint, EUR"}; !slices.Equal(got, want) {
+	if got, want := named(h.sam), []string{"Budget", "Joint", "Budget", "Budget", "Joint", "Budget", "Joint", "Main account", "Joint"}; !slices.Equal(got, want) {
 		t.Errorf("Sam reads %q", got)
 	}
-	if got, want := named(h.alex), []string{"Budget (2)", "Joint (2)", "Budget (2)", "Budget (2)", "Joint (2)", "Budget (2)", "Joint, EUR (2)", "Main account", "Joint, EUR (2)"}; !slices.Equal(got, want) {
+	if got, want := named(h.alex), []string{"Budget (2)", "Joint (2)", "Budget (2)", "Budget (2)", "Joint (2)", "Budget (2)", "Joint (2)", "Main account", "Joint (2)"}; !slices.Equal(got, want) {
 		t.Errorf("Alex reads %q", got)
 	}
 }

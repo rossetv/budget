@@ -254,7 +254,8 @@
 
     function accountField() {
       const twice = (a) => accounts.some((b) => b !== a && b.name === a.name);
-      const options = accounts.map((a) => [a.id, twice(a) && a.ending ? `${a.name} ending ${a.ending}` : a.name]);
+      const told = (a) => (a.ending ? `${a.name} ending ${a.ending}` : `${a.name} (${a.bank})`);
+      const options = accounts.map((a) => [a.id, twice(a) ? told(a) : a.name]);
       if (gone) options.unshift([GONE, 'The one it has, which you can’t see']);
       options.push(['', 'None of these: I tick it off myself']);
       const hint =

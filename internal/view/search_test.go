@@ -314,7 +314,7 @@ func TestSearchTellsAccountsOfOneNameApartByTheirEndings(t *testing.T) {
 		account("main", "Main account, Current, EUR, ending 5678", "IE29AIBK93115212345678"),
 		account("own", "Main account, Current, EUR, ending 0000", ownIBAN),
 		account("rent", "Rent, Current, EUR, ending 0001", "IE29AIBK93115212340001"),
-		// Two pockets of one number, which only the whole label tells apart.
+		// Two pockets with no number, in one currency, which only a count tells apart.
 		account("pot", "Pot, EUR", ""), account("jar", "Pot, Current, EUR", ""))
 	h.count("main")
 	at := func(account string, amount model.Cents) model.Entry {
@@ -331,7 +331,7 @@ func TestSearchTellsAccountsOfOneNameApartByTheirEndings(t *testing.T) {
 		got[p.Amount] = p.Account
 	}
 	want := map[model.Cents]string{100: "Main account ending 5678", 200: "Main account ending 0000", 300: "Rent",
-		400: "Pot, EUR", 500: "Pot, Current, EUR"}
+		400: "Pot (2)", 500: "Pot"}
 	if !maps.Equal(got, want) {
 		t.Errorf("found in %v", got)
 	}
