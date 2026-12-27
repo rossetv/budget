@@ -849,6 +849,7 @@ export default async function holding(helpers) {
       await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: true });
       await go(page, id);
       await drawn(page);
+      const onPrice = await page.run(`top_().querySelector('.sh-said').offsetHeight`);
       await tap(page, 'label', 'Worth');
       await page.settled();
       const got = await page.run(`(() => {
@@ -865,6 +866,7 @@ export default async function holding(helpers) {
       expect(got.lines === 2, `at ${width} the words take ${got.lines} lines`);
       expect(got.rest[0] === got.pointed[0], `at ${width} the chart moves ${got.pointed[0] - got.rest[0]} pixels under the finger`);
       expect(got.rest[1] <= 42 && got.pointed[1] === got.rest[1], `at ${width} the row is ${got.rest[1]} and then ${got.pointed[1]} pixels tall`);
+      expect(onPrice === got.rest[1], `at ${width} the row is ${onPrice} pixels tall on Price and ${got.rest[1]} on Worth`);
       await page.run(`budget.leave(); budget.leave()`);
       await page.until(`!top_().querySelector('.sh-chart')`, 'the page to close');
     }
