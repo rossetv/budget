@@ -1,5 +1,6 @@
 'use strict';
 // The forms inside the category list of a purchase: one adds a category, one changes a picture or removes.
+// The name of one that exists is edited in its row.
 {
   const { $, $$, h, api, fold, shake } = kit;
 
@@ -53,8 +54,7 @@
     };
   }
 
-  function addForm({ typed, income, saved, cancelled, refused }) {
-    let icon = 'tag';
+  function addForm({ typed, icon = 'tag', income, changed, pressed, saved, cancelled, refused }) {
     const preview = h('span.caticon', kit.catIcon(icon));
     const name = h('input.catname', {
       type: 'text',
@@ -63,7 +63,10 @@
       enterkeyhint: 'done',
       value: typed.slice(0, NAME_ROOM),
       'aria-label': 'Name',
-      oninput: () => name.classList.remove('bad'),
+      oninput: () => {
+        name.classList.remove('bad');
+        changed(name.value.trim(), icon);
+      },
       onkeydown: (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
@@ -77,6 +80,7 @@
       catPictures(icon, (each) => {
         icon = each;
         preview.replaceChildren(kit.catIcon(icon));
+        changed(name.value.trim(), icon);
       }),
       h(
         '.catacts',
@@ -88,6 +92,7 @@
     const save = () => {
       const body = { name: name.value.trim(), icon };
       if (!body.name) return shake(name);
+      pressed();
       return send(async () => {
         await api('POST', '/api/categories', income ? { ...body, income: true } : body);
         await saved(body);
@@ -98,16 +103,17 @@
       // A phone's keyboard would cover the pictures, so there the form takes the focus and not its field.
       focus: () => (matchMedia('(hover: hover)').matches ? name : form).focus({ preventScroll: true }),
       back: cancelled,
+      save,
     };
   }
 
   // A picture chosen is saved at once. passed is told of one an arrow key only moved over.
-  function pictureForm({ category, passed, saved, removed, cancelled, refused }) {
+  function pictureForm({ category, passed, repicture, saved, removed, cancelled, refused }) {
     const grid = catPictures(category.icon, (icon, chosen) => {
       if (!chosen) return passed(icon);
       if (icon === category.icon) return cancelled();
       return send(async () => {
-        await api('PATCH', `/api/categories/${category.id}`, { name: category.name, icon });
+        await repicture(icon);
         await saved({ icon });
       });
     });
@@ -135,7 +141,7 @@
       losses,
       h('.catacts', keep, gone),
     );
-    const form = h('.cateditor', { role: 'group', 'aria-label': `Picture of ${category.name}` }, fields, question);
+    const form = h('.cateditor', { role: 'group', 'aria-label': `Edit ${category.name}` }, fields, question);
     const send = oneAtATime(() => form, refused);
     let asking = false;
 

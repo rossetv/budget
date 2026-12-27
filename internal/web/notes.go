@@ -23,7 +23,7 @@ const problemTooCostly model.ProblemCode = "too-costly" // 413
 // seen is the purchase the request names, refused when the person may not see it or it does not exist, as the
 // category change does.
 func (s *server) seen(r *http.Request, me model.Person) (model.PurchaseList, error) {
-	id := r.PathValue("id")
+	id := s.named(r)
 	if id == "" {
 		return model.PurchaseList{}, model.ErrNotFound
 	}
@@ -37,12 +37,16 @@ func (s *server) seen(r *http.Request, me model.Person) (model.PurchaseList, err
 	return list, nil
 }
 
+// named is the id of the purchase the request names: as it is now, for a page opened while it was pending.
+func (s *server) named(r *http.Request) string { return s.store.Followed(r.PathValue("id")) }
+
 // reach is seen for a change that needs only the purchase's id.
 func (s *server) reach(r *http.Request, me model.Person) (string, error) {
-	if _, err := s.seen(r, me); err != nil {
+	list, err := s.seen(r, me)
+	if err != nil {
 		return "", err
 	}
-	return r.PathValue("id"), nil
+	return list.Purchases[0].ID, nil
 }
 
 func (s *server) seePurchase(w http.ResponseWriter, r *http.Request, me model.Person) error {
@@ -66,7 +70,17 @@ func (s *server) changeNote(w http.ResponseWriter, r *http.Request, me model.Per
 	if err != nil {
 		return err
 	}
-	if err := s.store.SetNote(r.Context(), id, note); err != nil {
+	var was []string
+	if in.Was != nil {
+		was = []string{*in.Was}
+	}
+	err = s.store.SetNote(r.Context(), id, note, was...)
+	var stale *model.StaleError
+	if errors.As(err, &stale) {
+		writeJSONStatus(w, http.StatusConflict, model.NoteChanged{Problem: model.Problem{Code: model.ProblemChanged}, Note: stale.Now})
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	return noContent(w)
@@ -152,8 +166,7 @@ func downloadName(all []model.StoredReceipt, number int64) string {
 }
 
 func (s *server) addReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	id, err := s.reach(r, me)
-	if err != nil {
+	if _, err := s.reach(r, me); err != nil {
 		return err
 	}
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -183,8 +196,9 @@ func (s *server) addReceipt(w http.ResponseWriter, r *http.Request, me model.Per
 	if err != nil || !utf8.ValidString(name) {
 		name = ""
 	}
-	// An upload can take long enough for the sharing or the membership to change.
-	if _, err := s.seen(r, me); err != nil {
+	// An upload can take long enough for the sharing or the membership to change, or the purchase to book.
+	id, err := s.reach(r, me)
+	if err != nil {
 		if errors.Is(err, view.ErrNobody) {
 			return model.ErrNotFound
 		}

@@ -97,7 +97,11 @@ func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, me model
 	if !seen {
 		return model.ErrNotFound
 	}
-	if err := s.store.RenameMerchant(r.Context(), merchant, custom); err != nil {
+	var was []string
+	if in.Was != nil {
+		was = []string{*in.Was}
+	}
+	if err := s.store.RenameMerchant(r.Context(), merchant, custom, was...); err != nil {
 		return err
 	}
 	return noContent(w)
@@ -106,7 +110,7 @@ func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, me model
 // changePurchaseCategory sets a purchase's category, which its merchant's later purchases take too unless the
 // purchase is private.
 func (s *server) changePurchaseCategory(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	id := r.PathValue("id")
+	id := s.named(r)
 	if id == "" {
 		return model.ErrNotFound
 	}
@@ -124,6 +128,11 @@ func (s *server) changePurchaseCategory(w http.ResponseWriter, r *http.Request, 
 	}
 	if len(seen.Purchases) == 0 {
 		return model.ErrNotFound
+	}
+	// The category shown is worked out by the view, so it is compared here and not where it is written.
+	if now := seen.Purchases[0].CategoryID; in.Was != nil && now != *in.Was && now != *in.CategoryID {
+		writeJSONStatus(w, http.StatusConflict, model.CategoryChanged{Problem: model.Problem{Code: model.ProblemChanged}, CategoryID: now})
+		return nil
 	}
 	if seen.Purchases[0].Private {
 		err = s.store.SetPurchaseCategoryOnly(r.Context(), id, *in.CategoryID, model.SourceHand)
@@ -156,7 +165,7 @@ func (s *server) changeExcluded(w http.ResponseWriter, r *http.Request, me model
 	if in.Excluded == nil {
 		return badField("excluded")
 	}
-	id := r.PathValue("id")
+	id := s.named(r)
 	if id == "" {
 		return model.ErrNotFound
 	}

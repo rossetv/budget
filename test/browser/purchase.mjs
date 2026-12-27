@@ -1,0 +1,551 @@
+// The purchase's sheet: what is typed there is never lost, and a change says what else it changes.
+export default async function purchase({
+  withState, check, open, finished, phone, expect, quoted, asJson, ask,
+  openPurchaseSheet, setField, pressKey, pause, sheetOpen,
+}) {
+  const NOTE = '#sheet textarea.notefield';
+  const value = (page, selector) => page.run(`document.querySelector(${quoted(selector)})?.value`);
+  const text = (page, selector) =>
+    page.run(`[...document.querySelectorAll(${quoted(selector)})].filter((e) => e.offsetParent).map((e) => e.innerText).join(' | ').replace(/\\s+/g, ' ')`);
+  const says = (page, selector, words) =>
+    page.until(
+      `[...document.querySelectorAll(${quoted(selector)})].some((e) => e.offsetParent && e.innerText.replace(/\\s+/g, ' ').includes(${quoted(words)}))`,
+      `"${words}" in ${selector}`,
+    );
+  const press = (page, selector, words = '') => page.run(`byText_(${quoted(selector)}, ${quoted(words)}, document).click()`);
+  const close = async (page) => {
+    await page.run(`document.querySelector('#sheet button.shut').click()`);
+    await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+  };
+  const toasts = (page, words) => page.until(`document.getElementById('toast').textContent.includes(${quoted(words)})`, `the message "${words}"`);
+  const listed = async (page) => (await asJson(page, '/api/period?ago=0')).period.days.flatMap((d) => d.purchases);
+  const named = async (page, name) => (await listed(page)).find((p) => p.name === name);
+
+  // Answers chosen requests in the page's place until they are let through, and keeps what was sent.
+  const STUB = `
+    window.real_ = window.fetch;
+    window.stubs_ = [];
+    window.sent_ = [];
+    window.fetch = (url, options = {}) => {
+      const method = options.method || 'GET';
+      if (method !== 'GET') sent_.push([method, String(url), String(options.body)]);
+      const stub = stubs_.find((s) => s.method === method && new RegExp(s.path).test(url));
+      if (!stub) return real_(url, options);
+      return Promise.resolve(new Response(stub.body, { status: stub.status, headers: { 'Content-Type': 'application/json' } }));
+    };
+  `;
+  const answer = (page, method, path, status, body = { code: 'internal' }) =>
+    page.run(`stubs_.push(${JSON.stringify({ method, path, status, body: typeof body === 'string' ? body : JSON.stringify(body) })})`);
+  const letThrough = (page) => page.run(`stubs_.length = 0`);
+  const sent = (page, method, part) => page.run(`sent_.filter(([m, u]) => m === ${quoted(method)} && u.includes(${quoted(part)})).length`);
+
+  async function up(dev, name) {
+    const page = await open(dev.address, phone);
+    await page.settled();
+    await page.run(STUB);
+    if (name) await openPurchaseSheet(page, name);
+    return page;
+  }
+  const openList = async (page) => {
+    await press(page, '#sheet .catbox .catbtn');
+    await page.until(`!!document.querySelector('#sheet .catpick label.way')?.offsetParent`, 'the categories');
+    await pause(500);
+  };
+  const editCategory = async (page, name) => {
+    await openList(page);
+    await page.run(`document.querySelector('#sheet button.catpic[aria-label=${quoted(`Edit ${name}`)}]').click()`);
+    await page.until(`!!document.querySelector('#sheet input.catrename')`, 'the name field');
+  };
+
+  await withState('details', '', async (dev) => {
+    await check('purchase a note that fails on closing is kept, said so, and sent by Try again', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await answer(page, 'PUT', '/note$', 500);
+      await setField(page, NOTE, 'Milk for Sunday');
+      await close(page);
+      await toasts(page, 'Your note is not saved');
+      await openPurchaseSheet(page, 'City Trams');
+      expect((await value(page, NOTE)) === '', 'the kept note shows on another purchase');
+      await close(page);
+      await openPurchaseSheet(page, 'Corner Grocer');
+      expect((await value(page, NOTE)) === 'Milk for Sunday', `the field holds ${await value(page, NOTE)}`);
+      await says(page, '#sheet .unsaved', 'Not saved');
+      await letThrough(page);
+      await press(page, '#sheet .unsaved button', 'Try again');
+      await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+      expect((await named(page, 'Corner Grocer')).note === 'Milk for Sunday', 'the note was not stored');
+      await finished(page);
+    });
+
+    await check('purchase a kept note is sent again by itself, once, when the app is back online', async () => {
+      const page = await up(dev, 'City Trams');
+      await answer(page, 'PUT', '/note$', 500);
+      await setField(page, NOTE, 'To the station');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .unsaved', 'Not saved');
+      expect((await value(page, NOTE)) === 'To the station', 'the field lost the text');
+      await page.run(`dispatchEvent(new Event('online'))`);
+      await pause(300);
+      await page.run(`dispatchEvent(new Event('online'))`);
+      await pause(300);
+      expect((await sent(page, 'PUT', '/note')) === 2, `it was sent ${await sent(page, 'PUT', '/note')} times`);
+      await finished(page);
+    });
+
+    await check('purchase Escape in the note takes back a kept text and forgets it', async () => {
+      const page = await up(dev, 'Pantry Lane');
+      await answer(page, 'PUT', '/note$', 500);
+      await setField(page, NOTE, 'A draft');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .unsaved', 'Not saved');
+      await page.run(`document.querySelector(${quoted(NOTE)}).focus()`);
+      await pressKey(page, 'Escape');
+      expect((await value(page, NOTE)) === '', 'Escape did not restore the stored note');
+      await close(page);
+      await openPurchaseSheet(page, 'Pantry Lane');
+      expect((await value(page, NOTE)) === '', 'the text came back');
+      await finished(page);
+    });
+
+    await check('purchase a shop name that fails on closing is kept and shown on reopening', async () => {
+      const page = await up(dev, 'Pantry Lane');
+      await answer(page, 'PATCH', '/api/merchants', 500);
+      await press(page, '#sheet .titlebtn');
+      await setField(page, '#sheet input.titleedit', 'The Pantry');
+      await close(page);
+      await toasts(page, 'The new name is not saved');
+      await openPurchaseSheet(page, 'Pantry Lane');
+      expect((await value(page, '#sheet input.titleedit')) === 'The Pantry', 'the name is gone');
+      await says(page, '#sheet .unsaved', 'Not saved');
+      await letThrough(page);
+      await press(page, '#sheet .unsaved button', 'Try again');
+      await page.until(`document.getElementById('sheet-title').textContent === 'The Pantry'`, 'the new title');
+      await finished(page);
+    });
+
+    await check('purchase a category name that fails on closing is kept and shown on reopening', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await answer(page, 'PATCH', '/api/categories/', 500);
+      await editCategory(page, 'Transport');
+      await setField(page, '#sheet input.catrename', 'Getting about');
+      await close(page);
+      await toasts(page, 'The category’s name is not saved');
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await page.until(`document.querySelector('#sheet input.catrename')?.value === 'Getting about'`, 'the kept name');
+      await says(page, '#sheet .unsaved', 'Not saved');
+      await letThrough(page);
+      await press(page, '#sheet .unsaved button', 'Try again');
+      await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+      const { categories } = await asJson(page, '/api/period?ago=0');
+      expect(categories.some((c) => c.name === 'Getting about'), 'the name was not stored');
+      await finished(page);
+    });
+
+    await check('purchase a new category’s name survives the sheet closing before Add', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await openList(page);
+      await setField(page, '#sheet .catpick .search', 'Garden');
+      await press(page, '#sheet .catadd');
+      await setField(page, '#sheet input.catname', 'Gardening');
+      await close(page);
+      await toasts(page, 'Your new category is not saved');
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await page.until(`document.querySelector('#sheet input.catname')?.value === 'Gardening'`, 'the kept name');
+      await says(page, '#sheet .unsaved', 'Not saved');
+      await press(page, '#sheet .catcancel');
+      await close(page);
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await pause(500);
+      expect((await value(page, '#sheet input.catname')) === undefined, 'a cancelled name came back');
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('purchase a note written on another device is shown, not overwritten', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      const { id } = await named(page, 'Corner Grocer');
+      const note = `/api/purchases/${encodeURIComponent(id)}/note`;
+      expect((await ask(page, 'PUT', note, { note: 'From the other phone' }))[0] === 204, 'the other write failed');
+      await setField(page, NOTE, 'Mine');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .unsaved', 'Theirs: From the other phone');
+      expect((await value(page, NOTE)) === 'Mine', 'the field lost what was typed');
+      expect((await named(page, 'Corner Grocer')).note === 'From the other phone', 'the other note was overwritten');
+      await press(page, '#sheet .unsaved button', 'Keep mine');
+      await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+      expect((await named(page, 'Corner Grocer')).note === 'Mine', 'mine was not stored');
+
+      expect((await ask(page, 'PUT', note, { note: 'Theirs again' }))[0] === 204, 'the other write failed');
+      await setField(page, NOTE, 'Mine again');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .unsaved', 'Theirs again');
+      await press(page, '#sheet .unsaved button', 'Use that one');
+      expect((await value(page, NOTE)) === 'Theirs again', 'the other text did not take the field');
+      await close(page);
+      expect((await named(page, 'Corner Grocer')).note === 'Theirs again', 'closing wrote over it');
+      await finished(page, ['409']);
+    });
+
+    await check('purchase a category changed on another device is shown, and can be picked again', async () => {
+      const page = await up(dev, 'City Trams');
+      const { id } = await named(page, 'City Trams');
+      const { categories } = await asJson(page, '/api/period?ago=0');
+      const travel = categories.find((c) => c.name === 'Travel').id;
+      await openList(page);
+      await ask(page, 'PUT', `/api/purchases/${encodeURIComponent(id)}/category`, { categoryId: travel });
+      await press(page, '#sheet .catpick label.way', 'Home');
+      await says(page, '#sheet .catbox small', 'Now: Travel');
+      expect((await named(page, 'City Trams')).category === 'Travel', 'the other pick was overwritten');
+      await press(page, '#sheet .catpick label.way', 'Home');
+      await says(page, '#sheet .catbox small', 'Home Next time too');
+      await finished(page, ['409']);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('purchase a note typed into a purchase that books under another entry is kept to copy', async () => {
+      const page = await up(dev, 'TIDEWATER');
+      const gone = { code: 'not-found' };
+      await answer(page, 'PUT', '/note$', 404, gone);
+      await answer(page, 'GET', '/api/purchases/', 404, gone);
+      await setField(page, NOTE, 'Water for May');
+      await page.run(`budget.reread()`);
+      await pause(1500);
+      expect(await sheetOpen(page), 'the sheet closed over what was typed');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .unsaved', 'Not saved · TIDEWATER · €23.35');
+      expect((await value(page, NOTE)) === 'Water for May', 'the field lost the text');
+      // Closing the sheet brings the text up at once, to be copied.
+      await page.run(`document.querySelector('#sheet button.shut').click()`);
+      await page.until(`document.querySelector('#sheet .panel:not([data-leaving]) textarea.keptcopy')?.value === 'Water for May'`, 'the sheet with the text');
+      await finished(page);
+    });
+
+    await check('purchase the same after the sheet closed shows the text in a sheet of its own', async () => {
+      const page = await up(dev, 'TIDEWATER');
+      await answer(page, 'PUT', '/note$', 404, { code: 'not-found' });
+      await setField(page, NOTE, 'Water for June');
+      await page.run(`document.querySelector('#sheet button.shut').click()`);
+      await says(page, '#sheet .panel:not([data-leaving])', 'Not saved TIDEWATER · €23.35');
+      expect((await value(page, '#sheet textarea.keptcopy')) === 'Water for June', 'the text is not there to copy');
+      await finished(page);
+    });
+
+    await check('purchase the same after going back to the list it was opened from shows the text once that is closed', async () => {
+      const page = await up(dev);
+      const tidewater = await named(page, 'TIDEWATER');
+      await answer(page, 'PUT', '/note$', 404, { code: 'not-found' });
+      await page.run(`(() => {
+        const list = (step) => budget.raise([kit.h('h2', { id: 'sheet-title' }, 'A list')], { step });
+        list();
+        budget.details(${JSON.stringify(tidewater)}, null, budget.view.page.currency, { step: 1, back: () => list(-1) });
+      })()`);
+      await setField(page, NOTE, 'Water for July');
+      await page.run(`document.querySelector('#sheet button.shut').click()`);
+      await toasts(page, 'Your note is not saved');
+      await says(page, '#sheet .panel:not([data-leaving])', 'A list');
+      await page.run(`document.querySelector('#sheet button.shut').click()`);
+      await says(page, '#sheet .panel:not([data-leaving])', 'Not saved TIDEWATER · €23.35');
+      expect((await value(page, '#sheet textarea.keptcopy')) === 'Water for July', 'the text is not there to copy');
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('purchase a tap on a category’s name chooses it', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await openList(page);
+      await press(page, '#sheet .catpick label.way b', 'Travel');
+      await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
+      expect((await named(page, 'Corner Grocer')).category === 'Travel', 'the name did not choose');
+      await finished(page);
+    });
+
+    await check('purchase the picture edits the category’s name, and Enter saves it', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await editCategory(page, 'Home');
+      await setField(page, '#sheet input.catrename', 'House');
+      await pressKey(page, 'Enter');
+      await page.until(`!!document.querySelector('#sheet button.catpic[aria-label="Edit House"]')`, 'the new name');
+      await finished(page);
+    });
+
+    await check('purchase a reference that is only an id is not shown, and words are', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      expect(!(await text(page, '#sheet p.id')).includes('-'), `the sheet shows ${await text(page, '#sheet p.id')}`);
+      await close(page);
+      for (const [reference, shown] of [['RentMarch2027', true], ['INV-2027-0042', true], ['8f3a91c07be24d55a1c9', false]]) {
+        await page.run(`for (const d of budget.view.page.period.days) for (const p of d.purchases) p.reference = ${quoted(reference)}`);
+        await openPurchaseSheet(page, 'City Trams');
+        expect((await text(page, '#sheet p.id')).includes(reference) === shown, `${reference}: ${await text(page, '#sheet p.id')}`);
+        await close(page);
+      }
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('purchase a rename says every payment of the shop has the name', async () => {
+      const page = await up(dev, 'Quickdish.example');
+      await press(page, '#sheet .titlebtn');
+      await says(page, '#sheet .bankname', 'Quickdish.example · all payments');
+      await setField(page, '#sheet input.titleedit', '');
+      await says(page, '#sheet .bankname', 'Bank’s name · all payments');
+      await finished(page);
+    });
+
+    await check('purchase a rename of a transfer says money in carries the name too', async () => {
+      const page = await up(dev, 'To EUR');
+      await press(page, '#sheet .titlebtn');
+      await says(page, '#sheet .bankname', 'To EUR · in and out');
+      await finished(page);
+    });
+
+    await check('purchase a category pick says the shop’s later ones take it', async () => {
+      const page = await up(dev, 'Corner Grocer');
+      await openList(page);
+      await press(page, '#sheet .catpick label.way', 'Travel');
+      await says(page, '#sheet .catbox small', 'Travel Next time too');
+      await finished(page);
+    });
+  });
+
+  // A fresh program for each, as each changes what the household shares.
+  const alone = (name, work) => withState('details', '', (dev) => check(`purchase ${name}`, () => work(dev)));
+  const nthRow = (page, name, n) =>
+    page.run(`[...document.querySelectorAll('.list button.buy')].filter((b) => b.textContent.includes(${quoted(name)}))[${n}].click()`);
+  const categoryCalled = async (page, name) => (await asJson(page, '/api/period?ago=0')).categories.find((c) => c.name === name);
+
+  await alone('a shop’s name changed on another device is shown, and Use that one takes it', async (dev) => {
+    const page = await up(dev, 'Pantry Lane');
+    expect((await ask(page, 'PATCH', '/api/merchants', { merchant: 'Pantry Lane', name: 'Theirs' }))[0] === 204, 'the other write failed');
+    await press(page, '#sheet .titlebtn');
+    await setField(page, '#sheet input.titleedit', 'Mine');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .titlebox .unsaved', 'Now: Theirs');
+    expect(!!(await named(page, 'Theirs')), 'the other name was overwritten');
+    // The focus stays in the field, as it does for a press that does not move it.
+    await press(page, '#sheet .unsaved button', 'Use that one');
+    const shownName = await page.run(`document.querySelector('#sheet input.titleedit')?.value || document.getElementById('sheet-title').textContent`);
+    expect(shownName === 'Theirs', `the heading holds ${shownName}`);
+    await close(page);
+    expect(!!(await named(page, 'Theirs')), 'closing wrote over it');
+    await finished(page, ['409']);
+  });
+
+  await alone('a category renamed on another device is asked about at the first save', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    const { id, icon } = await categoryCalled(page, 'Transport');
+    await editCategory(page, 'Transport');
+    expect((await ask(page, 'PATCH', `/api/categories/${id}`, { name: 'Their name', icon: 'paw' }))[0] === 204, 'the other write failed');
+    await setField(page, '#sheet input.catrename', 'Mine');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .catrow .unsaved', 'Now: Their name');
+    const theirs = await categoryCalled(page, 'Their name');
+    expect(theirs?.icon === 'paw', `the other device’s category is now ${JSON.stringify(theirs)}`);
+    await finished(page);
+  });
+
+  await alone('a picture chosen for a category renamed elsewhere keeps the new name', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    const { id } = await categoryCalled(page, 'Transport');
+    await editCategory(page, 'Transport');
+    expect((await ask(page, 'PATCH', `/api/categories/${id}`, { name: 'Their name', icon: 'paw' }))[0] === 204, 'the other write failed');
+    await page.run(`document.querySelector('#sheet .cateditor input[value=star]').click()`);
+    await page.until(`!document.querySelector('#sheet .cateditor')`, 'the pictures to fold');
+    expect((await categoryCalled(page, 'Their name'))?.icon === 'star', 'the picture went with the old name');
+    await finished(page);
+  });
+
+  await alone('a kept shop name shows on the shop’s other purchase', async (dev) => {
+    const page = await up(dev);
+    await answer(page, 'PATCH', '/api/merchants', 500);
+    await nthRow(page, 'Quickdish.example', 0);
+    await press(page, '#sheet .titlebtn');
+    await setField(page, '#sheet input.titleedit', 'Takeaway');
+    await close(page);
+    await toasts(page, 'The new name is not saved');
+    await nthRow(page, 'Quickdish.example', 1);
+    await page.until(`document.querySelector('#sheet input.titleedit')?.value === 'Takeaway'`, 'the kept name');
+    await says(page, '#sheet .titlebox .unsaved', 'Not saved');
+    await finished(page);
+  });
+
+  await alone('a kept category name shows wherever the category is listed', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await answer(page, 'PATCH', '/api/categories/', 500);
+    await editCategory(page, 'Transport');
+    await setField(page, '#sheet input.catrename', 'Getting about');
+    await close(page);
+    await openPurchaseSheet(page, 'City Trams');
+    await pause(500);
+    expect(await page.run(`document.querySelector('#sheet .catpick').hidden`), 'the list opened by itself on another purchase');
+    await press(page, '#sheet .catbox .catbtn');
+    await page.until(`document.querySelector('#sheet input.catrename')?.value === 'Getting about'`, 'the kept name');
+    // Emptied and entered, it is given up.
+    await setField(page, '#sheet input.catrename', '');
+    await pressKey(page, 'Enter');
+    await page.until(`!document.querySelector('#sheet .catrename')`, 'the form to fold');
+    await page.run(`document.getElementById('toast').textContent = ''`);
+    await close(page);
+    await openPurchaseSheet(page, 'Corner Grocer');
+    await pause(500);
+    expect(await page.run(`document.querySelector('#sheet .catpick').hidden`), 'the dropped name opened the list');
+    await close(page);
+    await pause(800);
+    const said = await page.run(`document.getElementById('toast').textContent`);
+    expect(!said, `it says ${said}`);
+    await finished(page);
+  });
+
+  await alone('the kept name of a category since deleted is forgotten', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await answer(page, 'PATCH', '/api/categories/', 500);
+    const { id } = await categoryCalled(page, 'Travel');
+    await editCategory(page, 'Travel');
+    await setField(page, '#sheet input.catrename', 'Trips');
+    await close(page);
+    await toasts(page, 'The category’s name is not saved');
+    await letThrough(page);
+    expect((await ask(page, 'DELETE', `/api/categories/${id}`))[0] === 204, 'the delete failed');
+    await page.run(`budget.reread()`);
+    await page.until(`!budget.view.page.categories.some((c) => c.id === ${id})`, 'the page to hear of it');
+    await page.run(`document.getElementById('toast').textContent = ''`);
+    await openPurchaseSheet(page, 'Corner Grocer');
+    await close(page);
+    await pause(1000);
+    const said = await page.run(`document.getElementById('toast').textContent`);
+    expect(!said, `it still says ${said}`);
+    await finished(page);
+  });
+
+  await alone('a new category typed on a pending purchase goes with it as it books', async (dev) => {
+    const page = await up(dev, 'TIDEWATER');
+    const pending = await named(page, 'TIDEWATER');
+    const booked = { ...pending, id: 'booked', pending: false };
+    await openList(page);
+    await setField(page, '#sheet .catpick .search', 'Garden');
+    await press(page, '#sheet .catadd');
+    await setField(page, '#sheet input.catname', 'Gardening');
+    await answer(page, 'GET', '/api/purchases/', 200, { purchases: [booked], currency: 'EUR' });
+    await page.run(`budget.reread()`);
+    await pause(1500);
+    await close(page);
+    await page.run(`budget.details(${JSON.stringify(booked)}, null, 'EUR')`);
+    await page.until(`document.querySelector('#sheet input.catname')?.value === 'Gardening'`, 'the name under the booked entry');
+    await finished(page);
+  });
+
+  await alone('a note kept after the sign-in ran out says so, and stays to be copied', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await answer(page, 'PUT', '/note$', 403, '');
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out. Copy what you typed, then reload.');
+    expect((await value(page, NOTE)) === 'Milk', 'the text is not there to copy');
+    await finished(page);
+  });
+
+  await alone('a new category given up on is forgotten', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    const gaveUp = async (how) => {
+      await openList(page);
+      await setField(page, '#sheet .catpick .search', 'Garden');
+      await press(page, '#sheet .catadd');
+      await page.until(`!!document.querySelector('#sheet input.catname')`, 'the form');
+      await how();
+      await page.run(`document.getElementById('toast').textContent = ''`);
+      await close(page);
+      await pause(800);
+      const said = await page.run(`document.getElementById('toast').textContent`);
+      expect(!said, `it says ${said}`);
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await pause(500);
+      expect(await page.run(`document.querySelector('#sheet .catpick').hidden`), 'the list is forced open');
+    };
+    await gaveUp(async () => {
+      await setField(page, '#sheet .catpick .search', 'Trans');
+      await pause(400);
+      await press(page, '#sheet .catpick label.way', 'Transport');
+      await pause(500);
+    });
+    await gaveUp(async () => {
+      await setField(page, '#sheet .catpick .search', '');
+      await pause(400);
+    });
+    await gaveUp(async () => {
+      await press(page, '#sheet .catbox .catbtn');
+      await pause(500);
+    });
+    await finished(page);
+  });
+
+  await alone('a rule that takes the shop leaves out what a pick says of later ones', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    const { id } = await categoryCalled(page, 'Home');
+    const rule = { contains: 'corner', band: 'any', category: id, past: false };
+    expect((await ask(page, 'POST', '/api/rules', rule))[0] === 200, 'the rule was not made');
+    await openList(page);
+    await press(page, '#sheet .catpick label.way', 'Travel');
+    await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
+    await pause(800);
+    expect((await text(page, '#sheet .catbox small')) === 'Travel', `it says ${await text(page, '#sheet .catbox small')}`);
+    await finished(page);
+  });
+
+  await alone('a purchase shown in the currency it was paid in opens, exact or with no figure of its own', async (dev) => {
+    const page = await up(dev);
+    await page.run(`
+      budget.view.page.rate = { from: budget.view.page.currency };
+      for (const d of budget.view.page.period.days) for (const p of d.purchases) {
+        if (p.name === 'Corner Grocer') Object.assign(p, { paid: 2235, original: { currency: budget.view.page.currency.code, amount: '22.35' } });
+        if (p.name === 'City Trams') Object.assign(p, { kind: 'foreign', amount: 0, original: { currency: 'GBP', amount: '5.00' } });
+      }
+    `);
+    for (const name of ['Corner Grocer', 'City Trams']) {
+      await openPurchaseSheet(page, name);
+      expect(!!(await value(page, NOTE)) || (await value(page, NOTE)) === '', `${name} did not open whole`);
+      await close(page);
+    }
+    await finished(page);
+  });
+
+  await alone('a new category’s name stays while it is being added and the list is folded', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await openList(page);
+    await setField(page, '#sheet .catpick .search', 'Garden');
+    await press(page, '#sheet .catadd');
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = (url, options) =>
+        options?.method === 'POST' && String(url).endsWith('/api/categories')
+          ? new Promise((answer) => (window.refuse_ = () => answer(new Response('{"code":"internal"}', { status: 500 }))))
+          : send(url, options);
+    })()`);
+    await press(page, '#sheet .catsave');
+    await press(page, '#sheet .catbox .catbtn');
+    await pause(500);
+    await page.run(`refuse_()`);
+    await pause(500);
+    await press(page, '#sheet .catbox .catbtn');
+    await page.until(`document.querySelector('#sheet input.catname')?.value === 'Garden'`, 'the name');
+    await finished(page);
+  });
+
+  await withState('several-accounts', 'alex', async (dev) => {
+    await check('purchase a private purchase’s pick claims nothing about the shop', async () => {
+      const page = await up(dev);
+      await page.run(`
+        budget.details({ id: 'x', date: budget.view.page.today, name: 'Corner Shop', merchant: 'Corner Shop', amount: 100, iban: '', way: { kind: 'card' }, private: true, account: 'Own', receipts: [] }, null, 'EUR')
+      `);
+      await answer(page, 'PUT', '/category$', 200, { id: 'x', categoryId: 1, category: 'Groceries' });
+      await openList(page);
+      await press(page, '#sheet .catpick label.way', 'Groceries');
+      await says(page, '#sheet .catbox small', 'Groceries');
+      expect(!(await text(page, '#sheet .catbox small')).includes('Next time'), 'it speaks of the shop');
+      // The made-up purchase is one the server does not have.
+      await finished(page, ['404']);
+    });
+  });
+}

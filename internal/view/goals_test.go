@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -553,18 +555,132 @@ func TestGoalsAReachedGoalTakesNothingMoreAsItsPriceIsSaved(t *testing.T) {
 	}
 }
 
-func TestGoalsAPriceLoweredBelowWhatIsSavedLeavesTheMoneyInTheGoal(t *testing.T) {
+// priced is an edit of the price alone, as the person was shown the goal.
+func priced(row model.GoalRow, to model.Cents) model.GoalEdit {
+	edit := model.GoalEdit{Was: row.GoalDetails, GoalDetails: row.GoalDetails}
+	edit.Price = to
+	return edit
+}
+
+func TestGoalsAPriceLoweredBelowWhatIsSavedGivesTheRestBackToExtra(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 30000)
+	g.First, g.Saving = 20000, 1000
+	row := h.add(h.alex, g)
+	before := h.goals(h.alex)
+	c, err := h.ChangeGoal(t.Context(), h.alex, row.ID, priced(row, 15000))
+	h.must(err)
+	after := h.goals(h.alex)
+	if c.Back != 5000 || c.After.State != model.GoalDone || c.After.Saved != 15000 || after.Saving != 0 {
+		t.Errorf("back %d, %+v", c.Back, c.After)
+	}
+	if after.Extra != before.Extra+5000 || after.Extra+after.Saved != before.Extra+before.Saved {
+		t.Errorf("extra %d and saved %d, before %d and %d", after.Extra, after.Saved, before.Extra, before.Saved)
+	}
+	if last := c.After.History[0]; last.Kind != model.MoveTakenOut || last.Amount != -5000 {
+		t.Errorf("the history says %+v", last)
+	}
+}
+
+func TestGoalsALowerPriceSentAgainGivesNothingMoreBack(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
 	g := thing("Canoe", 30000)
 	g.First = 20000
 	row := h.add(h.alex, g)
-	edit := model.GoalEdit{Was: row.GoalDetails, GoalDetails: row.GoalDetails}
-	edit.Price = 15000
+	edit := priced(row, 15000)
+	edit.Token = rand.Text()
+	for i := range 2 {
+		c, err := h.ChangeGoal(t.Context(), h.alex, row.ID, edit)
+		h.must(err)
+		if c.Back != 5000 || c.Replay != (i == 1) || c.After.Saved != 15000 {
+			t.Errorf("back %d, saved %d, %+v", c.Back, c.After.Saved, c.GoalTry)
+		}
+	}
+	// Another who chose the same from the same page, and a retry without a token.
+	edit.Token = ""
+	c, err := h.ChangeGoal(t.Context(), h.sam, row.ID, edit)
+	h.must(err)
+	if c.Back != 0 || c.After.Saved != 15000 || h.goals(h.alex).Extra != 68000 {
+		t.Errorf("back %d, saved %d", c.Back, c.After.Saved)
+	}
+}
+
+func TestGoalsAPriceIsNotLoweredOnASavedAmountThatHasChanged(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 30000)
+	g.First = 20000
+	row := h.add(h.alex, g)
+	h.move(h.sam, row.ID, model.AskPutIn, 1000)
+	edit := priced(row, 15000)
+	edit.WasSaved = new(model.Cents(20000))
+	if _, err := h.ChangeGoal(t.Context(), h.alex, row.ID, edit); !errors.Is(err, model.ErrChanged) {
+		t.Errorf("lowered gave %v", err)
+	}
+	if got := h.goals(h.alex).Goals[0]; got.Price != 30000 || got.Saved != 21000 {
+		t.Errorf("written all the same: %+v", got)
+	}
+	// A price that stays above what is saved gives nothing back, so what is saved does not matter.
+	edit.Price = 25000
+	_, err := h.ChangeGoal(t.Context(), h.alex, row.ID, edit)
+	h.must(err)
+}
+
+// £1 is €1.20, so €100.05 saved shows as £83.38, itself €100.06.
+func TestGoalsAPriceInAnotherCurrencyGivesBackToTheCent(t *testing.T) {
+	t.Parallel()
+	h := seenInPounds(t)
+	g := thing("Canoe", 90000)
+	g.First = 10005
+	h.add(h.alex, g)
+	before := h.goals(h.sam)
+	row := before.Goals[0]
+
+	c, err := h.ChangeGoal(t.Context(), h.sam, row.ID, priced(row, row.Saved))
+	h.must(err)
+	if c.Back != 0 || c.After.Own.Price != 10005 || c.After.Own.Saved != 10005 || c.After.State != model.GoalDone {
+		t.Errorf("at what is shown as saved: back %d, %+v", c.Back, *c.After.Own)
+	}
+
+	c, err = h.ChangeGoal(t.Context(), h.sam, row.ID, priced(*c.After, 4000))
+	h.must(err)
+	after := h.goals(h.sam)
+	// €52.05 is £43.38.
+	if c.Back != 4338 || c.After.Own.Price != 4800 || c.After.Own.Saved != 4800 || after.Own.Extra != before.Own.Extra+5205 {
+		t.Errorf("back %d, %+v, extra %d after %d", c.Back, *c.After.Own, after.Own.Extra, before.Own.Extra)
+	}
+}
+
+// overfull gives Alex a goal that holds 20000, more than its price, as one can from before prices gave anything back.
+func (h *home) overfull(price model.Cents) {
+	h.t.Helper()
+	h.goal(30000, 0, "2027-05-10", 20000)
+	_, err := h.store.ChangeGoals(h.t.Context(), func(_ model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
+		goal := g.Goals[0]
+		goal.Price, goal.Owners = price, []int64{h.alex.ID}
+		return model.GoalWrites{Change: []model.Goal{goal}}, nil
+	})
+	h.must(err)
+}
+
+func TestGoalsOnlyAChangeOfPriceGivesBackWhatAGoalHoldsOverIt(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	h.overfull(15000)
+	row := h.goals(h.alex).Goals[0]
+	edit := priced(row, row.Price)
+	edit.Name = "Kayak"
 	c, err := h.ChangeGoal(t.Context(), h.alex, row.ID, edit)
 	h.must(err)
-	if c.After.State != model.GoalDone || c.After.Saved != 20000 || h.goals(h.alex).Extra != 63000 {
-		t.Errorf("%+v", c.After)
+	if c.Back != 0 || c.After.Saved != 20000 {
+		t.Errorf("renamed: back %d, saved %d", c.Back, c.After.Saved)
+	}
+	c, err = h.ChangeGoal(t.Context(), h.alex, row.ID, priced(*c.After, 18000))
+	h.must(err)
+	if c.Back != 2000 || c.After.Saved != 18000 {
+		t.Errorf("dearer: back %d, saved %d", c.Back, c.After.Saved)
 	}
 }
 
@@ -1262,6 +1378,54 @@ func (s recounted) SaveGoalOnce(ctx context.Context, ask model.GoalAsk, change f
 		}
 		return change(l, g)
 	})
+}
+
+// One who still sees the price from before chooses the one the goal has by now.
+func TestGoalsAnEditThatKeepsTheGoalsPriceMovesNothing(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		seen                    func(*testing.T, ...model.Entry) *home
+		price, typed, typedPast model.Cents
+	}{
+		"in the budget's currency": {goalHome, 15000, 15000, 30000},
+		// €100.05 shows as £83.38, itself €100.06.
+		"in another, which does not come back to the cent": {seenInPounds, 10005, 8338, 25000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := c.seen(t)
+			h.overfull(c.price)
+			person := h.sam
+			row := h.goals(person).Goals[0]
+			edit := priced(row, c.typed)
+			edit.Was.Price = c.typedPast
+			got, err := h.ChangeGoal(t.Context(), person, row.ID, edit)
+			h.must(err)
+			if after := h.goals(person).Goals[0]; got.Back != 0 || after.Saved != row.Saved || after.Price != row.Price {
+				t.Errorf("back %d, %+v", got.Back, after)
+			}
+		})
+	}
+}
+
+// A token stored before an edit could say what was saved must still be answered when it is sent again.
+func TestGoalsAnEditThatSaysNothingSavedIsToldFromOthersAsItAlwaysWas(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	row := h.add(h.alex, thing("Canoe", 9000))
+	var last string
+	h.View.goals = asked{h.View.goals, &last}
+	edit := priced(row, 8000)
+	edit.Token = "a-made-up-token-of-an-edit"
+	_, err := h.ChangeGoal(t.Context(), h.alex, row.ID, edit)
+	h.must(err)
+	details := func(price int) string {
+		return fmt.Sprintf(`"name":"Canoe","price":%d,"target":"","category":%d,"note":"","owners":[%d]`, price, row.Category, h.alex.ID)
+	}
+	sent := fmt.Sprintf(`[%d,{%s,"was":{%s},"currency":"","token":"a-made-up-token-of-an-edit"}]`, row.ID, details(8000), details(9000))
+	if want := fmt.Sprintf("%x", sha256.Sum256([]byte(sent))); last != want {
+		t.Errorf("told by %s, not %s", last, want)
+	}
 }
 
 // asked keeps what the store was given to tell a save by.

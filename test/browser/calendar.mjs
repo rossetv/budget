@@ -157,7 +157,8 @@ export default async function calendar(helpers) {
       for (const [name, value] of [['name', 'New sofa'], ['price', '1400']]) {
         await page.run(`(() => { const input = document.querySelector('#sheet input[name=${name}]'); input.value = '${value}'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       }
-      await page.until(`!document.querySelector('#sheet .gl-by')?.disabled && /\\d/.test(document.querySelector('#sheet .gl-by')?.textContent)`, 'the plan');
+      // The plan says its finish by itself; the day it is wanted by is the person's to pick.
+      await page.until(`/\\d/.test(document.querySelector('#sheet .gl-fin b')?.textContent) && document.querySelector('#sheet .gl-by')?.textContent === 'No date'`, 'the plan');
     },
     async Edit(page) {
       await goals(page);
@@ -517,7 +518,7 @@ export default async function calendar(helpers) {
       const size = { width: 667, height: 375 };
       const page = await at(dev, size, PLACES['New goal']);
       await byFinger(page, size);
-      await page.run(`${visible}.set('2028-09-27')`);
+      await pickDay(page, '#sheet button[name=target]', '2028-09-27');
       await opened(page);
       await stands(page, size);
       const shown = await page.run(`(({ textContent, scrollWidth, clientWidth }) => [textContent, scrollWidth <= clientWidth].join())(${visible}.querySelector('.shown'))`);

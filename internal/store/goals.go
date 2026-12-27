@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -334,6 +335,16 @@ func goalLedger(ctx context.Context, tx *sql.Tx) (g model.GoalLedger, err error)
 		return g, err
 	}
 	for _, k := range links {
+		// A pending entry's id takes all of it to make.
+		if strings.HasPrefix(k.entry.Key, pendingKey) {
+			e, err := scanEntry(tx.QueryRowContext(ctx, `SELECT `+entryColumns+` FROM entries WHERE account = ? AND key = ?`, k.entry.Account, k.entry.Key).Scan)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return g, err
+			}
+			if err == nil {
+				k.entry = e
+			}
+		}
 		g := byID[k.goal]
 		g.PaidFrom, g.PaidOn = k.entry.Account, k.day
 		if k.entry.Key != "" {

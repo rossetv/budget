@@ -118,7 +118,7 @@ func TestInsightsListsFullListsHaveSharesTrendsAndRankedPlaces(t *testing.T) {
 		t.Fatalf("%d categories, %d weeks", len(cats.Categories), len(cats.Weeks))
 	}
 	e := cats.Categories[0]
-	if e.Share < 0.65 || e.Share > 0.66 || len(e.Trend) != 6 {
+	if *e.Share < 0.65 || *e.Share > 0.66 || len(e.Trend) != 6 {
 		t.Errorf("eating out %+v", e)
 	}
 	if last := e.Trend[5]; last == nil || *last != 4000 {
@@ -145,8 +145,8 @@ func TestInsightsListsLeakNothingBeyondTheLookBack(t *testing.T) {
 	}
 	cats, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
 	h.must(err)
-	if cats.Categories[0].Trend[4] != nil || cats.Categories[0].Trend[5] != nil {
-		t.Errorf("trend %v", cats.Categories[0].Trend)
+	if len(cats.Weeks) != 0 || len(cats.Categories[0].Trend) != 0 {
+		t.Errorf("weeks %+v, trend %v", cats.Weeks, cats.Categories[0].Trend)
 	}
 	_, err = h.InsightsDay(t.Context(), h.sam, "2027-03-02")
 	var beyond *OutOfReachError
@@ -421,5 +421,158 @@ func TestInsightsListsAWeekShowsNoChangeAgainstAShorterOne(t *testing.T) {
 	}
 	if c := got.Categories[0].Change; c != nil {
 		t.Errorf("seven days against two give %d%%", *c)
+	}
+}
+
+func TestInsightsListsShareIsOfTheMoneySpentAndARefundedCategoryHasNone(t *testing.T) {
+	t.Parallel()
+	back := moneyBack("2027-05-04", "1111", 2000)
+	back.Debtor = model.Party{Name: "Bus Co"}
+	h := listsHome(t, back) // transport: 300 spent, 2000 back
+	cats, err := h.InsightsCategories(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	sum := 0.0
+	for _, c := range cats.Categories {
+		if c.Amount < 0 {
+			if c.Share != nil {
+				t.Errorf("%s has a share of %v", c.Name, *c.Share)
+			}
+			continue
+		}
+		sum += *c.Share
+	}
+	if sum < 0.999 || sum > 1.001 {
+		t.Errorf("the shares add up to %v", sum)
+	}
+	places, err := h.InsightsPlaces(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	if last := places.Places[len(places.Places)-1]; last.Amount >= 0 || last.Share != nil || *places.Places[0].Share > 4000.0/5300+0.001 {
+		t.Errorf("places: %+v", places.Places)
+	}
+}
+
+func TestInsightsListsAStripLeavesOutHiddenWeeksAndMarksTheOneSeenInPart(t *testing.T) {
+	t.Parallel()
+	// Sunday 9 May: a month's look-back begins on 9 April.
+	h, _ := oneAccount(t, "2027-05-09T11:30:00Z", 100000,
+		purchaseAt("2027-03-30", "Harbour Grill", "", 700),
+		purchaseAt("2027-04-10", "Harbour Grill", "", 300),
+		purchaseAt("2027-05-03", "Harbour Grill", "", 500),
+	)
+	h.budgets(monthlyFrom("", 310000))
+	h.limit(h.sam, model.LookBackMonth)
+	cats, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
+	h.must(err)
+	trend := cats.Categories[0].Trend
+	if len(cats.Weeks) != 5 || len(trend) != 5 {
+		t.Fatalf("weeks %+v, %d values", cats.Weeks, len(trend))
+	}
+	for i, w := range cats.Weeks {
+		if w.Part != (i == 0) {
+			t.Errorf("%s part %v", w.First, w.Part)
+		}
+	}
+	if cats.Weeks[0].First != "2027-04-05" || trend[0] == nil || *trend[0] != 300 {
+		t.Errorf("the week seen in part: %+v, %v", cats.Weeks[0], trend[0])
+	}
+	list, err := h.InsightsCategoryPurchases(t.Context(), h.sam, model.InsightsWeek, 0)
+	h.must(err)
+	if len(list.Weeks) != 5 || !list.Weeks[0].Part || list.Weeks[0].Amount == nil || *list.Weeks[0].Amount != 300 {
+		t.Errorf("sheet %+v", list.Weeks)
+	}
+	whole, err := h.InsightsCategories(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	if len(whole.Weeks) != 6 || whole.Weeks[0].Part {
+		t.Errorf("without a look-back: %+v", whole.Weeks)
+	}
+	h.limit(h.sam, model.LookBackPeriod)
+	only, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
+	h.must(err)
+	if len(only.Weeks) != 0 || len(only.Categories[0].Trend) != 0 {
+		t.Errorf("current period only: %+v", only.Weeks)
+	}
+}
+
+func TestInsightsListsGiveNoPercentageOverATinyFigureAndSayWhatIsNew(t *testing.T) {
+	t.Parallel()
+	h := listsHome(t, purchaseAt("2027-04-26", "Bus Co", "", 5)) // 0.05 then, 3.00 now
+	top, err := h.Insights(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	cats, err := h.InsightsCategories(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	for _, c := range cats.Categories {
+		switch c.ID {
+		case model.CategoryTransport:
+			if c.Change != nil || c.New {
+				t.Errorf("from a few cents: %v, new %v", *c.Change, c.New)
+			}
+		case model.CategoryShopping:
+			if c.Change != nil || !c.New {
+				t.Errorf("from nothing: %+v", c.InsightsCategory)
+			}
+		case model.CategoryEatingOut:
+			if c.Change == nil || c.New {
+				t.Errorf("from 10.00: %+v", c.InsightsCategory)
+			}
+		}
+	}
+	want := model.InsightsSpan{First: "2027-04-26", Last: "2027-04-27"}
+	if top.Compared == nil || *top.Compared != want || cats.Compared == nil || *cats.Compared != want {
+		t.Errorf("compared with %v and %v", top.Compared, cats.Compared)
+	}
+	h.limit(h.sam, model.LookBackPeriod)
+	only, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
+	h.must(err)
+	if only.Compared != nil || only.Categories[0].New {
+		t.Errorf("current period only: %+v", only)
+	}
+}
+
+func TestInsightsListsAWeekTheTrackingStartCutsHasNoValueInAStrip(t *testing.T) {
+	t.Parallel()
+	week := func(h *home, first model.Date) *model.Cents {
+		t.Helper()
+		cats, err := h.InsightsCategories(t.Context(), h.alex, model.InsightsWeek)
+		h.must(err)
+		for i, w := range cats.Weeks {
+			if w.First == first {
+				return cats.Categories[0].Trend[i]
+			}
+		}
+		t.Fatalf("no week from %s: %+v", first, cats.Weeks)
+		return nil
+	}
+	entries := []model.Entry{bought("2027-03-01", "1111", 100), bought("2027-04-22", "1111", 700), bought("2027-05-03", "1111", 500)}
+	weekly, _ := oneAccount(t, tuesday, 100000, entries...)
+	weekly.weekly(40000)
+	weekly.trackFrom("2027-04-21")
+	if got := week(weekly, "2027-04-21"); got != nil {
+		t.Errorf("tracked from a Wednesday, that week has %d", *got)
+	}
+	if got := week(weekly, "2027-04-26"); got == nil {
+		t.Error("the whole week after it has no value")
+	}
+	// Under a monthly budget the weeks are Monday to Sunday, and tracking from a Monday cuts none of them.
+	monthly, _ := oneAccount(t, tuesday, 100000, entries...)
+	monthly.budgets(monthlyFrom("", 90000))
+	monthly.trackFrom("2027-04-19")
+	if got := week(monthly, "2027-04-19"); got == nil || *got != 700 {
+		t.Errorf("a whole Monday to Sunday week: %v", got)
+	}
+	// Weeks from Friday, tracked from a Monday, then a month: the Monday to Sunday week reaches past the cut one.
+	fridays, _ := oneAccount(t, tuesday, 100000, entries...)
+	friday := weeklyFrom("", 40000)
+	friday.Day = 5
+	fridays.budgets(friday, monthlyFrom("2027-05-01", 90000))
+	fridays.trackFrom("2027-04-19")
+	if got := week(fridays, "2027-04-19"); got == nil || *got != 700 {
+		t.Errorf("a Monday to Sunday week longer than the cut one: %v", got)
+	}
+	// The first week of tracking, still running, shows what it has.
+	first, _ := oneAccount(t, "2027-05-07T11:30:00Z", 100000, bought("2027-03-01", "1111", 100), bought("2027-05-06", "1111", 1600))
+	first.weekly(40000)
+	first.trackFrom("2027-05-05")
+	if got := week(first, "2027-05-05"); got == nil || *got != 1600 {
+		t.Errorf("the current week, begun on Wednesday: %v", got)
 	}
 }

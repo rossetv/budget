@@ -3,12 +3,28 @@ package model
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 var ErrNotShared = errors.New("an account that not everyone sees can count only when the admin shares their own")
 
 // ErrChanged says that who sees something or whether it counts is no longer what the change was made from.
 var ErrChanged = errors.New("it has changed since")
+
+// StaleError is ErrChanged for a text written over one its writer had not seen.
+type StaleError struct{ Now string }
+
+func (e *StaleError) Error() string { return ErrChanged.Error() }
+func (e *StaleError) Unwrap() error { return ErrChanged }
+
+// CheckStale refuses to write over now unless the writer saw it, or it is what is being written, as when a change
+// is sent again after its answer was lost.
+func CheckStale(now, was, writing string) error {
+	if now == strings.TrimSpace(was) || now == writing {
+		return nil
+	}
+	return &StaleError{Now: now}
+}
 
 const (
 	ProblemNotShared ProblemCode = "not-shared" // 409, an account made to count that not everyone sees

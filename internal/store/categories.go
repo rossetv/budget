@@ -136,12 +136,26 @@ func (s *Store) RemoveCategory(ctx context.Context, id int64) error {
 	})
 }
 
-func (s *Store) RenameMerchant(ctx context.Context, merchant, custom string) error {
+// RenameMerchant takes was as SetNote does, as the custom name the writer was looking at.
+func (s *Store) RenameMerchant(ctx context.Context, merchant, custom string, was ...string) error {
 	key := model.MerchantKey(merchant)
 	if key == "" {
 		return model.ErrNotFound
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
+		if len(was) > 0 {
+			var now string
+			if err := tx.QueryRowContext(ctx, `SELECT custom FROM merchants WHERE merchant = ?`, key).Scan(&now); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			// A name spelled as the shop's own reads as none to whoever looks at that spelling.
+			if was[0] == "" && model.MerchantKey(now) == key {
+				now = ""
+			}
+			if err := model.CheckStale(now, was[0], custom); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO merchants (merchant, custom) VALUES (?, ?)
 			ON CONFLICT (merchant) DO UPDATE SET custom = excluded.custom`, key, custom); err != nil {
 			return err

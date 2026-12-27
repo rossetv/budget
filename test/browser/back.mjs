@@ -463,6 +463,51 @@ export default async function back({
     });
   });
 
+  await withState('insights', '', async (dev) => {
+    const title = `document.querySelector('#sheet .panel:not([data-leaving]) #sheet-title')?.textContent`;
+    // Trends with all categories, one of them and a purchase in it, each opened from the one before. Gives their titles.
+    async function toPurchase(page) {
+      await push(page, ['trends']);
+      const titles = [];
+      for (const row of [`top_().querySelector('[data-go="trends-categories/"]')`, ...['.sx-row', '.sx-buy'].map((one) => `document.querySelector('#sheet .panel:not([data-leaving]) ${one}')`)]) {
+        await page.until(`!!${row}`, 'the row to press');
+        await page.settled();
+        await page.run(`${row}.click()`);
+        await page.until(`(${title} ?? null) !== ${quoted(titles.at(-1) ?? null)}`, 'the sheet it leads to');
+        titles.push(await page.run(title));
+      }
+      await shows(page, 'trends', 1);
+      return titles;
+    }
+
+    for (const how of ['pressed', 'swiped']) {
+      await check(`back ${how} on a list opened from a list goes one level at a time, and stays in the app`, async () => {
+        const page = await opened(dev);
+        // As a browser says it whose own swipe has slid the page away.
+        if (how === 'swiped') await page.run(`void Object.defineProperty(PopStateEvent.prototype, 'hasUAVisualTransition', { get: () => true })`);
+        const titles = await toPurchase(page);
+        for (const before of titles.slice(0, -1).reverse()) {
+          await goBack(page);
+          await page.until(`${title} === ${quoted(before)}`, `“${before}” again`);
+          await shows(page, 'trends', 1);
+        }
+        await goBack(page);
+        await shows(page, 'trends');
+        await goBack(page);
+        await shows(page, '');
+        await finished(page);
+      });
+    }
+
+    await check('back an alert tapped over a list opened from a list goes to its page', async () => {
+      const page = await opened(dev);
+      await toPurchase(page);
+      await tapAlert(page, '/#/regular');
+      await shows(page, 'regular');
+      await finished(page);
+    });
+  });
+
   await withState('setup-bank', '', async (dev) => {
     await check('back goes one step back in setup, as its arrow does', async () => {
       const page = await open(dev.address, phone);

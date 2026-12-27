@@ -73,6 +73,8 @@ func (v *View) Search(ctx context.Context, p model.Person, q model.SearchQuery) 
 		f.Min = &lowest
 	}
 	from := out.Page * model.PageSize
+	var all, unpaid []model.Purchase
+	paid := make([][]model.Purchase, len(s.people))
 	for _, pu := range rows {
 		f.shownDecimals, f.ownDecimals = currency.Decimals, s.money.rules.Currency().Decimals
 		if pu.Currency != nil {
@@ -94,16 +96,29 @@ func (v *View) Search(ctx context.Context, p model.Person, q model.SearchQuery) 
 		out.Count++
 		out.Older = out.Older || pu.Date < s.ledger.Installation.TrackFrom
 		counted := pu.Currency == nil && !pu.Excluded && (pu.As == model.FlowSpending || pu.As == model.FlowRefund)
-		if counted {
-			out.Total += pu.Amount
-		}
-		if i, ok := at[pu.By]; ok {
+		i, ok := at[pu.By]
+		if ok {
 			out.Persons[i].Count++
-			if counted {
-				out.Persons[i].Total += pu.Amount
-			}
+		}
+		if !counted {
+			continue
+		}
+		all = append(all, pu)
+		if ok {
+			paid[i] = append(paid[i], pu)
+		} else {
+			unpaid = append(unpaid, pu)
 		}
 	}
+	out.Total = s.once(all)
+	var shares []*model.Cents
+	for i := range paid {
+		if len(paid[i]) > 0 {
+			out.Persons[i].Total = s.once(paid[i])
+			shares = append(shares, &out.Persons[i].Total)
+		}
+	}
+	addUp(out.Total-s.once(unpaid), shares)
 	out.More = from+len(out.Rows) < out.Count
 	return out, nil
 }

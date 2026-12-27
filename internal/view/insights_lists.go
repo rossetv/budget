@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -56,11 +57,6 @@ func (g *glance) frame(r model.InsightsRange) insightsFrame {
 	return f
 }
 
-// seen says that a whole stretch is in the history the person may see, and has begun.
-func (f insightsFrame) seen(w model.InsightsSpan) bool {
-	return w.First >= f.from && w.First <= f.today
-}
-
 func (f insightsFrame) earliest() model.Date {
 	return min(f.sofar.First, f.prev.First, f.weeks[0].First)
 }
@@ -84,6 +80,29 @@ type insights struct {
 	hidden, lookBackHides bool
 	rate                  *model.RateLine
 	unrated               map[model.Date]bool // days of the history that have no rate while the amounts are translated
+	// weekTotals is what each of the frame's weeks spent, where its rows were translated.
+	weekTotals map[model.InsightsSpan]model.Cents
+	// strip is the weeks a trend shows: those of the frame but its first gone ones.
+	strip []model.InsightsWeekSpan
+	gone  int
+}
+
+// weeks leaves out those before the person may see anything, and all of them for one who may see the current
+// period only. Which is left out or in part goes by the look-back's own day: that of the oldest period in reach
+// would tell what is stored.
+func (in *insights) weeks() {
+	var day model.Date
+	if in.me.LookBack != model.LookBackEverything {
+		day = firstDay(in.me.LookBack, in.f.today)
+	}
+	in.strip = []model.InsightsWeekSpan{}
+	for _, w := range in.f.weeks {
+		if in.only || w.Last < max(day, in.money.track) {
+			in.gone++
+			continue
+		}
+		in.strip = append(in.strip, model.InsightsWeekSpan{InsightsSpan: w, Part: w.First < day})
+	}
 }
 
 // rated says that every day of a stretch has the rate its amounts were translated at.
@@ -107,7 +126,7 @@ func (v *View) insights(ctx context.Context, p model.Person, r model.InsightsRan
 func (g *glance) lists(ctx context.Context, r model.InsightsRange, rate *model.RateLine) (insights, error) {
 	s, f := g.s, g.frame(r)
 	in := insights{sight: s, f: f, purchases: []model.Purchase{}, currency: g.currency(rate), exact: !g.shown,
-		rate: rate, unrated: map[model.Date]bool{}, only: s.currentOnly(),
+		rate: rate, unrated: map[model.Date]bool{}, weekTotals: map[model.InsightsSpan]model.Cents{}, only: s.currentOnly(),
 		hidden: !g.visible(f.period.First), lookBackHides: g.lookBackHides(f.period)}
 	// The overview's own sum, so that the hero and the lists' total are one figure: the amounts of single
 	// purchases are each rounded after the rate, and they add up to a little more or less.
@@ -122,6 +141,15 @@ func (g *glance) lists(ctx context.Context, r model.InsightsRange, rate *model.R
 			in.unrated[d] = !c.active()
 		}
 	}
+	in.weeks()
+	if g.shown {
+		for _, w := range f.weeks {
+			if in.rated(w) {
+				total, _ := g.tally(w.First, w.Last)
+				in.weekTotals[w] = g.amount(total).Amount
+			}
+		}
+	}
 	for _, b := range s.money.spending() {
 		if b.Day() < f.earliest() || !inSpending(b) {
 			continue
@@ -133,6 +161,7 @@ func (g *glance) lists(ctx context.Context, r model.InsightsRange, rate *model.R
 				return insights{}, err
 			}
 			p = c.purchase(p)
+			p.Rate = c.line
 		}
 		in.purchases = append(in.purchases, p)
 	}
@@ -149,8 +178,11 @@ type tally struct {
 	cur, prev model.Cents
 	sofar     model.Cents // cur without what is dated after today
 	here      int         // purchases in the range
+	before    int         // purchases in the days compared with
 	visits    int
 	weekly    []model.Cents
+	mine      []model.Purchase   // those in the range
+	inWeek    [][]model.Purchase // those of each of the frame's weeks
 }
 
 func (t *tally) add(f insightsFrame, p model.Purchase) {
@@ -159,7 +191,7 @@ func (t *tally) add(f insightsFrame, p model.Purchase) {
 	}
 	switch {
 	case inSpan(f.period, p.Date):
-		t.cur += p.Amount
+		t.mine = append(t.mine, p)
 		t.here++
 		if p.Amount > 0 {
 			t.visits++
@@ -168,10 +200,11 @@ func (t *tally) add(f insightsFrame, p model.Purchase) {
 		t.cats[p.CategoryID] = categoryName(p)
 	case inSpan(f.prev, p.Date):
 		t.prev += p.Amount
+		t.before++
 	}
 	for i, w := range f.weeks {
 		if inSpan(w, p.Date) {
-			t.weekly[i] += p.Amount
+			t.inWeek[i] = append(t.inWeek[i], p)
 		}
 	}
 }
@@ -201,22 +234,51 @@ func (in insights) tallies(by func(model.Purchase) (key, name string)) []*tally 
 		t := byKey[key]
 		if t == nil {
 			t = &tally{key: key, name: name, id: p.CategoryID, initial: initial(name), cats: map[int64]string{},
-				count: map[int64]int{}, weekly: make([]model.Cents, len(in.f.weeks))}
+				count: map[int64]int{}, weekly: make([]model.Cents, len(in.f.weeks)), inWeek: make([][]model.Purchase, len(in.f.weeks))}
 			byKey[key] = t
 			out = append(out, t)
 		}
 		t.add(in.f, p)
 	}
-	out = slices.DeleteFunc(out, func(t *tally) bool { return t.here == 0 })
 	slices.SortFunc(out, func(a, b *tally) int {
-		switch {
-		case a.cur != b.cur:
-			return int(b.cur - a.cur)
-		case a.name != b.name:
-			return strings.Compare(a.name, b.name)
-		}
-		return strings.Compare(a.key, b.key)
+		return cmp.Or(strings.Compare(a.name, b.name), strings.Compare(a.key, b.key))
 	})
+	// A week's rows add up as the list of that week's do, those with nothing in the range among them.
+	for w, span := range in.f.weeks {
+		rows := make([]*model.Cents, 0, len(out))
+		var lone []*model.Cents
+		for _, t := range out {
+			t.weekly[w] = in.once(t.inWeek[w])
+			if len(t.inWeek[w]) > 0 {
+				rows = append(rows, &t.weekly[w])
+			}
+			if len(t.inWeek[w]) == 1 {
+				lone = append(lone, &t.weekly[w])
+			}
+		}
+		if total, ok := in.weekTotals[span]; ok {
+			addUp(total, rows, lone...)
+		}
+	}
+	out = slices.DeleteFunc(out, func(t *tally) bool { return t.here == 0 })
+	for _, t := range out {
+		t.cur = in.once(t.mine)
+	}
+	rows := make([]*model.Cents, len(out))
+	var lone []*model.Cents
+	for i, t := range out {
+		rows[i] = &t.cur
+		if t.here == 1 {
+			lone = append(lone, &t.cur)
+		}
+	}
+	addUp(in.spent, rows, lone...)
+	slices.SortStableFunc(out, func(a, b *tally) int { return cmp.Compare(b.cur, a.cur) })
+	for _, t := range out {
+		if i := slices.Index(in.f.weeks, in.f.period); i >= 0 {
+			t.weekly[i] = t.cur
+		}
+	}
 	return out
 }
 
@@ -236,9 +298,10 @@ func byPlace(p model.Purchase) (string, string) { return placeKey(p), p.Name }
 
 func (in insights) total() model.Cents { return in.spent }
 
-// change is how many whole percent cur is above prev, half away from zero; none when prev did not spend.
+// change is how many whole percent cur is above prev, half away from zero; none when prev did not spend, or
+// spent under a tenth of cur, as a percentage of next to nothing says nothing.
 func change(cur, prev model.Cents) *int {
-	if prev <= 0 {
+	if prev <= 0 || prev*10 < cur {
 		return nil
 	}
 	num, den := int64(cur-prev)*100, int64(prev)
@@ -256,11 +319,31 @@ func abs(n int64) int64 {
 	return n
 }
 
-func share(part, total model.Cents) float64 {
-	if total <= 0 || part <= 0 {
-		return 0
+// spentOf is what the rows with money spent add up to, which the shares are of.
+func spentOf(ts []*tally) (out model.Cents) {
+	for _, t := range ts {
+		out += max(t.cur, 0)
 	}
-	return float64(part) / float64(total)
+	return out
+}
+
+func share(part, spent model.Cents) *float64 {
+	if part < 0 {
+		return nil
+	}
+	out := 0.0
+	if spent > 0 {
+		out = float64(part) / float64(spent)
+	}
+	return &out
+}
+
+// compared is the days a category's change is against, nil when they cannot be.
+func (in insights) compared() *model.InsightsSpan {
+	if in.only || !in.f.prevOK || !in.rated(in.f.prev) {
+		return nil
+	}
+	return &in.f.prev
 }
 
 func (in insights) category(t *tally) model.InsightsCategory {
@@ -268,8 +351,9 @@ func (in insights) category(t *tally) model.InsightsCategory {
 	if t.id != 0 {
 		c.Icon = in.categories[t.id].Icon
 	}
-	if !in.only && in.f.prevOK && in.rated(in.f.prev) {
+	if in.compared() != nil {
 		c.Change = change(t.sofar, t.prev)
+		c.New = t.before == 0 && t.sofar > 0
 	}
 	return c
 }
@@ -300,27 +384,34 @@ func (v *View) InsightsCategories(ctx context.Context, p model.Person, r model.I
 	}
 	total := in.total()
 	out := model.InsightsCategories{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
-		Weeks: in.f.weeks, Categories: []model.InsightsCategoryRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides,
+		Weeks: in.strip, Categories: []model.InsightsCategoryRow{}, Compared: in.compared(), Hidden: in.hidden, LookBackHides: in.lookBackHides,
 		// The look-back's own first day, as for the streak; a tracking start inside the previous period cuts it anyway.
 		ChangeByLookBack: p.LookBack != model.LookBackEverything && firstDay(p.LookBack, in.f.today) > in.f.prev.First &&
 			in.money.track <= in.f.prev.First}
-	for _, t := range in.tallies(byCategory) {
+	rows := in.tallies(byCategory)
+	spent := spentOf(rows)
+	for _, t := range rows {
 		out.Categories = append(out.Categories, model.InsightsCategoryRow{
-			InsightsCategory: in.category(t), Share: share(t.cur, total), Trend: in.trend(t.weekly)})
+			InsightsCategory: in.category(t), Share: share(t.cur, spent), Trend: in.trend(t.weekly)})
 	}
 	return out, nil
 }
 
-// trend leaves out the weeks the person may not see all of, or that have not come; all of them for a person who
-// may see the current period only.
+// trend is the amounts of the strip's weeks, out of those of all the frame's: nil for one that has not come,
+// that is over and was cut by the tracking start, or that has no rate.
 func (in insights) trend(weekly []model.Cents) []*model.Cents {
-	out := make([]*model.Cents, len(weekly))
-	if in.only {
-		return out
-	}
-	for i, w := range in.f.weeks {
-		if in.f.seen(w) && in.rated(w) {
-			out[i] = &weekly[i]
+	out := make([]*model.Cents, len(in.strip))
+	// Under a weekly budget the week the start cuts can begin on the start's own day. A Monday to Sunday week
+	// from that day reaches past the period it cuts.
+	r := in.money.rules
+	cut := r.Frame(r.Oldest())
+	short := cut.Every == model.Weekly && cut.First == in.money.track && cut.First.DaysTo(cut.Last)+1 < r.Length(r.Oldest())
+	for i, w := range in.strip {
+		if short && w.First == cut.First && w.Last <= cut.Last && w.Last < in.f.today {
+			continue
+		}
+		if w.First >= in.money.track && w.First <= in.f.today && in.rated(w.InsightsSpan) {
+			out[i] = &weekly[in.gone+i]
 		}
 	}
 	return out
@@ -334,9 +425,11 @@ func (v *View) InsightsPlaces(ctx context.Context, p model.Person, r model.Insig
 	}
 	total := in.total()
 	out := model.InsightsPlaces{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
-		Places: []model.InsightsPlaceRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides, Weeks: in.f.weeks}
-	for _, t := range in.tallies(byPlace) {
-		out.Places = append(out.Places, model.InsightsPlaceRow{InsightsPlace: in.place(t), Share: share(t.cur, total), Trend: in.trend(t.weekly)})
+		Places: []model.InsightsPlaceRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides, Weeks: in.strip}
+	rows := in.tallies(byPlace)
+	spent := spentOf(rows)
+	for _, t := range rows {
+		out.Places = append(out.Places, model.InsightsPlaceRow{InsightsPlace: in.place(t), Share: share(t.cur, spent), Trend: in.trend(t.weekly)})
 	}
 	return out, nil
 }
@@ -370,7 +463,7 @@ func (v *View) InsightsCategoryPurchases(ctx context.Context, p model.Person, r 
 	if id != 0 && !ok {
 		return model.InsightsPurchases{}, model.ErrNotFound
 	}
-	out := in.sheet(r, "category", strconv.FormatInt(id, 10), func(p model.Purchase) bool { return p.CategoryID == id })
+	out := in.sheet(r, "category", strconv.FormatInt(id, 10), byCategory)
 	out.Name, out.Icon = uncategorised, uncategorisedIcon
 	if id != 0 {
 		out.Name, out.Icon = c.Name, c.Icon
@@ -384,7 +477,7 @@ func (v *View) InsightsPlacePurchases(ctx context.Context, p model.Person, r mod
 	if err != nil {
 		return model.InsightsPurchases{}, err
 	}
-	out := in.sheet(r, "place", key, func(p model.Purchase) bool { return placeKey(p) == key })
+	out := in.sheet(r, "place", key, byPlace)
 	if len(out.Days) == 0 {
 		return model.InsightsPurchases{}, model.ErrNotFound
 	}
@@ -407,31 +500,40 @@ func dominant(t *tally) string {
 	return t.cats[bestID]
 }
 
-func (in insights) sheet(r model.InsightsRange, kind, key string, wanted func(model.Purchase) bool) model.InsightsPurchases {
+// sheet is what the purchases that by puts under key took, its figures those of the row in the full list.
+func (in insights) sheet(r model.InsightsRange, kind, key string, by func(model.Purchase) (string, string)) model.InsightsPurchases {
 	out := model.InsightsPurchases{Range: r, Period: in.f.period, Kind: kind, Key: key, Currency: in.currency, Exact: in.exact, Rate: in.rate}
 	var mine []model.Purchase
-	weekly := make([]model.Cents, len(in.f.weeks))
+	inWeek := make([][]model.Purchase, len(in.f.weeks))
 	for _, p := range in.purchases {
-		if !wanted(p) {
+		if k, _ := by(p); k != key {
 			continue
 		}
 		for i, w := range in.f.weeks {
 			if inSpan(w, p.Date) {
-				weekly[i] += p.Amount
+				inWeek[i] = append(inWeek[i], p)
 			}
 		}
 		if inSpan(in.f.period, p.Date) {
 			mine = append(mine, p)
-			out.Total += p.Amount
 			if p.Amount > 0 {
 				out.Visits++
 			}
 		}
 	}
+	weekly := make([]model.Cents, len(in.f.weeks))
+	for i := range weekly {
+		weekly[i] = in.once(inWeek[i])
+	}
+	for _, t := range in.tallies(by) {
+		if t.key == key {
+			out.Total, weekly = t.cur, t.weekly
+		}
+	}
 	out.Days = group(mine)
-	out.Weeks = make([]model.InsightsBar, len(in.f.weeks))
+	out.Weeks = make([]model.InsightsBar, len(in.strip))
 	for i, t := range in.trend(weekly) {
-		out.Weeks[i] = model.InsightsBar{InsightsSpan: in.f.weeks[i], Amount: t}
+		out.Weeks[i] = model.InsightsBar{InsightsWeekSpan: in.strip[i], Amount: t}
 	}
 	return out
 }

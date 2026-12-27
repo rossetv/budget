@@ -1,9 +1,11 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math/big"
+	"slices"
 	"strconv"
 
 	"github.com/rossetv/budget/internal/model"
@@ -45,17 +47,67 @@ func (s *sight) conversion(ctx context.Context, day model.Date) (conv, error) {
 	if err != nil {
 		return conv{}, err
 	}
-	rate, ok := new(big.Rat).SetString(strconv.FormatFloat(r.Value, 'f', -1, 64))
-	if !ok || rate.Sign() <= 0 {
-		line.Why = model.RateNone
+	line.Rate = r.Value
+	mul, ok := multiplier(*line)
+	if !ok {
+		line.Rate, line.Why = 0, model.RateNone
 		return conv{line: line}, nil
 	}
-	line.Rate = r.Value
 	if r.Day.DaysTo(day) > oldRate {
 		line.Day = r.Day
 	}
-	scale := new(big.Rat).SetFrac(pow10(shown.Decimals), pow10(from.Decimals))
-	return conv{line: line, mul: rate.Mul(rate, scale)}, nil
+	return conv{line: line, mul: mul}, nil
+}
+
+// multiplier is what a Cents of the line's From is multiplied by to give one of its To; false for no usable rate.
+func multiplier(line model.RateLine) (*big.Rat, bool) {
+	rate, ok := new(big.Rat).SetString(strconv.FormatFloat(line.Rate, 'f', -1, 64))
+	if !ok || rate.Sign() <= 0 {
+		return nil, false
+	}
+	return rate.Mul(rate, new(big.Rat).SetFrac(pow10(line.To.Decimals), pow10(line.From.Decimals))), true
+}
+
+// once is what purchases come to, translated once: each at its own period's rate, rounded only at the end, as
+// the overview adds up its total. A purchase that was not translated counts as it stands.
+func (s *sight) once(ps []model.Purchase) model.Cents {
+	total, sums := new(big.Rat), map[model.RateLine]model.Cents{}
+	for _, p := range ps {
+		if p.Rate == nil || p.Paid == nil {
+			total.Add(total, conv{}.exact(p.Amount))
+			continue
+		}
+		sums[*p.Rate] += *p.Paid
+	}
+	for line, sum := range sums {
+		mul, _ := multiplier(line) // a purchase has Paid only where its rate is usable
+		total.Add(total, conv{mul: mul}.exact(sum))
+	}
+	return round(total)
+}
+
+// addUp hands out what rounded rows are short of their total, or over it, one unit each to the largest, so that
+// they add up to it. The first of equals goes first: rows given in the order of their names settle alike everywhere.
+// The lone rows, those of a single purchase, move only after the rest, so that each reads as its purchase does.
+func addUp(total model.Cents, rows []*model.Cents, lone ...*model.Cents) {
+	if len(rows) == 0 {
+		return
+	}
+	for _, r := range rows {
+		total -= *r
+	}
+	largest := slices.Clone(rows)
+	last := map[*model.Cents]int{}
+	for _, r := range lone {
+		last[r] = 1
+	}
+	slices.SortStableFunc(largest, func(a, b *model.Cents) int {
+		return cmp.Or(cmp.Compare(last[a], last[b]), cmp.Compare(abs(int64(*b)), abs(int64(*a))))
+	})
+	unit := model.Cents(cmp.Compare(total, 0))
+	for i := 0; total != 0; i, total = i+1, total-unit {
+		*largest[i%len(largest)] += unit
+	}
 }
 
 func pow10(n int) *big.Int { return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil) }
@@ -75,7 +127,20 @@ func (c conv) cents(a model.Cents) model.Cents {
 	if !c.active() {
 		return a
 	}
-	x := new(big.Rat).Mul(new(big.Rat).SetInt64(int64(a)), c.mul)
+	return round(c.exact(a))
+}
+
+// exact translates one amount without rounding it, for one that is part of a total.
+func (c conv) exact(a model.Cents) *big.Rat {
+	x := new(big.Rat).SetInt64(int64(a))
+	if c.active() {
+		x.Mul(x, c.mul)
+	}
+	return x
+}
+
+// round rounds half away from zero.
+func round(x *big.Rat) model.Cents {
 	n, d := new(big.Int).Abs(x.Num()), x.Denom()
 	n.Lsh(n, 1).Add(n, d)
 	n.Div(n, new(big.Int).Lsh(d, 1))

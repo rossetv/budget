@@ -79,9 +79,9 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PATCH /api/categories/{id}` | site | person | `CategoryInput` | 204; 400 as for `POST`; 404; 409 `name-taken` |
 | `GET /api/categories/{id}/uses` | site | person | | `CategoryUses`: the purchases in it that the person may see (`limited` when their look-back may hide more), whether it has a limit, and its number of rules; 404 |
 | `DELETE /api/categories/{id}` | site | person | | 204; 404. Purchases and merchants that had it become uncategorised, and goals lose it; its limit and its rules go |
-| `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name`; 404 for a shop or payer in no row the person may see, on the budget's list or an account's statement |
-| `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing one, 0 being uncategorised; 403 `out-of-reach` and 404 as `Period` |
-| `PUT /api/purchases/{id}/note` | site | person | `PurchaseNote` | 204; 400 with field `note` when missing or over 200 characters; 403 and 404 as above |
+| `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name`; 404 for a shop or payer in no row the person may see, on the budget's list or an account's statement; 409 `changed` when the custom name is neither `was` nor the new one (a custom name spelled as `merchant` counts as none for an empty `was`), without naming it |
+| `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing one, 0 being uncategorised; 403 `out-of-reach` and 404 as `Period`; 409 `changed` with `categoryId`, the one it shows now, when that is neither `was` nor the new one |
+| `PUT /api/purchases/{id}/note` | site | person | `PurchaseNote` | 204; 400 with field `note` when missing or over 200 characters; 403 and 404 as above; 409 `changed` with `note`, the note as it now is, when it is neither `was` nor the new one |
 | `GET /api/purchases/{id}` | site | person | | `PurchaseList` of that one purchase; 403 and 404 as above |
 | `GET /api/purchases/{id}/receipts/{receipt}` | site | person | | the JPEG, or the PDF as a download, with `Cache-Control: private, no-cache` and an `ETag`; `?download` makes a photo a download too, the file named after the receipt, a later one of the same name numbered; 304 on a matching `If-None-Match`; 403 and 404 as above, 404 too for a receipt that is not this purchase's |
 | `POST /api/purchases/{id}/receipts` | site | person | a JPEG, PNG or PDF with its `Content-Type`, and optionally its name, percent-encoded, in `X-Receipt-Name` | 200 `PurchaseReceipt`: `{receipt, already}`, `already` true when the purchase held this file and nothing was added; 409 `receipts-full`; 413 `too-large`, or `too-costly` for a picture that takes too much memory to open; 415 `not-a-picture`; 400; 403 and 404 as above |
@@ -178,7 +178,9 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - A place with no merchant name has the key `NO-MERCHANT` and an empty name; `/api/insights/purchases?place=NO-MERCHANT` lists its purchases.
 - A week in the insights is the budget period while the budget runs by the week, else Monday to Sunday.
 - Every budget in the insights and in `Trends` is less what goals saved from it, and that of a period to come less what they will save, so a period has the budget the main page gives it.
-- An insights range is in one currency: the person's own when every day of it that they may see has a rate, else the account's. The day sheet is in its week's currency, and `recap.currency` is the account's where a day of that week has no rate. `hero.over` is what was spent beyond the budget, else null. For a week of a weekly budget the hero's figures are the week page's own. A person who may see only the current period gets no recap, streak, trend or change; `streak.edge` is set for a person with a look-back limit whose run has no over-budget week and reached the start of what they may count, whatever is stored before it.
+- An insights range is in one currency: the person's own when every day of it that they may see has a rate, else the account's. The day sheet is in its week's currency, and `recap.currency` is the account's where a day of that week has no rate. `hero.over` is what was spent beyond the budget, else null. For a week of a weekly budget the hero's figures are the week page's own. A person who may see only the current period gets no recap, streak, trend or change; `streak.edge` is set for a person with a look-back limit whose run has no over-budget week and reached the start of what they may count, whatever is stored before it. The weeks of a trend leave out those before the person may see anything, and all of them for one who may see only the current period; `part` marks the week their look-back's own first day falls inside.
+- `Trends` averages the whole, finished periods shown, once for the chart: for one category that is every bar's `line` and what each is compared with, and the three largest categories of a bar are held against their averages over the same periods. A period cut short, still running or of a rhythm the budget no longer runs by is not in it, and the only period in it is compared with nothing. A week bar of another rhythm than the newest bar's is held against no average, though all spending is still held against its own budget.
+- A category's `change` is against `compared`, as many days at the start of the previous week or month as this one has had. There is none where those days spent under a tenth of what has been spent so far; `new` marks a category with nothing bought in them.
 - `/api/insights/day` gives an empty day, with no budget, for a day the person may see that is before the oldest stored period.
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
@@ -192,6 +194,8 @@ with an empty body, under `/api` too. That is the one error there that is not a 
   `/connect` pages are plain page loads, which the one-time state guards instead. The state lasts
   ten minutes, works once for each of the two, and is lost when the app restarts.
 - The purchase paths are open to every person, for a purchase within their look-back. The note is one line, without control or format characters (the joiners, the marks U+200E and U+200F, U+06DD and the tag characters U+E0020 to U+E007F stay); a receipt is a photo or a PDF, reached only through its own purchase.
+- `was`, in the changes of a note, a purchase's category and a shop's name, is what the page showed. Without it nothing is compared, and a change sent again after its answer was lost is no conflict.
+- A request under `/api/purchases/{id}` with the id a purchase had while pending reaches the booked purchase, with the rights checked on that one, for 14 days. It does only where the bank's reference or an exact twin (content, direction, amount and currency, within seven days) tells for certain which it became; a booking with another amount or text is not followed by its likeness. Otherwise, and after a restart since it booked (the ids are kept in memory only), it is answered as an unknown id. A pending purchase's id holds its creditor, debtor, card and text too, so it never passes to another purchase that takes its place.
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.
@@ -486,6 +490,10 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   changes, say from weeks to months, amounts are converted to the same pace.
 - A target day that has passed cannot be set, nor an amount be worked out from it (400 `target`); one that has
   passed since it was set stays.
+- A change of price that ends below what a goal holds returns the rest to Extra in the same write, as taking it out
+  does, and the `GoalChange` says how much in `back`, in the person's currency (absent when nothing went back). A
+  price the goal keeps moves nothing, and one that shows as what is saved means that amount. A bought goal keeps what
+  it has.
 - A goal that has its price, however it came by it, is paused from the next period with its amount remembered, so
   that saving starts again only when somebody resumes it.
 - A goal set to save that the next period has nothing left for, as when the budget is lowered, or that has no
@@ -520,7 +528,8 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   `void`. A void token is forgotten after 30 days.
 - `GoalEdit` says in `was` what the person was shown, its price as shown. A change of saving, a marking as bought
   and a removal may too, their amounts in the budget's currency (the row's `own`, or the row's figures without
-  one); without `was` they compare nothing. When it is no longer so, the answer is 409 `changed` and nothing is
+  one); without `was` they compare nothing. `GoalEdit` may likewise say what was saved in `wasSaved`, compared only
+  when the new price gives money back. When it is no longer so, the answer is 409 `changed` and nothing is
   written: read the goals again. A request for what is there already, as a retry is, succeeds all the same; a goal
   already removed is 404.
 - A row's `history` is its 40 latest entries, and `moreHistory` says that there are older ones. A `saved` entry
@@ -547,15 +556,16 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
 
 On the site, Goals is in the account menu, after Plan. A dot there and on the picture
 (`goalsWaiting`) shows that a leftover waits or that Extra could pay for a goal. The Goals page lists the goals
-by how soon they will be reached (within about a year, later, done), and a goal opens on its own sheet with its
-planner, history and actions. On the main page, "Next week's budget" (or month's, or day's) shows while goals
+by what is to be done about them: all saved, being saved for and finishing within a year, finishing later, not
+saving, and bought. A goal opens on its own sheet with its planner, history and actions. On the main page, "Next week's budget" (or month's, or day's) shows while goals
 make the next one differ from this one's.
 
 Claude has `list_goals`, `suggest_goal_plan`, `add_goal`, `change_goal`, `set_goal_saving`, `move_goal_money`,
 `mark_goal_bought` and `remove_goal`, with the page's rules and rights. It is told to ask before marking a goal
 bought or removing one, that neither can be undone, and that a refused call spends its token. `change_goal`, `set_goal_saving`, `mark_goal_bought` and `remove_goal` refuse a call
 without `was`, what `list_goals` showed of what they change, except `mark_goal_bought` with only an id, which
-changes nothing. An answer to a change of saving says what is saved each period and from when, the finish
+changes nothing. `change_goal` also takes `saved` in `was`, which it need not be given: where a lower price gives
+money back and the goal no longer holds that much, the call is refused as `changed`. An answer to a change of saving says what is saved each period and from when, the finish
 (the earliest there is, when the target cannot be met; both count a period that waits for its transfer) and what can be spent of the next period's budget; the
 change answers carry `next`, `budget` and `nextBudget`. `list_goals` gives `visibleFrom`, how far back a person
 with a look-back limit sees. Goal amounts carry no `inAccount`.
@@ -612,10 +622,10 @@ No tool changes who sees anything or whose an account is, or reads or sets the p
 - `Entry.Key` tells an entry from the others of its account, and lasts across reads. It is the bank's reference
   where that is given to one entry only. Otherwise it is `reference/booking date/±amount/currency#n`, `n`
   counting among entries alike in all of that, which are told apart by the rest of their content. A pending
-  entry's key starts with `pending/`: every read replaces all that is not booked, so one that completes is
+  entry's key starts with `pending/`: every read replaces all that is not booked. Its id also holds its creditor, debtor, card and text, so that an id never passes to another purchase that takes its key, while two alike in all of those stay as one; a booked entry's id is its account and key alone. So one that completes is
   not counted twice. `internal/store` alone makes keys.
-- `Purchase.id` is `Entry.ID`, made from the account and the key; `reference` is the bank's, shown as the
-  transaction id.
+- `Purchase.id` is `Entry.ID`, made from the account and the key (and, while pending, what is above); `reference` is the bank's, shown on
+  the purchase's sheet unless it is only an id (a UUID, or one long run of letters and digits).
 
 ### Traces
 
@@ -642,10 +652,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A purchase's category is its own pick (`Entry.Category`, nil for none, a pointer to 0 for uncategorised), else the category remembered for its merchant (`Merchants`), else uncategorised. `Purchase.Category` and `CategoryID` are the result.
 - A pick on a purchase becomes its merchant's remembered category, for purchases first received afterwards. Setting it, by a pick or as the merchant's default, first pins every purchase of that merchant already there to the category it shows, so nothing already there changes.
 - A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers. A `Purchase` carries `note` (empty when none) and `receipts`, oldest first, each `{id, name, kind, size, day, by, address}`: `kind` is `photo`, `pdf` or empty, `size` the bytes of the file as sent (as stored, for one from before receipts could be several), `by` `you`, `Claude` or a person's name, and `day` and `by` empty when not known. `categorySet` says who set the category shown: `person`, `claude`, `rule`, `frozen` (pinned for the merchant), `shop` (the shop's or payer's default shows) or `none`. A purchase with its own category row reads that row's setter, even when its category does not fit the flow and none shows; with no own row it reads `shop` or `none`, and a top-up reads `none` even while the allowance category shows. It has no `ownCategory` or `merchantCategoryId`.
-- A pending purchase's category, note and receipts follow it to its booked entry, which has a new key. `SaveRead` gives them, in this order, to the same entry sent again; to an entry new in that read with the same bank reference, direction and currency within seven days, whatever its amount; to an entry new in that read that matches in content, direction, amount and currency within seven days; else one of the same merchant that fits best, with the same direction and currency, within seven days and an amount within 30%; else the only entry of the same amount. What no entry takes is kept for 14 days and offered to later reads. A booked entry that arrives while the hold is still listed, and could be it, is remembered with it. Where a hold still listed and a new booked entry are each other's only exact twin, the booked one gets what the hold has at once. When the hold leaves and no new booking is its own, what it has goes to the remembered exact twin nearest in day; failing that and the matching above, it waits seven days for its own booking, and then goes to the only remembered entry of its merchant (within seven days and 30%), or with none of those to the only one, of the same amount under another name. After 14 days a note or receipt still waiting is set aside: kept in the database for good, matched with nothing and shown nowhere. A category or exclusion alone is deleted. The link to a goal the purchase was picked for goes the same way, and ends after those 14 days. Where a remembered entry still waits because the account has not been read since, all of it is kept until that read gives it. A purchase that gets the receipts of two holds them all, the same file once, even past 10. A purchase shows one note; another that comes to it is set aside the same way.
+- A pending purchase's category, note and receipts follow it to its booked entry, which has a new key. `SaveRead` gives them, in this order, to the same entry sent again; to an entry new in that read with the same bank reference, one the bank gives to no other entry, the same direction and currency and within seven days, whatever its amount; to an entry new in that read that matches in content, direction, amount and currency within seven days; else one of the same merchant that fits best, with the same direction and currency, within seven days and an amount within 30%; else the only entry of the same amount. What no entry takes is kept for 14 days and offered to later reads. A booked entry that arrives while the hold is still listed, and could be it, is remembered with it. Where a hold still listed and a new booked entry are each other's only exact twin, the booked one gets what the hold has at once. When the hold leaves and no new booking is its own, what it has goes to the remembered exact twin nearest in day; failing that and the matching above, it waits seven days for its own booking, and then goes to the only remembered entry of its merchant (within seven days and 30%), or with none of those to the only one, of the same amount under another name. After 14 days a note or receipt still waiting is set aside: kept in the database for good, matched with nothing and shown nowhere. A category or exclusion alone is deleted. The link to a goal the purchase was picked for goes the same way, and ends after those 14 days. Where a remembered entry still waits because the account has not been read since, all of it is kept until that read gives it. A purchase that gets the receipts of two holds them all, the same file once, even past 10. A purchase shows one note; another that comes to it is set aside the same way.
 - Claude's `purchase` carries `kind`, `as`, `refund`, `excluded`, `excludedBy`, `locked`, `topUp`, and `way` for how it was paid. `income_totals` totals money in; `set_exclusions` excludes or includes by id; `create_category` takes `income`; `what_is_not_counted` lists these rules. It carries `categoryId` and `categorySource`, which takes the six `categorySet` values, `hasReceipt` and `receiptCount`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `cardName`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
 - `spending_overview` (`range` `week` or `month`, optional `date`) and `spending_breakdown` (`range`, `by` `category` or `place`; `hidden` says only part of the range is counted) answer as Trends does. `find_purchases` takes `no_merchant`. `spending_trends` by `week` means budget periods, and marks approximate budgets. For the admin, `preview_budget_change` says what `change_budget` or `set_tracking_start` would do and changes nothing; with goals that save, `goals` holds the first period they save from, what they would take of its budget and what is left to spend; `read_settings` gives no key, code or email address, leaves out accounts the admin may not see and always says Settings may list more.
-- Claude reads a purchase's note as `untrusted.note`, cut to 300 characters like other text, and `hasReceipt` and `receiptCount`. `get_purchase` lists `receipts` as `{id, kind, size, day, by}` with each name under `untrusted`, only for a purchase within the person's look-back. It adds the contents of one only when its id is given as `receipt`: a photo as an image, a PDF of at most 1 MiB embedded. Claude writes them with `set_purchase_note`, `create_receipt_link` (`purchase_id`, `name`), `attach_receipt` (the same, with `content` and `kind`) and `remove_receipt` (`purchase_id`, `receipt_id`).
+- Claude reads a purchase's note as `untrusted.note`, cut to 300 characters like other text, and `hasReceipt` and `receiptCount`. `get_purchase` lists `receipts` as `{id, kind, size, day, by}` with each name under `untrusted`, only for a purchase within the person's look-back. It adds the contents of one only when its id is given as `receipt`: a photo as an image, a PDF of at most 1 MiB embedded. Claude writes them with `set_purchase_note` (given `was`, the note as it last read it, nothing is written over another one and the error is `changed`), `create_receipt_link` (`purchase_id`, `name`), `attach_receipt` (the same, with `content` and `kind`) and `remove_receipt` (`purchase_id`, `receipt_id`).
 - With `BUDGET_HANDOVER` set, Claude also has `copy_receipt_to_app` (`purchase_id`, `receipt_id`, `link`), for a purchase the person may see. `link` must be a listed `https://<host>/drop#` followed by 20 to 128 characters from A-Z, a-z, 0-9, `_` and `-`. The stored file is sent once, as the raw body of a `POST` to the inside address, with no proxy and no redirect followed: `Host` the public host, `Expect: 100-continue`, `X-Upload-Token` the code, `X-Drop-Name` the receipt's name with `.pdf` or `.jpg`, percent-encoded, at most 255 bytes decoded, and `X-Drop-Since` when the receipt was added, RFC 3339 UTC, left out when not known. A 200 or 201 with a JSON object is taken, and the answer's `sha256` is that of the bytes sent, in lower-case hex; a 4xx is refused; a 5xx, with or without `{"error"}`, or a connection broken after any of the file went out is unclear: Claude reads the words that came back, and is told not to copy it again without looking. When none of the file went out, nothing was sent.
 - `set_purchase_categories` takes a category id, `none` or `shop` (follow the shop's default again) for each purchase and changes only that purchase, never a shop's default. `set_merchant_category` sets only that default and changes no existing purchase. Given an income category it sets the payer's default instead, and is refused for a shop the person sees no money in from; it reports the stored payer default as `before`, and `changed` false when it is already that. `none` removes the shop's default and the payer's too when one is stored.
 
@@ -766,8 +776,11 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   in the account's currency). A person sets their own through `PATCH /api/people/{id}`; the admin sets anyone's.
   A member who asks for another person's, or for more than their `name` and `currency`, is refused with 403.
 - Everything is worked out in the account's currency; `internal/view` translates last, each shown amount on
-  its own, rounded half away from zero, so a translated total can differ from the sum of its rows by the last
-  digit, and by a few units over many rows. The rate is one for a whole period: today's for the current one, the last day's for a finished one.
+  its own, rounded half away from zero. A total is translated once, over everything it covers, and rounded at the
+  end. In rows that add up to it (categories, places, persons, shops and Claude's groups by category or merchant) what
+  rounding leaves over goes one unit each to the largest, equal ones by name and those of a single purchase after the rest, so that no row is more than a unit from
+  its own amount translated. Claude's rows by week, month or period, those of income included, each read their own
+  amount translated once, so they can differ from the total by a few units; a purchase's amount never changes, so a day can differ from the sum of its purchases by a few units. The rate is one for a whole period: today's for the current one, the last day's for a finished one.
   Each purchase is translated at the rate of the period it falls in, so a `PurchaseList` over several periods has
   no one rate and each of its purchases carries its own `rate`. In the page `rate` is the page's.
 - A `Cents` is a count of the smallest unit of its own `Currency`, 10^-`decimals` of the unit. A translated
@@ -828,14 +841,14 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - `disconnected` with a null period shows the words for reconnecting and no figures. `access` names the banks to
   speak of, already cut to what this person may hear.
 - With `nextTry` set the age line always names that time, however fresh the figures are.
-- Details come with each purchase, so opening one asks the server for nothing. With several `accounts`, it
-  names the account. The sheet shows the merchant's custom name in its heading and the bank's own name under
-  `Merchant:` once renamed, and lets a person rename the merchant, choose the purchase's category (the list
-  of categories comes with the page). The list row shows the category under the name when it has one.
+- Details come with each purchase, so opening one from a list on the page asks the server for nothing. With several
+  `accounts`, it names the account. The sheet shows the merchant's custom name in its heading and the bank's own name
+  under it once renamed, and lets a person rename the merchant, unless the account is private, and choose the purchase's
+  category (the list of categories comes with the page). The list row shows the category under the name when it has one.
 - Categories are added, renamed, given a picture and removed in that list and nowhere else. A name that is not
   in it can be added, and is then the purchase's. What is added from money in is an income category, from any
-  other purchase a spending one. In a row the picture opens the pictures and `Delete`, the letters of the name
-  turn into a field, and anywhere else picks the category. A picture is saved when chosen, a name on Enter or on
+  other purchase a spending one. In a row the picture turns the name into a field and opens the
+  pictures and `Delete` under it; anywhere else, the name included, picks the category. A picture is saved when chosen, a name on Enter or on
   leaving the field. Removing asks first and says what `uses` answers.
 - The `/connect` pages lead back with `connect=` in the address: `done`, `added` (another bank, whose accounts
   are to be ticked), `cancelled`, `failed` or `no-account`. They lead to `/setup` while setup is unfinished,

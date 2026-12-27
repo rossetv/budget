@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -243,5 +244,19 @@ func TestAReceiptIsStampedByTheStoresClock(t *testing.T) {
 	s.SetClock(func() time.Time { return day })
 	if r := attached(t, s, onlyEntry(t, s), "one"); !r.At.Equal(day) {
 		t.Errorf("stamped %v", r.At)
+	}
+}
+
+func TestANoteKeptWithCharactersThatAreNowDroppedCanBeChanged(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, meal("final", "BOOK", 2300, "2026-03-02", "Dinner"))
+	purchase := byAmount(t, s, 2300).ID()
+	const kept = "with\u202e Sam"
+	must(t, s.SetNote(t.Context(), purchase, kept))
+	must(t, s.SetNote(t.Context(), purchase, "with Robin", kept))
+	var stale *model.StaleError
+	if err := s.SetNote(t.Context(), purchase, "alone", kept); !errors.As(err, &stale) || stale.Now != "with Robin" {
+		t.Errorf("over another's note the answer is %v", err)
 	}
 }

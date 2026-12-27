@@ -247,6 +247,22 @@ func TestAGoalRefusalSaysWhatIsWrong(t *testing.T) {
 	}
 }
 
+func TestALowerGoalPriceAnswersWithWhatWentBack(t *testing.T) {
+	t.Parallel()
+	s, _ := goalSite(t)
+	path, goal := addKettle(t, s)
+	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":2000,"token":"f-of-a-made-up-save"}`)
+	was, err := json.Marshal(goal.GoalDetails)
+	must(t, err)
+	edit := func(wasSaved int) string {
+		return fmt.Sprintf(`{"name":"Kettle","price":500,"owners":[%d],"was":%s,"wasSaved":%d}`, s.sam.ID, was, wasSaved)
+	}
+	wantProblem(t, s.do(t, "PUT", path, sam, edit(0)), http.StatusConflict, model.ProblemChanged)
+	if got := goalAnswer[map[string]any](t, s, "PUT", path, sam, edit(2000)); got["back"] != 1500.0 {
+		t.Errorf("back %v", got["back"])
+	}
+}
+
 // wantVoid says that a refusal told what became of the save's token, so that nothing has to ask.
 func wantVoid(t *testing.T, w *httptest.ResponseRecorder) {
 	t.Helper()

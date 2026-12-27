@@ -70,8 +70,21 @@ func (e Entry) Day() Date {
 	return e.BookingDate
 }
 
-// ID names an entry of any account, for the page and for Claude. It changes when a pending one is booked.
-func (e Entry) ID() string { return digest(e.Account, e.Key) }
+// ID names an entry of any account, for the page and for Claude. It changes when a pending one is booked. A
+// pending entry's key holds only its place among those of the same day and amount, which another takes after a
+// read, so its id holds what else tells it apart too. An Entry of an account and key alone names a booked one.
+func (e Entry) ID() string {
+	if e.Status == "" || e.Status == StatusBooked {
+		return digest(e.Account, e.Key)
+	}
+	return digest(e.Account, e.Key+"\n"+e.Content())
+}
+
+// Content is what tells apart entries that are alike in reference, day and money.
+func (e Entry) Content() string {
+	data, _ := json.Marshal([]any{e.Creditor, e.Debtor, e.Card, e.Text})
+	return string(data)
+}
 
 type Party struct {
 	Name    string

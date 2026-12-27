@@ -53,8 +53,9 @@ const RateNone RateWhy = "none" // no rate for this pair is known at all
 // RateLine says how the amounts were translated: 1 unit of From is Rate units of To. The page then shows
 // Currency as To. A Cents counts the smallest unit of its own Currency, 10^-Decimals of the unit, so a
 // translated amount is round(a * Rate * 10^To.Decimals / 10^From.Decimals) for the account's amount a, half
-// away from zero, taken for each shown amount on its own. A translated total can therefore differ from the sum
-// of its translated rows by the last digit. Tenge are whole tenge (Decimals 0), yen whole yen. The original
+// away from zero. A total is translated once. In the rows by category, place, person, shop and the like, what
+// rounding leaves over goes into the largest, so that they add up to it; a single purchase's amount is its own, so a
+// day or a sheet can differ from the sum of its purchases by the last digits. Tenge are whole tenge (Decimals 0), yen whole yen. The original
 // amount of a purchase, Original, keeps the bank's own currency and decimals. With no rate, Why is set, Rate is 0, and the amounts are in From.
 type RateLine struct {
 	From Currency `json:"from"` // the account's
@@ -492,12 +493,15 @@ type CategoryInput struct {
 type MerchantRename struct {
 	Merchant string `json:"merchant"` // the merchant's own name, as Purchase.Merchant
 	Name     string `json:"name"`     // empty for the bank's own
+	// Was is the custom name the page showed, empty for the bank's own; left out, nothing is compared.
+	Was *string `json:"was"`
 }
 
 // PurchaseCategoryChange chooses a purchase's category: 0 is uncategorised, a Category.ID chooses one. The
 // merchant's later purchases take the same.
 type PurchaseCategoryChange struct {
 	CategoryID *int64 `json:"categoryId"` // required
+	Was        *int64 `json:"was"`        // Purchase.CategoryID as the page showed it; left out, nothing is compared
 }
 
 // BudgetOutlook says what a BudgetInput would do. For one that is not valid it is not given: the error is.
@@ -598,6 +602,19 @@ type ShortSale struct {
 // PurchaseNote is the body of a change to a purchase's note; an empty note removes it.
 type PurchaseNote struct {
 	Note *string `json:"note"` // required
+	Was  *string `json:"was"`  // the note the page showed; left out, nothing is compared
+}
+
+// NoteChanged is the 409 of a note that was changed since the page showed it.
+type NoteChanged struct {
+	Problem
+	Note string `json:"note"` // as it is now
+}
+
+// CategoryChanged is NoteChanged for a purchase's category.
+type CategoryChanged struct {
+	Problem
+	CategoryID int64 `json:"categoryId"`
 }
 
 // Receipt is one of a purchase's receipts, as the viewer is told of it.

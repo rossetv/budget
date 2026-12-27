@@ -142,18 +142,19 @@
   const cover = () =>
     ($('[aria-haspopup=dialog][aria-expanded=true]', app) && $('.cal .cal-shut', app)) || $('.viewer .rx-close', sheet);
 
-  // One step back, as the app itself takes it. at once is for a page the browser has already slid away.
-  function back(atOnce) {
+  // One step back, as the app itself takes it. at once is for a page the browser has already slid away, and whole
+  // for a sheet that is to go whatever its steps lead back to.
+  function back(atOnce, whole) {
     const over = cover();
     if (over) over.click();
-    else if (sheetUp()) budget.shut({ atOnce });
+    else if (sheetUp()) budget.shut({ atOnce, whole });
     else budget.leave(0, atOnce);
   }
   // Steps back to a depth; false where the app stays, having asked first or waiting for a save.
-  function backTo(to, atOnce) {
+  function backTo(to, atOnce, whole) {
     while (depth() > to) {
       const before = depth();
-      back(atOnce);
+      back(atOnce, whole);
       if (depth() >= before) return false;
     }
     return true;
@@ -185,7 +186,7 @@
     const kept = other < 0 ? path.length : other;
     // What lies over the pages is closed on the way to another, and is not a step back of its own.
     if (kept < path.length || kept < depth()) cover()?.click();
-    if (!backTo(kept, true)) {
+    if (!backTo(kept, true, true)) {
       held = { path, over: stack.length, asked: false };
       return settle();
     }

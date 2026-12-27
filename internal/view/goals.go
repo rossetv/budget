@@ -815,7 +815,8 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 		bad = &model.FieldError{Field: "owners", Message: "must name at least one person"}
 	}
 	price, badPrice := s.price(e.Price)
-	return v.changeGoals(ctx, p, s, id, ask, func(r model.GoalRules, _ money, g model.GoalLedger) (model.GoalWrites, error) {
+	var back model.Cents
+	out, err := v.changeGoals(ctx, p, s, id, ask, func(r model.GoalRules, _ money, g model.GoalLedger) (model.GoalWrites, error) {
 		if err := cmp.Or(bad, badPrice); err != nil {
 			return model.GoalWrites{}, err
 		}
@@ -828,10 +829,27 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 		}
 		to := goal
 		to.GoalDetails = details
-		to.Price = price
-		// A price left as shown stays as stored, so that no rate creeps into it.
-		if e.Price == e.Was.Price {
+		var over model.Cents // what the goal holds above its new price
+		// A price left as shown, or given as the goal has it by now, stays as stored, so that no rate creeps into it,
+		// and gives nothing back.
+		switch {
+		case e.Price == e.Was.Price, e.Price == s.conv.cents(goal.Price):
 			to.Price = goal.Price
+		case goal.Bought != "":
+			to.Price = price
+		default:
+			row, err := r.Goal(id)
+			if err != nil {
+				return model.GoalWrites{}, err
+			}
+			// A price that shows as what is saved means it, not a few cents more or less.
+			to.Price = s.meant(e.Price, price, row.Saved)
+			if to.Price != goal.Price {
+				over = max(0, row.Saved-to.Price)
+			}
+			if over > 0 && e.WasSaved != nil && *e.WasSaved != row.Saved {
+				return model.GoalWrites{}, model.ErrChanged
+			}
 		}
 		// One sent again finds its own change there already.
 		if !sameDetails(s.shownDetails(goal), e.Was) && !sameDetails(goal.GoalDetails, to.GoalDetails) {
@@ -843,8 +861,21 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 				return model.GoalWrites{}, err
 			}
 		}
-		return model.GoalWrites{Change: []model.Goal{to}}, nil
+		w := model.GoalWrites{Change: []model.Goal{to}}
+		if over > 0 {
+			w.Moves = []model.GoalMove{{Goal: id, Day: r.Today(), Kind: model.MoveTakenOut, Amount: -over, Person: s.me.ID, Name: actorName(s.me)}}
+		}
+		back = s.conv.cents(over)
+		return w, nil
 	})
+	if err == nil {
+		// The stored move is what a copy sent again is answered with too.
+		if out.GoalTry != nil {
+			back = out.Stored.Amount
+		}
+		out.Back = back
+	}
+	return out, err
 }
 
 func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in model.GoalSavingInput) (model.GoalChange, error) {

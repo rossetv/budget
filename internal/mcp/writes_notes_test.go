@@ -697,3 +697,21 @@ func TestEveryReceiptRefusalSaysWhatToDoNext(t *testing.T) {
 		}
 	}
 }
+
+func TestANoteWrittenFromAnOlderReadingOfItIsRefused(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id := h.idOf("Corner Grocer")
+	alex := h.claude(h.alex.Email)
+	call(t, alex, "set_purchase_note", map[string]any{"purchase_id": id, "note": "from the phone"}, &noteAnswer{})
+	var r refusal
+	_, failed := call(t, alex, "set_purchase_note", map[string]any{"purchase_id": id, "note": "mine", "was": ""}, &r)
+	if !failed || r.Error.Code != model.ProblemChanged {
+		t.Fatalf("a stale write: %v %+v", failed, r)
+	}
+	var set noteAnswer
+	call(t, alex, "set_purchase_note", map[string]any{"purchase_id": id, "note": "from the phone, and mine", "was": "from the phone"}, &set)
+	if set.After.Untrusted.Note != "from the phone, and mine" || set.Before.Untrusted.Note != "from the phone" {
+		t.Errorf("writing over what was read: %+v", set)
+	}
+}

@@ -3,9 +3,10 @@
 // full price.
 //
 // budget.goalSheets
-//   add()  open(id)  putIn(id)  takeOut(id)  celebrate(id, 'half' | 'done')  cheerOn()
+//   add()  open(id)  putIn(id)  takeOut(id)  bought(id)  celebrate(id, 'half' | 'done')  cheerOn()
+// What a goal's own sheet leads to takes its place in the same sheet, and closing that leads back to the goal.
 {
-  const { $, $$, h, vars, icons, catIcon, drawing, wait, toast, shake, face, cash, parseAmount, writeNumber, currencySymbol } = kit;
+  const { $, $$, h, vars, icons, catIcon, drawing, wait, toast, shake, face, parseAmount, writeNumber, currencySymbol } = kit;
   const { day, daysBetween, field, choices, didNotLoad } = kit;
   const G = budget.goals;
 
@@ -18,7 +19,6 @@
     pause: ico('<path d="M7.5 5v10M12.5 5v10"></path>', 2.2),
     resume: ico('<path d="M7 5.2v9.6l8-4.8z"></path>', 1.9),
     pen: ico('<path d="M4 15.5h3.2L16 6.7a2.3 2.3 0 0 0-3.2-3.2L4 12.3z"></path><path d="m11.6 4.7 3.2 3.2"></path>', 1.7),
-    flag: ico('<path d="M5.5 17V3.5M5.5 4h9l-2.2 3 2.2 3h-9"></path>', 1.8),
   };
 
   const data = () => G.data();
@@ -74,7 +74,8 @@
         if (was === input.dataset.cut && input.value.startsWith(was)) input.value = was;
         else if (!/^[\d.,\s\p{Sc}]+$/u.test(typed)) input.value = was;
         else {
-          wrong(input, `Enter a number, such as ${writeNumber(1234.5, decimals())}.`);
+          const huge = typed.replace(/\D/g, '').length > 12;
+          wrong(input, huge ? 'Enter a smaller amount' : `Enter a number, such as ${writeNumber(1234.5, decimals())}.`);
           onTyped(0);
         }
         return;
@@ -104,7 +105,8 @@
   const targetField = (options) =>
     kit.dateField({
       name: 'target',
-      label: 'Date',
+      label: 'Wanted by',
+      empty: 'No date',
       say: G.fullDate,
       about: () => ({ today: data().today, min: data().today }),
       ...options,
@@ -159,7 +161,7 @@
   // Says that the goal a sheet is about is here no more, and closes it.
   function gone() {
     G.say(kit.words(new kit.Failure('not-found')));
-    budget.shut();
+    budget.shut({ whole: true });
   }
   // A save refused because the page now shows another currency than the sheet was drawn in. What was typed there
   // would be read as something else, so the sheet is drawn afresh.
@@ -265,10 +267,10 @@
   // The new goal not saved yet, and for each goal the amount whose save is in doubt, to be shown again.
   const drafts = new Map();
 
-  // Closes the sheet the form is in, once its tick has shown.
+  // Closes the sheet the form is in, once its tick has shown, whatever it was opened from.
   async function done(form) {
     await wait(420);
-    if (form.isConnected) budget.shut();
+    if (form.isConnected) budget.shut({ whole: true });
   }
 
   // Goes back from the form to the goal it has changed, once its tick has shown.
@@ -306,11 +308,14 @@
 
   // A sheet raised over another has nothing on the page to give the focus back to, so what opened the first is kept.
   let openers = 0; // one that waited for an earlier sheet is out of date
-  function raise(title, body) {
+  // of is the goal it is a step of, null for the goal itself: neither closes the sheet that is up to come again.
+  const inGoal = () => !budget.sheet.hidden && !!$('.panel:not([data-leaving]) :is(.gl-detail, form[data-goal])', budget.sheet);
+  const step = (of) => (inGoal() || $('.gl-ask:not([data-leaving])', budget.sheet) ? { step: of ? 1 : -1, back: of ? () => open(of) : null, near: true } : {});
+  function raise(title, body, of) {
     G.settle();
     // A sheet on its way out covers the page no more.
     const opener = (budget.sheet.hidden || $('[data-leaving]', budget.sheet)) && document.activeElement?.dataset.key;
-    budget.raise([title, body], { cls: 'gl-sheet' });
+    budget.raise([title, body], { cls: 'gl-sheet', ...(of !== undefined && step(of)) });
     if (!opener) return;
     const turn = ++openers;
     afterSheet(() => {
@@ -324,8 +329,8 @@
   const titleFor = (text, goal) =>
     h('.titlebox', heading(text), h('small.bankname.gl-for', G.catTile(goal), h('span', goal.name)));
 
-  // ---- the planner: an amount each period and a finish date, two ways into one plan. The slider and the amounts to
-  // start from only fill the first.
+  // ---- the planner: an amount each period or the day a goal is wanted by, two ways into one plan, and under them the
+  // day it finishes, which only follows. The slider and the amounts to start from only fill the first.
 
   // The slider runs from half a unit to the most, finer at the low end, where most amounts are.
   const STEPS = [
@@ -342,7 +347,7 @@
     Math.max(1, Math.round(STEPS.find(([to]) => amount / unitAmount() < to)[1] * unitAmount()));
   const tidy = (amount) => Math.max(stepAt(amount), Math.round(amount / stepAt(amount)) * stepAt(amount));
   const yearsOff = (of) => daysBetween(data().today, of) / 365.25;
-  const planDate = (of) => (yearsOff(of) > 99 ? '99 yr+' : yearsOff(of) > 5 ? `${Math.round(yearsOff(of))} yr` : G.date(of));
+  const planDate = (of) => (yearsOff(of) > 5 ? G.far(of) : G.fullDate(of));
   const share = (part) => (part < 0.01 ? '<1%' : G.pct(part));
   const upTo = (amount) => `Up to ${money(amount)}`;
   const noRoom = () => h('small.gl-upto', `Each ${data().every} · ${upTo(0)}`);
@@ -360,7 +365,6 @@
     if (draft?.dated) target = draft.target;
     // The amount follows the date until one is chosen.
     let byDate = draft ? draft.byDate : chosen === null && target >= data().today;
-    let moved = !!draft?.moved; // whether the amount was changed since, so that the finish is what follows from it
     let touched = !!draft;
     let dated = !!draft?.dated; // whether the target is the person's own, to be carried on
     const held = () => (touched ? null : kept);
@@ -382,14 +386,13 @@
 
     const input = figureInput({ name: 'saving', placeholder: '0' });
     const part = h('small', { 'aria-live': 'polite' });
-    const count = h('small.gl-count', { id: 'gl-finish' });
     const date = targetField({
-      label: 'Finish',
       cls: '.gl-box.gl-by',
       about: () => ({ today: data().today, min: data().today, clear: !!target }),
     });
-    date.setAttribute('aria-describedby', count.id);
-    const due = h('small.gl-due');
+    const ends = h('b');
+    const off = h('small');
+    const finish = h('p.gl-fin', { 'aria-live': 'polite' }, h('span', 'Finish'), ends, off);
     const range = h('input.gl-range', { type: 'range', min: 0, max: TOP, step: 1 });
     const each = h('span.gl-lab');
     const chips = h('.gl-presets', { role: 'group', 'aria-label': 'Start from' });
@@ -397,10 +400,11 @@
       h(
         '.gl-pair',
         h('.gl-side', each, h('label.gl-box.gl-each', h('span.unit', symbol()), input), part),
-        h('.gl-side', h('span.gl-lab', 'Finish'), date, count, due),
+        h('.gl-side', h('span.gl-lab', 'Wanted by'), date),
       ),
       range,
       chips,
+      finish,
     );
 
     // Each is cut to what the goal can take, and two cut to the same amount show once. The buttons stay while their
@@ -433,32 +437,23 @@
       }
     }
 
-    // What the target asks for, as far as there is room.
-    const asks = () => Math.min(most(), G.amountFor(target, remaining, goal));
-    // The box shows the day picked for as long as the amount is the one that day asks for.
-    const onTarget = (amount, plan) => {
-      if (byDate) return true;
-      if (moved || !plan || !(target >= data().today)) return false;
-      return !G.lateBy(target, plan.date) || amount === asks() || keptAs(asks());
-    };
     const follow = () => {
-      if (byDate && remaining) chosen = asks();
+      if (byDate && remaining) chosen = Math.min(most(), G.amountFor(target, remaining, goal));
     };
-    // The periods to the finish, with its day where the box shows another; past the target, how late it is.
-    function paintFinish(amount, plan) {
-      const asked = onTarget(amount, plan);
-      const late = asked && plan ? Math.max(0, G.lateBy(target, plan.date)) : 0;
-      const ends = plan && (yearsOff(plan.date) > 99 ? planDate(plan.date) : G.fullDate(plan.date));
-      const text = asked ? G.fullDate(target) : ends || '–';
-      date.set(asked ? target : plan?.date || '', text);
+    // The day it finishes, and how that stands to the day it is wanted by, or else how long it takes.
+    function paintFinish(plan) {
+      const text = target ? G.fullDate(target) : 'No date';
+      date.set(target, text);
       date.classList.toggle('long', text.length > 8);
-      const near = plan && yearsOff(plan.date) <= 99;
-      const said = late ? `${G.apart(late)} late` : near && G.count(plan.periods);
-      const parts = [said, asked && plan && plan.date !== target && ends].filter(Boolean);
-      count.replaceChildren(...parts.map((part, i) => h('span', i > 0 && h('i', '· '), part)));
-      count.classList.toggle('gl-behind', late > 0);
-      const flagged = target && !asked && plan?.date !== target;
-      due.replaceChildren(...(flagged ? [marks.flag(), G.fullDate(target)] : []));
+      ends.textContent = plan ? planDate(plan.date) : 'Not saving';
+      // Paused, it keeps its amount and finishes on no day until it is resumed or another amount is chosen.
+      if (held()?.paused) {
+        ends.textContent = 'Paused';
+        plan = null;
+      }
+      const late = plan && target ? G.lateBy(target, plan.date) : 0;
+      off.textContent = !plan || yearsOff(plan.date) > 99 ? '' : late > 0 ? `${G.apart(late)} late` : late < 0 ? `${G.apart(-late)} early` : G.count(plan.periods);
+      finish.classList.toggle('gl-behind', late > 0);
     }
 
     // from: the control being used, which is left as the person has it
@@ -467,16 +462,18 @@
       each.textContent = `Each ${every}`;
       for (const one of [input, range]) one.setAttribute('aria-label', each.textContent);
       const amount = used();
+      // What the goal keeps reads as it was typed.
+      const figured = held() ? G.even(amount) : amount;
       let plan = held() || (remaining > 0 && amount > 0 ? G.finishFor(amount, remaining, goal) : null);
       if (!plan?.periods) plan = null; // too little to count, or nothing saves it as things stand
-      if (from !== input && !isWrong(input)) input.value = amount ? written(amount) : '';
+      if (from !== input && !isWrong(input)) input.value = amount ? written(figured) : '';
       input.parentNode.classList.toggle('long', input.value.length > 7);
       if (from !== range) range.value = toPlace(amount);
       range.disabled = !remaining || !most();
       date.disabled = dateless;
       vars(range, { '--v': `${(range.value / TOP) * 100}%` });
       range.setAttribute('aria-valuetext', plan ? `${money(amount)}, ${planDate(plan.date)}` : '–');
-      paintFinish(amount, plan);
+      paintFinish(plan);
       // More was chosen than there is room for by now.
       const cut = chosen > room && amount === room;
       part.textContent = cut ? upTo(room) : amount > 0 && whole ? `${share(amount / whole)} of budget` : '';
@@ -488,7 +485,7 @@
     function pick(amount, from) {
       // What was picked takes the place of what could not be read.
       if (from !== input) right(input);
-      touched = moved = true;
+      touched = true;
       chosen = amount;
       byDate = false;
       // A chip, or the slider by key or a steep finger, fires none of its own.
@@ -524,7 +521,6 @@
       right(input);
       target = date.value;
       touched = dated = true;
-      moved = false;
       byDate = !!target;
       follow();
       paint();
@@ -536,7 +532,7 @@
       paint();
     };
     box.offer = (list) => (presets = list);
-    box.draft = () => (touched ? { chosen, target, byDate, dated, moved } : null);
+    box.draft = () => (touched ? { chosen, target, byDate, dated } : null);
     box.keptAs = keptAs;
     // Text put back after a redraw is no choice of the person's: a figure cut since then stays cut, and still says so.
     box.retype = (text) => {
@@ -574,6 +570,7 @@
       '.gl-planner.gl-fromextra',
       h('.gl-side', label, h('label.gl-box.gl-each', h('span.unit', symbol()), input)),
       h('.gl-side', h('span.gl-lab', 'Extra'), h('.gl-rest', after)),
+      h('small.gl-upto', G.whyNoRoom()),
       unsaved && noRoom(),
     );
     let price = 0;
@@ -693,7 +690,7 @@
     let wanted = null;
     function dateLine(value) {
       wanted = targetField({ value });
-      return h('.gl-line', h('span', 'Date'), wanted);
+      return h('.gl-line', h('span', 'Wanted by'), wanted);
     }
 
     const who = h('.gl-people', { role: 'group', 'aria-label': 'Owners' });
@@ -801,8 +798,8 @@
     const ways = budget.segments(
       'way',
       [
-        ['now', 'Buy now'],
-        ['save', 'Save up'],
+        ['now', 'From Extra'],
+        ['save', `Each ${d.every}`],
       ],
       'now',
       (way) => {
@@ -820,23 +817,41 @@
     const buying = () => state.way === 'now' && canBuy();
     function paintWay() {
       follow();
-      ways.hidden = !canBuy();
-      plan.hidden = buying();
-      rest.hidden = !buying();
+      // Nothing is planned for a price that is not there yet.
+      show(ways, canBuy());
+      show(plan, state.price > 0 && !buying());
+      show(rest, buying());
       if (buying()) {
         const left = data().extra - state.price;
         rest.replaceChildren(h('span', 'Extra'), h('b', money(data().extra), h('span.approx', ' → '), money(left)));
       }
       paintGo();
     }
+    const showing = new Map();
+    function show(el, on) {
+      if (showing.get(el) === on) return;
+      showing.set(el, on);
+      if (!el.isConnected || kit.calm()) return void (el.hidden = !on);
+      // Its margin opens and closes with it, so that nothing under it jumps.
+      el.hidden = false;
+      el.classList.add('folding');
+      const { height, marginTop, paddingTop, paddingBottom } = getComputedStyle(el);
+      const whole = { height, marginTop, paddingTop, paddingBottom, opacity: 1 };
+      const none = { height: '0px', minHeight: '0px', marginTop: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 };
+      kit.move(el, on ? [none, whole] : [whole, none], { duration: 340 }).onfinish = () => {
+        if (showing.get(el) !== on) return;
+        el.classList.remove('folding');
+        el.hidden = !on;
+      };
+    }
     let drawn;
     function paintGo() {
       go.firstChild.textContent = buying()
-        ? `Buy now · ${money(state.price)}`
-        : state.pick
-          ? `Start ${G.date(data().first)} · ${money(state.pick.amount)} /${G.unit()}`
+        ? `Add, and put in ${money(state.price)}`
+        : state.pick && state.price
+          ? `Add, and save ${money(state.pick.amount)} a ${data().every}`
           : state.first
-            ? `Put in ${money(state.first)}`
+            ? `Add, and put in ${money(state.first)}`
             : 'Add';
       drawn?.();
     }
@@ -914,7 +929,7 @@
       code: d.currency.code,
       words: () => ({ name: name.value, note: note.value }),
       show() {
-        startOver.hidden = false;
+        startOver.hidden = !$('.gl-failed', form) && !name.value && !price.value;
         repaint();
         raise(heading('New goal'), form);
         setTimeout(() => $('.gl-failed button', form)?.focus(), 480);
@@ -922,6 +937,8 @@
     };
 
     if (draft) drafts.set('new', mine);
+    // Closed half filled in, it is there again the next time.
+    form.addEventListener('input', () => drafts.set('new', mine));
 
     ({ drawn } = saves(
       form,
@@ -1024,7 +1041,7 @@
   const own = (goal, amount) => money(amount, false, goal.currency);
   // The figure that leads, its decimals smaller.
   function big(amount, currency) {
-    const text = cash(amount, currency);
+    const text = money(amount, false, currency);
     const at = currency.decimals ? text.lastIndexOf('.') : -1;
     return at < 0 ? text : [text.slice(0, at), h('small', text.slice(at))];
   }
@@ -1035,7 +1052,7 @@
     'put-in': [() => 'Put in', icons.plus],
     leftover: [() => 'Leftover', icons.in],
     'taken-out': [() => 'Taken out', marks.out],
-    released: [() => 'Released', icons.tick],
+    released: [() => 'Bought', icons.tick],
     returned: [() => 'Returned', marks.out],
   };
   function history(goal, entries) {
@@ -1053,7 +1070,7 @@
           h('span.gl-hico', glyph()),
           h('span.t', h('b', label(entry)), h('small', [G.date(entry.day), name].filter(Boolean).join(' · '))),
           who ? face(who, 'xs') : null,
-          h(`em${out ? '' : '.back'}`, out ? '−' : '+', own(goal, Math.abs(entry.amount))),
+          h(`em${out ? '' : '.back'}`, out ? '−' : '+', own(goal, G.even(Math.abs(entry.amount), goal.currency))),
         );
       }),
     );
@@ -1131,6 +1148,8 @@
       busy(false);
       if (away(body)) return;
       const goal = (!read && answer.after) || G.goal(id);
+      // The page has the party.
+      if (last.kind === 'put-in' && goal?.state === 'done') return budget.shut({ whole: true });
       // What was typed meanwhile, or not what is stored, is still to be saved.
       const paced = as === 'saved' && last.paced;
       const left = plan ? pacing() && !same(pacing(), paced) && plan.draft() : !paced && parked;
@@ -1216,9 +1235,9 @@
       const marked = [
         [took('name', 'note'), '.sheet-head .titlebox'],
         [took('price', 'saved', 'category'), '.gl-dfig'],
-        [took('finish'), '[data-fact="finish"]'],
-        [took('saving', 'resume'), '[data-fact="each"]'],
-        [took('target'), '[data-fact="target"]'],
+        [took('finish'), '.gl-fin'],
+        [took('saving', 'resume'), '.gl-pair .gl-side:first-child .gl-lab'],
+        [took('target'), '.gl-pair .gl-side:last-child .gl-lab, .gl-wanted'],
         [took('owners'), '[data-section="Owners"] h3'],
       ];
       for (const [is, selector] of marked) if (is) at(selector)?.append(tookMark());
@@ -1259,13 +1278,7 @@
       const d = data();
       // With no room, what a goal saves is still shown, to be lowered or turned off, and only that.
       if (goal.room <= 0 && !goal.saving) {
-        const extra = h(
-          '.gl-extra.gl-only',
-          h('span', 'Extra'),
-          h('b', money(d.extra)),
-          h('button.btn', { type: 'button', disabled: d.extra <= 0, onclick: () => putIn(id) }, h('span', 'Put in')),
-        );
-        return [draft?.chosen > 0 && noRoom(), extra];
+        return [draft?.chosen > 0 && noRoom(), h('p.hint.gl-only', G.whyNoRoom())];
       }
       const kept = goal.saving || goal.resume;
       const remaining = Math.max(0, goal.price - goal.saved);
@@ -1286,13 +1299,13 @@
       plan = planner({
         room: goal.room > 0 ? goal.room : goal.saving,
         saved: goal.saved,
-        amount: kept || goal.suggested?.amount || null,
+        amount: kept || 0,
         target: goal.target,
         goal,
         // Paused, the server dates nothing, so the date is the one resuming would give.
         kept: goal.saving
           ? { amount: goal.saving, periods: goal.periods, date: goal.finish }
-          : goal.resume && { amount: goal.resume, ...G.finishFor(goal.resume, remaining, goal) },
+          : goal.resume && { amount: goal.resume, ...G.finishFor(goal.resume, remaining, goal), paused: true },
         draft,
         onPick: (x) => {
           pick = x;
@@ -1300,8 +1313,8 @@
           keep.hidden = !x || same || (!x.amount && !goal.saving);
           if (x) {
             keep.firstChild.textContent = x.amount
-              ? `${goal.saving ? 'Change' : 'Start'} ${G.date(d.first)} · ${money(x.amount)} /${G.unit()}`
-              : `Stop ${G.date(d.first)}`;
+              ? `Save ${money(x.amount)} a ${d.every} from ${G.date(d.first)}`
+              : `Stop saving from ${G.date(d.first)}`;
           }
           box.toggleAttribute('data-changed', !keep.hidden && !!plan.draft());
           failed?.(true);
@@ -1320,8 +1333,8 @@
         '.gl-dhead',
         h(
           '.gl-dfig',
-          h('p.paid', big(bought ? goal.price : goal.saved, goal.currency)),
-          h('p.orig', bought ? goal.bought && G.date(goal.bought) : `of ${own(goal, goal.price)}`),
+          h('p.paid', big(G.even(bought ? goal.price : goal.saved, goal.currency), goal.currency)),
+          h('p.orig', bought ? goal.bought && G.date(goal.bought) : `of ${own(goal, G.even(goal.price, goal.currency))}`),
         ),
         h('span.gl-dring', G.ring(`sheet-${id}`, part, { size: 64, width: 5 }), G.catTile(goal)),
       );
@@ -1344,17 +1357,35 @@
           `/${id}/saving`,
           { paused, was: savingWas(drawn) },
         ]);
-      return h(
+      const whole = goal.price - goal.saved;
+      // All saved: what is left to do is to buy it.
+      if (full) {
+        return [
+          h('button.btn.main.wide', { type: 'button', 'data-k': 'bought', onclick: () => bought(id) }, h('span', 'Bought it'), icons.tick()),
+          h('.gl-acts', { 'data-after': 'acts' }, act('out', 'Take out', marks.out(), () => takeOut(id)), act('edit', 'Edit', marks.pen(), () => edit(id))),
+        ];
+      }
+      const rest = goal.ready && h(
+        'button.btn.wide.gl-rest-in',
+        {
+          type: 'button',
+          'data-k': 'rest',
+          onclick: (e) =>
+            save('put-in', 'rest', e.currentTarget, () => ['POST', `/${id}/moves`, { kind: 'put-in', amount: whole, currency: code }]),
+        },
+        h('span', goal.saved ? `Put in the rest from Extra · ${money(G.even(whole))}` : `Put in ${money(G.even(whole))} from Extra`),
+      );
+      return [h(
         '.gl-acts',
         { 'data-after': 'acts' },
-        act('put', goal.ready ? 'Buy now' : 'Put in', goal.ready ? icons.tick() : icons.plus(), () => putIn(id), full || d.extra <= 0),
+        act('put', 'Put in', icons.plus(), () => putIn(id), d.extra <= 0),
         act('out', 'Take out', marks.out(), () => takeOut(id), !goal.saved),
         goal.resume
-          ? act('pause', 'Resume', marks.resume(), (e) => pause(false, e), full || goal.room <= 0)
-          : act('pause', 'Pause', marks.pause(), (e) => pause(true, e), full || !goal.saving),
+          ? act('pause', 'Resume', marks.resume(), (e) => pause(false, e), goal.room <= 0)
+          : act('pause', 'Pause', marks.pause(), (e) => pause(true, e), !goal.saving),
         act('edit', 'Edit', marks.pen(), () => edit(id), false),
         act('bought', 'Bought', icons.tick(), () => bought(id), false),
-      );
+      ), rest].filter(Boolean);
     }
 
     // What a bought goal was bought as, and the way to pick or change it.
@@ -1362,7 +1393,7 @@
       const box = h('.gl-bought');
       const pick = (label) =>
         h('button.btn', { type: 'button', 'data-k': 'purchase', onclick: () => bought(id) }, h('span', label));
-      const none = () => box.replaceChildren(h('span.t', h('b', 'No purchase')), pick('Pick'));
+      const none = () => box.replaceChildren(h('span.t', h('b', 'Purchase')), pick('Pick'));
       // One that is not this person's to see can be neither named nor changed.
       if (goal.purchaseHidden) {
         box.replaceChildren(h('span.t', h('b', 'Purchase'), h('small', '–')));
@@ -1418,9 +1449,10 @@
       }
       budget.ask({
         heading: `Remove ${goal.name}?`,
-        body: back ? `${money(back)} back to extra` : '',
+        body: back ? `${money(G.even(back))} goes back to Extra` : '',
         yes: 'Remove',
         no: 'Keep',
+        ...step(id),
         act: () =>
           new Promise((close) => {
             over = (words) => {
@@ -1465,26 +1497,17 @@
         { type: 'button', 'data-k': 'remove', onclick: () => remove(goal) },
         'Remove goal',
       );
-      const fact = (key, label, value, cls = '') => h(`div${cls}`, { 'data-fact': key }, h('dt', label), h('dd', value));
-      const late = goal.state === 'late' || goal.state === 'over-date';
       body.replaceChildren(
         ...[
           head(goal),
-          goal.state !== 'bought' && h('.gl-meter', vars(h('i'), { '--v': Math.min(1, goal.saved / goal.price) })),
-          h('.gl-dstatus', h('span', G.pill(goal)), several && G.owners(goal, 'sm')),
-          live &&
-            h(
-              'dl.gl-facts',
-              fact('finish', 'Finish', goal.finish ? planDate(goal.finish) : '–'),
-              fact('target', 'Target', goal.target ? G.date(goal.target) : '–', late ? '.late' : ''),
-              fact('each', `Per ${G.unit()}`, goal.saving ? money(goal.saving) : goal.resume ? 'Paused' : '–'),
-            ),
-          live && actions(goal),
-          // Without room the planner's place has this row already.
-          live && goal.state !== 'done' && d.extra <= 0 && (d.budget == null || goal.room > 0 || goal.saving > 0) &&
+          G.pill(goal) && h('.gl-dstatus', G.pill(goal)),
+          ...(live ? actions(goal) : []),
+          // Where a plan stands, its own field says it.
+          live && (goal.state === 'done' || (goal.room <= 0 && !goal.saving)) && goal.target && h('p.gl-dwanted', G.wanted(goal)),
+          live && goal.state !== 'done' && d.extra <= 0 &&
             h('.gl-extra', h('span', 'Extra'), h('b', money(d.extra))),
           goal.state === 'bought' && !goal.dormant && purchase(goal),
-          live && goal.state !== 'done' && (d.budget != null || goal.saving > 0) && section('Pace', pace(goal, draft)),
+          live && goal.state !== 'done' && section('Saving', pace(goal, draft)),
           live && several && section('Owners', ownerPicker(goal)),
           section('History', past(goal)),
           leave,
@@ -1499,21 +1522,39 @@
       input.setSelectionRange(...caret);
     }
 
+    // Figures read while the sheet stands: a step closed before its save ended, or somebody else's change. A save of
+    // its own, out or marked, is told of by itself.
+    body.redraw = async () => {
+      const busy = () => sheet.state.busy || sheet.state.saved || failed;
+      if (busy()) return;
+      if (all) await fetchAll();
+      if (busy() || away(body)) return;
+      const now = G.goal(id);
+      if (!now) return gone();
+      if (JSON.stringify([now, data().extra]) === seen) return;
+      fill(now, data().currency.code !== code ? null : plan ? plan.draft() : parked);
+    };
+
     fill(found);
-    raise(h('.titlebox', title, noted), body);
+    raise(h('.titlebox', title, noted), body, null);
   }
+  G.on(() => {
+    if (!budget.sheet.hidden) $('.panel:not([data-leaving]) .gl-detail', budget.sheet)?.redraw();
+  });
 
   // ---- money in and out
 
   // cap gives the most as things stand now, which a refused save can have changed.
-  function amountSheet({ goal, title, cap, verb, kind, source, preview, again }) {
+  function amountSheet({ goal, cap: exact, verb, kind, preview, again }) {
     const code = data().currency.code;
+    // The most as it is shown, which the server takes for the same cents.
+    const cap = () => G.even(exact());
     const place = `${kind} ${goal.id}`;
     const draft = drafts.get(place);
     if (draft?.code === code && G.trying(draft.tell)) return draft.show();
-    const top = titleFor(title(cap()), goal);
-    let asked = cap(); // as typed or picked, which the cut to the most leaves alone
-    const input = figureInput({ name: 'amount', 'aria-label': 'Amount', value: written(asked, true) });
+    const top = titleFor(verb, goal);
+    let asked = 0; // as typed or picked, which the cut to the most leaves alone
+    const input = figureInput({ name: 'amount', placeholder: '0', 'aria-label': 'Amount' });
     const typedAmount = () => (isWrong(input) ? 0 : read(input));
     input.classList.add('gl-amt');
     const button = h('button.btn.main.wide', { type: 'submit' }, h('span'), icons.tick());
@@ -1531,15 +1572,14 @@
     };
     const chips = h('.gl-chips');
     const prev = h('.gl-prev');
-    const from = h('.gl-src');
     let drawn;
     const paint = () => {
       const v = typedAmount();
       button.firstChild.textContent = v > 0 ? `${verb} ${money(v)}` : verb;
-      $('h2', top).textContent = title(v);
+      // Off until there is an amount. One cut to nothing stays on, to say what it would move once there is money again.
+      button.disabled = !(v > 0 || asked > 0);
       input.parentNode.classList.toggle('long', input.value.length > 8);
-      prev.replaceChildren(...[preview?.(v > 0 && v <= cap() ? v : 0)].flat().filter(Boolean));
-      from.replaceChildren(...source());
+      prev.replaceChildren(...[preview(v > 0 && v <= cap() ? v : 0)].flat().filter(Boolean));
       drawn?.();
     };
     function offer() {
@@ -1584,7 +1624,6 @@
       most,
       chips,
       prev,
-      from,
       button,
     );
     const mine = {
@@ -1592,7 +1631,7 @@
       show() {
         offer();
         paint();
-        raise(top, form);
+        raise(top, form, goal.id);
         setTimeout(() => $('.gl-failed button', form)?.focus(), 480);
       },
     };
@@ -1604,26 +1643,28 @@
         // The page may have read that it is gone since this opened.
         if (!G.goal(goal.id)) {
           G.refuse(kind, new kit.Failure('not-found'));
-          return void budget.shut();
+          return void budget.shut({ whole: true });
         }
         const v = read(input);
         if (v > 0 && v === Math.min(asked, cap())) {
           drafts.set(place, mine);
-          return ['POST', `/${goal.id}/moves`, { kind, amount: v, currency: code }];
+          // The most is sent as it is, or the round figure it reads as could leave a cent behind.
+          return ['POST', `/${goal.id}/moves`, { kind, amount: v === cap() ? exact() : v, currency: code }];
         }
         // There is less by now than the button says, or as much again: it says what it would do before doing it.
         if (asked > 0) {
           cut();
           paint();
           if (cap() > 0) return;
-        } else wrong(input, upTo(cap()));
+        }
         shake(input);
       },
       {
         content: () => read(input),
-        held() {
+        held({ answer, loaded }) {
           if (drafts.get(place) === mine) drafts.delete(place);
-          return done(form);
+          // A goal that has just got its price is the page's to make a party of.
+          return answer.after?.state === 'done' ? done(form) : reopen(form, goal.id, answer, loaded);
         },
         async refused(failure, loaded, state) {
           await loaded;
@@ -1643,8 +1684,9 @@
     mine.tell = sending.tell;
     offer();
     paint();
-    raise(top, form);
-    setTimeout(() => form.isConnected && untouched(form) && input.select(), 450);
+    raise(top, form, goal.id);
+    // At once, while the press still counts as the person's, or a phone brings up no keyboard.
+    input.focus({ preventScroll: true });
   }
 
   function putIn(id) {
@@ -1658,13 +1700,10 @@
     if (!cap()) return open(id);
     amountSheet({
       goal,
-      // Buying it now is putting in all that is left, where Extra has that much.
-      title: (v) => (G.goal(id)?.ready && v === cap() ? 'Buy now' : 'Put in'),
       cap,
       verb: 'Put in',
       kind: 'put-in',
       again: () => putIn(id),
-      source: () => [h('span.gl-srcico', catIcon('cash')), h('span.t', 'Extra'), h('b', money(data().extra))],
       preview: (v) => {
         const now = G.goal(id);
         if (!now) return [];
@@ -1675,21 +1714,26 @@
           vars(h('i'), { '--v': before }),
           vars(h('i.add'), { '--l': `${before * 100}%`, '--v': after - before }),
         );
-        return [meter, h('.gl-prevline', finishAfter(now, v, after))];
+        return [meter, h('.gl-prevline', finishAfter(now, v, after)), flow('Extra', G.even(data().extra), -v, '.gl-dotted')];
       },
     });
   }
 
+  // What there is, and what an amount makes of it.
+  const flow = (label, amount, by, cls = '') =>
+    h(`.gl-flow${cls}`, h('span', label), h('b', by ? [h('span.approx', `${money(amount)} → `), money(amount + by)] : money(amount)));
+
   // The date the finish moves to, where the page can tell.
   function finishAfter(goal, add, after) {
-    if (after >= 1) return h('span.gl-pill.gl-good', icons.tick(), 'Done');
+    if (after >= 1) return h('span.gl-pill.gl-good', icons.tick(), 'All saved');
     const then = add && G.finishWith(goal, add);
-    if (!then?.date) return h('b', G.pct(after));
+    if (!then?.date) return add ? h('b', G.pct(after)) : goal.finish ? [h('span', 'Finish'), h('b', planDate(goal.finish))] : null;
     const was = G.finishWith(goal, 0);
     const sooner = was.periods - then.periods;
     // Past a lifetime there are no weeks worth counting.
-    if (!sooner || yearsOff(was.date) > 99) return h('b', planDate(then.date));
+    if (!sooner || yearsOff(was.date) > 99) return [h('span', 'Finish'), h('b', planDate(then.date))];
     return [
+      h('span', 'Finish'),
       h('s', planDate(was.date)),
       ' → ',
       h('b', planDate(then.date)),
@@ -1703,12 +1747,11 @@
     if (!goal.saved || goal.state === 'bought' || goal.dormant) return;
     amountSheet({
       goal,
-      title: () => 'Take out',
       cap: () => G.goal(id)?.saved || 0,
       verb: 'Take out',
       kind: 'take-out',
       again: () => takeOut(id),
-      source: () => [h('span.gl-srcico', marks.out()), h('span.t', 'To extra'), h('b', money(data().extra))],
+      preview: (v) => [flow('Saved', G.even(G.goal(id)?.saved || 0), -v), flow('Extra', data().extra, v, '.gl-dotted')],
     });
   }
 
@@ -1720,8 +1763,25 @@
     const code = data().currency.code;
     let was = detailsOf(goal);
     const name = h('input', { type: 'text', name: 'name', maxlength: 40, autocomplete: 'off', value: was.name });
-    const price = figureInput({ name: 'price', value: written(was.price) });
-    figure(price, (typed) => checkPrice(price, typed));
+    const figured = (price) => written(G.even(price));
+    const price = figureInput({ name: 'price', value: figured(was.price) });
+    // Money saved past a lower price goes back to Extra, which is said before it is done.
+    const surplus = h('p.gl-surplus', { hidden: true, 'aria-live': 'polite' });
+    let told = goal; // the goal as it was when the sum was last said, which a save goes by
+    // A price left as shown gives nothing back, and a bought goal keeps what it has.
+    const over = () => {
+      const to = isWrong(price) || price.value === figured(was.price) || told.state === 'bought' ? 0 : read(price);
+      return to > 0 ? G.givenBack(told, to) : 0;
+    };
+    function sayOver() {
+      told = G.goal(id) || told;
+      surplus.hidden = !over();
+      surplus.textContent = over() ? `${money(G.even(over()))} goes back to Extra` : '';
+    }
+    figure(price, (typed) => {
+      checkPrice(price, typed);
+      sayOver();
+    });
     const target = targetField({ value: was.target });
     const note = h('input', { type: 'text', name: 'note', maxlength: 200, autocomplete: 'off', value: was.note });
     const grid = categoryGrid(was.category);
@@ -1731,7 +1791,7 @@
     const fields = {
       name: field('Name', name),
       price: priceBox,
-      target: field('Date', target),
+      target: field('Wanted by', target),
       note: field('Note', note),
       category: h('.field', h('b', 'Category'), grid),
     };
@@ -1740,6 +1800,7 @@
       { novalidate: true, 'data-goal': id },
       fields.name,
       h('.two', fields.price, fields.target),
+      surplus,
       fields.note,
       fields.category,
       go,
@@ -1750,12 +1811,12 @@
       name: [() => name.value, (d) => d.name, (v) => (name.value = v), (d) => d.name],
       price: [
         () => price.value,
-        (d) => written(d.price),
+        (d) => figured(d.price),
         (v) => {
           price.value = v;
           right(price);
         },
-        (d) => money(d.price),
+        (d) => money(G.even(d.price)),
       ],
       target: [
         () => target.value,
@@ -1801,7 +1862,8 @@
         go.before(h('p.gl-changed', `Owners now: ${names.join(', ')}`));
       }
       was = next;
-      $('#sheet-title', budget.sheet).textContent = next.name;
+      $('.gl-for span:last-child', budget.sheet).textContent = next.name;
+      sayOver();
     }
 
     saves(
@@ -1811,12 +1873,14 @@
       () => {
         if (!name.value.trim()) return void shake(name);
         // A price left as shown goes back as it came.
-        const to = price.value === written(was.price) ? was.price : read(price);
+        const to = price.value === figured(was.price) ? was.price : read(price);
         if (!(to > 0)) return void shake(price);
         return [
           'PUT',
           `/${id}`,
           {
+            // With any new price: where money goes back, the server refuses the save once what is saved is no longer this.
+            ...(to !== was.price && { wasSaved: (told.own || told).saved }),
             name: name.value.trim(),
             price: to,
             target: target.value,
@@ -1831,13 +1895,14 @@
       {
         // What they changed: the rest follows what the goal now is.
         content: () => Object.values(controls).map(([typed, filled]) => typed() !== filled(was) && typed()),
+        usual: (now, words) => words,
         held: ({ answer, loaded }) => reopen(form, id, answer, loaded),
         refused(failure, loaded) {
           if (!failure || failure.code === 'changed' || failure.field === 'category') return changed(failure, loaded);
         },
       },
     );
-    raise(heading(goal.name), form);
+    raise(titleFor('Edit', goal), form, id);
   }
 
   // ---- bought
@@ -1848,6 +1913,7 @@
     let goal = G.goal(id);
     if (!goal) return gone();
     if (goal.dormant || goal.purchaseHidden) return;
+    const fromGoal = inGoal();
     let already = goal.state === 'bought';
     let chosen = goal.purchase;
     // "No purchase" pressed: a goal can show none and still be tied to a pending one the bank has dropped.
@@ -1856,13 +1922,34 @@
     let shown = PAGE;
     const box = h('.gl-pick');
     const go = h('button.btn.main.wide', { type: 'submit' }, h('span', already ? 'Save' : 'Bought'), icons.tick());
-    const released = () =>
-      !already &&
-      goal.saved > 0 &&
-      h('.gl-src', h('span.gl-srcico', marks.out()), h('span.t', 'Back to extra'), h('b', money(goal.saved)));
-    let back = released() || h('span', { hidden: true });
-    const form = h('form.gl-buy', { novalidate: true, 'data-goal': id }, back, box, go);
-    form.addEventListener('change', (e) => (chosen = e.target.value));
+    let week = null; // the period now running, which says what a purchase gives back to the budget
+    // What Extra becomes: what was saved is freed, and a purchase of this period, which leaves its spending, takes
+    // from that what the budget gets back.
+    const released = () => {
+      if (!week?.now) return h('.gl-flow', { hidden: true });
+      const { now, budget: whole, spent, first, last } = week;
+      const counted = (of) => {
+        const p = list.purchases.find((one) => one.id === of);
+        return p && p.date >= first && p.date <= last ? p.amount : 0;
+      };
+      const free = now.extra + now.budgetLeft + (already ? 0 : goal.saved);
+      const left = whole == null ? 0 : Math.max(0, Math.min(whole - spent + counted(chosen) - counted(goal.purchase), free));
+      const by = free - left - now.extra;
+      const line = flow('Extra', now.extra, by, '.gl-dotted');
+      line.hidden = !by && (already || !goal.saved);
+      return line;
+    };
+    let back = released();
+    const repaint = () => {
+      const next = released();
+      back.replaceWith(next);
+      back = next;
+    };
+    const form = h('form.gl-buy', { novalidate: true, 'data-goal': id }, box, back, go);
+    form.addEventListener('change', (e) => {
+      chosen = e.target.value;
+      repaint();
+    });
     // Pressing the choice already made is no change.
     form.addEventListener('click', (e) => e.target.name === 'purchase' && (none = !e.target.value));
 
@@ -1871,17 +1958,29 @@
       const all = [...list.purchases].sort(
         (a, b) => (b.id === goal.purchase) - (a.id === goal.purchase) || `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`),
       );
-      const items = all.slice(0, shown).map((p) => ({
+      const item = (p) => ({
         value: p.id,
         title: p.name,
         hint: `${budget.amounts(p, list.currency).big} · ${G.date(p.date)}`,
         lead: G.catTile({ category: p.categoryId }),
-      }));
-      items.unshift({ value: '', title: 'No purchase', lead: h('span.caticon.unset', icons.uncat()) });
-      const picks = choices('purchase', items, chosen);
-      picks.setAttribute('aria-label', 'Purchase');
+      });
+      // Those of about the goal's price come first, the closest of them on top.
+      const apart = (p) => Math.abs(Math.abs(p.amount) - goal.price) / goal.price;
+      const like = all.filter((p) => !p.currency && p.id !== goal.purchase && apart(p) <= 0.3).sort((a, b) => apart(a) - apart(b)).slice(0, 5);
+      const others = all.filter((p) => !like.includes(p));
+      const later = { value: '', title: 'Later', lead: h('span.caticon.unset', icons.calendar()) };
+      const group = (title, items) => {
+        const picks = choices('purchase', items, chosen);
+        picks.setAttribute('aria-label', title);
+        // Alone it would only say the heading above it again.
+        return [like.length > 0 && h('h3', title), picks];
+      };
+      const picks = [
+        ...(like.length ? group(`About ${money(G.even(goal.price))}`, like.map(item)) : []),
+        ...group(like.length ? 'Others' : 'Purchases', [later, ...others.slice(0, shown).map(item)]),
+      ];
       const more =
-        all.length > shown &&
+        others.length > shown &&
         h(
           'button.btn.wide',
           {
@@ -1890,18 +1989,20 @@
               const at = shown + 1;
               shown += PAGE;
               draw();
-              $$('input', box)[at]?.focus();
+              $$('input', box)[at + like.length]?.focus();
             },
           },
           h('span', 'More'),
         );
-      box.replaceChildren(...[picks, more].filter(Boolean));
+      box.replaceChildren(...[h('p.gl-ask-which', h('b', 'Which purchase?')), ...picks, more].filter(Boolean));
     }
     async function load() {
       box.replaceChildren(h('p.hint', { role: 'status' }, 'Looking…'));
       try {
-        list = await G.get(`/${id}/purchases`);
+        // Without the week only the line on Extra is missing.
+        [list, week] = await Promise.all([G.get(`/${id}/purchases`), G.week().catch(() => null)]);
         draw();
+        repaint();
       } catch (failure) {
         if (failure.code === 'not-found' && (await G.load()) && !G.goal(id) && box.isConnected) return gone();
         box.replaceChildren(didNotLoad(failure, load));
@@ -1921,9 +2022,7 @@
       already = goal.state === 'bought';
       go.firstChild.textContent = already ? 'Save' : 'Bought';
       $('#sheet-title', budget.sheet).textContent = already ? 'Purchase' : 'Bought';
-      const next = released() || h('span', { hidden: true });
-      back.replaceWith(next);
-      back = next;
+      repaint();
       await load();
       box.prepend(h('p.gl-changed', 'Changed'));
     }
@@ -1934,13 +2033,13 @@
       'bought',
       () => {
         // Nothing is said of a purchase before the list is here to say it from.
-        if (already && (!list || (chosen === goal.purchase && !none))) return void open(id);
+        if (already && (!list || (chosen === goal.purchase && !none))) return void (fromGoal ? open(id) : budget.shut({ whole: true }));
         return ['PUT', `/${id}/bought`, { purchase: chosen || null, was: boughtWas(goal) }];
       },
       {
         content: () => [already, chosen],
         usual: () => !already && 'Bought',
-        held: ({ answer, loaded }) => (already ? reopen(form, id, answer, loaded) : done(form)),
+        held: ({ answer, loaded }) => (fromGoal ? reopen(form, id, answer, loaded) : done(form)),
         // The goal may have changed, and the purchase may have gone or be another goal's by now.
         refused(failure, loaded) {
           if (!failure || failure.code === 'changed') return changed(loaded);
@@ -1948,7 +2047,7 @@
         },
       },
     );
-    raise(titleFor(already ? 'Purchase' : 'Bought', goal), form);
+    raise(titleFor(already ? 'Purchase' : 'Bought', goal), form, id);
     load();
   }
 
@@ -1975,7 +2074,7 @@
   }
 
   function fullPrice(goal) {
-    const price = own(goal, goal.price);
+    const price = own(goal, G.even(goal.price, goal.currency));
     const total = (label, value) => h('div', h('dt', label), h('dd', value));
     const took = h('dd');
     const time = h('div', { hidden: true }, h('dt', 'Saved in'), took);
@@ -1993,10 +2092,10 @@
         time,
         data().people.length > 1 && total('Owners', G.owners(goal, 'sm')),
       ),
-      h('button.btn.white.wide', { type: 'button', onclick: () => bought(goal.id) }, h('span', 'Bought')),
+      h('button.btn.white.wide', { type: 'button', onclick: () => bought(goal.id) }, h('span', 'Bought it')),
       h('button.btn.clear.wide', { type: 'button', onclick: () => budget.shut() }, h('span', 'Later')),
     );
-    raise(h('div', heading('Done'), h('p', day(data().today, { day: 'numeric', month: 'long' }))), body);
+    raise(h('div', heading('All saved'), h('p', day(data().today, { day: 'numeric', month: 'long' }))), body);
     $('.panel', budget.sheet).classList.add('gl-done');
   }
 
@@ -2106,5 +2205,5 @@
     });
   }
 
-  budget.goalSheets = { add, open, putIn, takeOut, celebrate, cheerOn };
+  budget.goalSheets = { add, open, putIn, takeOut, bought, celebrate, cheerOn };
 }

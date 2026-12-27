@@ -59,8 +59,7 @@ export default async function pictures(helpers) {
     await goalSheet(page, dev);
     await press(page, `#sheet [data-k="${action}"]`);
     await sheetWith(page, has);
-    // The amount is selected, and the field focused, a moment after the sheet is up.
-    if (has === '.gl-amtform') await page.until(`document.activeElement?.name === 'amount'`, 'the amount to be selected');
+    if (has === '.gl-amtform') await page.until(`document.activeElement?.name === 'amount'`, 'the amount to be focused');
   };
   // With no room there is no plan, and the button goes on saying Add.
   const typed = (name, price, more, planned = true) => async (page) => {
@@ -107,6 +106,7 @@ export default async function pictures(helpers) {
     await goalSheet(page, dev, 'Standing desk');
     await press(page, '#sheet [data-k="put"]');
     await sheetWith(page, '.gl-amtform');
+    await press(page, '#sheet .gl-chip', 'All');
     await press(page, '#sheet form button[type=submit]', 'Put in');
     await sheetWith(page, '.gl-win');
   });

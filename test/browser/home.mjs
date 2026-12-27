@@ -272,7 +272,7 @@ export default async function home(helpers) {
     return {
       rename: !!sheet.querySelector('[aria-label="Rename merchant"]'),
       leaveOut: !!sheet.querySelector('#exclude-switch'),
-      onlyThis: sheet.textContent.includes('only this transaction'),
+      onlyThis: sheet.textContent.includes('Only this one'),
       note: !!sheet.querySelector('textarea'),
       receipt: sheet.textContent.includes('Add a receipt'),
       line: sheet.querySelector('.kindline').textContent,
@@ -304,7 +304,7 @@ export default async function home(helpers) {
     await tap(page, 'button.catbtn', 'Category', `document.getElementById('sheet')`);
     await snap(page, 'private-category');
     await tap(page, 'label.way', 'Groceries', `document.getElementById('sheet')`);
-    await page.until(`document.querySelector('#sheet .catbtn small').textContent === 'Groceries'`, 'the new category');
+    await page.until(`document.querySelector('#sheet .catbtn small').textContent.startsWith('Groceries')`, 'the new category');
     await page.until(`${rows}[0].textContent.includes('Groceries')`, 'the row to say it');
     await shut(page);
 
@@ -352,7 +352,7 @@ export default async function home(helpers) {
         return lines;
       };
       const whole = await said(false);
-      expect(whole.includes('since') && whole.includes('/  2 transactions since'), `with nothing older it says ${whole}`);
+      expect(whole.includes('since') && whole.includes('/  spent · 2 transactions since'), `with nothing older it says ${whole}`);
       const older = await said(true);
       expect(!older.includes('since'), `with older private ones it says ${older}`);
     });

@@ -35,7 +35,7 @@ func (t *tools) goalRegister(s *sdk.Server) {
 	read(s, "list_goals", "The household's goals, things it saves up for, and their figures: price, saved, saving each period, room (the most it can save each period), finish, state (and off, in periods; no-room is one set to save that the next budget has nothing left for), owners, history, and for a goal with no saving a suggested way. history is each goal's 40 latest entries, a negative amount being money out of the goal; moreHistory says there are older ones, which only the app shows, and visibleFrom is how far back this person can see at all. A dormant goal is in another currency than the budget and counts in no figure. Also extra, saved in all, saving in all, next (the first day saving can start), the next period's budget and what can be spent of it, the leftover of the last period when one waits, and the people who can own a goal.", t.listGoals)
 	read(s, "suggest_goal_plan", "Ways to save for a thing before adding it: its name and price, and optionally a target date, not one that has passed, or an amount each period. The answer gives the guessed category, room, extra, buyNow (extra covers the price) and the options: amount each period, number of periods and finish. A date too soon gives the earliest finish. "+goalAmounts, t.suggestGoal)
 	write(s, "add_goal", "Add a goal. Name and price are enough: the person owns it unless owners (ids from list_goals) say otherwise, and the category is guessed from the name. saving saves that much each period out of the budget, from next in list_goals on; put_in puts that much in at once from extra. target is only the day it is wanted by, not one that has passed, and starts no saving. "+goalAmounts+goalToken, false, t.addGoal)
-	write(s, "change_goal", "Change a goal's name, price, target date, category, note or owners, by its id from list_goals. Give only what changes, and in was what list_goals showed for each of those, so that a change someone made meanwhile is not overwritten. An empty target or note, or category 0, takes it away. Moving the target changes no saving and resumes none; a new target cannot be a day that has passed. A price at or under what is saved ends the saving. "+goalAmounts, false, t.changeGoal)
+	write(s, "change_goal", "Change a goal's name, price, target date, category, note or owners, by its id from list_goals. Give only what changes, and in was what list_goals showed for each of those, so that a change someone made meanwhile is not overwritten. An empty target or note, or category 0, takes it away. Moving the target changes no saving and resumes none; a new target cannot be a day that has passed. A price at or under what is saved ends the saving, and what the goal holds above it goes back to extra: back in the answer. For a price under what is saved, give in was also the saved that list_goals showed, so that the money that goes back is what the person agreed to. "+goalAmounts, false, t.changeGoal)
 	write(s, "set_goal_saving", "Start, change, pause or resume what a goal saves each period out of the budget, from next in list_goals on. amount is per period and \"0\" turns saving off; target, a date (empty clears it), given without an amount works out the amount that reaches it, and a date too soon for that takes all of room. A date that has passed is refused. An amount or a target also resumes a paused goal unless paused is true: to move only the date, use change_goal. paused true stops it and false resumes it. An amount above room becomes the most possible, and reaching the price pauses a goal. The answer says what is saved each period, the finish (the earliest there is, when the target cannot be met) and nextBudget, what can be spent of the next period's budget: tell the person."+goalWas+" "+goalAmounts, false, t.setSaving)
 	write(s, "move_goal_money", "Put money into a goal from extra (put-in), return saved money to extra (take-out), or put the last period's leftover into it (leftover, offered by list_goals once). Nothing moves at the bank. Reaching the price ends the goal's saving. "+goalAmounts+goalToken, false, t.moveGoalMoney)
 	write(s, "mark_goal_bought", "Mark a goal bought: its saved money is no longer marked, its saving ends, and the purchase it was bought as is left out of the budget. Ask the person first. Called with only id, it changes nothing and lists the purchases that can be picked. Then give purchase, or no_purchase true to mark it bought without one; a purchase can be picked later, by calling again with it on the bought goal, and the one it had then counts again if marking the goal had left it out. The marking itself cannot be undone. was is needed: give in it the state and purchase that list_goals showed when the person chose, leaving out a purchase it did not show, so that one someone picked meanwhile is not replaced. Amounts are not compared.", true, t.markBought)
@@ -297,6 +297,7 @@ type goalChanged struct {
 	Budget     *money `json:"budget"`
 	NextBudget *money `json:"nextBudget"`
 	Rate       *rate  `json:"rate,omitempty"` // how the amounts were translated
+	Back       *money `json:"back,omitempty"` // returned to extra, being more than the goal now costs
 }
 
 // changed gives a goal before and after, as the page stands now.
@@ -314,6 +315,10 @@ func (t *tools) changed(ctx context.Context, c model.GoalChange) (goalChanged, e
 	if c.After != nil {
 		g := goalOf(*c.After, page)
 		out.After = &g
+	}
+	if c.Back != 0 {
+		m := amount(c.Back, cur)
+		out.Back = &m
 	}
 	return out, nil
 }
@@ -550,7 +555,12 @@ func notAsListed(what string) error {
 type changeGoalIn struct {
 	ID int64 `json:"id"`
 	goalFields
-	Was goalFields `json:"was" jsonschema:"what list_goals showed for each field that changes; an absent target, note or category there is \"\" or 0"`
+	Was changeWas `json:"was" jsonschema:"what list_goals showed for each field that changes; an absent target, note or category there is \"\" or 0"`
+}
+
+type changeWas struct {
+	goalFields
+	Saved *string `json:"saved,omitempty" jsonschema:"what list_goals showed as saved, for a price under it"`
 }
 
 func (t *tools) changeGoal(ctx context.Context, in changeGoalIn) (any, string, error) {
@@ -558,7 +568,7 @@ func (t *tools) changeGoal(ctx context.Context, in changeGoalIn) (any, string, e
 	if err != nil {
 		return nil, "", err
 	}
-	if field := in.unsaid(in.Was); field != "" {
+	if field := in.unsaid(in.Was.goalFields); field != "" {
 		return nil, "", unlisted(field)
 	}
 	cur := row.Currency
@@ -568,6 +578,13 @@ func (t *tools) changeGoal(ctx context.Context, in changeGoalIn) (any, string, e
 	}
 	if edit.Was, err = in.Was.over(row.GoalDetails, cur); err != nil {
 		return nil, "", err
+	}
+	if in.Was.Saved != nil {
+		saved, err := listedAs("was", *in.Was.Saved, row.Saved, ownSums(row).Saved, row.Currency)
+		if err != nil {
+			return nil, "", err
+		}
+		edit.WasSaved = &saved
 	}
 	c, err := t.view.ChangeGoal(ctx, t.me, in.ID, edit)
 	if err != nil {
@@ -581,6 +598,9 @@ func (t *tools) changeGoal(ctx context.Context, in changeGoalIn) (any, string, e
 		return out, "Nothing changed: the goal already is as given.", nil
 	}
 	said := "The goal is changed: see before and after."
+	if out.Back != nil {
+		said += fmt.Sprintf(" %s went back to extra.", out.Back)
+	}
 	if c.Before.Price != c.After.Price || c.Before.Target != c.After.Target {
 		saving, err := t.savingSaid(ctx, c, out, 0)
 		if err != nil {

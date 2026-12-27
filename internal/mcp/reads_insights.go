@@ -15,7 +15,7 @@ const noMerchantKey = "NO-MERCHANT"
 
 func (t *tools) insightReads(s *sdk.Server) {
 	read(s, "spending_overview", "How the current week or calendar month is going, exactly as the app's Trends page shows it: use it, rather than get_budget, for \"how is my week going?\" or \"how is this month?\" (get_budget gives the balance and the budget's own period). range week is the budget's own week when the budget runs by the week, else Monday to Sunday. It gives spent, the budget of the whole range (every budget here is less what goals save from it), leftOver (the budget less what was spent; in the week of a weekly budget it is what the home page says is left, never below zero and never more than the account holds beyond what is saved in goals, so it can be less than that difference, and when more was spent, over says by how much), the average per day (week) or per week (month), each day or week in buckets with its state (under, over, current, future, hidden or done), what was spent, its share of the budget and how far over it is (hidden: this person may not see all of it; done: finished, with no budget to measure it against), budgetLine (the budget of one such day or week today), the streak of weeks under budget (atLeast: it may be longer than weeks; best: an earlier run has ended and none this person may see was as long), and a recap of the last finished week, which has its own currency. With date it adds that day: its total, its share of the budget, what is left of that share (below zero when over) and its purchases.", t.overview)
-	read(s, "spending_breakdown", "Where the money of the current week or calendar month went, ranked, exactly as the app's Trends page lists it: use it, rather than spending_totals (which is for any days you choose), for the week or month as the page has it. by category gives each category's amount, share of the total, change (whole percent against as many days at the start of the previous week or month; absent when there is nothing to compare with) and trend (its amount in each of weeks, null where this person may not see it or it has not come). by place gives each place's amount, share, visits (purchases that cost money) and trend. hidden says only part of the range is counted. For the purchases behind a row, call find_purchases with from and to set to first and last, excluded false, and the row's id as category_id (uncategorised true for id 0), its merchant as merchant, or no_merchant true for the place without a name; then leave out the rows whose as is income, which are money coming in and no part of the row.", t.breakdown)
+	read(s, "spending_breakdown", "Where the money of the current week or calendar month went, ranked, exactly as the app's Trends page lists it: use it, rather than spending_totals (which is for any days you choose), for the week or month as the page has it. by category gives each category's amount, share of the money spent (from 0 to 1; null for a category that refunds left below zero: call that a refund), change (whole percent against compared, which is as many days at the start of the previous week or month: name those days; absent when there is nothing to compare with or those days had under a tenth as much), new (true when nothing of it was bought in those days) and trend (its amount in each of weeks, null where the week has not come, or is over and was cut by the tracking start; weeks leaves out those before this person may see anything, and part marks the one their look-back begins inside: say their look-back begins inside this week, so it may not be all of it). by place gives each place's amount, share (as a category's), visits (purchases that cost money) and trend. hidden says only part of the range is counted. For the purchases behind a row, call find_purchases with from and to set to first and last, excluded false, and the row's id as category_id (uncategorised true for id 0), its merchant as merchant, or no_merchant true for the place without a name; then leave out the rows whose as is income, which are money coming in and no part of the row.", t.breakdown)
 }
 
 // figureOf marks an amount of the page that is translated or holds only a share of a budget.
@@ -262,15 +262,16 @@ type rankedCategory struct {
 	ID        int64        `json:"id"`
 	Icon      string       `json:"icon"`
 	Amount    money        `json:"amount"`
-	Share     float64      `json:"share"` // of the total, from 0 to 1
+	Share     *float64     `json:"share"` // of the money spent, from 0 to 1; null for a refund
 	Change    *int         `json:"change,omitempty"`
+	New       bool         `json:"new,omitempty"`
 	Trend     []*money     `json:"trend"`
 	Untrusted categoryName `json:"untrusted"`
 }
 
 type rankedPlace struct {
 	Amount     money     `json:"amount"`
-	Share      float64   `json:"share"`
+	Share      *float64  `json:"share"`
 	Visits     int       `json:"visits"`
 	NoMerchant bool      `json:"noMerchant,omitempty"` // the purchases that name no merchant
 	Trend      []*money  `json:"trend"`
@@ -285,6 +286,7 @@ type placeText struct {
 type span struct {
 	First model.Date `json:"first"`
 	Last  model.Date `json:"last"`
+	Part  bool       `json:"part,omitempty"` // the look-back begins inside this week
 }
 
 type breakdown struct {
@@ -298,6 +300,7 @@ type breakdown struct {
 	All        int                 `json:"all"` // how many rows there are, not only those listed
 	Hidden     bool                `json:"hidden"`
 	Weeks      []span              `json:"weeks,omitempty"`
+	Compared   *span               `json:"compared,omitempty"` // the earlier days change and new are against
 	Categories []rankedCategory    `json:"categories,omitempty"`
 	Places     []rankedPlace       `json:"places,omitempty"`
 }
@@ -340,8 +343,11 @@ func (t *tools) byCategory(ctx context.Context, rng model.InsightsRange) (any, s
 	out := breakdownOf(rng, "category", page.Period, page.Total, cur, page.Exact, page.Rate)
 	out.All, out.Hidden = len(page.Categories), page.Hidden
 	out.Weeks = spansOf(page.Weeks)
+	if c := page.Compared; c != nil {
+		out.Compared = &span{First: c.First, Last: c.Last}
+	}
 	for _, c := range page.Categories[:min(out.All, maxRows)] {
-		row := rankedCategory{ID: c.ID, Icon: c.Icon, Amount: figureOf(c.Amount, cur, page.Exact), Share: c.Share, Change: c.Change,
+		row := rankedCategory{ID: c.ID, Icon: c.Icon, Amount: figureOf(c.Amount, cur, page.Exact), Share: c.Share, Change: c.Change, New: c.New,
 			Trend: trendOf(c.Trend, cur, page.Exact), Untrusted: categoryName{shortened(c.Name)}}
 		out.Categories = append(out.Categories, row)
 	}
@@ -352,10 +358,10 @@ func (t *tools) byCategory(ctx context.Context, rng model.InsightsRange) (any, s
 	return out, said + t.noChange(page), nil
 }
 
-func spansOf(weeks []model.InsightsSpan) []span {
+func spansOf(weeks []model.InsightsWeekSpan) []span {
 	var out []span
 	for _, w := range weeks {
-		out = append(out, span{w.First, w.Last})
+		out = append(out, span{w.First, w.Last, w.Part})
 	}
 	return out
 }

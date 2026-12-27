@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -130,7 +131,7 @@ func place(claims []claim, targets []target) []pair {
 	var byReference []edge
 	for _, c := range claims {
 		for _, t := range targets {
-			if c.sharesReference(t.purchase) {
+			if t.byReference(c.purchase) {
 				byReference = append(byReference, edge{claim: c, key: t.key})
 			}
 		}
@@ -649,7 +650,7 @@ func newBookings(gone []leaver, booked []target, pairs map[string][]target, whol
 	for i, l := range gone {
 		for _, b := range booked {
 			// Another amount than the hold's is still its own booking where the bank's reference says so.
-			byReference := l.claim.sharesReference(b.purchase)
+			byReference := b.byReference(l.claim.purchase)
 			nearer := slices.ContainsFunc(pairs[l.hold], func(r target) bool {
 				return l.claim.same(r.purchase) && absDays(l.claim.day.DaysTo(r.day)) < absDays(l.claim.day.DaysTo(b.day))
 			})
@@ -926,6 +927,12 @@ func samePurchase(a, b model.Entry) bool {
 
 func (p purchase) same(q purchase) bool {
 	return p.credit == q.credit && p.amount == q.amount && p.currency == q.currency && p.content == q.content
+}
+
+// byReference says that the bank's reference leads from h to the entry. One given to several is not their key,
+// which is then made of the reference and more, and it tells nothing of which of them h became.
+func (t target) byReference(h purchase) bool {
+	return !strings.HasPrefix(t.key, t.reference+"/") && h.sharesReference(t.purchase)
 }
 
 // sharesReference goes by days too: the bank gives a reference again in time, as it does to a standing order.

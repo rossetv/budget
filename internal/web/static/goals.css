@@ -1,104 +1,45 @@
-/* The goals page: its figures on the blue, and the goals on the paper below it, or beside it on a computer. */
+/* The goals page: its figures on the blue card, and the goals under it, or beside it on a computer. */
 :root {
   --gl-late: light-dark(#b5360b, #ff9c85);
   --gl-good-tint: light-dark(#e3f4ea, #15301f);
 }
-.over:has(> .gl-frame) {
-  padding: 0;
-}
-.gl-frame {
-  --h1: #1d3fd1;
-  --h2: #4f73ff;
-  --h3: #132c9e;
-  min-height: 100%;
-}
 
-/* ---- the top */
-.gl-hero {
-  position: relative;
-  height: 370px;
-  color: #fff;
-  overflow: hidden;
+/* ---- the card, the piggy on its bar kept under the title that stays */
+.gl-frame .deck-card {
+  isolation: isolate;
 }
-.gl-hero > * {
-  position: absolute;
-}
-.gl-hero > .sky {
-  inset: 0;
-}
-.gl-hero :focus-visible {
-  outline-color: #fff;
-}
-.gl-title {
-  left: calc(24px + var(--safe-left));
-  right: calc(136px + var(--safe-right));
-  top: 22px;
-}
-.gl-title h1 {
-  margin: 0;
-  font: 500 17px/24px var(--text);
-}
-.gl-sub {
-  font-size: 14px;
-  line-height: 22px;
-  opacity: 0.84;
-}
-.gl-back,
-.gl-me {
-  top: 22px;
-  width: 46px;
-  height: 46px;
-}
-.gl-back {
-  right: calc(77px + var(--safe-right));
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgb(255 255 255/0.9);
-  color: #1d3fd1;
-  box-shadow: 0 3px 12px rgb(0 0 0/0.18);
-}
-.gl-back:active {
-  scale: 0.92;
-}
-.gl-me {
-  right: calc(22px + var(--safe-right));
-  transform: none;
-}
-/* the figures are placed on the hero itself */
 .gl-figures {
-  inset: 0;
-  pointer-events: none;
-}
-.gl-figures > * {
-  position: absolute;
-  margin: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 .gl-big {
-  left: calc(23px + var(--safe-left));
-  top: 66px;
+  margin-top: 14px;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
+  gap: 4px 0.12em;
   white-space: nowrap;
-  font: 600 var(--fs, 76px) / 1.1 var(--head);
+  font: 600 var(--fs, 60px) / 1 var(--head);
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
 .gl-big small {
-  margin-left: 0.15em;
-  font-size: 0.42em;
-  opacity: 0.8;
-}
-.gl-sum small {
-  margin-left: 0;
   font-size: 0.5em;
 }
+.gl-big .gl-ofall {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: #dbe3ff;
+}
+/* room for the piggy, which stands on the bar */
 .gl-total {
-  left: calc(24px + var(--safe-left));
-  right: calc(24px + var(--safe-right));
-  top: 220px;
+  position: relative;
+  flex: none;
   height: 14px;
+  margin-top: 68px;
   border-radius: 7px;
   background: rgb(255 255 255/0.2);
   overflow: hidden;
@@ -111,148 +52,57 @@
   transform: translateX(calc((var(--v) - 1) * 100%));
 }
 .gl-lines {
-  left: calc(24px + var(--safe-left));
-  right: calc(24px + var(--safe-right));
-  top: 263px;
   display: grid;
-  gap: 9px;
+  gap: 8px;
+  margin: 20px 0 0;
 }
 .gl-lines > div {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  column-gap: 8px;
-  min-height: 24px;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 12px;
 }
 .gl-lines dt {
-  flex: 1 0 auto;
+  font-size: 15px;
 }
 .gl-lines dd {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: baseline;
-  column-gap: 0.3em;
   margin: 0 0 0 auto;
-  font: 600 17px/1.1 var(--head);
+  font: 600 17px/24px var(--head);
   font-variant-numeric: tabular-nums;
 }
-.gl-of {
-  font-weight: 500;
-  opacity: 0.8;
+/* extra's own swatch, as on the main page */
+.gl-x dt::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 4px;
+  background: var(--extra);
 }
 .gl-neg dd,
 .gl-big.gl-neg {
   color: #ffd2c4;
 }
-/* one figure and no more: no taller than it needs, where the goals are below */
-.gl-hero:has(.gl-alone) {
-  height: 200px;
-}
-.gl-hero:has(.gl-alone) + .gl-panel {
-  min-height: calc(100cqh - 172px);
-}
-/* three lines, extra below zero: the bar and the lines move up to keep clear of the paper */
-.gl-hero:has(.gl-neg) .gl-total {
-  top: 207px;
-}
-.gl-hero:has(.gl-neg) .gl-lines {
-  top: 241px;
-}
-/* on the narrowest phones a figure on its own line must still leave all three clear of the paper */
-@container app (max-width: 359px) {
-  .gl-hero:has(.gl-neg) .gl-lines {
-    gap: 3px;
-  }
-}
 
 .gl-panel {
   position: relative;
-  z-index: 1;
-  min-height: calc(100cqh - 342px);
-  margin-top: -28px;
-  padding: 18px calc(24px + var(--safe-right)) 34px calc(24px + var(--safe-left));
-  background: var(--paper);
-  border-radius: 28px 28px 0 0;
 }
 .gl-panel > section {
-  margin-top: 22px;
+  margin-top: 18px;
 }
 .gl-panel > section:first-child {
   margin-top: 0;
 }
-
-/* a computer's window: the figures stand on a card on the left, the goals beside it */
 @container app (min-width:760px) and (min-height:560px) {
-  .gl-frame {
-    display: grid;
-    grid-template-columns: clamp(340px, 44cqw, 420px) minmax(0, 1fr);
-    height: 100cqh;
-    min-height: 0;
-  }
-  .gl-hero,
-  .gl-hero:has(.gl-alone) {
-    height: calc(100cqh - 28px);
-    margin: 14px 0 14px 14px;
-    border-radius: 26px;
-  }
-  .gl-title {
-    left: 28px;
-    top: 26px;
-  }
-  .gl-back,
-  .gl-me {
-    top: 24px;
-  }
-  .gl-me {
-    right: 38px;
-  }
-  .gl-back {
-    right: 93px;
-  }
   .gl-big {
-    left: 26px;
-    top: calc(50cqh - 159px);
-    font-size: var(--fs, 88px);
+    margin-top: auto;
+    font-size: var(--fs, 76px);
   }
-  .gl-total,
-  .gl-hero:has(.gl-neg) .gl-total {
-    left: 28px;
-    right: 28px;
-    top: calc(50cqh + 9px);
-  }
-  .gl-lines,
-  .gl-hero:has(.gl-neg) .gl-lines {
-    left: 28px;
-    right: 28px;
-    top: calc(50cqh + 66px);
-  }
-  .gl-panel,
-  .gl-hero:has(.gl-alone) + .gl-panel {
-    justify-self: center;
-    width: 100%;
-    max-width: 760px;
-    min-height: 0;
-    max-height: 100cqh;
-    margin: 0;
-    padding: 0 40px 28px;
-    border-radius: 0;
-    overflow-y: auto;
-    scrollbar-width: none;
-  }
-  /* A heading sticks under its scroller's padding, where the rows would show over it, so the room above the first
-     is made in the flow and each heading brings its own. */
-  .gl-panel::before {
-    content: '';
-    display: block;
-    height: 28px;
-  }
-  .gl-panel .gl-rhead {
-    margin-top: -22px;
-    padding-top: 32px;
-  }
-  .gl-panel .gl-card {
-    scroll-margin-top: 88px;
+  .gl-lines {
+    gap: 12px;
+    margin: 28px 0 auto;
   }
 }
 
@@ -285,8 +135,20 @@
   font-weight: 600;
 }
 .gl-num {
+  white-space: nowrap;
   font: 600 1.05em var(--head);
   font-variant-numeric: tabular-nums;
+}
+.gl-toline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+.gl-sooner {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--mute);
 }
 .gl-to {
   position: relative;
@@ -334,11 +196,12 @@
 /* ---- the sections */
 .gl-rhead {
   position: sticky;
-  top: 0;
+  /* below the page's own title, which stays */
+  top: 48px;
   z-index: 3;
   display: grid;
   gap: 4px;
-  padding: 10px 0 8px;
+  padding: 16px 0 8px;
   background: var(--paper);
 }
 .gl-rhead h2 {
@@ -348,7 +211,7 @@
 .gl-axis {
   position: relative;
   height: 16px;
-  margin: 0 12px 0 52px;
+  margin: 4px 12px 0 52px;
   font: 500 12px/16px var(--text);
   color: var(--mute);
 }
@@ -358,12 +221,9 @@
   translate: -50% 0;
   white-space: nowrap;
 }
-.gl-axis .gl-year {
-  color: var(--ink);
-  font-weight: 600;
-}
 .gl-axis .gl-start {
-  translate: -2px 0;
+  left: 0;
+  translate: 0;
 }
 
 /* a goal: one surface, whatever is on it */
@@ -371,7 +231,7 @@
   container: gl-card / inline-size;
   position: relative;
   /* brought into view, it stops below the heading that stays at the top */
-  scroll-margin-top: 66px;
+  scroll-margin-top: 122px;
   margin: 0 -8px;
   padding: 0 8px 8px;
   border-radius: 16px;
@@ -489,54 +349,60 @@
 .gl-head small span {
   display: inline-block;
 }
+.gl-line2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+.gl-head .gl-line2 small {
+  white-space: nowrap;
+}
 .gl-when {
   display: grid;
   justify-items: end;
-  gap: 3px 0;
+  gap: 2px;
   flex: none;
   max-width: 50%;
 }
 .gl-when em {
-  font: 600 16px/20px var(--head);
+  font: 600 16px/22px var(--head);
   font-style: normal;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.gl-pills {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+.gl-when em.approx {
+  font-weight: 500;
+  font-size: 14px;
+}
+/* the day it is wanted by, with the flag that stands for it on the lane */
+.gl-wanted {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--mute);
+  white-space: nowrap;
 }
-.gl-pills:empty {
-  display: none;
+.gl-wanted svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
 }
-/* On a narrow card two pills go one under the other, leaving the name its room. */
-@container gl-card (max-width: 299px) {
-  .gl-pills {
-    flex-direction: column;
-    align-items: flex-end;
-  }
+.gl-wanted i {
+  font-style: normal;
 }
-/* Owners go under the date, or beside it where the card keeps room for the name: more of them need a wider card. */
-.gl-when > * {
-  grid-column: 2;
+.gl-wanted.gl-behind {
+  color: var(--gl-late);
 }
-.gl-when:has(> .gl-owners) {
-  max-width: 65%;
-}
-@container gl-card (min-width: 300px) {
-  .gl-when > .gl-owners:not(:has(> :nth-child(4))) {
-    grid-area: 1 / 1 / span 2;
-    align-self: center;
-    margin-right: 8px;
-  }
-}
-@container gl-card (min-width: 400px) {
-  .gl-when > .gl-owners {
-    grid-area: 1 / 1 / span 2;
-    align-self: center;
-    margin-right: 12px;
+/* on a narrow card the flag alone says what the day is, and the name keeps its room */
+@container gl-card (max-width: 335px) {
+  .gl-wanted i {
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
@@ -568,10 +434,6 @@
   background: color-mix(in srgb, var(--gl-late) 14%, transparent);
   color: var(--gl-late);
 }
-.gl-pill.gl-strong {
-  background: var(--gl-late);
-  color: var(--paper);
-}
 .gl-pill.gl-quiet {
   background: var(--well);
   color: var(--mute);
@@ -588,18 +450,15 @@
   border-radius: 3px;
   background: var(--extra);
 }
-.gl-pill.gl-suggest {
-  background: var(--tint);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 30%, transparent);
-}
 
 .gl-owners {
   display: inline-flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 2px;
+}
+.gl-owners .av + .av {
+  margin-left: -5px;
 }
 .gl-owners .av {
+  box-shadow: 0 0 0 1.5px var(--paper);
   width: 20px;
   height: 20px;
   font-size: 10px;
@@ -656,10 +515,6 @@
   width: 1px;
   background: var(--line);
 }
-.gl-grid .gl-year {
-  background: var(--edge);
-  opacity: 0.6;
-}
 .gl-bar {
   position: absolute;
   left: 0;
@@ -673,10 +528,6 @@
     linear-gradient(90deg, transparent var(--t, 100%), var(--gl-late) var(--t, 100%)) 0 50% / 100% 3px no-repeat,
     linear-gradient(90deg, color-mix(in srgb, var(--blue) 22%, var(--paper)) var(--t, 100%), transparent var(--t, 100%));
   transform-origin: 0 50%;
-}
-.gl-bar.gl-ghost {
-  background: none;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--blue) 50%, transparent);
 }
 .gl-fill {
   position: absolute;
@@ -720,29 +571,6 @@
   background: var(--paper);
   box-shadow: inset 0 0 0 3px var(--blue);
 }
-.gl-end.gl-ghost {
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--blue) 50%, transparent);
-}
-/* where last week's leftover would bring it */
-.gl-end.gl-next {
-  left: var(--x);
-  width: 12px;
-  height: 12px;
-  margin: -6px 0 0 -6px;
-  box-shadow: inset 0 0 0 2px var(--blue);
-}
-.gl-end.gl-ready {
-  width: 20px;
-  height: 20px;
-  margin: -10px 0 0 -10px;
-  background: var(--blue);
-  color: var(--paper);
-  box-shadow: none;
-}
-.gl-end svg {
-  width: 12px;
-  height: 12px;
-}
 /* the target: a flag on a tall pole, its cloth clear above the end's circle */
 .gl-flag {
   position: absolute;
@@ -782,24 +610,11 @@
 .gl-mini.gl-full i {
   background: var(--good);
 }
-.gl-far {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--mute);
-}
-.gl-far svg {
-  width: 16px;
-  height: 16px;
-}
-.gl-far em:not(.approx) {
-  color: var(--ink);
-}
 .gl-finished .gl-head > * {
   opacity: 0.72;
 }
 .gl-fixrow {
-  padding: 2px 0 4px 52px;
+  padding: 4px 0 6px 52px;
 }
 .gl-fix {
   position: relative;
@@ -807,9 +622,10 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 0 6px;
   min-height: 44px;
-  padding: 0 14px 0 10px;
+  padding: 4px 14px;
+  text-align: left;
   border: 0;
   border-radius: 14px;
   background: color-mix(in srgb, var(--blue) 14%, var(--paper));
@@ -820,9 +636,13 @@
 .gl-fix b {
   font: 600 14px var(--head);
 }
-.gl-fix svg {
-  width: 16px;
-  height: 16px;
+.gl-fix span {
+  opacity: 0.85;
+}
+/* a question that can wait */
+.gl-fix.gl-soft {
+  margin-left: -14px;
+  background: none;
 }
 .gl-fix:active {
   scale: 0.97;

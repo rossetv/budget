@@ -37,6 +37,7 @@ type planFeed struct {
 	withheld map[planDue]bool  // the times whose tick the person may not know of
 	names    map[string]string // who each payment was with, by account key and payment id
 	pending  map[string]bool   // the payments not booked yet, as names
+	ids      map[string]string // each payment's Purchase.ID, as names
 	// oldTicks are the times whose hand-typed amount was brought into the line's currency at an old rate.
 	oldTicks map[planDue]model.Date
 	// known are the accounts the maker may see: only their numbers may change what a payment is called.
@@ -77,7 +78,7 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 	if err != nil {
 		return planFeed{}, err
 	}
-	f := planFeed{s: s, stored: stored, accounts: map[string]seenAccount{}, hidden: map[string]bool{}, withheld: map[planDue]bool{}, names: map[string]string{}, pending: map[string]bool{}, oldTicks: map[planDue]model.Date{},
+	f := planFeed{s: s, stored: stored, accounts: map[string]seenAccount{}, hidden: map[string]bool{}, withheld: map[planDue]bool{}, names: map[string]string{}, pending: map[string]bool{}, ids: map[string]string{}, oldTicks: map[planDue]model.Date{},
 		plan: planner.Plan{Accounts: map[string]planner.Account{}, Today: s.money.rules.Today()}}
 	for _, a := range seen {
 		f.accounts[a.Hash] = a
@@ -229,6 +230,7 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 			NotOffered: unasked || e.Status == model.StatusPending})
 		f.plan.Accounts[key] = account
 		f.names[key+"\x00"+e.Key], f.pending[key+"\x00"+e.Key] = merchant, e.Status == model.StatusPending
+		f.ids[key+"\x00"+e.Key] = e.ID()
 	}
 	return nil
 }

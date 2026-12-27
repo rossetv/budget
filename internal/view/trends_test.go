@@ -79,7 +79,7 @@ func TestTrendLeavesOutAMonthThatStartedBeforeTheData(t *testing.T) {
 		t.Fatalf("bars %+v", got.Bars)
 	}
 	// 9000 of January would lift the average of the others to 4000 if it counted.
-	if a := got.Bars[0].Compare.Top; len(a) == 0 || a[0].Before != 2750 {
+	if a := got.Bars[0].Compare.Top; len(a) == 0 || a[0].Before != 2500 {
 		t.Errorf("february against %+v", a)
 	}
 }
@@ -88,7 +88,7 @@ func TestTrendDifferenceUnderOneWholeUnitIsAboutTheSame(t *testing.T) {
 	t.Parallel()
 	h := halfYear(t)
 	apr := h.trends(h.alex, model.TrendMonth, 0).Bars[2].Compare.Top
-	if len(apr) != 2 || apr[0].Diff != 750 || apr[0].Same || apr[1].Name != "Eating out" || apr[1].Diff != 50 || !apr[1].Same {
+	if len(apr) != 2 || apr[0].Diff != 500 || apr[0].Same || apr[1].Name != "Eating out" || apr[1].Diff != 33 || !apr[1].Same {
 		t.Errorf("april: %+v", apr)
 	}
 }
@@ -159,7 +159,7 @@ func TestTrendAPeriodWithoutARateHasNoLineRatherThanOneInAnotherCurrency(t *test
 	}
 }
 
-func TestTrendOneCategoryIsHeldAgainstTheAverageOfTheOtherFinishedPeriods(t *testing.T) {
+func TestTrendOneCategoryIsHeldAgainstOneAverageOfTheFinishedPeriods(t *testing.T) {
 	t.Parallel()
 	h := shopped(t)
 	h.weekly(40000)
@@ -168,17 +168,17 @@ func TestTrendOneCategoryIsHeldAgainstTheAverageOfTheOtherFinishedPeriods(t *tes
 		t.Fatalf("line %q", got.Line)
 	}
 	for _, b := range got.Bars {
-		// 1900 over the 7 finished weeks: the line.
-		if b.Over || b.Line == nil || *b.Line != 271 {
-			t.Errorf("%s over %v line %v", b.First, b.Over, b.Line)
+		// 1900 over the 7 finished weeks.
+		if b.Over || b.Line == nil || *b.Line != 271 || b.Compare.Against == nil || *b.Compare.Against != 271 {
+			t.Errorf("%s over %v line %v against %v", b.First, b.Over, b.Line, b.Compare.Against)
 		}
 	}
 	spent, rest := got.Bars[6].Compare, got.Bars[0].Compare
-	if spent.Against == nil || *spent.Against != 0 || spent.Diff != 1900 || len(spent.Top) != 0 {
+	if spent.Diff != 1629 || len(spent.Top) != 0 {
 		t.Errorf("the week it was spent: %+v", spent)
 	}
-	if rest.Against == nil || *rest.Against != 317 {
-		t.Errorf("a week without it is held against %v, want 1900 over 6 other finished weeks", rest.Against)
+	if rest.Diff != -271 {
+		t.Errorf("a week without it differs by %d", rest.Diff)
 	}
 	if len(got.Categories) != 3 {
 		t.Errorf("chips %+v", got.Categories)
@@ -282,5 +282,139 @@ func TestTrendAMonthTheCardCannotTranslateHasNoLineRatherThanOneInAnotherCurrenc
 	got := h.trends(h.sam, model.TrendMonth, 0)
 	if bar := got.Bars[len(got.Bars)-1]; got.Currency.Code != "KZT" || bar.Line != nil {
 		t.Errorf("a chart in %s has the line %v", got.Currency.Code, bar.Line)
+	}
+}
+
+func TestTrendPastMonthSpreadsAPeriodCutByANewBudgetAsItsMonthCardDid(t *testing.T) {
+	t.Parallel()
+	// 900 a month until 10 April, then 200 a week from Sunday 11 April.
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-03-02", "1111", 100), bought("2027-04-20", "1111", 100000))
+	weekly := weeklyFrom("2027-04-11", 20000)
+	weekly.Day = 7
+	h.budgets(monthlyFrom("", 90000), weekly)
+	bars := h.trends(h.alex, model.TrendMonth, 0).Bars
+	april := bars[len(bars)-2]
+	// Ten thirtieths of April's 900, then twenty days of 200 a week.
+	if april.First != "2027-04-01" || april.Line == nil || *april.Line != 87143 || !april.Over || !april.LineShared {
+		t.Errorf("april %s line %v over %v shared %v", april.First, april.Line, april.Over, april.LineShared)
+	}
+}
+
+func TestTrendAllBarsCarryOneAverageOfTheWholeFinishedWeeks(t *testing.T) {
+	t.Parallel()
+	// Tracked from Sunday 18 April, which cuts that week to one day; then 70, 140 and, so far, 20.
+	h, _ := oneAccount(t, tuesday, 100000,
+		bought("2027-04-18", "1111", 1000),
+		bought("2027-04-19", "1111", 7000),
+		bought("2027-04-26", "1111", 14000),
+		bought("2027-05-03", "1111", 2000),
+	)
+	h.weekly(40000)
+	h.trackFrom("2027-04-18")
+	h.spendIn("Corner Grocer", model.CategoryGroceries)
+	one := h.trends(h.alex, model.TrendWeek, model.CategoryGroceries).Bars
+	all := h.trends(h.alex, model.TrendWeek, 0).Bars
+	if len(one) != 4 || one[0].Total != 1000 {
+		t.Fatalf("bars %+v", one)
+	}
+	for i, b := range one {
+		if b.Line == nil || *b.Line != 10500 || b.Compare.Against == nil || *b.Compare.Against != 10500 {
+			t.Errorf("%s line %v against %v, want 10500 for both", b.First, b.Line, b.Compare.Against)
+		}
+		if top := all[i].Compare.Top; len(top) != 1 || top[0].Before != 10500 {
+			t.Errorf("%s: the categories are held against %+v", b.First, top)
+		}
+	}
+	// With one whole, finished week there is nothing to hold that one against; the others are held against it.
+	h.trackFrom("2027-04-26")
+	one = h.trends(h.alex, model.TrendWeek, model.CategoryGroceries).Bars
+	all = h.trends(h.alex, model.TrendWeek, 0).Bars
+	if len(one) != 2 || one[0].Compare.Against != nil || len(all[0].Compare.Top) != 0 {
+		t.Errorf("the only finished week: %+v and %+v", one[0].Compare, all[0].Compare.Top)
+	}
+	for _, b := range one {
+		if b.Line == nil || *b.Line != 14000 {
+			t.Errorf("%s line %v", b.First, b.Line)
+		}
+	}
+	if a := one[1].Compare.Against; a == nil || *a != 14000 || len(all[1].Compare.Top) != 1 {
+		t.Errorf("the running week: %+v and %+v", one[1].Compare, all[1].Compare.Top)
+	}
+}
+
+func TestTrendAveragesOnlyWholePeriodsOfTheCurrentRhythm(t *testing.T) {
+	t.Parallel()
+	// 800 in February and in March, then 200 every week from Monday 5 April.
+	entries := []model.Entry{bought("2027-02-01", "1111", 80000), bought("2027-03-01", "1111", 80000)}
+	for d := model.Date("2027-04-05"); d <= "2027-05-03"; d = d.AddDays(7) {
+		entries = append(entries, bought(d, "1111", 20000))
+	}
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	h.budgets(monthlyFrom("", 90000), weeklyFrom("2027-04-05", 40000))
+	h.spendIn("Corner Grocer", model.CategoryGroceries)
+	one := h.trends(h.alex, model.TrendWeek, model.CategoryGroceries).Bars
+	for _, b := range one {
+		if b.Line == nil || *b.Line != 20000 {
+			t.Errorf("%s average %v, want that of the whole weeks", b.First, b.Line)
+		}
+	}
+	all := h.trends(h.alex, model.TrendWeek, 0).Bars
+	if top := all[len(all)-2].Compare.Top; len(top) != 1 || top[0].Before != 20000 {
+		t.Errorf("the category against its average: %+v", top)
+	}
+	onlyItsOwnRhythm(t, one, all)
+}
+
+func TestTrendABarOfAnotherRhythmIsStillHeldAgainstItsOwnBudget(t *testing.T) {
+	t.Parallel()
+	// 500 a month, with 800 spent in February and 300 in March, then 400 a week.
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-02-01", "1111", 80000), bought("2027-03-01", "1111", 30000),
+		bought("2027-04-05", "1111", 100))
+	h.budgets(monthlyFrom("", 50000), weeklyFrom("2027-04-05", 40000))
+	bars := h.trends(h.alex, model.TrendWeek, 0).Bars
+	for i, want := range []model.Cents{30000, -20000} {
+		if b := bars[i]; b.Every != model.Monthly || b.Compare.Against == nil || *b.Compare.Against != 50000 || b.Compare.Diff != want {
+			t.Errorf("%s by the %s against its budget: %+v", b.First, b.Every, b.Compare)
+		}
+	}
+}
+
+func TestTrendABarOfAnEarlierWeeklyRhythmIsNotHeldAgainstMonths(t *testing.T) {
+	t.Parallel()
+	// 200 every week in February, then 800 a month from March.
+	var entries []model.Entry
+	for d := model.Date("2027-02-01"); d <= "2027-02-22"; d = d.AddDays(7) {
+		entries = append(entries, bought(d, "1111", 20000))
+	}
+	entries = append(entries, bought("2027-03-01", "1111", 80000), bought("2027-04-01", "1111", 80000), bought("2027-05-03", "1111", 100))
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	h.budgets(weeklyFrom("", 40000), monthlyFrom("2027-03-01", 90000))
+	h.spendIn("Corner Grocer", model.CategoryGroceries)
+	onlyItsOwnRhythm(t, h.trends(h.alex, model.TrendWeek, model.CategoryGroceries).Bars, h.trends(h.alex, model.TrendWeek, 0).Bars)
+}
+
+// onlyItsOwnRhythm wants no comparison with an average for a bar of another rhythm than the newest's: no
+// average for one category, and no categories behind all spending.
+func onlyItsOwnRhythm(t *testing.T, one, all []model.TrendBar) {
+	t.Helper()
+	now, other, compared := one[len(one)-1].Every, 0, 0
+	for _, b := range one {
+		switch {
+		case b.Every != now:
+			other++
+			if b.Compare.Against != nil {
+				t.Errorf("%s by the %s is compared: %+v", b.First, b.Every, b.Compare)
+			}
+		case b.Compare.Against != nil:
+			compared++
+		}
+	}
+	for _, b := range all {
+		if b.Every != now && len(b.Compare.Top) != 0 {
+			t.Errorf("%s by the %s is ranked: %+v", b.First, b.Every, b.Compare)
+		}
+	}
+	if other == 0 || compared == 0 {
+		t.Errorf("%d bars of another rhythm, %d compared", other, compared)
 	}
 }
