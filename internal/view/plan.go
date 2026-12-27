@@ -354,7 +354,7 @@ func (f planFeed) line(l model.PlanLine, m planner.LineMonth, convert planner.Co
 const viewerMonths = 3
 
 // settled says that a past one-off's time, of which nothing can be told, is not to stay on the plan for good: for
-// the maker where that is because it lies before what they can see, for a viewer some months after its month.
+// the maker where its day lies before what they can see, for a viewer some months after its month.
 func (f planFeed) settled(line int, t model.PlanTime, mine bool) bool {
 	if t.State != string(planner.StateUnknown) {
 		return false
@@ -364,7 +364,7 @@ func (f planFeed) settled(line int, t model.PlanTime, mine bool) bool {
 		return t.Due < model.DateOf(f.s.at.AddDate(0, 0, 1-f.s.at.Day()).AddDate(0, -viewerMonths, 0))
 	}
 	// Not read since its day, a later read may still tell.
-	return f.plan.Accounts[l.Account].Read > t.Due && f.plan.BeforeSight(l, t.Due)
+	return f.plan.Accounts[l.Account].Read > t.Due && t.Due < f.plan.Accounts[l.Account].From
 }
 
 // untold says that the maker said the time was paid, which the person looking may not know: without that it is

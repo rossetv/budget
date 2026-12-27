@@ -906,6 +906,24 @@ func TestPlanAOneOffFromBeforeWhatOnesOwnLookBackShowsLeavesThePlan(t *testing.T
 	}
 }
 
+func TestPlanAnUnpaidOneOffStaysWhileItsMonthsEndIsStillSeen(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	h.planLines(h.sam, model.PlanLine{Name: "Lamp", Account: "main", Amount: 700, Currency: "EUR", Every: model.EveryOnce, Start: "2027-04-01"})
+	for _, c := range []struct {
+		now  string
+		kept int
+	}{{"2027-05-03T12:00:00Z", 1}, {"2027-05-31T12:00:00Z", 1}, {"2027-06-30T12:00:00Z", 0}} {
+		h.now = moment(t, c.now)
+		h.read(1, counted("main", 100000))
+		got := h.planOf(h.sam, h.sam).Lines[0].LateBefore
+		if len(got) != c.kept || c.kept > 0 && got[0].State != "unknown" {
+			t.Errorf("on %s: %+v", c.now[:10], got)
+		}
+	}
+}
+
 func TestPlanAViewersUnknownOneOffLeavesThreeMonthsAfterItsMonth(t *testing.T) {
 	t.Parallel()
 	h := planHome(t)
