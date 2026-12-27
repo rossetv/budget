@@ -27,8 +27,12 @@
         h('button', { type: 'button', 'aria-pressed': String(value === by), onclick: () => change({ by: value }) }, label),
       ),
     );
+    // Under Week a bar is a budget period, which a budget of another rhythm makes no week of.
+    function nameRange() {
+      const every = budget.view.page.period?.every;
+      segment.firstElementChild.textContent = every === 'month' ? 'Budget month' : every === 'day' ? 'Period' : 'Week';
+    }
 
-    // Under Week a bar is a budget period, which a monthly or daily budget makes no week of.
     const days = (bar) => kit.daysBetween(bar.first, bar.last) + 1;
     const unit = () => {
       if (data.by === 'month') return 'month';
@@ -157,14 +161,12 @@
         }),
       );
       const kids = [plot];
-      if (value != null) {
-        const mark = vars(h('.tr-line'), { '--at': String(value / top) });
-        mark.append(h('span', `${data.line === 'budget' ? 'Budget' : 'Average'} ${money(value)}`));
-        kids.push(mark);
-      }
-      // The newest budget's figure sits in the margin above the chart, where no bar, amount or mark reaches.
+      if (value != null) kids.push(vars(h('.tr-line'), { '--at': String(value / top) }));
+      // The line's figure sits in the margin above the chart, where no bar, amount or mark reaches: the average,
+      // or the newest budget's.
       const newest = data.bars.findLast((bar) => bar.line != null);
-      if (budgets && newest) kids.push(h('span.tr-key', `Budget ${money(newest.line)}`));
+      if (value != null) kids.push(h('span.tr-key', `Average ${money(value)}`));
+      else if (budgets && newest) kids.push(h('span.tr-key', `Budget ${money(newest.line)}`));
       chart.replaceChildren(...kids);
       chart.setAttribute('role', 'group');
       chart.setAttribute('aria-label', `Spending by ${unit()}`);
@@ -240,6 +242,7 @@
 
     // The two parts load apart, so that one that fails leaves the other working.
     const read = () => {
+      nameRange();
       top.load(by);
       load();
     };
