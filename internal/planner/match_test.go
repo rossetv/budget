@@ -23,13 +23,19 @@ func out(id string, day model.Date, amount model.Cents, words string) Payment {
 
 func cents(n model.Cents) *model.Cents { return &n }
 
-// told writes each line's times as "due state payment amount over by", a line per entry.
+// told writes each line's times as "due state payment +part part= amount over by maybe", a line per entry.
 func told(times [][]Time) []string {
 	var all []string
 	for _, line := range times {
 		var s []string
 		for _, t := range line {
 			words := []string{string(t.Due[5:]), string(t.State), t.Payment}
+			for _, pay := range t.Parts {
+				words = append(words, "+"+pay.ID)
+			}
+			if t.State != StatePaid && len(t.Parts) > 0 {
+				words = append(words, fmt.Sprintf("part=%d", t.Part()))
+			}
 			if t.Amount != nil {
 				words = append(words, fmt.Sprint(*t.Amount))
 			}

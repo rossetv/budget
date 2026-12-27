@@ -45,11 +45,18 @@ type Tick struct {
 // refused says that the tick turned down a payment, and that one of this day is a later one.
 func (t Tick) refused(day model.Date) bool { return !t.Paid && t.Day != "" && day > t.Day }
 
+// Untold is a due time of which the maker said what the person looking may not know: it shows no part.
+type Untold struct {
+	Line string
+	Due  model.Date
+}
+
 // Plan is a person's lines with everything that says what became of them.
 type Plan struct {
 	Lines    []Line
 	Accounts map[string]Account // by stable id, only those the person may see
 	Ticks    []Tick
+	Untold   []Untold
 	Today    model.Date
 }
 
@@ -84,7 +91,17 @@ type Time struct {
 	By      By
 	Over    *model.Cents // real less planned, only where the difference is worth saying
 	Maybe   *Payment     // may be the one that paid it: then the time is due, not late, until the person says
-	Doubt   bool         // Maybe is far from the planned amount: the time stays what it is without it
+	// Parts are smaller payments that together paid it, or that paid a part of it while it is not paid.
+	Parts []Payment
+	Doubt bool // Maybe is far from the planned amount: the time stays what it is without it
+}
+
+// Part is what the parts add up to.
+func (t Time) Part() (sum model.Cents) {
+	for _, p := range t.Parts {
+		sum += abs(p.Amount)
+	}
+	return sum
 }
 
 // Fits says whether a payment in the account could be one of the line's.
@@ -289,6 +306,7 @@ type slot struct {
 	due     model.Date
 	tick    *Tick
 	payment *Payment
+	parts   []*Payment
 	maybe   *Payment // asked about, as share gave it none
 	doubt   bool     // maybe is far from the planned amount
 }
@@ -420,6 +438,11 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		exact := how == apart && 100*abs(abs(pay.Amount)-l.Amount) <= l.Amount
 		return words, exact || !speaksBetter(s.line, words, account, pay)
 	})
+	p.gather(slots, byDay, used, func(line int, pay Payment) bool { return speaksBest(line, p.Lines[line].Account, pay) },
+		func(line int, pay Payment) bool {
+			_, how := wordingOf(line)(pay.Words)
+			return how == apart
+		})
 	p.ask(slots, byDay, used, wordingOf, spokenFor, speaksBest)
 
 	out := make([][]Time, len(p.Lines))
@@ -431,6 +454,118 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 	return out
 }
 
+const (
+	// partUnder is the percent of the planned amount under which a payment can only be a part of it.
+	partUnder = 100 - fixedOff
+	// partBack is how many days after a part the same amount back takes it out again.
+	partBack = 31
+)
+
+// isWhole says that parts of this sum make the planned amount, or miss it by no more than their rounding.
+func (l Line) isWhole(sum model.Cents) bool { return 100*abs(sum-l.Amount) <= l.Amount }
+
+// gather gives the times left without a payment, of lines of a fixed amount that are due on a day, the smaller
+// payments that make up the amount, the oldest first, or that are a part of it. mine says that a payment's words tell
+// the line apart and are no other's as well, named only the former.
+func (p Plan) gather(slots []*slot, byDay map[string][]*Payment, used map[paymentKey]bool, mine, named func(int, Payment) bool) {
+	untold := map[Untold]bool{}
+	for _, u := range p.Untold {
+		untold[u] = true
+	}
+	for len(slots) > 0 {
+		i := slots[0].line
+		end := slices.IndexFunc(slots, func(s *slot) bool { return s.line != i })
+		if end < 0 {
+			end = len(slots)
+		}
+		times := slots[:end]
+		slots = slots[end:]
+		l := p.Lines[i]
+		if l.Varies || l.ByHand || l.InAMonth() || len(byDay[l.Account]) == 0 {
+			continue
+		}
+		p.gatherLine(l, times, byDay[l.Account], used, untold, func(pay Payment) bool { return mine(i, pay) }, func(pay Payment) bool { return named(i, pay) })
+	}
+}
+
+func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[paymentKey]bool, untold map[Untold]bool, mine, named func(Payment) bool) {
+	key := func(pay *Payment) paymentKey { return paymentKey{l.Account, pay.ID} }
+	from, _, _ := l.Window(times[0].due)
+	_, to, _ := l.Window(times[len(times)-1].due)
+	var free []*Payment // in the order of their days
+	for _, pay := range between(payments, from, to) {
+		if !used[key(pay)] && l.takes(l.Account, *pay) && mine(*pay) {
+			free = append(free, pay)
+		}
+	}
+	if len(free) == 0 {
+		return
+	}
+	gone := map[*Payment]bool{} // came back, or belong to a time
+	for _, back := range between(payments, free[0].Day, to.AddDays(partBack)) {
+		if used[key(back)] || back.Amount == 0 || (back.Amount > 0) == l.Incoming || !named(*back) {
+			continue
+		}
+		for _, pay := range slices.Backward(free) {
+			if !gone[pay] && pay.Amount == -back.Amount && pay.Day <= back.Day && pay.Day.DaysTo(back.Day) <= partBack {
+				gone[pay] = true
+				break
+			}
+		}
+	}
+	// own is the time's window, less the day a weekly line shares with the next.
+	own := func(s *slot) []*Payment {
+		from, to, _ := l.Window(s.due)
+		if l.Every == model.EveryWeek {
+			to = to.AddDays(-1)
+		}
+		return slices.DeleteFunc(slices.Clone(between(free, from, to)), func(pay *Payment) bool { return gone[pay] })
+	}
+	bought := false // much was bought from the payee before: what it is paid is no sign of this line
+	for n, s := range times {
+		before := bought
+		if s.payment != nil || s.tick != nil && (s.tick.Paid || s.tick.Day == "") {
+			bought = s.tick == nil && len(own(s)) > 1
+			continue
+		}
+		var sum model.Cents
+		var parts []*Payment
+		add := func(pay *Payment) {
+			sum += abs(pay.Amount)
+			parts = append(parts, pay)
+		}
+		fits := func(pay *Payment) bool {
+			amount := abs(pay.Amount)
+			return 100*amount < partUnder*l.Amount && 100*(sum+amount) <= 101*l.Amount && (s.tick == nil || s.tick.refused(pay.Day))
+		}
+		for _, pay := range own(s) {
+			if !l.isWhole(sum) && fits(pay) {
+				add(pay)
+			}
+		}
+		if len(parts) > 0 && !l.isWhole(sum) && n+1 < len(times) {
+			for _, pay := range own(times[n+1]) {
+				if fits(pay) && l.isWhole(sum+abs(pay.Amount)) {
+					add(pay)
+					break
+				}
+			}
+		}
+		for _, pay := range parts {
+			gone[pay] = true
+		}
+		bought = s.tick == nil && len(own(s)) > 1
+		// A person who may not see the rest is not told of a part.
+		if before || !l.isWhole(sum) && (p.unpaid(l, s) == StateUnknown || p.beforeSight(l, s.due) || untold[Untold{l.ID, s.due}]) {
+			continue
+		}
+		s.parts = parts
+		for _, pay := range parts {
+			used[key(pay)] = true
+		}
+	}
+}
+
 // ask gives an unpaid time a free payment for the person to say whether it was that one, each payment once: of a
 // line whose payee is not known yet the nearest of about its amount, else one further off that may still be it. The
 // latter come one for a line at a time, and none of a payee who was paid several times.
@@ -440,6 +575,9 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 	for _, s := range slots {
 		if s.payment != nil {
 			holder[paymentKey{p.Lines[s.line].Account, s.payment.ID}] = s.line
+		}
+		for _, part := range s.parts {
+			holder[paymentKey{p.Lines[s.line].Account, part.ID}] = s.line
 		}
 	}
 	known := map[int]bool{}
@@ -468,7 +606,7 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 		l := p.Lines[s.line]
 		// A day from before its line was made is never late, so it must not take the question from one that is. A
 		// one-off is often added after its day, to find out.
-		if s.payment != nil || s.tick != nil && (s.tick.Paid || s.tick.Day == "") || l.ByHand || s.due < l.Created && l.Every != model.EveryOnce ||
+		if s.payment != nil || s.parts != nil || s.tick != nil && (s.tick.Paid || s.tick.Day == "") || l.ByHand || s.due < l.Created && l.Every != model.EveryOnce ||
 			p.unpaid(l, s) != StateLate {
 			continue
 		}
@@ -652,7 +790,12 @@ func between(payments []*Payment, from, to model.Date) []*Payment {
 func (p Plan) time(s *slot) Time {
 	l := p.Lines[s.line]
 	t := Time{Due: s.due}
-	if s.payment == nil && (s.tick == nil || !s.tick.Paid) {
+	for _, part := range s.parts {
+		t.Parts = append(t.Parts, *part)
+	}
+	sum := t.Part()
+	whole := sum > 0 && l.isWhole(sum)
+	if s.payment == nil && !whole && (s.tick == nil || !s.tick.Paid) {
 		t.State = p.unpaid(l, s)
 		// A day that was past when the line got it, or when the line was made and nothing was said of it, may
 		// have been paid in a way the line never knew of.
@@ -671,6 +814,9 @@ func (p Plan) time(s *slot) Time {
 	amount := l.Amount
 	if s.payment != nil {
 		t.Day, t.Payment, amount = s.payment.Day, s.payment.ID, abs(s.payment.Amount)
+	}
+	if whole {
+		t.Day, amount = s.parts[len(s.parts)-1].Day, sum
 	}
 	// One refused and then paid by a later payment is the bank's finding.
 	if s.tick != nil && s.tick.Paid {

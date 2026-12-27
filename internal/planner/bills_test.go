@@ -2,7 +2,9 @@ package planner
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -202,7 +204,7 @@ func TestAPaymentSomewhatFartherOffIsAskedAboutAndTheLineStaysLate(t *testing.T)
 		"26% off on a fixed line":          {lines: []Line{gym}, payments: []Payment{out("p", "2027-03-05", 5040, "bodyworks")}, want: []string{"03-05 late"}},
 		"40% off on one that varies":       {lines: []Line{power}, payments: []Payment{out("p", "2027-03-05", 8400, "volt co")}, want: []string{"03-05 late maybe=p"}},
 		"a shop bought from often":         {lines: []Line{gym}, payments: []Payment{grocer, out("q", "2027-03-19", 1100, "greens")}, want: []string{"03-05 late"}},
-		"one that speaks for another line": {lines: []Line{gym, taughtLine("Food", 90000, "greens")}, payments: []Payment{grocer}, want: []string{"03-05 late", "03-05 late"}},
+		"one that speaks for another line": {lines: []Line{gym, taughtLine("Food", 90000, "greens")}, payments: []Payment{grocer}, want: []string{"03-05 late", "03-05 late +grocer part=3900"}},
 		"one question for a line at a time, of its latest time": {
 			lines:    []Line{{ID: "w", Name: "Cleaner", Amount: 5000, Every: model.EveryWeek, Weekday: 1, Account: "a", Created: "2026-01-01"}},
 			payments: []Payment{out("p", "2027-03-01", 5500, "jo"), out("q", "2027-03-09", 5500, "sam")},
@@ -219,5 +221,292 @@ func TestAPaymentSomewhatFartherOffIsAskedAboutAndTheLineStaysLate(t *testing.T)
 	m := p.Month(func(a model.Cents, _ string) (model.Cents, bool) { return a, true })
 	if got := told([][]Time{m.Lines[0].LateBefore}); got[0] != "02-28 late maybe=p" {
 		t.Errorf("a one-off of last month: %q", got)
+	}
+}
+
+func TestABillPaidInPartsIsPaidOnceTheyAddUp(t *testing.T) {
+	t.Parallel()
+	rent := monthly5("Rent", "Rent", 100000)
+	march := func(id string, day int, amount model.Cents) Payment {
+		return out(id, model.Date(fmt.Sprintf("2027-03-%02d", day)), amount, "example rent")
+	}
+	back := func(id string, day int, amount model.Cents) Payment {
+		p := march(id, day, amount)
+		p.Amount = amount
+		return p
+	}
+	half, other := march("p", 1, 50000), march("q", 8, 50000)
+	salary := Line{ID: "s", Name: "Salary", Incoming: true, Amount: 200000, Every: model.EveryMonth, Monthday: 28, Account: "a", Created: "2026-01-01"}
+	cleaner := Line{ID: "c", Name: "Cleaner", Amount: 10000, Every: model.EveryWeek, Weekday: 1, Account: "a", Created: "2026-01-01"}
+	stream := taughtLine("Stream", 1299, "paypal")
+	paypal := func(id string, day model.Date, amount model.Cents) Payment { return out(id, day, amount, "paypal") }
+	check(t, map[string]bill{
+		"half, before its day": {
+			lines: []Line{rent}, payments: []Payment{half}, today: "2027-03-03",
+			want: []string{"03-05 due +p part=50000"}, sums: "50000 50000 -100000",
+		},
+		"half, after its day": {
+			lines: []Line{rent}, payments: []Payment{half},
+			want: []string{"03-05 late +p part=50000"}, sums: "50000 50000 -100000",
+		},
+		"two halves": {
+			lines: []Line{rent}, payments: []Payment{half, other},
+			want: []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"three thirds": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 33333), march("q", 8, 33333), march("r", 15, 33333)},
+			want: []string{"03-05 paid +p +q +r 99999 over=-1 bank"}, sums: "99999 0 -99999",
+		},
+		"two of three thirds": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 33333), march("q", 8, 33333)},
+			want: []string{"03-05 late +p +q part=66666"}, sums: "66666 33334 -100000",
+		},
+		"a second one that passes the amount": {
+			lines: []Line{rent}, payments: []Payment{half, march("q", 8, 60000)},
+			want: []string{"03-05 late +p part=50000"}, sums: "50000 50000 -100000",
+		},
+		"the whole after a part": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 2000), march("q", 5, 100000)},
+			want: []string{"03-05 paid q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"a half that came back": {
+			lines: []Line{rent}, payments: []Payment{half, back("b", 3, 50000), other},
+			want: []string{"03-05 late +q part=50000"}, sums: "50000 50000 -100000",
+		},
+		"the second half that came back": {
+			lines: []Line{rent}, payments: []Payment{half, other, back("b", 10, 50000)},
+			want: []string{"03-05 late +p part=50000"}, sums: "50000 50000 -100000",
+		},
+		"another payee's money of the same amount takes nothing back": {
+			lines: []Line{rent}, payments: []Payment{half, other, {ID: "b", Day: "2027-03-10", Amount: 50000, Words: "sam"}},
+			want: []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"after a no to another, two halves": {
+			lines: []Line{rent}, payments: []Payment{march("n", 2, 130000), march("p", 5, 50000), other},
+			ticks: []Tick{{Line: "Rent", Due: "2027-03-05", Day: "2027-03-02"}},
+			want:  []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"after a no, only what came later": {
+			lines: []Line{rent}, payments: []Payment{half, other},
+			ticks: []Tick{{Line: "Rent", Due: "2027-03-05", Day: "2027-03-02"}},
+			want:  []string{"03-05 late +q part=50000"}, sums: "50000 50000 -100000",
+		},
+		"said not paid": {
+			lines: []Line{rent}, payments: []Payment{half}, ticks: []Tick{{Line: "Rent", Due: "2027-03-05"}},
+			want: []string{"03-05 late"}, sums: "0 100000 -100000",
+		},
+		"said paid": {
+			lines: []Line{rent}, payments: []Payment{half}, ticks: []Tick{{Line: "Rent", Due: "2027-03-05", Paid: true}},
+			want: []string{"03-05 paid 100000 hand"}, sums: "100000 0 -100000",
+		},
+		"the second half in the days of the next month's": {
+			lines: []Line{rent}, payments: []Payment{half, march("q", 27, 50000)},
+			want: []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"one half picked for another line": {
+			lines: []Line{rent, monthly5("Loan", "Loan", 50000)}, payments: []Payment{half, other},
+			ticks: []Tick{{Line: "Loan", Due: "2027-03-05", Paid: true, Amount: cents(50000), Day: "2027-03-08"}},
+			want:  []string{"03-05 late +p part=50000", "03-05 paid q 50000 hand"}, sums: "100000 50000 -150000",
+		},
+		"not another line's for its amount": {
+			lines: []Line{rent, monthly5("Loan", "Loan", 50000)}, payments: []Payment{half},
+			want: []string{"03-05 late +p part=50000", "03-05 late"}, sums: "50000 100000 -150000",
+		},
+		"a gift to the person the cleaner is paid to": {
+			lines: []Line{taughtLine("Cleaner", 10000, "jo smith")}, payments: []Payment{out("p", "2027-03-07", 6000, "jo smith")},
+			want: []string{"03-05 late +p part=6000"}, sums: "6000 4000 -10000",
+		},
+		"two lines of one payee": {
+			lines:    []Line{taughtLine("One", 10000, "jo smith"), taughtLine("Two", 6000, "jo smith")},
+			payments: []Payment{out("p", "2027-03-05", 5500, "jo smith"), out("q", "2027-03-05", 4000, "jo smith")},
+			want:     []string{"03-05 late", "03-05 paid p 5500 over=-500 bank"}, sums: "5500 10000 -15500",
+		},
+		"a wage in advance and the rest": {
+			lines: []Line{salary},
+			payments: []Payment{
+				{ID: "p", Day: "2027-03-15", Amount: 60000, Words: "salary acme"}, {ID: "q", Day: "2027-03-28", Amount: 140000, Words: "salary acme"},
+			},
+			want: []string{"03-28 paid +p +q 200000 bank"}, sums: "0 0 200000",
+		},
+		"a weekly one, 60 and 40 in the week": {
+			lines:    []Line{cleaner},
+			payments: []Payment{out("p", "2027-03-08", 6000, "cleaner"), out("q", "2027-03-11", 4000, "cleaner"), out("r", "2027-03-15", 6000, "cleaner"), out("s", "2027-03-22", 10000, "cleaner")},
+			today:    "2027-03-24",
+			want:     []string{"03-01 late, 03-08 paid +p +q 10000 bank, 03-15 late +r part=6000, 03-22 paid s 10000 bank, 03-29 due"},
+			sums:     "26000 24000 -50000",
+		},
+		"a weekly one, on the Friday before and its day": {
+			lines:    []Line{cleaner},
+			payments: []Payment{out("p", "2027-03-05", 6000, "cleaner"), out("q", "2027-03-08", 4000, "cleaner")},
+			today:    "2027-03-10",
+			want:     []string{"03-01 late, 03-08 paid +p +q 10000 bank, 03-15 due, 03-22 due, 03-29 due"},
+			sums:     "10000 40000 -50000",
+		},
+		"purchases at a payee where much is bought are no parts": {
+			lines:    []Line{stream},
+			payments: []Payment{paypal("a", "2027-02-10", 2400), paypal("b", "2027-02-14", 1900), paypal("p", "2027-03-03", 800), paypal("q", "2027-03-05", 500)},
+			want:     []string{"03-05 late"}, sums: "0 1299 -1299",
+		},
+		"halves two months after such purchases": {
+			lines:    []Line{rent},
+			payments: []Payment{out("a", "2027-01-10", 60000, "rent"), out("b", "2027-01-12", 60000, "rent"), out("c", "2027-01-14", 60000, "rent"), out("d", "2027-02-03", 50000, "rent"), out("e", "2027-02-04", 50000, "rent"), half, other},
+			want:     []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"nor on a line that varies": {
+			lines: []Line{varies(rent)}, payments: []Payment{march("p", 1, 40000), march("q", 3, 40000)},
+			want: []string{"03-05 late"}, sums: "0 100000 -100000",
+		},
+		"nor by one word of the name": {
+			lines: []Line{monthly5("School fees", "School fees", 100000)}, payments: []Payment{out("p", "2027-03-05", 50000, "music school")},
+			want: []string{"03-05 late"}, sums: "0 100000 -100000",
+		},
+	})
+
+	for name, once := range map[string]model.PlanEvery{"quarterly": model.EveryThreeMonths, "yearly": model.EveryYear, "once": model.EveryOnce} {
+		l := rent
+		l.Every, l.Start = once, "2027-03-01"
+		p := Plan{Lines: []Line{l}, Accounts: readAccount(half, other), Today: "2027-04-30"}
+		if got := told(p.Match("2027-03-01", "2027-03-31"))[0]; got != "03-31 late" {
+			t.Errorf("%s, in halves: got %q", name, got)
+		}
+	}
+}
+
+func TestAPartOfWhatCannotBeToldIsNotShown(t *testing.T) {
+	t.Parallel()
+	rent := monthly5("Rent", "Rent", 100000)
+	half, other := out("p", "2027-03-02", 50000, "rent"), out("q", "2027-03-04", 50000, "rent")
+	for name, c := range map[string]struct {
+		from, read, today model.Date
+		payments          []Payment
+		untold            []Untold
+		want              string
+	}{
+		"not read since its day":                    {"2026-01-01", "2027-03-05", "2027-03-07", []Payment{half}, nil, "03-05 unknown"},
+		"seen from a day the other half may be of":  {"2027-02-25", "2027-03-04", "2027-03-04", []Payment{half}, nil, "03-05 due"},
+		"of which its maker said what is not known": {"2026-01-01", "2027-03-04", "2027-03-04", []Payment{half}, []Untold{{"Rent", "2027-03-05"}}, "03-05 due"},
+		"all of it is":                              {"2027-02-25", "2027-03-05", "2027-03-07", []Payment{half, other}, nil, "03-05 paid +p +q 100000 bank"},
+	} {
+		p := Plan{Lines: []Line{rent}, Accounts: map[string]Account{"a": {From: c.from, Read: c.read, Payments: c.payments}}, Untold: c.untold, Today: c.today}
+		if got := told(p.Match("2027-03-01", "2027-03-31"))[0]; got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+		m := p.Month(func(a model.Cents, _ string) (model.Cents, bool) { return a, true })
+		if m.Paid+m.ToPay != 100000 || !strings.Contains(c.want, "paid") && m.Paid != 0 {
+			t.Errorf("%s: paid %d, to pay %d", name, m.Paid, m.ToPay)
+		}
+	}
+}
+
+func TestALateSecondHalfLeavesTheNextMonthItsOwn(t *testing.T) {
+	t.Parallel()
+	pays := func(days ...model.Date) (all []Payment) {
+		for _, d := range days {
+			all = append(all, out(string(d[5:]), d, 50000, "rent"))
+		}
+		return all
+	}
+	p := Plan{Lines: []Line{monthly5("Rent", "Rent", 100000)}, Accounts: readAccount(pays("2027-03-01", "2027-03-27", "2027-04-01", "2027-04-05")...), Today: "2027-04-10"}
+	want := "03-05 paid +03-01 +03-27 100000 bank, 04-05 paid +04-01 +04-05 100000 bank"
+	if got := told(p.Match("2027-03-01", "2027-04-30"))[0]; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestAPartIsAlertedAsTheTimeWithoutIt(t *testing.T) {
+	t.Parallel()
+	p := Plan{Lines: []Line{monthly5("Rent", "Rent", 100000)}, Accounts: readAccount(out("p", "2027-03-01", 50000, "rent")), Today: "2027-03-15"}
+	if got := p.Late(); len(got) != 1 {
+		t.Errorf("half of it unpaid: alerts %+v", got)
+	}
+}
+
+func TestAPartAndTheRestAddUpInAnotherCurrency(t *testing.T) {
+	t.Parallel()
+	p := Plan{Lines: []Line{monthly5("Rent", "Rent", 10001)}, Accounts: readAccount(out("p", "2027-03-01", 5000, "rent")), Today: "2027-03-03"}
+	m := p.Month(func(a model.Cents, _ string) (model.Cents, bool) { return (a + 1) / 3, true })
+	if m.Paid != 1667 || m.Paid+m.ToPay != 3334 || m.Left != -3334 {
+		t.Errorf("paid %d, to pay %d, left %d", m.Paid, m.ToPay, m.Left)
+	}
+}
+
+// Whatever is planned and paid, no payment ticks two times, what is paid and to pay is what the plan comes to, and
+// nothing is paid by less than three quarters of it.
+func TestAnyPlanAddsUp(t *testing.T) {
+	t.Parallel()
+	names := []string{"rent", "gym pool", "power", "jo smith", "example", "paypal"}
+	for seed := range uint64(300) {
+		r := rand.New(rand.NewPCG(seed, 1))
+		amount := func() model.Cents { return model.Cents(500 * (1 + r.IntN(20))) }
+		var lines []Line
+		for i := range 1 + r.IntN(6) {
+			l := monthly5(fmt.Sprint(i), names[r.IntN(len(names))], amount())
+			l.Varies, l.Incoming = r.IntN(4) == 0, r.IntN(4) == 0
+			switch r.IntN(4) {
+			case 0:
+				l.Every, l.Weekday = model.EveryWeek, 1+r.IntN(7)
+			case 1:
+				l.Every, l.Start = model.EveryTwoWeeks, model.Date("2027-01-01").AddDays(r.IntN(14))
+			default:
+				l.Monthday = 1 + r.IntN(31)
+			}
+			if r.IntN(3) == 0 {
+				l.Words = names[r.IntN(len(names))]
+			}
+			lines = append(lines, l)
+		}
+		var payments []Payment
+		for i := range r.IntN(40) {
+			a := amount()
+			if r.IntN(2) == 0 {
+				a = lines[r.IntN(len(lines))].Amount / model.Cents(1+r.IntN(3))
+			}
+			if r.IntN(3) > 0 {
+				a = -a
+			}
+			payments = append(payments, Payment{ID: fmt.Sprint("p", i), Day: model.Date("2027-01-10").AddDays(r.IntN(90)), Amount: a, Words: names[r.IntN(len(names))]})
+		}
+		p := Plan{Lines: lines, Accounts: readAccount(payments...), Today: model.Date("2027-03-01").AddDays(r.IntN(31))}
+		used := map[string]bool{}
+		for i, times := range p.Match("2027-01-01", "2027-04-30") {
+			for _, x := range times {
+				ids := []string{x.Payment}
+				for _, part := range x.Parts {
+					ids = append(ids, part.ID)
+				}
+				for _, id := range ids {
+					if id != "" && used[id] {
+						t.Errorf("seed %d: %s is used twice", seed, id)
+					}
+					used[id] = true
+				}
+				least := 75 * lines[i].Amount
+				if lines[i].Varies {
+					least = 50 * lines[i].Amount
+				}
+				if x.State == StatePaid && 100*(*x.Amount) < least {
+					t.Errorf("seed %d: %s is paid with %d of %d", seed, x.Due, *x.Amount, lines[i].Amount)
+				}
+				if x.State != StatePaid && x.Part() >= lines[i].Amount {
+					t.Errorf("seed %d: %s has the part %d of %d", seed, x.Due, x.Part(), lines[i].Amount)
+				}
+			}
+		}
+		m := p.Month(func(a model.Cents, _ string) (model.Cents, bool) { return a, true })
+		var planned, moved model.Cents // what the lines come to, and by how much what was paid differs
+		for i, l := range m.Lines {
+			for _, x := range l.Times {
+				if lines[i].Incoming {
+					continue
+				}
+				planned += lines[i].Amount
+				if x.State == StatePaid {
+					moved += *x.Amount - lines[i].Amount
+				}
+			}
+		}
+		if m.Paid+m.ToPay != m.Out || m.Out != planned+moved {
+			t.Errorf("seed %d: paid %d and to pay %d of %d, planned %d", seed, m.Paid, m.ToPay, m.Out, planned+moved)
+		}
 	}
 }
