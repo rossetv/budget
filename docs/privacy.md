@@ -21,9 +21,11 @@ A receipt is stored with its name, when it was added, who added it and whether i
 the purchase sees its name, the day, and who added it, or Claude in their place. A PDF added in the app is named
 after its file.
 
-A receipt that got no answer waits on your device, with the shop's name, and shows only to you in the app. It is
-deleted there once added, saved by you or discarded, or when the app is next open after 14 days. Where its purchase is
-not found, or no longer yours to see, the app offers it to you to save.
+A receipt you add in the app is kept on your device, with the shop's name, until the app has stored it, and the app
+shows it and sends it only as yours. It leaves the device once stored, when you discard it or share it from the app, or
+where it is refused as soon as you pick it. One that has waited and then cannot be added, as where its purchase is full,
+not found or no longer yours to see, is offered to you to save, and so is one still failing after 14 days. On a shared
+device, another person's is deleted when someone else has the app open after 14 days.
 
 A note or receipt that found no booked purchase stays in the database and in its daily copies, where the app neither
 shows it nor lets you remove it.

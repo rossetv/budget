@@ -25,7 +25,7 @@
     return '';
   }
 
-  // ---- the files that got no answer, kept on this device over a closed app
+  // ---- the files not yet stored by the app, kept on this device over a closed app
 
   const store = (() => {
     const run = (mode, act) =>
@@ -56,11 +56,15 @@
 
   // ---- the files picked and not stored
 
-  // Each is {key, at, p, body, name, merchant, failure, saved}: on its way while failure is null, else not added.
+  // Each is {key, at, person, p, body, name, merchant, failure, saved}: on its way while failure is null, else not
+  // added. tried once it has waited, lost once only the person can say what becomes of it, away while another is in.
   const uploads = new Set();
-  // Passes for a form with changes, so that a sign-in run out does not reload the page over a file held nowhere else.
+  // Passes for a form with changes, so that a sign-in run out does not reload the page over a file held nowhere else,
+  // nor over one on its way: a refusal of the upload alone would load the page again and again.
   const holding = $('#app').appendChild(h('form', { hidden: true }));
-  const holdPage = () => holding.toggleAttribute('data-changed', [...uploads].some((u) => !u.saved));
+  const holdPage = () => holding.toggleAttribute('data-changed', [...uploads].some((u) => !u.saved || !u.failure));
+  // The page's own idea of who is signed in may be old.
+  const signedIn = async () => (await kit.api('GET', '/api/period?ago=0')).me;
   const addressOf = (p) => `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
   let part = null; // the receipts of the latest purchase sheet
   const partFor = (u) => (part?.isOpen() && part.has(u) ? part : null);
@@ -73,7 +77,7 @@
 
   // Says whether the device took it: private browsing or a full disk may not.
   async function save(u) {
-    const record = { key: u.key, at: u.at, person: budget.view.page.me, purchase: u.p.id, pending: u.p.pending };
+    const record = { key: u.key, at: u.at, person: u.person, purchase: u.p.id, pending: u.p.pending };
     try {
       await store.put({ ...record, merchant: u.merchant, name: u.name, file: u.body });
       return true;
@@ -84,16 +88,21 @@
 
   // Only the signed-in person's own come back. Another's wait unseen until they are too old.
   async function restore() {
+    const held = (r) => [...uploads].some((u) => u.key === r.key);
     try {
-      const records = await store.all();
-      for (const r of records.filter(tooOld)) await store.drop(r.key);
-      const waiting = records.filter((r) => !tooOld(r));
-      if (!waiting.length) return;
-      const me = budget.view.page?.me ?? (await kit.api('GET', '/api/period?ago=0')).me;
-      for (const r of waiting) {
-        if (r.person !== me || [...uploads].some((u) => u.key === r.key)) continue;
-        const p = { id: r.purchase, name: r.merchant, pending: r.pending };
-        const u = { key: r.key, at: r.at, p, body: r.file, name: r.name, merchant: r.merchant, saved: true, tried: true };
+      const records = (await store.all()).filter((r) => !held(r));
+      if (!records.length) return;
+      const me = await signedIn();
+      for (const r of records) {
+        if (r.person !== me) {
+          if (tooOld(r)) await store.drop(r.key);
+          continue;
+        }
+        // Another look may have taken it up meanwhile.
+        if (held(r)) continue;
+        const { key, at, person, name, merchant } = r;
+        const p = { id: r.purchase, name: merchant, pending: r.pending };
+        const u = { key, at, person, p, body: r.file, name, merchant, saved: true, tried: true };
         uploads.add(u);
         send(u);
       }
@@ -109,21 +118,42 @@
     else kit.toast(words);
   }
 
-  // The share sheet where there is one, else a download.
+  // The share sheet where there is one, else a download. Says whether the file is known to have gone: what becomes of
+  // a download is not told.
   async function give(u) {
     const ending = u.body.type === 'application/pdf' ? 'pdf' : 'jpg';
     const copy = new File([u.body], `${decodeURIComponent(u.name)}.${ending}`, { type: u.body.type });
-    if (navigator.canShare?.({ files: [copy] })) return navigator.share({ files: [copy] });
+    if (navigator.canShare?.({ files: [copy] })) {
+      await navigator.share({ files: [copy] });
+      return true;
+    }
     const link = h('a', { href: URL.createObjectURL(copy), download: copy.name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    return false;
   }
 
-  // A file whose purchase is out of reach may be the only copy, so it is handed to the person. Never over a sheet that
-  // is up: it comes once that has closed.
-  function offer() {
-    const u = [...uploads].find((u) => u.lost && !u.offered);
-    if (!u || !budget.sheet.hidden) return;
+  // A file that cannot be added may be the only copy, so it is handed to the person. Never over a sheet that is up: it
+  // comes once that has closed. And never to another than whose it is.
+  let asking = false;
+  async function offer() {
+    const next = () => [...uploads].find((u) => u.lost && !u.offered && !u.away);
+    const u = next();
+    if (!u || asking || !budget.sheet.hidden) return;
+    asking = true;
+    let me;
+    try {
+      me = await signedIn();
+    } catch {
+      return; // asked again when the app is next back
+    } finally {
+      asking = false;
+    }
+    if (u.person !== me) {
+      u.away = true;
+      return offer();
+    }
+    if (next() !== u || !budget.sheet.hidden) return;
     u.offered = true;
     const done = () => {
       drop(u);
@@ -132,7 +162,7 @@
     };
     const save = h(
       'button.btn.wide.main',
-      { onclick: () => give(u).then(done, () => {}) },
+      { onclick: () => give(u).then((gone) => gone && done(), () => {}) },
       h('span', u.body.type === 'application/pdf' ? 'Save the PDF' : 'Save the photo'),
     );
     budget.raise(
@@ -153,11 +183,14 @@
     kit.toast(`Not added. ${why(failure) || kit.words(failure)}`);
   }
 
-  async function send(u) {
+  // auto is the one try made without being asked, which a send that got no answer does not use up.
+  async function send(u, auto) {
     u.failure = null;
+    holdPage();
     partFor(u)?.draw();
     try {
-      const { receipt, already } = await kit.api('POST', addressOf(u.p), u.body, { 'X-Receipt-Name': u.name });
+      const headers = { 'X-Receipt-Name': u.name, 'X-Receipt-Person': String(u.person) };
+      const { receipt, already } = await kit.api('POST', addressOf(u.p), u.body, headers);
       drop(u);
       u.p.receipts = [...(u.p.receipts || []).filter((r) => r.id !== receipt.id), receipt];
       const shown = partFor(u);
@@ -166,24 +199,36 @@
       if (shown && already && !u.tried) kit.toast('That receipt is already here.');
       budget.reread();
     } catch (failure) {
-      if (why(failure)) {
+      // Someone else has signed in: the file stays for its own person, out of this one's sight.
+      if (failure.code === 'another-person') {
+        Object.assign(u, { failure, away: true });
+        holdPage();
+        partFor(u)?.draw();
+        if (!u.tried) kit.toast('Not added.');
+        budget.reread();
+        return;
+      }
+      const refused = why(failure);
+      // Refused as soon as it was picked, it is still where the person took it from. One that has waited may not be.
+      if (refused && !u.tried) {
         turnedAway(u, failure);
         if (failure.code === 'receipts-full') await partFor(u)?.refill();
         return;
       }
-      // Gone from sight, or a pending purchase that booked before the server restarted, which forgets its old id.
-      if (['not-found', 'out-of-reach'].includes(failure.code)) {
-        u.saved ||= await save(u);
+      u.saved ||= await save(u);
+      // Out of reach is gone from sight, or a pending purchase booked before the server restarted and forgot its old id.
+      const answered = !['offline', 'signed-out'].includes(failure.code);
+      if (refused || ['not-found', 'out-of-reach'].includes(failure.code) || (answered && tooOld(u))) {
         Object.assign(u, { failure, lost: true });
         holdPage();
         partFor(u)?.draw();
         budget.reread();
         if (budget.sheet.hidden) offer();
         else tell(`The receipt for ${u.merchant} is not added`);
+        if (failure.code === 'receipts-full') await partFor(u)?.refill();
         return;
       }
-      const noAnswer = ['offline', 'signed-out'].includes(failure.code) || failure.status >= 500;
-      if (noAnswer && !u.saved) u.saved = await save(u);
+      if (auto && failure.code !== 'offline') u.retried = true;
       u.failure = failure;
       u.tried = true;
       holdPage();
@@ -198,17 +243,9 @@
   // Once by itself, when the app is next online or back in view.
   function catchUp() {
     if (document.visibilityState !== 'visible') return;
-    for (const u of uploads) {
-      if (!u.failure) continue;
-      if (tooOld(u)) {
-        drop(u);
-        partFor(u)?.draw();
-      } else if (!u.retried && !u.lost) {
-        u.retried = true;
-        send(u);
-      }
-    }
+    for (const u of uploads) if (u.failure && !u.retried && !u.lost && !u.away) send(u, true);
     restore();
+    offer();
   }
   addEventListener('online', catchUp);
   document.addEventListener('visibilitychange', catchUp);
@@ -226,7 +263,7 @@
     let list = [...(p.receipts || [])];
     // A pending purchase can book under an open sheet, which changes the id of this one object.
     const has = (u) => u.p === p || u.p.id === p.id;
-    const waiting = () => [...uploads].filter((u) => has(u) && !u.lost);
+    const waiting = () => [...uploads].filter((u) => has(u) && !u.lost && !u.away);
     const isAdding = () => waiting().some((u) => !u.failure);
     // With several receipts "Adding…" is inside the list.
     let unfolded = isAdding();
@@ -384,7 +421,8 @@
       const isPDF = picked.type === 'application/pdf' || (/^(|application\/octet-stream)$/.test(picked.type) && /\.pdf$/i.test(picked.name));
       // The name goes in a header, as an address is written to logs.
       const name = encodeURIComponent(isPDF ? picked.name.replace(/\.pdf$/i, '') : 'Photo');
-      const u = { key: `${Date.now()}.${Math.random()}`, at: Date.now(), p, name, merchant: p.name || p.merchant, failure: null };
+      const person = budget.view.page.me;
+      const u = { key: `${Date.now()}.${Math.random()}`, at: Date.now(), person, p, name, merchant: p.name || p.merchant, failure: null };
       uploads.add(u);
       holdPage();
       repaint(addRow);
@@ -393,6 +431,8 @@
       } catch (failure) {
         return turnedAway(u, failure);
       }
+      // Before it goes, as an app put away while it sends may never come back to hear the answer.
+      u.saved = await save(u);
       send(u);
     });
 

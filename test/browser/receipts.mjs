@@ -536,7 +536,14 @@ export default async function receipts(helpers) {
     const waitsOnDevice = (page, count) => page.until(`${onDevice()}.then((all) => all.length === ${count})`, `${count} files on the device`);
     // Stands between the page and the server for what is added: net_ says what becomes of the next ones.
     async function wired(net) {
-      const page = await sheetOf(dev, 'Pantry Lane');
+      let page = await sheetOf(dev, 'Pantry Lane');
+      // These checks add to one purchase, which holds ten: room is made again before it fills.
+      const [bought] = await purchasesOf(page, 'Pantry Lane');
+      if (bought.receipts.length > 5) {
+        await page.run(`Promise.all(${JSON.stringify(bought.receipts.slice(1).map((r) => r.address))}.map((a) => fetch(a, { method: 'DELETE' })))`);
+        await finished(page);
+        page = await sheetOf(dev, 'Pantry Lane');
+      }
       await page.run(`(() => {
         const send = window.fetch;
         let release;
@@ -550,10 +557,15 @@ export default async function receipts(helpers) {
         window.fetch = async (url, options) => {
           if (options?.method !== 'POST') return send(url, options);
           posts_++;
+          window.person_ = options.headers['X-Receipt-Person'];
           const net = net_;
           if (net.startsWith('held')) await wait;
           if (net.endsWith('offline')) throw new TypeError('offline');
           if (net === 'signed-out') return new Response('', { status: 403 });
+          if (net === 'broken') return new Response('', { status: 500 });
+          if (net === 'gone') return new Response('{"code":"not-found"}', { status: 404 });
+          if (net === 'full') return new Response('{"code":"receipts-full"}', { status: 409 });
+          if (net === 'another') return new Response('{"code":"another-person"}', { status: 409 });
           const answer = await send(url, options);
           if (net === 'lost') throw new TypeError('lost');
           return answer;
@@ -577,8 +589,16 @@ export default async function receipts(helpers) {
       await back(page);
       await page.until(`posts_ === 2`, 'it to be sent again');
       await lineSays(page, 'Not added');
+      // A try that got no answer uses nothing up: the next return sends it again.
       await back(page);
-      expect((await page.run('posts_')) === 2, 'it was sent by itself a second time');
+      await page.until(`posts_ === 3`, 'it to be sent once more');
+      await lineSays(page, 'Not added');
+      await page.run(`net_ = 'broken'`);
+      await back(page);
+      await page.until(`posts_ === 4`, 'the try that is answered');
+      await lineSays(page, 'Not added');
+      await back(page);
+      expect((await page.run('posts_')) === 4, 'it was sent by itself after an answered try');
       await page.run(`net_ = ''`);
       await inLine(page, 'Try again');
       await stored(page, before + 1);
@@ -721,33 +741,39 @@ export default async function receipts(helpers) {
       await finished(page, ['404']);
     });
 
-    await check('receipts a file not found can be downloaded where there is no share sheet, or discarded', async () => {
-      for (const words of ['Save the PDF', 'Discard']) {
-        await left(words, unknown);
-        const page = await open(dev.address, phone);
-        await offered(page);
-        await page.run(`navigator.canShare = undefined;
-          window.saved_ = '';
-          HTMLAnchorElement.prototype.click = function () { saved_ = this.download; }`);
-        await answer(page, words);
-        await shut(page);
-        await waitsOnDevice(page, 0);
-        expect((await page.run('saved_')) === (words === 'Discard' ? '' : `${words}.pdf`), `${words} downloaded “${await page.run('saved_')}”`);
-        await finished(page, ['404']);
-      }
+    await check('receipts a file not found stays after a download, which may not have saved it, until discarded', async () => {
+      await left('downloaded', unknown);
+      const page = await open(dev.address, phone);
+      await offered(page);
+      await page.run(`navigator.canShare = undefined;
+        window.saved_ = '';
+        HTMLAnchorElement.prototype.click = function () { saved_ = this.download; }`);
+      await answer(page, 'Save the PDF');
+      await page.settled();
+      expect((await page.run('saved_')) === 'downloaded.pdf', `it downloaded “${await page.run('saved_')}”`);
+      await offered(page);
+      await waitsOnDevice(page, 1);
+      await answer(page, 'Discard');
+      await shut(page);
+      await waitsOnDevice(page, 0);
+      await finished(page, ['404']);
     });
 
-    await check('receipts a file of a purchase no longer in sight stays, and is offered by the shop’s name', async () => {
-      await left('out of sight');
-      const page = await open(dev.address, phone, false, (p) =>
+    // The app opened where every upload is refused, counting how often the page is loaded.
+    const refusing = (status, body = '') =>
+      open(dev.address, phone, false, (p) =>
         p.send('Page.addScriptToEvaluateOnNewDocument', {
           source: `{
+            sessionStorage.loads = (Number(sessionStorage.loads) || 0) + 1;
             const real = window.fetch;
             window.fetch = async (url, options) =>
-              options?.method === 'POST' ? new Response('{"code":"out-of-reach"}', { status: 403 }) : real(url, options);
+              options?.method === 'POST' ? new Response('${body}', { status: ${status} }) : real(url, options);
           }`,
         }),
       );
+    await check('receipts a file of a purchase no longer in sight stays, and is offered by the shop’s name', async () => {
+      await left('out of sight');
+      const page = await refusing(403, '{"code":"out-of-reach"}');
       await offered(page);
       await waitsOnDevice(page, 1);
       await answer(page, 'Discard');
@@ -793,6 +819,117 @@ export default async function receipts(helpers) {
       await page.until(`window.net_ === undefined && document.readyState === 'complete'`, 'the page to load again');
       await waitsOnDevice(page, 0);
       expect((await pantry(page)) === before + 1, 'the file was not sent after signing in');
+      // Left open, it would take up the files of the checks that follow.
+      await finished(page);
+    });
+
+    const longAgo = () => ({ at: Date.now() - 15 * 24 * 60 * 60 * 1000 });
+
+    await check('receipts a file is on the device while it is sent, so an app closed then loses nothing', async () => {
+      const { page, before } = await wired('held');
+      await pick(page, 'i.pdf', 'application/pdf', pdf('closed while sending'));
+      await page.until('posts_ === 1', 'it to be on its way');
+      await waitsOnDevice(page, 1);
+      await finished(page);
+      const again = await opened();
+      await waitsOnDevice(again, 0);
+      expect((await pantry(again)) === before + 1, 'it was not sent when the app was opened again');
+      await finished(again);
+    });
+
+    await check('receipts an upload alone refused as signed out does not load the page again and again', async () => {
+      await left('refused alone');
+      const page = await refusing(403);
+      await new Promise((done) => setTimeout(done, 3000));
+      const loads = await page.run('Number(sessionStorage.loads)');
+      expect(loads === 1, `the page was loaded ${loads} times`);
+      await waitsOnDevice(page, 1);
+      await finished(page);
+      const again = await opened();
+      await waitsOnDevice(again, 0);
+      await finished(again);
+    });
+
+    await check('receipts a file that waited and is now refused is offered, not deleted', async () => {
+      await left('full by now');
+      const page = await refusing(409, '{"code":"receipts-full"}');
+      await offered(page);
+      await waitsOnDevice(page, 1);
+      await answer(page, 'Discard');
+      await shut(page);
+      await finished(page);
+      // Tried again by hand, over its purchase: offered once that has closed.
+      const { page: open_ } = await wired('offline');
+      await pick(open_, 'j.pdf', 'application/pdf', pdf('too large by then'));
+      await lineSays(open_, 'Not added');
+      await open_.run(`net_ = 'full'`);
+      await inLine(open_, 'Try again');
+      await open_.until(`!${line}`, 'the line to go');
+      // The offer may be up again before the sheet is seen to have gone.
+      await open_.run(`document.querySelector('#sheet button.shut').click()`);
+      await offered(open_);
+      await waitsOnDevice(open_, 1);
+      await answer(open_, 'Discard');
+      await shut(open_);
+      await finished(open_);
+    });
+
+    await check('receipts a person’s own file older than 14 days is sent once more, and offered if that fails', async () => {
+      const before = await left('late', longAgo());
+      let page = await opened();
+      await waitsOnDevice(page, 0);
+      expect((await pantry(page)) === before + 1, 'it was not sent');
+      await finished(page);
+      await left('later', longAgo());
+      page = await refusing(500);
+      await offered(page);
+      await waitsOnDevice(page, 1);
+      await answer(page, 'Discard');
+      await shut(page);
+      await finished(page);
+    });
+
+    await check('receipts a file goes only as the person who picked it', async () => {
+      const { page } = await wired('offline');
+      await pick(page, 'k.pdf', 'application/pdf', pdf('whose'));
+      await lineSays(page, 'Not added');
+      const [{ person }] = await page.run(onDevice());
+      expect((await page.run('person_')) === String(person), 'it is not sent as the person who picked it');
+      // Someone else has signed in since.
+      await page.run(`net_ = 'another'`);
+      await back(page);
+      await page.until(`posts_ === 2 && !${line}`, 'it to go out of sight');
+      await back(page);
+      await page.settled();
+      expect((await page.run('posts_')) === 2, 'it was sent again under another');
+      expect(await page.run(`!${offer}`), 'it was offered to another');
+      await waitsOnDevice(page, 1);
+      await page.run(onDevice(longAgo()));
+      await finished(page);
+    });
+
+    await check('receipts a file not found is not offered once someone else has signed in', async () => {
+      const { page } = await wired('gone');
+      await pick(page, 'l.pdf', 'application/pdf', pdf('not theirs'));
+      await waitsOnDevice(page, 1);
+      await page.until(`!${line} && posts_ === 1`, 'the answer');
+      await page.settled();
+      // The server now says another person is in.
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await real(url, options);
+          if (!String(url).startsWith('/api/period')) return answer;
+          const read = await answer.json();
+          return new Response(JSON.stringify({ ...read, me: read.people.find((one) => one.id !== read.me).id }));
+        };
+      })()`);
+      await closeSheet(page);
+      await new Promise((done) => setTimeout(done, 800));
+      expect(await page.run(`document.getElementById('sheet').hidden`), 'it was offered to another');
+      await waitsOnDevice(page, 1);
+      await page.run(`new Promise((done) => (indexedDB.deleteDatabase('budget-receipts').onsuccess = () => done()))`);
+      await finished(page);
     });
 
     await check('receipts where the device refuses to store a file, the page holds on to it', async () => {
