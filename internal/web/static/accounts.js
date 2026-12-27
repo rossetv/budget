@@ -661,7 +661,6 @@
             ? `Everyone still sees it while it counts in the shared budget. ${to} decides who sees it if it stops counting.`
             : `It leaves your accounts, and ${to} decides who sees it.${others.length ? ` ${names(others)} ${others.length > 1 ? 'stop' : 'stops'} seeing it.` : ''}`,
           `What you added goes too, and ${to} then sees it: its name, notes, receipts and categories.`,
-          `${admin ? `Only ${to}` : to} can give it back.`,
           // Whether the plan has a line paid through it is not known here.
           !a.counts && 'If your plan has lines paid through it, you then tick them off by hand.',
         ].filter(Boolean).join(' '),
