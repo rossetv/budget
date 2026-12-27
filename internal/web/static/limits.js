@@ -8,6 +8,7 @@
   const meterTone = { caution: 'caution', over: 'problem' };
   const per = { week: 'a week', month: 'a month' };
   const during = { week: 'this week', month: 'this month' };
+  const CLEARED = 'What was typed in other rows was cleared, as the currency changed';
 
   budget.register('limits', () => {
     let page = null;
@@ -154,7 +155,12 @@
       );
     }
     // What the server answered, drawn over what was there: a row that got or lost its limit glides to its place.
+    // Gives whether amounts typed under other rows had to go.
     function take(answer, id) {
+      // Digits typed in one currency are another amount in the next.
+      const gone = answer.currency.code === page.currency.code ? [] : [...typed.keys()].filter((key) => key !== id);
+      for (const key of gone) typed.delete(key);
+      mark();
       const parts = () => list.querySelectorAll('li');
       // A row other than the one just saved stays open over the new figures.
       const other = open && open.id !== id ? open.id : null;
@@ -173,6 +179,7 @@
         field.focus({ preventScroll: true });
         field.setSelectionRange(...at);
       }
+      return gone.length > 0;
     }
 
     // Puts the fields under the category's row, without the movement of opening it.
@@ -297,10 +304,10 @@
           const answer = await api(method, `/api/limits/${id}`, body);
           typed.delete(id);
           mark();
-          take(answer, id);
+          const cleared = take(answer, id);
           // The fields went with the focus; it goes back to the row they stood under, unless another is open.
           if (!open) list.querySelector(`[data-go="limits-row/${id}"]`)?.focus({ preventScroll: true });
-          done();
+          done(cleared ? `. ${CLEARED}` : '');
         } catch (failure) {
           const not = `${method === 'PUT' ? 'Not saved' : 'Not removed'}. ${text(failure)}`;
           if (failure.code === 'changed') return again(not);
@@ -326,11 +333,11 @@
         }
         typed.set(id, { text: input.value, every });
         if (open?.id === id) open = null;
-        take(fresh, id);
+        const cleared = take(fresh, id);
         if (!attach(id, said)) {
           typed.delete(id);
           toast(said);
-        }
+        } else if (cleared) toast(CLEARED);
         mark();
       }
       const put = (limit, currency = page.currency.code) => ({ amount: limit.amount, every: limit.every, currency });
@@ -339,12 +346,12 @@
         // The figure shown is rounded, so what is stored is what goes back.
         const before = { amount: row.own ? row.own.limit : row.limit, every: row.every };
         const currency = row.own ? page.rate.from.code : page.currency.code;
-        send('DELETE', undefined, () =>
-          toast(`${c.name} has no limit now`, true, {
+        send('DELETE', undefined, (cleared) =>
+          toast(`${c.name} has no limit now${cleared}`, true, {
             label: 'Undo',
             act: async () => {
               try {
-                take(await api('PUT', `/api/limits/${id}`, put(before, currency)), id);
+                if (take(await api('PUT', `/api/limits/${id}`, put(before, currency)), id)) toast(CLEARED);
               } catch (failure) {
                 toast(`Not put back. ${text(failure)}`);
               }
@@ -380,7 +387,7 @@
         if (save.disabled || form.inert) return;
         const limit = { amount: amount(), every };
         document.activeElement?.blur();
-        send('PUT', put(limit), () => toast(`${c.name}: ${money(rowOf(id).limit)} ${per[limit.every]}`, true));
+        send('PUT', put(limit), (cleared) => toast(`${c.name}: ${money(rowOf(id).limit)} ${per[limit.every]}${cleared}`, true));
       });
       show();
       if (said) {

@@ -587,16 +587,21 @@ export default async function limits({
 
   await withState('limits', 'alex', async (dev) => {
     await check('limits and rules keep what was typed when the figures changed under them, and say so', async () => {
-      const page = await limitsPage(dev);
+      // The account's own currency is always taken as it stands, so the page starts in another.
+      const page = await open(dev.address, narrow);
+      await currency(page, 'KZT');
+      await reload(page);
+      await onLimits(page);
       await openRow(page, 'Transport');
       await type(page, field, '55');
-      await currency(page, 'KZT');
+      await currency(page, 'EUR');
       await press(page, saveButton);
       await page.until(`/had changed/.test(top_().querySelector('.lim.open .wrong')?.textContent || '')`, 'the word that it had changed');
       expect((await value(page)) === '55', `the field reads ${await value(page)}`);
 
       await page.run(`top_().querySelector('button.backto').click()`);
       await tap(page, 'button', 'Discard', 'document');
+      await currency(page, 'KZT');
       await reload(page);
       await onRules(page, 0);
       await fill(page, 'pier', 'Transport', 'Under', '10');
@@ -812,6 +817,25 @@ export default async function limits({
       await fits(page);
       await snap(page, 'limits-long');
       await currency(page, 'EUR');
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits clear what was typed under another row when an answer brings another currency', async () => {
+      const page = await limitsPage(dev);
+      const was = (await limitFor(page, 'Transport')).limit;
+      await openRow(page, 'Transport');
+      await type(page, field, '55');
+      await openRow(page, 'Groceries');
+      await currency(page, 'KZT');
+      await press(page, '.lim.open .catdel');
+      await page.until(`/has no limit now/.test(document.getElementById('toast').textContent)`, 'the answer');
+      expect(/cleared/.test(await page.run(`document.getElementById('toast').textContent`)), 'no word that what was typed is gone');
+      await openRow(page, 'Transport');
+      expect((await value(page)) !== '55', 'digits typed in euros stand under the sign of tenge');
+      await currency(page, 'EUR');
+      expect((await limitFor(page, 'Transport')).limit === was, 'the limit changed');
       await finished(page);
     });
   });
