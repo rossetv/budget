@@ -1027,8 +1027,9 @@
 
   // ---- a question, before something that cannot be taken back
 
-  // act returns a promise; the sheet stays open, and says why, when that fails.
-  function ask({ heading, body, yes, no, act, plain }) {
+  // act returns a promise; the sheet stays open, and says why, when that fails. other makes the second button a
+  // choice of its own rather than a way out, and plain is for a yes that takes nothing away.
+  function ask({ heading, body, yes, no, act, other, plain }) {
     const go = h(`button.btn.wide.${plain ? 'main' : 'danger'}`, h('span', yes));
     const why = h('p.wrong', { role: 'alert', hidden: true });
     // It may have been closed meanwhile, and another sheet opened.
@@ -1053,7 +1054,7 @@
         body && (body.nodeType ? body : h('p.ask', body)),
         why,
         go,
-        h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no)),
+        h('button.btn.wide.keep', { onclick: () => (shut(), other?.()) }, h('span', no)),
       ],
       { role: 'alertdialog' },
     );

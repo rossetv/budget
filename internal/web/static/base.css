@@ -474,11 +474,18 @@ input.bad:focus {
   font-weight: 500;
 }
 
-.wrong {
+.wrong,
+.unfit {
   display: block;
   font-size: 14px;
   margin-top: 7px;
   color: light-dark(#b3260b, #ff9c85);
+}
+/* The bank's own amount, small beside one shown in another currency. */
+small.bankfig {
+  margin-left: 0.4em;
+  font: 400 14px/1.3 var(--text);
+  color: var(--mute);
 }
 .row:has(.wrong) {
   flex-wrap: wrap;
@@ -782,7 +789,7 @@ input::placeholder {
   margin-top: 4px;
   font-weight: 500;
 }
-.found small {
+.found > small {
   display: block;
   margin-top: 10px;
   font-size: 14px;

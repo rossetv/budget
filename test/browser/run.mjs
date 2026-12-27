@@ -27,6 +27,7 @@ import planline from './planline.mjs';
 import prices from './prices.mjs';
 import quick from './quick.mjs';
 import receipts from './receipts.mjs';
+import settings from './settings.mjs';
 import setup from './setup.mjs';
 import smooth from './smooth.mjs';
 
@@ -39,7 +40,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 const parts = {
   home, back, people, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, receipts,
-  piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch, quick, setup, smooth,
+  piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch, quick, settings, setup, smooth,
 };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
@@ -2637,7 +2638,11 @@ try {
     await page.run(`top_().querySelector('input[name=every][value=week]').click()`);
     await page.until(`/Changes the \\d+ weeks?/.test(top_().innerText) && !/A new month starts/.test(top_().innerText)`, 'the words for the same length');
     await snap(page, 'budget-change');
-    await save();
+    // today's budget, so it is asked which weeks to change
+    await page.run(`top_().querySelector('button.save').click()`);
+    await tap(page, 'button.keep', 'weeks too', 'document');
+    await page.until(`heading_() === 'Budgets'`, 'the list again');
+    await pause(500);
     expect(/€420 a week/.test(await page.run(`top_().innerText`)), 'the changed amount is not listed');
     const changed = await periods(page);
     expect(changed[0].budget === 42000 && before(changed, first), 'changing it changed more or less than its weeks');
