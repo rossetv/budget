@@ -1068,13 +1068,15 @@ export default async function accounts({
         if (data.entries) data.entries = [
           { ...data.entries[0], ...row, worth: 3239, original: { currency: 'KZT', amount: '5000', approximate: true } },
           { ...data.entries[1], ...row, worth: 9000, original: undefined },
+          // Paid in a third currency, which neither the account's amount nor its worth says.
+          { ...data.entries[1], ...row, id: 'third', worth: 31164889, original: { currency: 'USD', amount: '12' } },
         ];
         else data.worth_in = { code: 'KZT', decimals: 0 };
         return new Response(JSON.stringify(data), answer);
       }; }`);
       await openAccount(page, 'Budget');
       await page.until(`!!top_().querySelector('.sum em')`, 'the rows');
-      for (const [at, large, never] of [[0, '~₸5,000', '3,239'], [1, '₸9,000', '']]) {
+      for (const [at, large, never] of [[0, '~₸5,000', '3,239'], [1, '₸9,000', ''], [2, '₸31,164,889', '']]) {
         const [big, small] = await page.run(`(() => { const sum = top_().querySelectorAll('.sum')[${at}]; return [sum.querySelector('em').textContent, sum.querySelector('small')?.textContent]; })()`);
         expect(big === large && small === '€7.00', `row ${at} reads ${big} over ${small}`);
         await page.run(`top_().querySelectorAll('button.buy')[${at}].click()`);
@@ -1082,6 +1084,8 @@ export default async function accounts({
         await page.settled();
         const [paid, under] = await page.run(`[document.querySelector('#sheet .paid').textContent, document.querySelector('#sheet p.orig:not(.kindline)')?.textContent]`);
         expect(paid === large && under === '€7.00', `the sheet of row ${at} reads ${paid} over ${under}`);
+        const also = await page.run(`[...document.querySelectorAll('#sheet p.orig:not(.kindline)')].slice(1).map((line) => line.textContent).join()`);
+        expect(at === 2 ? also.includes('$12') : also === '', `the sheet of row ${at} also reads ${also}`);
         await page.run('budget.shut()');
         await page.until(`document.getElementById('sheet').hidden`, 'the sheet gone');
       }

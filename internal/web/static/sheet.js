@@ -354,6 +354,10 @@
     let { big, small } = budget.amounts(p, currency);
     // A row in another currency has no figure of its own in the account's, only its original.
     if (p.kind === 'foreign' && p.amount === 0 && small) [big, small] = [small, null];
+    // Led by its worth, a statement's row shows neither figure in the currency a third one was paid in.
+    const paidIn = p.original?.currency;
+    const third = p.into && p.worth != null && paidIn && paidIn !== p.into.code && paidIn !== (p.currency || currency).code;
+    const also = third && budget.amounts({ ...p, into: null }, currency).small;
     // What the sheet shows of the merchant name and the category, changed as the server takes each change.
     const state = {
       name: p.name,
@@ -938,6 +942,7 @@
         h('.titlebox', title, bankName),
         h(`.paid${back && !struck(p) ? '.back' : ''}${struck(p) ? '.off' : ''}`, back && p.amount !== 0 && '+', big),
         small && h('p.orig', small),
+        also && h('p.orig', also),
         h('p.orig.kindline', aboutPayment(p)),
         h(
           '.who',
