@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -651,17 +653,22 @@ func TestGoalsAPriceInAnotherCurrencyGivesBackToTheCent(t *testing.T) {
 	}
 }
 
-// The goal holds more than its price, as one can from before prices gave anything back.
-func TestGoalsOnlyAChangeOfPriceGivesBackWhatAGoalHoldsOverIt(t *testing.T) {
-	t.Parallel()
-	h := goalHome(t)
+// overfull gives Alex a goal that holds 20000, more than its price, as one can from before prices gave anything back.
+func (h *home) overfull(price model.Cents) {
+	h.t.Helper()
 	h.goal(30000, 0, "2027-05-10", 20000)
-	_, err := h.store.ChangeGoals(t.Context(), func(_ model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
+	_, err := h.store.ChangeGoals(h.t.Context(), func(_ model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
 		goal := g.Goals[0]
-		goal.Price, goal.Owners = 15000, []int64{h.alex.ID}
+		goal.Price, goal.Owners = price, []int64{h.alex.ID}
 		return model.GoalWrites{Change: []model.Goal{goal}}, nil
 	})
 	h.must(err)
+}
+
+func TestGoalsOnlyAChangeOfPriceGivesBackWhatAGoalHoldsOverIt(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	h.overfull(15000)
 	row := h.goals(h.alex).Goals[0]
 	edit := priced(row, row.Price)
 	edit.Name = "Kayak"
@@ -1371,6 +1378,54 @@ func (s recounted) SaveGoalOnce(ctx context.Context, ask model.GoalAsk, change f
 		}
 		return change(l, g)
 	})
+}
+
+// One who still sees the price from before chooses the one the goal has by now.
+func TestGoalsAnEditThatKeepsTheGoalsPriceMovesNothing(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		seen                    func(*testing.T, ...model.Entry) *home
+		price, typed, typedPast model.Cents
+	}{
+		"in the budget's currency": {goalHome, 15000, 15000, 30000},
+		// €100.05 shows as £83.38, itself €100.06.
+		"in another, which does not come back to the cent": {seenInPounds, 10005, 8338, 25000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := c.seen(t)
+			h.overfull(c.price)
+			person := h.sam
+			row := h.goals(person).Goals[0]
+			edit := priced(row, c.typed)
+			edit.Was.Price = c.typedPast
+			got, err := h.ChangeGoal(t.Context(), person, row.ID, edit)
+			h.must(err)
+			if after := h.goals(person).Goals[0]; got.Back != 0 || after.Saved != row.Saved || after.Price != row.Price {
+				t.Errorf("back %d, %+v", got.Back, after)
+			}
+		})
+	}
+}
+
+// A token stored before an edit could say what was saved must still be answered when it is sent again.
+func TestGoalsAnEditThatSaysNothingSavedIsToldFromOthersAsItAlwaysWas(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	row := h.add(h.alex, thing("Canoe", 9000))
+	var last string
+	h.View.goals = asked{h.View.goals, &last}
+	edit := priced(row, 8000)
+	edit.Token = "a-made-up-token-of-an-edit"
+	_, err := h.ChangeGoal(t.Context(), h.alex, row.ID, edit)
+	h.must(err)
+	details := func(price int) string {
+		return fmt.Sprintf(`"name":"Canoe","price":%d,"target":"","category":%d,"note":"","owners":[%d]`, price, row.Category, h.alex.ID)
+	}
+	sent := fmt.Sprintf(`[%d,{%s,"was":{%s},"currency":"","token":"a-made-up-token-of-an-edit"}]`, row.ID, details(8000), details(9000))
+	if want := fmt.Sprintf("%x", sha256.Sum256([]byte(sent))); last != want {
+		t.Errorf("told by %s, not %s", last, want)
+	}
 }
 
 // asked keeps what the store was given to tell a save by.

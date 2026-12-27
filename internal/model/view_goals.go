@@ -186,7 +186,7 @@ type GoalEdit struct {
 	Was GoalDetails `json:"was"`
 	// WasSaved is GoalRow's Saved as the Was of the inputs below, in the budget's currency. It is compared only where
 	// the new price gives money back.
-	WasSaved *Cents `json:"wasSaved"`
+	WasSaved *Cents `json:"wasSaved,omitempty"`
 	Currency string `json:"currency"`
 	Token    string `json:"token"`
 }

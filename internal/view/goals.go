@@ -814,9 +814,10 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 		to := goal
 		to.GoalDetails = details
 		var over model.Cents // what the goal holds above its new price
-		// A price left as shown stays as stored, so that no rate creeps into it, and gives nothing back.
+		// A price left as shown, or given as the goal has it by now, stays as stored, so that no rate creeps into it,
+		// and gives nothing back.
 		switch {
-		case e.Price == e.Was.Price:
+		case e.Price == e.Was.Price, e.Price == s.conv.cents(goal.Price):
 			to.Price = goal.Price
 		case goal.Bought != "":
 			to.Price = price
@@ -827,7 +828,9 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 			}
 			// A price that shows as what is saved means it, not a few cents more or less.
 			to.Price = s.meant(e.Price, price, row.Saved)
-			over = max(0, row.Saved-to.Price)
+			if to.Price != goal.Price {
+				over = max(0, row.Saved-to.Price)
+			}
 			if over > 0 && e.WasSaved != nil && *e.WasSaved != row.Saved {
 				return model.GoalWrites{}, model.ErrChanged
 			}
