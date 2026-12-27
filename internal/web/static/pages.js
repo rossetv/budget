@@ -1040,7 +1040,6 @@
     const one = held.length === 1 && (cards.length === 1 || held[0] === 'everything else');
     const accounts = house.banks.flatMap((bank) => bank.accounts).filter((account) => account.owner === who.id);
     const lines = [
-      [icons.face(), `${who.name} can’t open the app any more`],
       [icons.calendar(), 'Their plan and what they keep by hand are deleted'],
       held.length > 0 && [icons.check(), `${capital(both(held))} ${one ? 'becomes' : 'become'} yours`],
       ...[true, false].map((counts) => {

@@ -293,7 +293,7 @@ export default async function people(helpers) {
       await tap(page, 'button.leave', 'Remove Sam');
       await page.until(`!!document.querySelector('#sheet:not([hidden]) .losses')`, 'the list');
       const text = await sheet(page);
-      expect(/can’t open the app/.test(text) && /Card 2222 becomes yours/.test(text), `the question reads ${text}`);
+      expect(/Card 2222 becomes yours/.test(text), `the question reads ${text}`);
       expect(!/account/i.test(text), `an account is named though Sam owns none: ${text}`);
       await finished(page);
     });
