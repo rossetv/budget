@@ -389,7 +389,7 @@
       };
       then.push(item(owed.kind, due, told, { of: owed, words: words(owed.kind, page, owed) }));
     }
-    const big = first.some((i) => BIG.has(i.name)) || then.length > 0 || bigUsed();
+    const big = first.some((i) => BIG.has(i.name)) || then.length > 0;
     if (nod && !big) then.push(item('nod', () => true, () => (nod = false)));
 
     if (!flesh && !late(period)) {
@@ -407,7 +407,7 @@
         const shown = (name, more) =>
           item(name, due, () => (rec.pile = next), { pile: next, ...more });
         // A skeleton stands among it, without the scene.
-        if (grown && !broke(period)) then.push(shown('comes', { line: !big }));
+        if (grown && !broke(period)) then.push(shown('comes', { line: !big && !bigUsed() }));
         else if (grown || now.step !== next.step) then.push(shown('lies'));
       } else if (now) {
         then.push(item('goes', () => !!view.page.coach && !pileOf(view.page), () => (rec.pile = null)));

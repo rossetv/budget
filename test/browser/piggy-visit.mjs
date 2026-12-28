@@ -249,6 +249,8 @@ export default async function piggyVisit(helpers) {
       await page.run('later_(110)');
       await answer(page, `const row = spend_(period); marked_(coach, row, 'bill')`);
       same(await played(page), [], 'sooner');
+      await answer(page, `spend_(period)`);
+      same(await played(page), ['nod'], 'an ordinary purchase sooner');
       await page.run('later_(125)');
       await answer(page, `const row = spend_(period); marked_(coach, row, 'bill')`);
       same(await played(page), ['bill'], 'two hours on');
