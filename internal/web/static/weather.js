@@ -1726,7 +1726,10 @@
     if (kind === 'thunder') flicker() && free() && play(() => pet.shelter(true));
   };
   app.addEventListener('pointerdown', (e) => {
-    hand = null;
+    // A second finger takes nothing from the first.
+    if (!e.isPrimary) return;
+    // Where the end of the last one never came, what it held is let go of.
+    if (hand) drop({ pointerId: hand.id, type: 'pointercancel', timeStamp: e.timeStamp });
     take(e);
   }, true);
   addEventListener('pointermove', drag);

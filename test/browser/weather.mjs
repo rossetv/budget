@@ -194,6 +194,35 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather a second finger on the blue, or a cancelled one, leaves nothing in the air', async () => {
+      const page = await home(dev);
+      const touch = (type, points) => page.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+      // Standing over the ball it would take the finger itself. And the app's own word on the weather, which may come
+      // late, would put a new ball in the place of the held one.
+      await page.run(`document.querySelector('.pet').style.visibility = 'hidden';
+        window.set_ = budget.sky.set; budget.sky.set = budget.sky.plays = () => {};`);
+      for (const end of ['second finger', 'cancel']) {
+        await page.run(`set_(${scene('sun')})`);
+        await atRest(page);
+        const at = await page.run(`(() => {
+          const bar = document.querySelector('.bar').getBoundingClientRect();
+          return { x: bar.left + budget.sky.ball(), y: bar.top - 11 };
+        })()`);
+        const lifted = { x: at.x - 24, y: at.y - 40, id: 1 };
+        const before = await page.run('budget.sky.ball()');
+        await touch('touchStart', [{ ...at, id: 1 }]);
+        await touch('touchMove', [lifted]);
+        expect((await page.run('budget.sky.ball()')) < before, 'the finger does not hold the ball');
+        if (end === 'cancel') await touch('touchCancel', []);
+        else {
+          await touch('touchStart', [lifted, { x: 30, y: 60, id: 2 }]);
+          await touch('touchEnd', []);
+        }
+        await drawsNothing(page, `after a ${end}`);
+      }
+      await finished(page);
+    });
+
     await check('weather with less motion it does its work in one step', async () => {
       const page = await home(dev, { calm: true });
       await page.run(`budget.sky.set(${scene('thunder')})`);
