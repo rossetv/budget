@@ -300,11 +300,10 @@
       if (!fat && !thin) return all;
       const [S, , , , , , EV] = all;
       // It breathes for two, and its belly goes on by itself for a while.
-      S[1] += Math.sin(this.t * 1.7) * 0.02 * fat - 0.035 * thin;
+      // Asleep it has one breath only, so that long asleep it can end it and lie still.
+      S[1] += (this.mood === 'sleep' ? 0 : Math.sin(this.t * 1.7) * 0.02 * fat) - 0.035 * thin;
       S[2] -= 90 * fat;
       S[3] -= 3.6 * fat;
-      // The deeper breath is a breath still, and drawn as seldom.
-      S[4] += 0.004 * fat;
       EV[1] -= 13 * thin;
       return all;
     }
