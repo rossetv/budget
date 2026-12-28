@@ -68,6 +68,19 @@ func multiplier(line model.RateLine) (*big.Rat, bool) {
 	return rate.Mul(rate, new(big.Rat).SetFrac(pow10(line.To.Decimals), pow10(line.From.Decimals))), true
 }
 
+// Translated is a, an amount in own, in the line's To, rounded as on every page; false when line does not
+// translate from own.
+func Translated(line *model.RateLine, own model.Currency, a model.Cents) (model.Cents, bool) {
+	if line == nil || line.Why != "" || line.From.Code != own.Code {
+		return 0, false
+	}
+	mul, ok := multiplier(*line)
+	if !ok {
+		return 0, false
+	}
+	return conv{mul: mul}.cents(a), true
+}
+
 // once is what purchases come to, translated once: each at its own period's rate, rounded only at the end, as
 // the overview adds up its total. A purchase that was not translated counts as it stands.
 func (s *sight) once(ps []model.Purchase) model.Cents {

@@ -406,6 +406,7 @@ func TestClaudeGetsAnEarlierBudgetInThePersonsCurrencyAsItDoesThePresentOne(t *t
 	if len(f.Budgets) != 2 {
 		t.Fatalf("budgets %+v", f.Budgets)
 	}
+	pairOf(t, "the present budget", f.Budgets[0].Amount, "150000", "300.00")
 	earlier := f.Budgets[1].Amount
 	pairOf(t, "the earlier budget", earlier, "200000", "400.00")
 	if !earlier.Approximate {
