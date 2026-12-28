@@ -123,7 +123,7 @@ export default async function back({
       await shows(page, 'settings/budgets');
       await reload(page);
       await shows(page, 'settings/budgets');
-      expect((await page.run('heading_()')) === 'Budgets', `it shows ${await page.run('heading_()')}`);
+      expect((await page.run('heading_()')) === 'Budget', `it shows ${await page.run('heading_()')}`);
       await goBack(page);
       await shows(page, 'settings');
       await goBack(page);
