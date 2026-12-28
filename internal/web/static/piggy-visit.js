@@ -621,7 +621,13 @@
     clearTimeout(timer);
     timer = 0;
     waits = false;
-    if (running()) return schedule();
+    if (running()) {
+      if (!document.hidden) return schedule();
+      // Put away in the middle, the scene stands still: the piggy's clock looks again once it goes on.
+      waits = true;
+      waited = 0;
+      return;
+    }
     tidy();
     lay();
     if (!todo || standing) return look();

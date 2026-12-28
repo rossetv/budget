@@ -426,6 +426,28 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
 
+    await check('piggy-visit a scene put away with its tab leaves no timer, and plays on when it is back', async () => {
+      const page = await standing(dev);
+      await page.run('void budget.piggy.pet.stop()');
+      await answer(page, `used_(period); limit_(coach, 'over', 1)`);
+      await begun(page, 'kept_().bones');
+      await hide(page);
+      const timers = await page.run(`(async () => {
+        await new Promise((done) => setTimeout(done, 400));
+        const own = setTimeout;
+        let timers = 0;
+        window.setTimeout = (...args) => (timers++, own(...args));
+        await new Promise((done) => own(done, 700));
+        window.setTimeout = own;
+        return timers;
+      })()`);
+      expect(!timers, `it looked again ${timers} times`);
+      await unhide(page);
+      const got = await played(page);
+      expect(got.includes('lies') && (await flesh(page)) === 0, `back in sight it played ${quoted(got)}`);
+      await finished(page);
+    });
+
     await check('piggy-visit the morning after it is the weather of that day that plays, once, whichever answers first', async () => {
       const page = await standing(dev);
       // Each morning is a day on. The answer about the weather is let in by the check.
