@@ -49,7 +49,7 @@
     const starts = every === 'week' ? `On ${WEEKDAYS[on - 1]}s` : every === 'month' ? `On the ${ordinal(on)}` : 'Each morning';
     const into = counting.length ? `, into ${counting.length > 2 ? `${counting.length} accounts` : both(counting)}` : '';
     // An amount the home no longer goes by is not said.
-    const none = amount !== null && lapsed();
+    const none = lapsed();
     return h(
       'button.row.sw-grand',
       { type: 'button', 'data-go': 'budget/current', onclick: () => push('budget', 'current') },

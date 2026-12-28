@@ -1452,42 +1452,96 @@ export default async function budgets({
     });
   });
 
-  await withState('several-accounts', '', async (dev) => {
-    // Puts an account into the budget or takes it out, with a yes to what is asked about it.
-    const count = async (page, name, counts) => {
-      const { accounts } = await asJson(page, '/api/accounts');
-      const { id, counts: counted } = accounts.find((a) => a.name === name);
-      const at = `/api/accounts/${encodeURIComponent(id)}`;
-      const { people, viewers } = await asJson(page, at);
-      const all = people.slice(1).map((one) => one.id);
-      const [status, text] = await ask(page, 'PUT', `${at}/viewers`, { people: all, was: counted ? all : viewers || [], counted, counts, agreed: true });
-      expect(status < 300, `${name} answered ${status} ${text}`);
-    };
-    const home = (page) => page.run(`document.querySelector('.week').innerText.replace(/\\s+/g, ' ')`);
+  // Puts an account into the budget or takes it out, with a yes to what is asked about it.
+  const count = async (page, name, counts) => {
+    const { accounts } = await asJson(page, '/api/accounts');
+    const { id, counts: counted } = accounts.find((a) => a.name === name);
+    const at = `/api/accounts/${encodeURIComponent(id)}`;
+    const { people, viewers } = await asJson(page, at);
+    const all = people.slice(1).map((one) => one.id);
+    const [status, text] = await ask(page, 'PUT', `${at}/viewers`, { people: all, was: counted ? all : viewers || [], counted, counts, agreed: true });
+    expect(status < 300, `${name} answered ${status} ${text}`);
+  };
+  const home = (page) => page.run(`document.querySelector('.week').innerText.replace(/\\s+/g, ' ')`);
+  // Settings and the budget's page as they stand once the transfer the budget follows is lost.
+  const loseTransfer = async (page) => {
+    await count(page, 'Current account', true);
+    await count(page, 'Main account', false);
+    await reload(page);
+    await page.until(`/No budget yet/.test(document.querySelector('.week').innerText)`, 'the home without a budget');
+    await inSettings(page);
+    const line = await page.run(`top_().querySelector('button.sw-grand').innerText.replace(/\\s+/g, ' ')`);
+    expect(/^No budget yet/.test(line) && !/\d/.test(line), `Settings says ${quoted(line)}`);
+    await current(page);
+    const card = await page.run(`top_().querySelector('.deck-card').innerText.replace(/\\s+/g, ' ')`);
+    expect(/No budget yet/.test(card) && !/€\s?\d/.test(card), `the budget's page says ${quoted(card)}`);
+    expect(!(await barUp(page)), 'Save is offered with nothing changed');
+  };
+  // Presses an account's switch on the page and says yes to what is asked.
+  const flip = async (page, name, on) => {
+    const { id } = (await asJson(page, '/api/accounts')).accounts.find((a) => a.name === name);
+    const input = `top_().querySelector('input[name=account][value=' + CSS.escape(${quoted(id)}) + ']')`;
+    await page.run(`${input}.click()`);
+    // One that everyone sees goes in with no question.
+    if (!on) {
+      await page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet button.btn')`, `the question about ${name}`);
+      await page.run(`document.querySelector('#sheet button.btn').click()`);
+    }
+    await page.until(`document.getElementById('sheet').hidden && ${input}.checked === ${on}`, `${name} ${on ? 'in' : 'out'}`);
+  };
+  const goBack = (page) => page.run(`top_().querySelector('button.backto').click()`);
 
-    await check('settings a budget that lost its transfer reads as none until it is set again', async () => {
+  await withState('several-accounts', '', async (dev) => {
+    await check('settings a budget whose transfer is lost and found again on its page is followed as before', async () => {
       const page = await open(dev.address, phone);
-      await count(page, 'Current account', true);
+      const before = await stored(page);
+      await loseTransfer(page);
+      await snap(page, 'budget-lost');
+      await flip(page, 'Main account', true);
+      await page.until(`!/No budget yet/.test(top_().innerText) && /€\\s?260/.test(top_().querySelector('.sw-followed').innerText)`, 'the followed budget');
+      expect(await matched(page), 'the transfer is not followed');
+      expect(!(await barUp(page)), 'Save is offered with nothing changed');
+      await flip(page, 'Current account', false);
+      await goBack(page);
+      await page.until(`heading_() === 'Settings' && document.getElementById('sheet').hidden`, 'Settings, with nothing asked');
+      expect(quoted(await stored(page)) === quoted(before), `stored ${quoted(await stored(page))}`);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('settings a budget can be set by hand once its transfer is lost', async () => {
+      const page = await open(dev.address, phone);
+      await loseTransfer(page);
+      await followed(page);
+      await type(page, 'input[name=amount]', '310');
+      // What is typed stays while an account goes in.
+      await flip(page, 'Main account', true);
+      await page.until(`document.querySelector('.week') && !/No budget yet/.test(document.querySelector('.week').innerText)`, 'the home with its budget');
+      expect((await page.run(`top_().querySelector('input[name=amount]').value`)) === '310', 'the typed amount is gone');
+      await goBack(page);
+      await page.until(`(document.getElementById('sheet-title')?.textContent || '') === 'Discard your changes?'`, 'the question');
+      await page.run(`byText_('#sheet button', 'Discard', document).click()`);
+      await page.until(`heading_() === 'Settings'`, 'Settings');
       await count(page, 'Main account', false);
-      await reload(page);
-      await page.until(`/No budget yet/.test(document.querySelector('.week').innerText)`, 'the home without a budget');
-      await snap(page, 'mended-home');
-      await inSettings(page);
-      const line = await page.run(`top_().querySelector('button.sw-grand').innerText.replace(/\\s+/g, ' ')`);
-      expect(/^No budget yet/.test(line) && !/\d/.test(line), `Settings says ${quoted(line)}`);
-      await snap(page, 'mended-settings');
-      await current(page);
-      expect((await page.run(`top_().querySelector('input[name=amount]').value`)) && !(await matched(page)), 'the old amount is not offered to set by hand');
-      const said = await screenText(page);
-      expect(/No budget yet/.test(said) && !/Since/.test(said), `the budget's page says ${quoted(said)}`);
-      await snap(page, 'mended-budget');
-      // Only offered, so leaving asks nothing.
-      expect(!(await page.run(`!!top_().querySelector('form[data-changed]')`)), 'the offer counts as a change');
+      await openCurrent(page);
+      await followed(page);
+      await type(page, 'input[name=amount]', '310');
       await noted(page);
       await save(page);
-      await page.until(`heading_() === 'Settings' && !/No budget yet/.test(top_().querySelector('button.sw-grand').innerText)`, 'Settings with the budget');
+      await saved(page);
+      expect((await thisPeriod(page)).budget === 31000, `this week has ${(await thisPeriod(page)).budget}`);
       await reload(page);
       expect(!/No budget yet/.test(await home(page)), `the home says ${quoted(await home(page))}`);
+    });
+  });
+
+  // Wednesday 10 February, and the transfer comes on Fridays.
+  await withState('several-accounts', '', async (dev) => {
+    await check('settings a followed budget begun this week reads as none once its transfer is lost', async () => {
+      const page = await open(dev.address, phone);
+      const [status, text] = await ask(page, 'POST', '/api/budgets', { first: '2027-02-05', matched: true, pick: '', amount: 0, every: 'week', day: 5 });
+      expect(status === 204, `saving the budget answered ${status} ${text}`);
+      await loseTransfer(page);
     });
   });
 }
