@@ -108,7 +108,7 @@ func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions 
 		COALESCE(owner, (SELECT id FROM people WHERE admin = 1), 0), catch_up,
 		COALESCE(traced_from, ''),
 		ticks, last_read, balance_read, balance, booked,
-		given_name, icon, full_refused, shown_read, shown_balance, shown_booked, owed_sign FROM accounts ORDER BY rowid`)
+		given_name, icon, full_refused, shown_read, shown_balance, shown_booked, owed_sign / 2 FROM accounts ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}

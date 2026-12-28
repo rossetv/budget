@@ -182,7 +182,7 @@ type Account struct {
 	Shown       Balance   // the newest the bank gave, with entries or without, for the Accounts pages
 	ShownRead   time.Time // of Shown; zero while it is unknown
 	FullRefused bool      // the bank refused this account's full history, under the approval it has now
-	// OwedSign is the sign of a card's booked balance that means money is owed: -1 or 1, and 0 while not known.
+	// OwedSign is the sign of a card's booked balance that means money is owed: -1 or 1, and 0 until two moves of its balance have agreed.
 	OwedSign int
 }
 
