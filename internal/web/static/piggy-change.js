@@ -188,13 +188,26 @@
     now(...acts) {
       this.lets();
       super.now(...acts);
+      this.resizing = acts.some((act) => act.resizes);
       return this;
     }
 
     seize(...acts) {
       this.lets();
       super.seize(...acts);
+      this.resizing = acts.some((act) => act.resizes);
       return this;
+    }
+
+    // An act that failed leaves nothing on it either.
+    drop() {
+      this.lets();
+      super.drop();
+    }
+
+    // A change of size that is over, or is not to be, leaves it to the figures again.
+    releases() {
+      if (this.resizing) Object.assign(this, { resizing: false, asked: undefined, goal_: undefined });
     }
 
     // A hand, or news, has cut in. Nothing of what was under way is taken back at once: it comes to its own end by itself.
@@ -204,6 +217,7 @@
       else if (this.skin) this.skin.hurry = true;
       else if (this.filling && this.reviving) Object.assign(this, { filling: false, rush: true, sent: 1 });
       if (this.goal_ !== undefined) Object.assign(this, { asked: this.goal_, goal_: undefined });
+      this.releases();
       if (this.belt.on > 0.3) this.unbelt();
       Object.assign(this.belt, { to: 0, pull: 0 });
       Object.assign(this, { leans: 0, leg_: null });
@@ -216,6 +230,7 @@
       if (this.belt) Object.assign(this.belt, { on: 0, to: 0, pull: 0 });
       super.hold();
       if (goal_ !== undefined) Object.assign(this, { asked: goal_, goal_: undefined });
+      this.releases();
     }
 
     // ---- drawing what is new
@@ -541,7 +556,9 @@
     resizes(from, to) {
       this.asked = from;
       const acts = to < from ? (to < -0.9 ? this.countsRibs(to) : this.tightens(to)) : to < -0.3 ? this.plumps(to) : this.bursts(to);
-      return [...acts, this.do(() => (this.asked = undefined))];
+      const ends = this.do(() => Object.assign(this, { resizing: false, asked: undefined }));
+      ends.resizes = true;
+      return [...acts, ends];
     }
 
     // What it has become is seen only where the act shows it; cut short, it is that at once.
@@ -658,7 +675,10 @@
         this.S.x = -0.2;
         this.R.v += 120;
         this.ripple(0, -5, 3.4);
-        this.quake?.(24 + 30 * Math.max(0, to));
+        // As hard as it has grown: the ground gives under it, and the balance hops.
+        const fell = 24 + 30 * Math.max(0, to);
+        if (this.fat) this.trod?.(this.fat * (2.5 + Math.min(4.5, fell * 0.05)), 480);
+        this.quake?.(fell);
       });
       this.bonk = () => {
         this.bonk = null;
