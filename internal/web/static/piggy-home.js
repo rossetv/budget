@@ -73,20 +73,27 @@
 
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
+  let had = 0; // the size the figures last gave it
+
   // How it is built: -1 when next to nothing of the budget is left for the days still to come, and 1 with a season's
   // budget of Extra to spare. Always against the household's own budget, never by an amount.
   function fed() {
     const { budget: planned, first, last, now } = view.page.period;
+    // Money that is late leaves no budget to judge by, so it stays as it was.
+    if (now?.expected) return had;
+    return (had = size(planned, first, last, now));
+  }
+
+  function size(planned, first, last, now) {
     const days = kit.daysBetween(first, last) + 1;
     if (!now || !(planned > 0) || !(days > 0)) return 0;
     const day = planned / days;
     const left = Math.max(1, kit.daysBetween(view.page.today, last) + 1);
     const enough = now.budgetLeft / (day * left);
-    if (enough < 0.9) {
-      // Where the pace says that some will be left, it keeps its usual size; while it is too soon to say, it is slim.
-      const worst = { left: 0, 'new-period': 0.35 }[now.pace?.kind] ?? (now.pace ? 1 : 0.35);
-      return -Math.min(worst, clamp((0.9 - enough) / 0.6, 0, 1));
-    }
+    // Where the pace says that some will be left, it does not slim; while it is too soon to say, only a little.
+    const worst = { left: 0, 'new-period': 0.35 }[now.pace?.kind] ?? (now.pace ? 1 : 0.35);
+    const slim = Math.min(worst, clamp((0.9 - enough) / 0.6, 0, 1));
+    if (slim > 0) return -slim;
     return clamp(Math.log2(1 + Math.max(0, now.extra || 0) / day / 7) / Math.log2(1 + 90 / 7), 0, 1);
   }
   const textRight = (el) => {
@@ -282,7 +289,8 @@
   // The ground gives under a heavy one, and swings back: the bar, and all that stands or lies on it. Steps in quick
   // succession add up.
   pet.trod = (deep, time) => {
-    if (calm() || here?.name !== 'bar') return;
+    // Out of its place, only one that stands on the bar is heavy on it.
+    if (calm() || here?.name !== 'bar' || (free && !free.on?.matches('.foot .bar'))) return;
     const frames = [0, 1, -0.38, 0.14, 0].map((u) => ({ translate: `0 ${(u * deep).toFixed(2)}px` }));
     [0, 0.22, 0.52, 0.78, 1].forEach((at, i) => (frames[i].offset = at));
     for (const el of $$('.foot .bar, .foot .pet, .foot .petheap, .foot .wx-ground')) {
@@ -304,13 +312,17 @@
 
   // ---- clothes
 
-  // What it should have on: what it is dressed up as, for a while or for as long as something lasts, or what goes with
-  // the time and the place.
+  // What it should have on. First come what it was dressed up as, a feast, bed, then what something that lasts puts on
+  // it at home, and last the weather and the day.
   function dressed() {
     if (costume && performance.now() > costume.until) costume = null;
-    const name = costume?.name || lasting || PiggyClothes.outfitFor(new Date(), here?.name);
-    // Bones wear nothing but what the snow asks for; asked to, they would change over and over.
-    return pet.bony && name !== 'w-bones' ? 'bare' : name;
+    const now = new Date();
+    const kept = lasting && atHome() && !PiggyClothes.isLate(now) && !PiggyClothes.feastOn(now) && lasting;
+    const usual = PiggyClothes.outfitFor(now, here?.name);
+    // Bones wear nothing but what the snow asks for, whatever else is meant for it; dressed in that, they would
+    // change over and over.
+    if (pet.bony) return usual === 'w-bones' ? usual : 'bare';
+    return costume?.name || kept || usual;
   }
   function dressUp(name, seconds) {
     costume = { name, until: performance.now() + seconds * 1000 };
@@ -318,7 +330,6 @@
   // An outfit it keeps until told otherwise, or none with null.
   function wears(name) {
     lasting = name;
-    costume = null;
     redress();
   }
   // Night falls, or the fun is over: it changes, unseen if it is asleep.
@@ -770,7 +781,7 @@
       },
       // The place it is in, also while a thing is in the hand.
       get under() {
-        return here && holder.isConnected && !playing && !entering && !calm() ? here.name : undefined;
+        return here && holder.isConnected && !playing && !entering ? here.name : undefined;
       },
       get free() {
         return !!free;

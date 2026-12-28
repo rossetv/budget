@@ -16,9 +16,8 @@ const HELPERS = `
     return true;
   };
   window.body_ = () => document.querySelector('.pet').shadowRoot.querySelector('[data-p=root]').getBoundingClientRect();
-  // Every piece of text on show that the standing piggy lies over.
-  window.covered_ = () => {
-    const a = body_();
+  // Every piece of text on show that the standing piggy, or another box, lies over.
+  window.covered_ = (a = body_()) => {
     const found = [];
     // Text that lets the pointer through cannot be asked for by a point.
     for (const el of document.querySelectorAll('.gl-figures')) el.style.pointerEvents = 'auto';
@@ -33,7 +32,7 @@ const HELPERS = `
         const top = Math.max(a.top, b.top), bottom = Math.min(a.bottom, b.bottom);
         if (right - left < 1 || bottom - top < 1) continue;
         // Only what would be seen there without it: not a digit rolled out of sight, nor what lies under a card.
-        const seen = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2).find((e) => !e.matches('.pet'));
+        const seen = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2).find((e) => !e.matches('.pet, .petline') && !e.closest('.petheap'));
         if (seen && el.contains(seen)) found.push(node.data);
       }
     }
@@ -70,13 +69,24 @@ const DRESSED = `(() => {
   const was = [pet.outfit, pet.B.x];
   const dress = (name, build) => (pet.wear(name), Object.assign(pet.B, { x: build, v: 0 }), pet.paint());
   const found = {};
-  for (const name of ${JSON.stringify(WORN)}) {
+  // And what a pile or the weather puts on it.
+  const put = Object.keys(PiggyClothes.OUTFITS).filter((name) => name.startsWith('w-') || name === 'spa' || name === 'bag');
+  for (const name of [...${JSON.stringify(WORN)}, ...put]) {
     for (const build of [-1, 0, 1]) {
       dress(name, build);
       const words = covered_();
       if (words.length) found[name + ' ' + build] = words;
     }
   }
+  dress(...was);
+  const { flesh } = pet;
+  pet.flesh = 0;
+  for (const name of ['bare', 'w-bones']) {
+    dress(name, 0);
+    const words = covered_();
+    if (words.length) found['skeleton ' + name] = words;
+  }
+  pet.flesh = flesh;
   dress(...was);
   return found;
 })()`;
@@ -608,6 +618,13 @@ export default async function piggyHome(helpers) {
         // Whatever the day has it wear, and however thin or fat it is.
         const dressed = await page.run(DRESSED);
         expect(!Object.keys(dressed).length, `on the bar at ${width}, dressed, it covers ${quoted(dressed)}`);
+        const said = await page.run(`(() => {
+          budget.piggy.line.say('Half of what was left, in one bite.', 30);
+          const line = document.querySelector('.petline');
+          return line ? covered_(line.getBoundingClientRect()) : null;
+        })()`);
+        expect(said && !said.length, `its line at ${width} covers ${quoted(said)}`);
+        await page.run('budget.piggy.line.hush()');
         await page.run('budget.home.scrollTo(0, 600)');
         await page.until(`(pass_(), budget.piggy.pet.busy === false && budget.home.querySelector('.cap.tight') !== null)`, 'the small header');
         // Where there is no room beside the figures, it is not there at all.
@@ -664,6 +681,15 @@ export default async function piggyHome(helpers) {
         Object.assign(pet, { x: at[0], h: 0 });
         pet.paint();
         coins.toss(at, at);
+        // A thing of a pile taken in the hand lies loose on the app too.
+        const heap = document.createElement('div');
+        heap.className = 'petheap loose';
+        const thing = heap.appendChild(document.createElement('div'));
+        thing.className = 'thing';
+        Object.assign(thing.style, { position: 'absolute', left: '-10px', top: '-10px', width: '20px', height: '20px' });
+        heap.style.left = at[0] + 'px';
+        heap.style.top = at[1] + 'px';
+        document.querySelector('#app').append(heap);
         const coin = document.querySelector('.petcoin');
         coin.style.pointerEvents = 'auto';
         for (const a of coin.getAnimations()) (a.pause(), (a.currentTime = 0));
@@ -671,11 +697,11 @@ export default async function piggyHome(helpers) {
       // What a tap on the spot lands on, and whether the coin and the piggy are both there to be hit.
       const top = `(() => {
         const all = document.elementsFromPoint(...spot_);
-        const name = (el) => (el.closest('.menu') ? 'menu' : el.closest('.petcoin') ? 'coin' : el.closest('.pet') ? 'piggy' : null);
+        const name = (el) => (el.closest('.menu') ? 'menu' : el.closest('.petheap') ? 'thing' : el.closest('.petcoin') ? 'coin' : el.closest('.pet') ? 'piggy' : null);
         return [...new Set(all.map(name).filter(Boolean))];
       })()`;
       const open = await page.run(top);
-      expect(open[0] === 'menu' && open.includes('coin') && open.includes('piggy'), `with the menu open, from the top: ${quoted(open)}`);
+      expect(open[0] === 'menu' && ['coin', 'piggy', 'thing'].every((name) => open.includes(name)), `with the menu open, from the top: ${quoted(open)}`);
       await page.run(`document.querySelector('.cap .me').click()`);
       const closing = await page.run(top);
       expect(closing[0] === 'menu', `while the menu shuts, from the top: ${quoted(closing)}`);
@@ -691,6 +717,16 @@ export default async function piggyHome(helpers) {
         page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       const page = await standing(dev, phone, calm);
       await page.until(AT_END, 'the piggy at the end of the bar');
+      // A tap on the blue still feeds it, and a thing can still be given to it; one in the hand stops the leading.
+      const hands = await page.run(`(() => {
+        const { hands } = budget.piggy;
+        const free = [hands.place, hands.under];
+        budget.piggy.carrying = true;
+        const busy = [hands.place ?? null, hands.under];
+        budget.piggy.carrying = false;
+        return [...free, ...busy];
+      })()`);
+      expect(quoted(hands) === quoted(['bar', 'bar', null, 'bar']), `with motion turned down its hands are at ${quoted(hands)}`);
       await figures(page, 'n.budgetLeft /= 2; n.pace = { ...n.pace, kind: "spent" }');
       await page.until(`(pass_(), ${AT_END} && budget.piggy.pet.mood === 'flat')`, 'the piggy lying at the new end');
       await page.run(`document.querySelector('.pet').click()`);
@@ -714,6 +750,184 @@ export default async function piggyHome(helpers) {
         const after = await page.run(`(${touch}, pig_())`);
         expect(after.mood === 'fine' && !after.busy && after.h === 0, `after ${touch} it is ${quoted(after)}`);
       }
+      await finished(page);
+    });
+  });
+
+  await withState('goals-usual', '', async (dev) => {
+    // A week of 140.00 with four days left, today's among them: 80.00 is what they need.
+    const week = (left, kind, extra = 50000) => `next.period.first = kit.addDays(next.today, -3); next.period.last = kit.addDays(next.today, 3);
+      next.period.next = kit.addDays(next.today, 4); next.period.budget = 14000; delete n.expected;
+      n.budgetLeft = ${left}; n.extra = ${extra}; n.balance = n.budgetLeft + n.extra;
+      n.pace = { ...n.pace, kind: ${quoted(kind)}, runsOut: next.period.last, daysBefore: 1 }`;
+    const sized = async (page, change) => {
+      await figures(page, change);
+      return page.run('(pass_(), budget.piggy.pet.fed_)');
+    };
+    const near = (a, b) => Math.abs(a - b) < 0.005;
+    // 500.00 of Extra is 25 days of that budget.
+    const spare = Math.log2(1 + 25 / 7) / Math.log2(1 + 90 / 7);
+
+    await check('piggy-home it is as thin as what is left of the week, and as fat as its Extra while that is enough', async () => {
+      const page = await standing(dev);
+      for (const [left, size] of [[7200, spare], [5760, -0.3], [4800, -0.5], [2400, -1], [0, -1]]) {
+        const got = await sized(page, week(left, 'runs-out'));
+        expect(near(got, size), `with ${left} of 14000 left it is ${got}, not ${size}`);
+        if (!left) continue;
+        const lasting = await sized(page, week(left, 'left'));
+        expect(near(lasting, spare), `where ${left} will last it is ${lasting}, not ${spare}`);
+        const bare = await sized(page, week(left, 'left', 0));
+        expect(bare === 0, `where ${left} will last, with no Extra, it is ${bare}`);
+      }
+      const soon = await sized(page, week(2400, 'new-period'));
+      expect(near(soon, -0.35), `too soon to say, it is ${soon}`);
+      const fattest = await sized(page, week(12000, 'left', 180000));
+      expect(near(fattest, 1), `with 90 days of Extra it is ${fattest}`);
+      await finished(page);
+    });
+
+    await check('piggy-home while the new money is late it stays thin, or bones, until it comes', async () => {
+      const page = await standing(dev);
+      const late = `next.period.first = next.period.next; next.period.last = kit.addDays(next.period.first, 6);
+        next.period.next = kit.addDays(next.period.first, 7); next.period.budget = null; next.period.spent = 0;
+        next.period.days = []; n.budgetLeft = 0; n.extra = 0; n.expected = { amount: 14000, on: next.today, late: false }`;
+      for (const [left, size, bony] of [[2400, -1, false], [0, -1, true]]) {
+        await figures(page, week(left, 'runs-out'));
+        await page.until(`(pass_(), budget.piggy.pet.fed_ === ${size} && budget.piggy.pet.bony === ${bony})`, 'the piggy as thin as that');
+        const kept = await sized(page, late);
+        // Off the bar, where there is less room, and back: it is the same size still.
+        await page.run('budget.home.scrollTo(0, 600)');
+        await stands(page, 'cap', '.cap');
+        await page.run('budget.home.scrollTo(0, 0)');
+        await stands(page, 'bar', '.foot');
+        const back = await page.run('[budget.piggy.pet.fed_, budget.piggy.pet.bony]');
+        expect(kept === size && quoted(back) === quoted([size, bony]), `with the money late it is ${kept}, then ${quoted(back)}`);
+        const paid = await sized(page, week(12000, 'left', 0));
+        expect(paid === 0, `once the money is in it is ${paid}`);
+        await page.until(`(pass_(), !budget.piggy.pet.bony)`, 'it in the flesh again');
+      }
+      await finished(page);
+    });
+
+    // In the page: what moved the bar and its neighbours while the piggy did something, by how long each dip is.
+    const DIPS = `window.dips_ = (size, acts) => {
+      const { pet } = budget.piggy;
+      Object.assign(pet.B, { x: size, v: 0 });
+      pet.build = size;
+      pet.paint();
+      const real = Element.prototype.animate;
+      const found = new Set();
+      Element.prototype.animate = function (frames, how) {
+        if (this.matches('.foot .bar')) found.add(how.duration);
+        return real.call(this, frames, how);
+      };
+      pet.now(...acts(pet, budget.piggy.x));
+      for (let i = 0; i < 400 && pet.busy; i++) pet.tick(0.034);
+      Element.prototype.animate = real;
+      return [...found];
+    }`;
+
+    await check('piggy-home a fat one shakes the bar at a step, a run and a landing, and no other does', async () => {
+      const page = await standing(dev);
+      await page.run(DIPS);
+      for (const [what, acts, time] of [
+        ['a walk', '(pet, x) => pet.go(x - 150, 46)', 210],
+        ['a run', '(pet, x) => { pet.x = x - 150; return pet.go(x, 200); }', 170],
+        ['a leap', '(pet) => pet.leap(0, 16)', 480],
+      ]) {
+        const fat = await page.run(`dips_(1, ${acts})`);
+        expect(fat.includes(time), `fat, ${what} dips the bar for ${quoted(fat)}`);
+        const usual = await page.run(`dips_(0, ${acts})`);
+        expect(!usual.length, `at its usual size, ${what} dips the bar for ${quoted(usual)}`);
+      }
+      await finished(page);
+    });
+
+    await check('piggy-home the bar, the piggy and what lies on the bar sink together, and only under it', async () => {
+      const page = await standing(dev);
+      const moved = await page.run(`(() => {
+        const foot = budget.home.querySelector('.foot');
+        for (const name of ['petheap', 'wx-ground']) foot.appendChild(document.createElement('div')).className = name;
+        const sunk = () => ['.bar', '.pet', '.petheap', '.wx-ground'].map((part) =>
+          budget.app.querySelector(part).getAnimations().filter((a) => a.effect.getKeyframes().some((f) => f.translate)).length);
+        const { pet, hands } = budget.piggy;
+        document.getAnimations().forEach((a) => a.cancel());
+        pet.trod(3, 400);
+        const together = sunk();
+        document.getAnimations().forEach((a) => a.cancel());
+        // In a hand or on something else it is not on the bar; let down on the bar it is, loose as it is.
+        hands.loosen();
+        hands.standOn(null, 200);
+        pet.trod(3, 400);
+        const away = sunk();
+        hands.standOn(foot.querySelector('.bar'), 100);
+        pet.trod(3, 400);
+        return [together, away, sunk()];
+      })()`);
+      expect(quoted(moved) === quoted([[1, 1, 1, 1], [0, 0, 0, 0], [1, 0, 1, 1]]), `what sank is ${quoted(moved)}`);
+      await finished(page);
+    });
+
+    await check('piggy-home only a very fat one dropped hard makes the balance hop', async () => {
+      const page = await standing(dev);
+      const hops = await page.run(`[[1, 90], [1, 20], [0, 90]].map(([size, fell]) => {
+        const { pet } = budget.piggy;
+        Object.assign(pet.B, { x: size, v: 0 });
+        pet.build = size;
+        pet.paint();
+        document.getAnimations().forEach((a) => a.cancel());
+        pet.quake(fell);
+        return document.querySelector('.cap .big').getAnimations().length;
+      })`);
+      expect(quoted(hops) === quoted([1, 0, 0]), `it hopped ${quoted(hops)}`);
+      await finished(page);
+    });
+
+    await check('piggy-home bones keep the hat and scarf of the snow through a tap, and change no more', async () => {
+      const page = await standing(dev);
+      await figures(page, week(0, 'spent'));
+      await page.until('(pass_(), budget.piggy.pet.bony)', 'the skeleton');
+      const [worn, changes] = await page.run(`(() => {
+        const { hands, pet } = budget.piggy;
+        const { outfitFor } = PiggyClothes;
+        PiggyClothes.outfitFor = () => 'w-bones';
+        hands.wears(null);
+        pass_();
+        let changes = 0;
+        const change = pet.change.bind(pet);
+        pet.change = (name) => (changes++, change(name));
+        hands.dressUp('pirate', 75);
+        for (let i = 0; i < 20; i++) pass_();
+        const worn = pet.outfit;
+        Object.assign(PiggyClothes, { outfitFor });
+        return [worn, changes];
+      })()`);
+      expect(worn === 'w-bones' && changes === 0, `bones in the snow wear ${worn} after ${changes} changes`);
+      // What the next page would remember of these bones.
+      await page.run('localStorage.clear()');
+      await finished(page);
+    });
+
+    await check('piggy-home what a pile puts on it gives way to a tap, a feast and bed, and to nothing else', async () => {
+      const page = await standing(dev);
+      const worn = await page.run(`(() => {
+        const { hands, pet } = budget.piggy;
+        const { outfitFor, feastOn, isLate } = PiggyClothes;
+        const wear = (usual, feast, late) => {
+          Object.assign(PiggyClothes, { outfitFor: () => usual, feastOn: () => feast, isLate: () => late });
+          hands.wears('bag');
+          // Whatever it was at is over first, and then it changes.
+          pass_();
+          pass_();
+          return pet.outfit;
+        };
+        const out = [wear('bare'), wear('w-rain'), wear('monday'), wear('christmas', 'christmas'), wear('pyjamas', undefined, true)];
+        hands.dressUp('pirate', 75);
+        out.push(wear('bare'));
+        Object.assign(PiggyClothes, { outfitFor, feastOn, isLate });
+        return out;
+      })()`);
+      expect(quoted(worn) === quoted(['bag', 'bag', 'bag', 'christmas', 'pyjamas', 'pirate']), `it wore ${quoted(worn)}`);
       await finished(page);
     });
   });

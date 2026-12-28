@@ -76,7 +76,7 @@
   display: block;
 }
 /* While the header's menu is open, what is loose over the app passes behind the header, and so behind the menu. */
-#app:has(.cap .menu:not([hidden])) > :is(.pet[data-at='loose'], .petcoin) {
+#app:has(.cap .menu:not([hidden])) > :is(.pet[data-at='loose'], .petcoin, .petheap.loose) {
   z-index: 2;
 }
 
