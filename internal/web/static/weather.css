@@ -40,7 +40,10 @@
 .pulled :is(.wx-still, .wx-moving) {
   opacity: 0.25;
 }
-/* the switch in Your profile: the source's name, in the note's own colour */
+/* the switch in Your profile: its notice as bold as the one of the alerts, the source's name in the note's own colour */
+.weather .alerts-guide b {
+  font-weight: bolder;
+}
 .weather .hint a {
   color: inherit;
 }

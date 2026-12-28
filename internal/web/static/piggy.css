@@ -96,6 +96,8 @@
   translate: 0 -100%;
   z-index: 8;
   pointer-events: none;
+  /* it can stand before snow, which is as white */
+  filter: drop-shadow(0 1px 3px rgb(8 12 30 / 0.3));
 }
 .petline.left {
   right: var(--x);
