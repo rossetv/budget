@@ -11,6 +11,9 @@ import (
 // maxSearch is far above anything a person types to find a purchase.
 const maxSearch = 200
 
+// maxPage is far past the last page of any household, and its first row's number still fits an int.
+const maxPage = 100_000
+
 func (s *server) search(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	v := r.URL.Query()
 	q := model.SearchQuery{Text: v.Get("q")}
@@ -33,7 +36,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request, me model.Person)
 	}
 	if p := v.Get("page"); p != "" {
 		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 {
+		if err != nil || n < 0 || n > maxPage {
 			return badField("page")
 		}
 		q.Page = n
