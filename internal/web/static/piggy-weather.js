@@ -53,11 +53,11 @@
   PiggyClothes.outfitFor = (day, place) => {
     const sky = budget.sky;
     if (!sky?.kind) return usual(day, place);
+    // Bones cannot wear what a feast would have them in, so in snow theirs stays.
+    if (budget.piggy.pet.bony) return sky.kind === 'snow' ? 'w-bones' : 'bare';
     const feast = !PiggyClothes.isLate(day) && PiggyClothes.feastOn(day);
-    const { pet } = budget.piggy;
-    const worn = sky.outfit;
-    if (pet.bony) return sky.kind === 'snow' && !feast ? 'w-bones' : 'bare';
     if (feast) return feast;
+    const worn = sky.outfit;
     const home = ['bar', 'cap', 'notice'].includes(place);
     return home && !PiggyClothes.isLate(day) && OUTFITS[`w-${worn}`] ? `w-${worn}` : usual(day, place);
   };
@@ -209,7 +209,8 @@
     // What the wind has hold of: its ears and its scarf.
     springs() {
       const all = super.springs();
-      const wind = (this.wind || 0) * (this.gust || 1);
+      const blows = this.wind || (budget.sky?.windy && !kit.calm() ? 0.25 : 0);
+      const wind = blows * (this.gust || 1);
       all[5][1] = clamp(all[5][1] + wind * 17, -24, 24);
       all[7][1] += wind * 30;
       return all;
@@ -231,6 +232,7 @@
       if (this.load > 0.55 && Math.random() < 0.6) return [this.wait(0.6, 'open', [0, -4]), ...this.shakeOff()];
       if (weather === 'snow') return this.bony ? this.chatter() : Math.random() < 0.5 ? this.shiver() : this.catchFlake();
       if (this.bony || this.starved) return null;
+      if (budget.sky.windy) return this.holdHat(1.4);
       if (weather === 'rain' || weather === 'thunder') return this.drip();
       if (weather === 'fog') return this.peer(true);
       if (weather === 'sun' && night) return [this.wait(1.6, 'open', [2.5, -4]), this.plain()];
@@ -418,9 +420,17 @@
       const up = (d, face) => [...this.hang(), this.wait(d, face, [2.5, -3.5])];
       const gone = (d) => [...this.duck(), this.wait(d)];
       const out = [this.wait(0.3, 'open', [-3, -1]), this.do(() => (this.perch = false)), ...this.leap(0, 10, this.peek), ...this.shiver(0.7), this.wait(0.5, 'happy', [0, 0]), this.plain()];
-      if (short) return [this.wait(0.22, 'wow', [2.5, -3.5]), ...gone(1), ...up(1.1, 'worry'), ...out];
+      const hides = (acts) => acts.map((act) => Object.assign(act, { hides: true }));
+      if (short) return hides([this.wait(0.22, 'wow', [2.5, -3.5]), ...gone(1), ...up(1.1, 'worry'), ...out]);
       const first = this.do(() => budget.sky.flicker());
-      return [this.wait(0.7, 'open', [2.5, -3.5]), first, this.wait(0.22, 'wow'), ...gone(1.15), ...up(1.9, 'worry'), first, this.wait(0.2, 'wow'), ...gone(1.15), ...up(1.2, 'worry'), ...out];
+      return hides([this.wait(0.7, 'open', [2.5, -3.5]), first, this.wait(0.22, 'wow'), ...gone(1.15), ...up(1.9, 'worry'), first, this.wait(0.2, 'wow'), ...gone(1.15), ...up(1.2, 'worry'), ...out]);
+    }
+
+    // Sent elsewhere while it hides, by a hand or by money, it first comes out whole.
+    ground() {
+      if (!(this.act?.act.hides || this.queue[0]?.hides)) return super.ground();
+      this.perch = false;
+      return this.h < 0 ? this.leap(0, 5, this.h) : super.ground();
     }
 
     // Up at the stars, for as long as it takes one to fall.
