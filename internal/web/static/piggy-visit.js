@@ -426,6 +426,13 @@
   // It stands where its bar ends, and holds things up on the side away from its words.
   const turned = () => (pet.hand = budget.piggy.x > $('.foot').clientWidth / 2 ? 1 : -1);
 
+  // Whether the sentence hangs where a trophy over its head would be.
+  function hangs() {
+    const bar = $('.foot .bar').getBoundingClientRect();
+    const x = bar.left + pet.x;
+    return line.covers({ left: x - 27, right: x + 27, top: bar.top - 81 + pet.crest, bottom: bar.top });
+  }
+
   const PILE = {
     sweep: () => budget.piggy.pile.sweeps(),
     comes: ({ pile, line: speaks }) => budget.piggy.pile.comes(pile.what, pile.step, speaks),
@@ -453,7 +460,7 @@
       pet.asked = undefined;
       return money.revives();
     },
-    trophy: (i) => pet.lifts(says(i, 2.2)),
+    trophy: (i) => pet.lifts(says(i, 2.2), hangs()),
     huge: (i) => pet.reckon(shares(i), says(i, 1.9)),
     over: (i) => pet.fouls(icon(i), says(i, 2.1), full(i)),
     torn: (i) => pet.takesBack(icon(i)),
@@ -505,7 +512,7 @@
             Object.assign(pet.pose, { board: 1, left, roll: hand * -4 });
             pet.raise(1, 13, -11, 96);
           }
-        : pet.stillOf(kind);
+        : pet.stillOf(kind, i.name === 'trophy' && hangs());
     const worn = pet.outfit;
     pet.stand = () => {
       pet.face = face;

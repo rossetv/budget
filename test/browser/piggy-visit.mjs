@@ -546,6 +546,53 @@ export default async function piggyVisit(helpers) {
       await finished(page, ['429', '502']);
     });
 
+    for (const width of [390, 320]) {
+      await check(`piggy-visit at ${width} wide a trophy at the left end covers none of the sentence above it`, async () => {
+        for (const calm of [false, true]) {
+          const page = await standing(dev, {
+            size: { width, height: helpers.phone.height },
+            before: (p) => calm && p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+          });
+          for (const left of [0, 600]) {
+            await answer(page, `period.now.budgetLeft = ${left}; period.now.extra = 0`);
+            await played(page);
+            await page.until('!budget.piggy.pet.stand', 'it to have done');
+            await page.run(`later_(130 + ${left}); void budget.piggy.pet.stop(); budget.piggy.pet.start(budget.piggy.pet.each)`);
+            await answer(page, `
+              period.first = kit.addDays(period.first, 1);
+              page.today = coach.week = period.first;
+              coach.before = { first: kit.addDays(period.first, -7), every: 'week', leftOver: 4100 };`);
+            const [shown, over] = await page.run(`(async () => {
+              const { pet } = budget.piggy;
+              const say = document.querySelector('.say');
+              say.classList.remove('empty');
+              const said = say.querySelector('span') || say;
+              said.textContent = 'Nothing is left of this week, so go easy until Friday.';
+              const range = document.createRange();
+              range.selectNodeContents(said.firstChild);
+              let [shown, over] = [0, 0];
+              for (let i = 0; i < 400 && (!shown || pet.pose.cup); i++) {
+                for (let n = 0; n < 6; n++) {
+                  pet.tick(0.034);
+                  const cup = pet.pose.cup > 0.5 && pet.has.cup.getBoundingClientRect();
+                  if (!cup) continue;
+                  shown++;
+                  over = Math.max(over, ...[...range.getClientRects()].map((r) => (cup.left < r.right && cup.right > r.left ? r.bottom - Math.max(r.top, cup.top) : 0)));
+                }
+                await new Promise((done) => setTimeout(done, 20));
+                if (${calm} && shown > 9) break;
+              }
+              return [shown, over];
+            })()`);
+            const what = `${left ? 'starving' : 'bones'}${calm ? ', with less motion' : ''}`;
+            expect(shown > 5, `${what}: no trophy`);
+            expect(over < 2, `${what}: it covers ${over} pixels of the words`);
+          }
+          await finished(page);
+        }
+      });
+    }
+
     await check('piggy-visit a record with a part missing is started afresh', async () => {
       const page = await standing(dev);
       await page.run(`localStorage.setItem('piggy-visit', JSON.stringify({ ...kept_(), cards: undefined }))`);

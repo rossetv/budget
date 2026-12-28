@@ -883,14 +883,23 @@
 
     // ---- the week is won
 
-    // Up in two goes, as a lifter would: to its chest, and over its head.
-    lifts(say) {
+    // Held out beside it, no higher than its ears and still on the screen at an end of the bar. up: how far out it is.
+    besides(up, much = 1) {
+      const { hand } = this;
+      Object.assign(this.pose, { high: 0.32 * up, cupX: hand * (21 + Math.max(0, this.wide - 22)) * up });
+      this.hoof(hand, much, mix(5, 14, up), mix(-9, -13, up), mix(60, 112, up));
+      if (!this.pose.doff) this.hoof(-hand, much, mix(5, 13, up), mix(-9, -25, up), mix(60, 146, up));
+    }
+
+    // Up in two goes, as a lifter would: to its chest, and over its head. low: beside it instead.
+    lifts(say, low = false) {
       const { hand } = this;
       const grips = (up, much = 1) => {
+        if (low) return this.besides(up, much);
         for (const side of [-1, 1]) if (side === hand || !this.pose.doff) this.hoof(side, much, mix(5, 2.5 - this.spread, up), mix(-9, -51 + this.crest, up), mix(60, 170, up));
       };
       const cupAt = (up, much = 1) => {
-        Object.assign(this.pose, { cup: Math.max(0.01, much), high: up });
+        Object.assign(this.pose, { cup: Math.max(0.01, much), high: up, cupX: 0 });
         grips(up, Math.min(1, much));
       };
       const pops = this.act_(0.26, 'wow', (u) => {
@@ -921,9 +930,9 @@
         this.S.x = -0.16;
         this.puff(2);
         say?.();
-        this.burst(BITS.gleam, 6, 74, { y: -66 + this.crest, life: 0.55 });
+        this.burst(BITS.gleam, 6, low ? 44 : 74, { x: this.pose.cupX, y: low ? -32 : -66 + this.crest, life: 0.55 });
         ['#ffd166', '#8fdcae', '#a9bcff', '#ffffff', '#ff8fb1', '#7fd3ff', '#ffd166', '#8fdcae'].forEach((colour, i) => {
-          this.bit(i % 2 ? BITS.paper(colour) : BITS.curl(colour), { y: -46, vx: (i - 3.5) * 27, vy: -95 - ((i * 37) % 40), g: 210, life: 1.3, r: i * 40, vr: 260, flip: 8 });
+          this.bit(i % 2 ? BITS.paper(colour) : BITS.curl(colour), { y: -46, vx: (i - 3.5) * 27, vy: (-95 - ((i * 37) % 40)) * (low ? 0.4 : 1), g: 210, life: 1.3, r: i * 40, vr: 260, flip: 8 });
         });
       });
       return this.script({
@@ -939,7 +948,7 @@
           return [this.act_(1.5, 'bliss', (u) => {
             const down = swell(u, 0.2);
             cupAt(1 - down);
-            this.pose.cupX = hand * 15 * down;
+            this.pose.cupX += hand * 15 * down;
             for (const i of [0, 1]) this.pose.legs[i][0] += hand * 13 * down + (i === (hand > 0 ? 0 : 1) ? Math.sin(u * 44) * 3 * down : 0);
             this.pose.tilts = hand * (10 + Math.sin(u * 44) * 2.5) * down;
             this.head = hand * 0.7 * down;
@@ -955,7 +964,7 @@
           const beat = Math.sin(u * TAU * 2);
           this.pose.roll = 6 * beat * a;
           this.pose.tilts = 7 * beat * a;
-          this.pose.cupX = 5 * beat * a;
+          this.pose.cupX += (low ? 2 : 5) * beat * a;
           this.pose.legs = this.pose.legs.map(([x, y, r = 0], i) => (i < 2 ? [x + 4 * beat * a, y, r] : [0, (i === 2) === beat > 0 ? -2.5 * Math.abs(beat) * a : 0]));
         })],
         away: () => [this.act_(0.3, 'happy', (u) => {
@@ -969,7 +978,7 @@
 
     // ---- standing still, for less motion: each at its clearest
 
-    stillOf(kind) {
+    stillOf(kind, low = false) {
       const { hand } = this;
       const up = {
         near: () => {
@@ -996,6 +1005,7 @@
         none: () => Object.assign(this.pose, { flexL: 1, flexR: 1, pumpL: 1, pumpR: 1 }),
         won: () => {
           Object.assign(this.pose, { cup: 1, high: 1 });
+          if (low) return this.besides(1);
           for (const side of [-1, 1]) this.hoof(side, 1, 2.5 - this.spread, -51 + this.crest, 170);
         },
         back: () => {
