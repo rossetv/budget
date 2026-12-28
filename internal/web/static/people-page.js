@@ -61,8 +61,22 @@
 
   const personOf = (id) => house().people.find((one) => one.id === Number(id));
 
+  // This page's saves not answered yet. One shows only once it is answered, so nothing is drawn again before all are.
+  let waiting = 0;
+  function send(what, quiet) {
+    waiting++;
+    const done = save(what, quiet);
+    const answered = () => waiting--;
+    done.then(answered, answered);
+    return done;
+  }
+  // Saves go in turn, so an empty one is over once those before it are.
+  async function allSaved() {
+    while (waiting) await save(() => {});
+  }
+
   const saveOf = (who, change) =>
-    save(() => api('PATCH', `/api/people/${who.id}`, change)).then(() => {
+    send(() => api('PATCH', `/api/people/${who.id}`, change)).then(() => {
       const { pays, move, ...own } = change;
       for (const one of [who, personOf(who.id)]) if (one) Object.assign(one, own);
     });
@@ -485,7 +499,7 @@
       const picture = { address: URL.createObjectURL(blob) };
       newFace(p, who, picture);
       const last = newest(`picture/${who.id}`);
-      save(() => api('PUT', `/api/people/${who.id}/picture`, blob)).then(
+      send(() => api('PUT', `/api/people/${who.id}/picture`, blob)).then(
         () => (p.keptPicture = picture),
         () => last() && newFace(p, who, p.keptPicture),
       );
@@ -503,7 +517,7 @@
       act: async () => {
         newest(`picture/${who.id}`);
         // The question says what went wrong itself.
-        await save(() => api('DELETE', `/api/people/${who.id}/picture`), true);
+        await send(() => api('DELETE', `/api/people/${who.id}/picture`), true);
         p.keptPicture = null;
         newFace(p, who, null);
       },
@@ -738,7 +752,7 @@
         const last = newest(`sees/${one.id}/${who.id}`);
         const on = input.checked;
         try {
-          await save(async () => {
+          await send(async () => {
             const was = one.viewers;
             const people = on ? [...new Set([...was, who.id])] : was.filter((id) => id !== who.id);
             const counted = account && { counted: false, counts: false };
@@ -750,8 +764,12 @@
           input.checked = one.viewers.includes(who.id);
           // What is held is behind the server, so it is read again, or the next press would be refused too.
           if (!['changed', 'not-found'].includes(failure.code)) return;
-          await readAgain();
-          if ($$('.titleedit', p.el).length === 0) redraw(p);
+          // What is read while a save waits is not taken.
+          do {
+            await allSaved();
+            await readAgain();
+          } while (waiting);
+          if (!$('.titleedit', p.el)) redraw(p);
         }
       });
       const where = apart && [one.bank, one.ending].filter(Boolean).join('\u00a0');
@@ -773,12 +791,20 @@
     const isMe = who.id === view.page.me;
     const canMove = !isMe && !who.admin;
     const mine = ownedBy(who.id).sort(recent);
+    // Draws the new value once no save waits, unless another line is being typed in, which would be lost.
+    async function drawSaved() {
+      let own = 1; // the field just saved is still there
+      while (waiting) {
+        own = 0;
+        await allSaved();
+      }
+      if ($$('.titleedit', p.el).length <= own) redraw(p);
+    }
     const keep = (field, read = (typed) => typed) => async (typed) => {
       const value = read(typed);
       await saveOf(who, { [field]: value });
       await kit.released();
-      // Drawn again for the new value, unless another line is being typed in, which would be lost.
-      if ($$('.titleedit', p.el).length < 2) redraw(p);
+      drawSaved();
       return value;
     };
     const cards = goRow('cards', who.id, null, 'Cards', [cardsHint(mine)]);

@@ -649,6 +649,54 @@ async function pagesAndCards({
       await finished(page);
     });
 
+    // Changes made while an earlier one is still being saved: the page ends as the server has it.
+    for (const [what, renamed, refusal] of [
+      ['a name, a tick and a look-back', true, ''],
+      ['a name, a tick that is not saved and a look-back', true, `throw new TypeError('gone')`],
+      // The list is read again after this one, with the look-back still on its way.
+      ['a tick on a list that changed elsewhere and a look-back', false, `return new Response('{"code":"changed"}', { status: 409 })`],
+    ])
+      await check(`people ${what}, pressed one on another, are shown as the server has them`, async () => {
+        const page = await open(dev.address, phone);
+        await samsPage(page);
+        await page.run(`(() => {
+          const send = window.fetch;
+          window.fetch = async (url, options) => {
+            if (!options?.method || options.method === 'GET') return send(url, options);
+            await new Promise((go) => setTimeout(go, 400));
+            if (String(url).endsWith('/viewers')) { ${refusal} }
+            return send(url, options);
+          };
+        })()`);
+        const stored = async () => (await asJson(page, '/api/settings')).people.find((one) => !one.admin);
+        const old = await stored();
+        const sam = old.id;
+        const look = old.lookBack === '3m' ? '12m' : '3m';
+        const name = renamed ? `${old.name}a` : old.name;
+        const had = (await viewersOf(page, 'Savings')).includes(sam);
+        if (renamed) await rename(page, `Change ${old.name}’s name`, name);
+        await page.run(`${tickOf('Savings')}.click(); top_().querySelector('input[name=lookBack][value="${look}"]').click()`);
+        await server(page, 'took the changes', async () => {
+          const now = await stored();
+          return now.name === name && now.lookBack === look;
+        });
+        await page.settled();
+        await pause(500);
+        const has = (await viewersOf(page, 'Savings')).includes(sam);
+        expect(has === (refusal ? had : !had), `the server ${has ? 'shares' : 'does not share'} the savings`);
+        expect((await page.run(`${tickOf('Savings')}.checked`)) === has, `the tick says ${!has}, the server ${has}`);
+        expect((await page.run('heading_()')) === name, `the page is headed ${await page.run('heading_()')}`);
+        const shown = await page.run(`top_().querySelector('input[name=lookBack]:checked').value`);
+        expect(shown === look, `the look-back shown is ${shown}, the one saved ${look}`);
+        // Put back for the next one.
+        await ask(page, 'PATCH', `/api/people/${sam}`, { name: old.name, lookBack: old.lookBack });
+        if (!refusal) {
+          await page.run(`${tickOf('Savings')}.click()`);
+          await server(page, 'had the tick undone', async () => (await viewersOf(page, 'Savings')).includes(sam) === had);
+        }
+        await finished(page, refusal.includes('409') ? ['409 (Conflict)', '409 '] : []);
+      });
+
     await check('people how far back somebody sees is chosen by the arrow keys', async () => {
       const page = await open(dev.address, phone);
       await samsPage(page);
