@@ -114,7 +114,8 @@ export default async function quick({ withState, check, open, finished, phone, e
       const page = await open(dev.address, phone);
       await page.settled();
       await inSettings(page);
-      await tap(page, 'button.row', 'Tracking');
+      await page.run(`top_().querySelector('button.sw-grand').click()`);
+      await tap(page, 'button.row', 'Purchases since');
       const FIELD = `top_().querySelector('button[name=from]')`;
       await page.until(`!!${FIELD}`, 'the field');
       await page.run(`(() => {
