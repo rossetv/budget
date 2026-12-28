@@ -242,7 +242,8 @@
     drawing = p;
     try {
       p.el.replaceChildren(VIEWS[p.name](p));
-    } catch {
+    } catch (failure) {
+      console.error(failure);
       p.el.replaceChildren(page('Settings', h('.none', h('h3', 'This didn’t open'), 'Go back and try again.')));
     } finally {
       drawing = null;
@@ -899,7 +900,7 @@
       const chosen = list.querySelector(':checked')?.value;
       note.hidden = !account || !chosen || chosen === account;
       if (note.hidden) return;
-      const line = who.id === view.page.me && (house.rate || view.page.rate);
+      const line = who.id === view.page.me ? house.rate || view.page.rate : null;
       const known = line?.to.code === chosen && line;
       const rate = !known.why && known.rate;
       const many = (code) =>
