@@ -9,7 +9,6 @@ import (
 
 	"github.com/rossetv/budget/internal/growth"
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/prices"
 )
 
 // maxMoves is the most purchases and sales one holding can have.
@@ -44,8 +43,11 @@ func (v *View) holding(ctx context.Context, p model.Person, id string) (holdingS
 	if err != nil {
 		return holdingSight{}, err
 	}
+	if err := v.breakGrowth(ctx, s, []model.Asset{a}, ledgers, list.Assets); err != nil {
+		return holdingSight{}, err
+	}
 	h := holdingSight{
-		me: s.me, row: list.Assets[0], ledger: ledgers[id], history: model.HistoryNone,
+		me: s.me, row: list.Assets[0], ledger: ledgers[id],
 		figured: growth.Input{Currency: model.CurrencyOf(a.Currency), Today: s.money.rules.Today()},
 	}
 	if h.row.Price != nil && h.row.PriceDay != "" {
@@ -57,31 +59,8 @@ func (v *View) holding(ctx context.Context, p model.Person, id string) (holdingS
 			return holdingSight{}, err
 		}
 	}
-	key, err := v.store.PriceKey(ctx)
-	if err != nil {
+	if h.history, h.figured.Closes, err = v.closesOf(ctx, s.me, a, h.figured.Latest); err != nil {
 		return holdingSight{}, err
-	}
-	other := a.Quote != nil && a.Quote.Currency != "" && prices.Currency(a.Quote.Currency) != a.Currency
-	if a.Symbol == "" || other || key.Key == "" {
-		return h, nil
-	}
-	ready, err := v.store.HasHistory(ctx, s.me, id)
-	if err != nil {
-		return holdingSight{}, err
-	}
-	h.history = model.HistoryComing
-	if ready {
-		h.history = model.HistoryReady
-	}
-	closes, err := v.store.Closes(ctx, s.me, id)
-	if err != nil {
-		return holdingSight{}, err
-	}
-	// A close newer than the price shown would have the chart disagree with the worth beside it.
-	for _, c := range closes {
-		if h.figured.Latest != nil && c.Day <= h.figured.Latest.Day {
-			h.figured.Closes = append(h.figured.Closes, growth.Close(c))
-		}
 	}
 	return h, nil
 }
@@ -113,12 +92,14 @@ func (v *View) Holding(ctx context.Context, p model.Person, id string) (model.Ho
 	}
 	page := model.HoldingPage{
 		Asset: h.row, History: h.history,
-		Closes: []model.ClosePoint{}, Years: []model.SharePeriod{}, Months: []model.SharePeriod{},
+		Closes: []model.ClosePoint{}, Jumps: []model.Date{}, Years: []model.SharePeriod{}, Months: []model.SharePeriod{},
 	}
 	if h.history != model.HistoryNone {
 		for _, c := range h.figured.Closes {
 			page.Closes = append(page.Closes, model.ClosePoint(c))
 		}
+		// They tell no more than the closes do, so whoever sees those gets them.
+		page.Jumps = append(page.Jumps, f.Jumps...)
 		page.Years, page.Months = periods(f.Years), periods(f.Months)
 	}
 	if h.row.Mine {
@@ -148,7 +129,7 @@ func (h holdingSight) own(l model.ShareLedger, f growth.Figures) model.OwnShares
 	own := model.OwnShares{
 		Undated: f.Undated, Dated: f.Dated, Paid: &f.Paid, Worth: f.Worth, Grown: f.Grown, Growth: f.Growth,
 		UndatedWorth: f.UndatedWorth, Made: f.Made, Provisional: f.Provisional,
-		Moves: []model.OwnMove{}, Line: []model.WorthPoint{}, Jumps: []model.Date{},
+		Moves: []model.OwnMove{}, Line: []model.WorthPoint{}, Steps: []model.PaidPoint{}, Jumps: []model.Date{},
 	}
 	if l.CountedOn != "" {
 		own.Count = &model.TypedCount{Units: l.Counted, Day: l.CountedOn, Covered: f.Covered}
@@ -162,6 +143,9 @@ func (h holdingSight) own(l model.ShareLedger, f growth.Figures) model.OwnShares
 	if h.history != model.HistoryNone {
 		for _, p := range f.Line {
 			own.Line = append(own.Line, model.WorthPoint(p))
+		}
+		for _, s := range f.Steps {
+			own.Steps = append(own.Steps, model.PaidPoint(s))
 		}
 		own.Jumps = append(own.Jumps, f.Jumps...)
 	}
@@ -189,7 +173,7 @@ func (h holdingSight) unsummed(l model.ShareLedger, jumps []model.Date) (model.O
 		return model.OwnShares{}, err
 	}
 	own := h.own(l, f)
-	own.Paid, own.Made = nil, nil
+	own.Paid, own.Made, own.Steps = nil, nil, []model.PaidPoint{}
 	for i := range own.Moves {
 		m := &own.Moves[i]
 		m.Fee, m.Paid, m.Made = fee[m.ID], nil, nil
@@ -487,6 +471,10 @@ func (t *translation) own(of model.OwnShares) model.OwnShares {
 	for i, p := range out.Line {
 		out.Line[i].Worth, out.Line[i].Paid = t.of(p.Worth), t.of(p.Paid)
 	}
+	out.Steps = slices.Clone(of.Steps)
+	for i, p := range out.Steps {
+		out.Steps[i].Paid = t.of(p.Paid)
+	}
 	return out
 }
 
@@ -515,9 +503,9 @@ func (h holdingSight) theirPage(page model.HoldingPage) *model.TheirPage {
 	}
 	t := h.translation()
 	var now *model.Cents // what the dated units are worth
-	if paid, grown := page.Own.Paid, page.Own.Grown; paid != nil && grown != nil {
-		worth := *paid + *grown
-		now = &worth
+	if worth, undated := page.Own.Worth, page.Own.UndatedWorth; worth != nil && undated != nil {
+		dated := *worth - *undated
+		now = &dated
 	}
 	out := &model.TheirPage{
 		Currency: t.line.To, Own: t.own(*page.Own), Years: t.periods(page.Years, now), Months: t.periods(page.Months, now),
@@ -548,7 +536,7 @@ func (h holdingSight) theirChange(change model.HoldingChange) *model.TheirChange
 		out.ChangedSales[i].Was, out.ChangedSales[i].Made = t.ofKnown(out.ChangedSales[i].Was), t.ofKnown(out.ChangedSales[i].Made)
 	}
 	var all, paid, worth model.Cents
-	paidKnown, worthKnown := true, true
+	paidKnown, worthKnown, grownKnown := true, true, true
 	for _, m := range change.Own.Moves {
 		if m.Kind != model.MoveBuy || !slices.Contains(change.Added, m.ID) {
 			continue
@@ -563,6 +551,7 @@ func (h holdingSight) theirChange(change model.HoldingChange) *model.TheirChange
 		if worthKnown = worthKnown && m.Worth != nil; worthKnown {
 			worth += *m.Worth
 		}
+		grownKnown = grownKnown && m.Grown != nil
 	}
 	out.Added.InAll = t.of(all)
 	if paidKnown {
@@ -570,7 +559,7 @@ func (h holdingSight) theirChange(change model.HoldingChange) *model.TheirChange
 	}
 	if worthKnown {
 		out.Added.Worth = t.ofKnown(&worth)
-		if paidKnown {
+		if paidKnown && grownKnown {
 			grown := worth - paid
 			out.Added.Grown = t.gain(&paid, &grown)
 		}

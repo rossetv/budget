@@ -218,7 +218,7 @@ func TestPeriodsGoFromTheCloseBeforeThem(t *testing.T) {
 		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2025-11-10", one, 1000, 0), sell("2025-11-20", one, 1300, 0)}},
 		Currency: eur,
 		// A year ago to the day has no close, so the last twelve months start at the one before it.
-		Closes: closes("2024-12-24", 500, "2025-09-30", 700, "2025-10-31", 1000, "2025-11-28", 1200, "2025-12-31", 1500),
+		Closes: closes("2024-12-24", 500, "2025-09-30", 700, "2025-10-15", 850, "2025-10-31", 1000, "2025-11-28", 1200, "2025-12-31", 1500),
 		Today:  "2025-12-31",
 	}
 	f := work1(t, in)
@@ -322,8 +322,7 @@ func TestTheLinesLastPointIsWhatIsHeldNow(t *testing.T) {
 	in.Today = "2026-02-03"
 	in.Ledger.Moves = append(in.Ledger.Moves, sell("2026-02-02", 5*one, 11000, 0), buy("2026-02-03", 3*one, 11000, 200))
 	f := work1(t, in)
-	check(t, "last point", f.Line[len(f.Line)-1], Point{"2026-01-30", *f.DatedWorth, f.Paid})
-	check(t, "the one before", f.Line[len(f.Line)-2], Point{"2025-12-31", 200000, 181200})
+	check(t, "last point", f.Line[len(f.Line)-1], Point{"2026-02-03", *f.DatedWorth, f.Paid})
 }
 
 func TestAPercentageIsRoundedOnceToATenth(t *testing.T) {
@@ -503,4 +502,63 @@ func TestAMonthInWhichNoDatedUnitsWereHeldHasNoMoney(t *testing.T) {
 			Closes: closes("2025-12-31", 900, "2026-01-30", 1000, "2026-02-27", 1200, "2026-03-09", 1300)})
 		check(t, name, periods(f.Months)[1], "2026-02 2026-01-30..2026-02-27 2000 -")
 	}
+}
+
+// split is a fund bought at 100.00, split 10 for 1 on 2 February 2026, and bought again after.
+func split() Input {
+	return Input{
+		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2025-01-06", one, 10000, 0), buy("2026-03-02", one, 1100, 0)}},
+		Currency: eur,
+		Closes: closes("2024-12-31", 9000, "2025-12-31", 11000, "2026-01-30", 12000, "2026-02-02", 1200,
+			"2026-02-27", 1100, "2026-03-31", 1300),
+		Latest: &Close{"2026-03-31", price(1300)},
+		Today:  "2026-03-31",
+	}
+}
+
+func TestNoGrowthOrGainIsGivenAcrossAJump(t *testing.T) {
+	f := work1(t, split())
+	check(t, "this year", periods(f.Years)[0], "2026 2025-12-31..2026-03-31 - -")
+	check(t, "the year before the jump", periods(f.Years)[1], "2025 2024-12-31..2025-12-31 2220 1000")
+	check(t, "months", periods(f.Months)[:3], []string{
+		"2026-03 2026-02-27..2026-03-31 1820 400",
+		"2026-02 2026-01-30..2026-02-27 - -",
+		"2026-01 2025-12-31..2026-01-30 910 1000",
+	})
+	old, later := f.Moves[0], f.Moves[1]
+	check(t, "bought before", []string{show(old.Paid), show(old.Worth), show(old.Grown), show(old.Growth), show(old.Yearly)},
+		[]string{"10000", "1300", "-", "-", "-"})
+	check(t, "bought after", []string{show(later.Grown), show(later.Growth)}, []string{"200", "1820"})
+	check(t, "all", []string{show(f.Worth), fmt.Sprint(f.Paid), show(f.Grown), show(f.Growth)}, []string{"2600", "11100", "-", "-"})
+}
+
+func TestTheWholeGrowsAgainOnceNothingFromBeforeAJumpIsHeld(t *testing.T) {
+	in := split()
+	in.Ledger.Moves = append(in.Ledger.Moves, sell("2026-03-03", one, 1100, 0))
+	f := work1(t, in)
+	check(t, "grown", []string{show(f.Grown), show(f.Growth)}, []string{"200", "1820"})
+}
+
+func TestTheLineHasATradeAfterTheLastCloseAtItsOwnDay(t *testing.T) {
+	in := monthly()
+	in.Today = "2026-02-03"
+	in.Ledger.Moves = append(in.Ledger.Moves, sell("2026-02-02", 5*one, 11000, 0), buy("2026-02-03", 3*one, 11000, 200))
+	f := work1(t, in)
+	// 20 units at the close; the sale takes the first purchases, the last one adds 332.00.
+	check(t, "line", f.Line[len(f.Line)-3:], []Point{
+		{"2026-01-30", 220000, 181200}, {"2026-02-02", 165000, 135950}, {"2026-02-03", 198000, 169150},
+	})
+}
+
+func TestPaidStepsOnTheDayOfEachMove(t *testing.T) {
+	in := Input{Currency: eur, Today: "2026-03-09", Ledger: model.ShareLedger{Moves: []model.ShareMove{
+		sell("2026-02-05", one, 1500, 0), buy("2026-01-05", 2*one, 1000, 0), buy("2026-01-05", one, 1300, 0),
+	}}}
+	check(t, "steps", work1(t, in).Steps, []Step{{"2026-01-05", 3300}, {"2026-02-05", 2300}})
+}
+
+func TestThePeriodOfTheYearBeforeThe29thOfFebruaryBeginsAtThe28th(t *testing.T) {
+	f := work1(t, Input{Currency: eur, Today: "2028-02-29",
+		Closes: closes("2027-02-28", 1000, "2027-03-01", 1200, "2028-02-29", 1100)})
+	check(t, "last 12 months", periods(f.Years)[0], "last-12 2027-02-28..2028-02-29 1000 -")
 }

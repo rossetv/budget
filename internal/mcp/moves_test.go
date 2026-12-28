@@ -165,6 +165,35 @@ func TestAViewerOfSharesIsToldNothingOfTheOwnersMoves(t *testing.T) {
 	}
 }
 
+func TestOwnerAndViewerOfSharesAreToldOfAJumpInTheirPriceAndNoGrowthAcrossIt(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	sam, alex := h.claude("sam@example.com"), h.claude("alex@example.com")
+	h.must(h.store.SetPriceKey(t.Context(), model.PriceKey{Key: "k", State: model.KeyWorking}))
+	id, err := h.store.AddAsset(t.Context(), h.sam, model.AssetInput{Kind: model.AssetShares, Name: "Example Split ETF",
+		Symbol: "EXSP.DEX", Currency: "EUR", Counted: 1e8, SetOn: "2027-04-10"})
+	h.must(err)
+	// The store stamps a holding by its own clock.
+	later := time.Now().Add(time.Hour)
+	h.must(h.store.SavePrice(t.Context(), model.PriceRow{Listing: model.Listing{Symbol: "EXSP.DEX", Currency: "EUR"},
+		Price: 12_000_000, Day: "2027-03-31", AskedAt: later, AnsweredAt: later}))
+	h.must(h.store.SaveDaily(t.Context(), "EXSP.DEX", later, []model.Close{{Day: "2027-01-04", Price: 100_000_000},
+		{Day: "2027-03-31", Price: 12_000_000}}))
+	call(t, sam, "add_share_moves", map[string]any{"id": id, "moves": []any{buy("2027-01-05", "1", "101")}}, new(movesChanged))
+	h.must(h.store.SetAssetViewers(t.Context(), h.sam, id, []int64{h.alex.ID}))
+
+	for who, claude := range map[string]*sdk.ClientSession{"the owner": sam, "a viewer": alex} {
+		var page sharesAnswer
+		said, _ := call(t, claude, "get_shares", map[string]any{"id": id}, &page)
+		if !slices.Equal(page.SuddenJumps, []model.Date{"2027-03-31"}) || !strings.Contains(said, "no growth") {
+			t.Errorf("%s is told %q, jumps %v", who, said, page.SuddenJumps)
+		}
+		if page.Own != nil && (page.Own.GrowthPercent != "" || page.Own.Grown != nil) {
+			t.Errorf("%s gets growth across it: %+v", who, page.Own)
+		}
+	}
+}
+
 func TestRenamingSharesWithPurchasesKeepsTheirCountAndUnitsCannotBeTyped(t *testing.T) {
 	t.Parallel()
 	_, sam, _, id := fund(t)
