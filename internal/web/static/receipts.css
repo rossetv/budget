@@ -106,7 +106,7 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
-  margin: 0 0 14px;
+  margin: 12px 0 16px;
   overflow-wrap: anywhere;
 }
 .rx-which .rx-mini,
