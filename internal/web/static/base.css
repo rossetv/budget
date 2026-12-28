@@ -338,6 +338,10 @@ h2 {
   background: var(--tint);
   color: var(--blue);
 }
+/* The arrow drawn for going back, turned to lead on. */
+.av.onward svg {
+  transform: rotate(180deg);
+}
 /* controls */
 .backto {
   display: inline-flex;
