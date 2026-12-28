@@ -879,6 +879,54 @@ export default async function receipts(helpers) {
       await finished(open_);
     });
 
+    await check('receipts a message is taken down before the offer comes up over it', async () => {
+      const { page } = await wired('gone');
+      await pick(page, 'q.pdf', 'application/pdf', pdf('message up'));
+      await says(page, 'not added');
+      await page.run(`document.querySelector('#sheet button.shut').click()`);
+      await offered(page);
+      expect(await page.run(`!document.getElementById('toast').classList.contains('on')`), 'the message lies over the offer');
+      await answer(page, 'Discard');
+      await shut(page);
+      await finished(page);
+    });
+
+    await check('receipts two files turned away together are both offered', async () => {
+      const { page } = await wired('offline');
+      for (const [n, words] of ['first of two', 'second of two'].entries()) {
+        await pick(page, `${words}.pdf`, 'application/pdf', pdf(words));
+        await waitsOnDevice(page, n + 1);
+        await lineSays(page, 'Not added');
+      }
+      await finished(page);
+      // The first is refused after the second, while the page is still asking who is in.
+      const both = await open(dev.address, phone, false, (p) =>
+        p.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `{
+            const real = window.fetch;
+            const later = (ms) => new Promise((done) => setTimeout(done, ms));
+            let posts = 0;
+            window.fetch = async (url, options) => {
+              if (options?.method === 'POST') {
+                await later(posts++ ? 0 : 500);
+                return new Response('{"code":"not-found"}', { status: 404 });
+              }
+              if (posts && String(url).startsWith('/api/period')) await later(1500);
+              return real(url, options);
+            };
+          }`,
+        }),
+      );
+      for (const left of [1, 0]) {
+        await both.until(`!!${offer} && !${offer}.dataset.answered`, 'a file to be offered');
+        await both.run(`${offer}.dataset.answered = '1'`);
+        await answer(both, 'Discard');
+        await waitsOnDevice(both, left);
+      }
+      await shut(both);
+      await finished(both);
+    });
+
     await check('receipts a person’s own file older than 14 days is sent once more, and offered if that fails', async () => {
       const before = await left('late', longAgo());
       let page = await opened();

@@ -67,6 +67,8 @@
   function raise(parts, { row = null, role = 'dialog', cls = '', step = 0, back = null, near = false } = {}) {
     // A sheet still leaving is finished off first, so that nothing of it is left on the page.
     closing?.();
+    // A message still up would lie over a question's answers.
+    if (role === 'alertdialog') $('#toast').classList.remove('on');
     // Opened over an open sheet, it takes that one's place and leaves the shade and the page behind as they are.
     const swap = !sheet.hidden && !row;
     const still = swap && step;
@@ -1730,8 +1732,6 @@
         why.hidden = false;
       }
     });
-    // A message still up would lie over the answers.
-    $('#toast').classList.remove('on');
     raise(
       [
         h('h2', { id: 'sheet-title' }, heading),

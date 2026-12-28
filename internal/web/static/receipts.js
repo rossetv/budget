@@ -164,7 +164,9 @@
       u.away = true;
       return offer();
     }
-    if (next() !== u || !budget.sheet.hidden) return;
+    if (!budget.sheet.hidden) return;
+    // Another may have been turned away while this one was asked about.
+    if (next() !== u) return offer();
     u.offered = true;
     const done = () => {
       // The page may have been read for someone else while this was up: the file then waits for its own person.
