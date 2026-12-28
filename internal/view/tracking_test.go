@@ -468,3 +468,30 @@ func TestAMembersCardUsedOnlyBeforeTheStartIsLeftOutAndCounted(t *testing.T) {
 		}
 	}
 }
+
+// Not parallel: it counts allocations.
+func TestATrackingStartDoesNotHaveTheFiguresWorkedOutTwice(t *testing.T) {
+	var entries []model.Entry
+	for i := range 600 {
+		e := bought(model.Date("2027-04-01").AddDays(i%30), "1111", model.Cents(100+i))
+		e.Exchange = &model.Exchange{Currency: "EUR", Rate: "0.850847"}
+		entries = append(entries, e)
+	}
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	// Naming the currency of each purchase is the costly part of working the figures out.
+	for i := range 40 {
+		h.must(h.store.SaveRates(t.Context(), model.DayRates{Day: model.Date("2027-03-30").AddDays(i), PerUnit: map[string]float64{"EUR": 502, "USD": 469, "GBP": 590}}, false))
+	}
+	look := func() float64 {
+		return testing.AllocsPerRun(3, func() {
+			_, err := h.look(t.Context(), h.alex)
+			h.must(err)
+		})
+	}
+	whole := look()
+	h.trackFrom("2027-04-30")
+	hidden := look()
+	if hidden > whole*1.15 {
+		t.Errorf("%.0f allocations with a start that hides purchases, %.0f without", hidden, whole)
+	}
+}

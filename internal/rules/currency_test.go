@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"fmt"
 	"math/big"
 	"math/rand/v2"
 	"testing"
@@ -164,5 +165,41 @@ func TestAnAmountNamedAlwaysFits(t *testing.T) {
 				t.Fatalf("%s at %s named for %s euro (refund %v) does not fit", got, rs, e.FloatString(2), back)
 			}
 		}
+	}
+}
+
+func TestACurrencyIsNamedUpToTwoInAHundredFromTheBanksRate(t *testing.T) {
+	// A euro is 500 tenge and 1.25 francs.
+	days := []model.DayRates{{Day: "2026-05-11", PerUnit: map[string]float64{"EUR": 500, "CHF": 400, "AAA": 0, "BBB": -3}}}
+	for rate, want := range map[string]string{
+		"1.225": "CHF", "1.275": "CHF", "1.2249999999999999999": "", "1.2750000000000000001": "",
+		"490": "KZT", "510": "KZT", "489.99999999999999999": "", "510.00000000000000001": "",
+		"0": "", "1e-400": "", "1e400": "",
+	} {
+		if got := nameCurrency(days, "2026-05-12", rate); got != want {
+			t.Errorf("rate %s: named %q, want %q", rate, got, want)
+		}
+	}
+	for _, euroRate := range []float64{0, -500} {
+		days[0].PerUnit["EUR"] = euroRate
+		if got := nameCurrency(days, "2026-05-12", "1.25"); got != "" {
+			t.Errorf("a euro of %v tenge names %q", euroRate, got)
+		}
+	}
+	// A rate beyond what a plain number holds is still weighed exactly.
+	tiny := []model.DayRates{{Day: "2026-05-11", PerUnit: map[string]float64{"EUR": 1e-100, "CHF": 1.3477e223}}}
+	if got := nameCurrency(tiny, "2026-05-12", "7.3e-324"); got != "CHF" {
+		t.Errorf("named %q, want CHF", got)
+	}
+}
+
+func TestCurrenciesFarFromTheBanksRateCostLittle(t *testing.T) {
+	day := model.DayRates{Day: "2026-05-11", PerUnit: map[string]float64{"EUR": 500, "CHF": 400}}
+	one := testing.AllocsPerRun(10, func() { nameCurrency([]model.DayRates{day}, "2026-05-12", "1.25") })
+	for i := range 40 {
+		day.PerUnit[fmt.Sprintf("X%02d", i)] = float64(i + 1)
+	}
+	if many := testing.AllocsPerRun(10, func() { nameCurrency([]model.DayRates{day}, "2026-05-12", "1.25") }); many > one+10 {
+		t.Errorf("%v allocations with 40 currencies far from the rate, %v without them", many, one)
 	}
 }

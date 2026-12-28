@@ -238,14 +238,10 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		}
 	}
 	if from := l.Installation.TrackFrom; from != "" && r.Hidden(from) > 0 {
-		whole := seenByAdmin
-		whole.Installation.TrackFrom = ""
 		s.usedBefore = map[model.Way]string{}
-		for _, b := range rules.NewWith(whole, at, days).Spending() {
-			if b.Day() < from {
-				if s.usedBefore[b.Way] == "" {
-					s.usedBefore[b.Way] = b.Card.Network
-				}
+		for _, b := range r.Before(from) {
+			if s.usedBefore[b.Way] == "" {
+				s.usedBefore[b.Way] = b.Card.Network
 			}
 		}
 	}

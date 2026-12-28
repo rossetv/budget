@@ -116,14 +116,24 @@ func newRules(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 	r.items = r.budgetItems()
 	r.divide()
 	r.markTopUps()
-	// Rows the bank dates after the current period, such as scheduled payments, show when their period comes.
-	ahead := slices.IndexFunc(r.all, func(s model.Spending) bool { return s.Day() <= r.whole[len(r.whole)-1].Last })
 	behind := len(r.all) - r.before(l.Installation.TrackFrom)
-	if ahead < 0 || ahead > behind {
-		ahead = behind
-	}
-	r.spending = r.all[ahead:behind]
+	r.spending = r.all[min(r.ahead(), behind):behind]
 	return r
+}
+
+// ahead counts the rows dated after the current period, which come first. Such rows, scheduled payments for one,
+// show when their period comes.
+func (r *Rules) ahead() int {
+	i := slices.IndexFunc(r.all, func(s model.Spending) bool { return s.Day() <= r.whole[len(r.whole)-1].Last })
+	if i < 0 {
+		return len(r.all)
+	}
+	return i
+}
+
+// Before gives the rows dated before from as Spending would list them with no tracking start, newest first.
+func (r *Rules) Before(from model.Date) []model.Spending {
+	return r.all[max(r.ahead(), len(r.all)-r.before(from)):]
 }
 
 // exclusion is the one place that says whether a listed row is left out of the figures. Matching has been done
