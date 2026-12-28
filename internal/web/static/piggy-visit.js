@@ -96,10 +96,6 @@
     );
   };
 
-  // It gives way to the skeleton, and to the big reaction already had, except with new life: held, not marked as
-  // played.
-  const trophyTurn = (page) => trophyDue(page) && (fleshDue(page.period) ? !broke(page.period) : !bigUsed());
-
   // What was left of the budget before that purchase.
   function leftBefore(period, p) {
     const rows = rowsOf(period);
@@ -276,9 +272,11 @@
 
     // One big reaction a visit; the skeleton and new life always play, as the look changes with them.
     const flesh = fleshDue(period);
-    const trophy = trophyTurn(page);
+    const trophy = trophyDue(page);
     let owed = null;
-    if (!flesh && !trophy && !bigUsed()) {
+    if ((flesh && broke(period)) || (bigUsed() && !flesh)) {
+      if (trophy) rec.trophy = period.first;
+    } else if (!flesh && !trophy) {
       owed = [still(rec.owed, page), ...found].filter(Boolean).sort((a, b) => RANK[a.kind] - RANK[b.kind])[0] || null;
     }
     rec.owed = owed;
@@ -364,7 +362,7 @@
     const first = [];
     const then = [];
 
-    if (trophyTurn(page)) {
+    if (trophyDue(page)) {
       first.push(item('trophy', () => trophyDue(view.page), () => (rec.trophy = period.first), { words: words('trophy', page) }));
     }
     const sweeping = () => !!view.page.coach && !!rec.pile && rec.pile.week !== view.page.coach.week;
