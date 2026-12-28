@@ -402,6 +402,17 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
 
+    await check('piggy-visit a record with a part missing is started afresh', async () => {
+      const page = await standing(dev);
+      await page.run(`localStorage.setItem('piggy-visit', JSON.stringify({ ...kept_(), cards: undefined }))`);
+      await again(page);
+      await again(page);
+      expect(await page.run('!!kept_()?.cards'), 'the broken record is still there');
+      await answer(page, huge);
+      same(await played(page), ['huge'], 'after a broken record');
+      await page.close();
+    });
+
     await check('piggy-visit another person, and five weeks, remove the record though there are no figures', async () => {
       const page = await standing(dev);
       for (const [what, run] of [
