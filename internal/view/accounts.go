@@ -351,7 +351,7 @@ func (v *View) ticked(ctx context.Context, s *sight, account seenAccount, rows [
 	if len(rows) == 0 || !slices.ContainsFunc(stored.Lines, func(l model.PlanLine) bool { return l.Account == account.Hash }) {
 		return nil, nil
 	}
-	f, err := v.feed(ctx, s.me, s.me.ID)
+	f, err := v.feedOf(ctx, s, s.me.ID)
 	if err != nil {
 		return nil, err
 	}

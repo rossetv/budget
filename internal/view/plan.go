@@ -69,6 +69,11 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 	if err != nil {
 		return planFeed{}, err
 	}
+	return v.feedOf(ctx, s, of)
+}
+
+// feedOf is feed for a request that has looked already.
+func (v *View) feedOf(ctx context.Context, s *sight, of int64) (planFeed, error) {
 	// No look at the plan matches a time before this.
 	today := s.money.rules.Today()
 	month, err := time.Parse(time.DateOnly, string(today[:8])+"01")

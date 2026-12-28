@@ -29,7 +29,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	if err != nil {
 		return nil, err
 	}
-	plan, err := v.feed(ctx, s.me, s.me.ID)
+	plan, err := v.feedOf(ctx, s, s.me.ID)
 	if err != nil {
 		return nil, err
 	}
