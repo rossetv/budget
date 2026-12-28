@@ -828,7 +828,10 @@
           this.head = 0;
         }
         if (u >= 1) this.up = 0;
-      }, () => (struck = 0));
+      }, () => {
+        struck = 0;
+        if (given) this.out = [what, heap().what];
+      });
       const holds = this.act_(1, 'open', (u) => {
         const tilts = Math.sin(u * 11) * 5 * (1 - u);
         this.pose.roll = tilts;
@@ -838,6 +841,7 @@
       });
       const drops = this.do(() => {
         this.S.x = -0.1;
+        this.out = null;
         heap().toss(what, this.x, 46, this.hand * 95, 60, given ? null : undefined);
       });
       return [plays, holds, drops, this.wait(0.6, 'happy', [this.hand * 3, 2]), this.plain()];
@@ -875,8 +879,10 @@
         const has = this.do(() => {
           if (thing.gone || thing.held) return;
           heap().take(thing);
+          this.out = [thing.name, heap().what];
           this.next(...this.carries(home, thing.name), this.do(() => {
             this.S.x = -0.12;
+            this.out = null;
             const put = heap().toss(thing.name, this.x + this.hand * 16, 16, this.hand * 70, 70, null);
             this.lookAt = [this.hand * 3, 3];
             put.shy = true;
@@ -885,6 +891,14 @@
         this.next(...this.go(to), grabs, has);
       });
       return [watches, gets];
+    }
+
+    // Cut short with something of the heap out of it, it lets that fall, unless its pile has gone meanwhile.
+    lets() {
+      super.lets();
+      const [what, of] = this.out || [];
+      this.out = null;
+      if (what && heap().what === of) heap().toss(what, this.x + this.hand * 16, 16, this.hand * 70, 70, null);
     }
 
     carries(to, what) {

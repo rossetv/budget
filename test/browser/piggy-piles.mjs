@@ -253,7 +253,17 @@ export default async function piggyPiles({ withState, check, open, finished, pho
           pet.now(...acts(all[0]));
           pass_(12);
           return [how, all.length, balls().length, all.slice(1).filter((ball, i) => ball.x !== spots[i + 1][0] || ball.y !== spots[i + 1][1]).length];
-        });
+        }).concat(Object.entries(plays).flatMap(([how, acts]) => [0.3, 0.6, 0.9, 1.2, 1.8, 2.4].map((cut) => {
+          budget.piggy.pile.goes();
+          budget.piggy.pile.lies('pets', 3);
+          pass_(1);
+          const before = balls().length;
+          pet.now(...acts(balls()[0]));
+          pass_(cut);
+          pet.now(pet.plain());
+          pass_(6);
+          return [how + ', cut short after ' + cut + ' s', before, balls().length, 0];
+        })));
       })()`);
       for (const [how, before, after, stirred] of played) {
         expect(before > 1 && after === before, `${how}: of ${before} balls there are ${after}`);
