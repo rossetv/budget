@@ -296,6 +296,47 @@ func TestCoachIsTheSameWhetherOrNotSomethingIsHidden(t *testing.T) {
 	}
 }
 
+func TestCoachAndLimitsDoNotTellWhetherSomethingOlderIsStored(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, now string
+		seen      []model.Entry
+	}{
+		{"a month begins before the first visible purchase", "2027-05-03T11:30:00Z", []model.Entry{cafe("2027-04-03", 1000), cafe("2027-05-02", 5000)}},
+		{"nothing visible where the look-back begins", "2027-05-03T11:30:00Z", []model.Entry{cafe("2027-04-12", 1000), cafe("2027-05-02", 5000)}},
+		{"nothing visible before this week", friday, []model.Entry{cafe("2027-05-18", 500)}},
+	} {
+		answer := func(entries ...model.Entry) (model.Coach, model.Limits) {
+			h := coachHome(t, c.now, entries...)
+			h.limit(h.sam, model.LookBackMonth)
+			limits, err := h.Limits(t.Context(), h.sam)
+			h.must(err)
+			return *h.coachFor(h.sam), limits
+		}
+		coach, limits := answer(c.seen...)
+		hiddenCoach, hiddenLimits := answer(append(slices.Clone(c.seen), cafe("2027-03-01", 700))...)
+		if !reflect.DeepEqual(hiddenCoach, coach) {
+			t.Errorf("%s: coach %+v with an older purchase, %+v without", c.name, hiddenCoach, coach)
+		}
+		if !reflect.DeepEqual(hiddenLimits, limits) {
+			t.Errorf("%s: limits %+v with an older purchase, %+v without", c.name, hiddenLimits, limits)
+		}
+	}
+}
+
+func TestCoachCountsQuietDaysFromWhereALookBackBegins(t *testing.T) {
+	t.Parallel()
+	debit := cafe("2027-04-20", 900)
+	debit.Kind, debit.Creditor.Name = model.EntryDebit, "Northwind Power"
+	for _, entries := range [][]model.Entry{{debit}, {debit, cafe("2027-03-01", 700)}} {
+		h := coachHome(t, friday, entries...)
+		h.limit(h.sam, model.LookBackMonth)
+		if got := h.coachFor(h.sam); got.Quiet != 32 || got.Since != "2027-04-19" {
+			t.Errorf("%d stored: %d since %q", len(entries), got.Quiet, got.Since)
+		}
+	}
+}
+
 func TestCoachSpeaksThePersonsCurrency(t *testing.T) {
 	t.Parallel()
 	h := coachHome(t, friday, cafe("2027-04-05", 100), cafe("2027-05-11", 6000), cafe("2027-05-18", 500))

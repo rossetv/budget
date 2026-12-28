@@ -190,12 +190,9 @@ func (s goalSight) asTrends(ctx context.Context, every model.LimitEvery, window 
 const usualWindows = 3
 
 // usualSpending reads the purchases once and gives each category's Usual: the windows before the current one
-// that lie wholly after both the first day the person may see and the first purchase there is.
+// that lie wholly within what the person knows of.
 func (s goalSight) usualSpending(counted []model.Spending, today model.Date, period model.Period) func(category int64) model.Usual {
-	from := s.money.from()
-	if all := s.money.rules.Spending(); len(all) > 0 {
-		from = max(from, all[len(all)-1].Day())
-	}
+	from := s.knownFrom()
 	// The windows, newest first: each ends where the one before it began.
 	windows := func(every model.LimitEvery) (out []model.InsightsSpan) {
 		first, _ := rules.LimitWindow(every, today, period)
