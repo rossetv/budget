@@ -254,6 +254,15 @@ export default async function piggyVisit(helpers) {
       await page.run('later_(125)');
       await answer(page, `const row = spend_(period); marked_(coach, row, 'bill')`);
       same(await played(page), ['bill'], 'two hours on');
+      // A week is won while that reaction is still fresh: the trophy is owed, not spent.
+      await answer(page, `
+        period.first = kit.addDays(period.first, 1);
+        page.today = coach.week = period.first;
+        coach.before = { first: kit.addDays(period.first, -7), every: 'week', leftOver: 4100 };`);
+      same(await played(page), [], 'a trophy sooner');
+      await page.run('later_(260)');
+      await answer(page, '');
+      same(await played(page), ['trophy'], 'the trophy two hours on');
       await finished(page);
     });
 
