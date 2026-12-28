@@ -139,7 +139,8 @@ async function categories({ withState, check, open, finished, phone, fits, expec
       await page.until(`!!${row('Crafts')}`, 'the new name');
       expect(!!(await named('Crafts')), 'the new name was not saved');
       await page.run(`top_().querySelector('.sw-cat.open input[value="paw"]').click()`);
-      await page.until(`!top_().querySelector('.sw-cat.open')`, 'it to close once a picture is chosen');
+      // Opened again while it still folds, the row would have the old field in it too.
+      await page.until(`!top_().querySelector('.sw-cat-fold')`, 'it to close once a picture is chosen');
       expect((await named('Crafts'))?.icon === 'paw', 'the picture was not saved');
 
       // Escape drops what was typed, and leaving the field after it saves nothing.
