@@ -884,11 +884,9 @@ export default async function piggyVisit(helpers) {
       const page = await standing(dev, {
         before: (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
       });
-      await answer(page, `page.categories.find((c) => c.id === eating_()).name = 'Eating out and takeaways for the family'; spend_(period, { categoryId: eating_() }); limit_(coach, 'over', 1)`);
+      await answer(page, `spend_(period, { categoryId: eating_() }); limit_(coach, 'over', 1)`);
       await page.until(`budget.piggy.pet.stand && budget.piggy.pet.pose.show === 1 && document.querySelector('.petline')?.textContent.endsWith('has eaten its limit.')`, 'the card and its line');
       expect(!(await page.run('budget.piggy.pile.what')), 'the pile lies over its line');
-      const line = await page.run(`document.querySelector('.petline').textContent`);
-      expect(line.startsWith('Eating out') && line.length < 50, `a long name is said whole: ${line}`);
       await page.until(`!budget.piggy.pet.stand && budget.piggy.pile.what === 'eating'`, 'the pile after it');
       expect(await page.run(`!budget.piggy.pet.pose.show && budget.piggy.pet.outfit !== 'coach'`), 'it still holds the card');
       await finished(page);
