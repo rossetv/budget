@@ -26,7 +26,7 @@ func goalTools() toolFamily {
 }
 
 const (
-	goalAmounts = "Amounts are decimal strings in this person's currency, such as \"12.50\"."
+	goalAmounts = "Amounts are decimal strings in this person's currency (the account's where there is no rate), such as \"12.50\"."
 	goalWas     = " was is needed: give in it what list_goals showed when the person chose, leaving out what it did not show, so that a change someone made meanwhile is not lost."
 	goalToken   = " token is a fresh random string of at least 16 characters for each new request; send the same one only when retrying a call whose answer never came, so that nothing is counted twice. A refused call spends its token: the next one needs a new one."
 )
