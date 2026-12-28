@@ -50,6 +50,7 @@
       all: () => run('readonly', (files) => files.getAll()),
       put: (record) => run('readwrite', (files) => files.put(record)),
       drop: (key) => run('readwrite', (files) => files.delete(key)),
+      has: (key) => run('readonly', (files) => files.count(key)),
     };
   })();
   const tooOld = (u) => Date.now() - u.at > 14 * 24 * 60 * 60 * 1000;
@@ -73,8 +74,8 @@
   const holdPage = () => holding.toggleAttribute('data-changed', [...uploads].some((u) => !u.saved || !u.failure));
   // The page's own idea of who is signed in may be old.
   const signedIn = async () => (await kit.api('GET', '/api/period?ago=0')).me;
-  // As the page last read it. A file shows, and is sent, offered or discarded, for the person it was picked under alone.
-  const theirs = (u) => u.person !== budget.view.page?.me;
+  // As the page last read it, where it has. A file shows for the person it was picked under alone.
+  const theirs = (u) => !!budget.view.page && u.person !== budget.view.page.me;
   const addressOf = (p) => `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
   let part = null; // the receipts of the latest purchase sheet
   const partFor = (u) => (part?.isOpen() && part.has(u) ? part : null);
@@ -85,6 +86,25 @@
     if (u.url) URL.revokeObjectURL(u.url);
     // Asked for even where the file is still being stored: the store takes the two in turn.
     store.drop(u.key).catch(() => {});
+  }
+
+  // Asked just before a held file is sent, offered or dropped: another tab may have let it go, or someone else
+  // signed in since. The page is held meanwhile, so that no reload takes the press with it.
+  async function still(u) {
+    let kept = true;
+    let me = u.person;
+    holding.setAttribute('data-changed', '');
+    try {
+      if (u.saved) kept = !!(await store.has(u.key));
+      me = await signedIn();
+    } catch {
+      // No answer: the server checks whose a file is as it takes it.
+    }
+    holdPage();
+    if (!kept) drop(u);
+    u.away = me !== u.person;
+    if (!kept || u.away) partFor(u)?.draw();
+    return kept && !u.away;
   }
 
   // Says whether the device took it: private browsing or a full disk may not.
@@ -149,38 +169,29 @@
   // A file that cannot be added may be the only copy, so it is handed to the person. Never over a sheet that is up: it
   // comes once that has closed. And never to another than whose it is.
   let asking = false;
+  let offered = null; // the file of the latest offer
   async function offer() {
     const next = () => [...uploads].find((u) => u.lost && !u.offered && !u.away && !theirs(u));
     const u = next();
     if (!u || asking || !budget.sheet.hidden) return;
     asking = true;
-    let me;
-    try {
-      me = await signedIn();
-    } catch {
-      return; // asked again when the app is next back
-    } finally {
-      asking = false;
-    }
-    if (u.person !== me) {
-      u.away = true;
-      return offer();
-    }
+    const mine = await still(u);
+    asking = false;
+    // This one gone or another's, or another turned away while it was asked about: looked for again.
+    if (!mine || next() !== u) return offer();
     if (!budget.sheet.hidden) return;
-    // Another may have been turned away while this one was asked about.
-    if (next() !== u) return offer();
     u.offered = true;
-    const done = () => {
-      // The page may have been read for someone else while this was up: the file then waits for its own person.
-      if (theirs(u)) u.offered = false;
-      else drop(u);
+    offered = u;
+    const done = async () => {
+      if (await still(u)) drop(u);
+      else u.offered = false;
       // Another sheet may be up by the time the share sheet is done with.
       if (save.isConnected && !save.closest('[data-leaving]')) budget.shut();
     };
     const save = h(
       'button.btn.wide.main',
-      // A share sheet that is dismissed takes nothing, and the offer stays.
-      { onclick: () => (theirs(u) ? done() : give(u).then(done, () => {})) },
+      // Shared straight from the press, as a share sheet asks. One dismissed takes nothing, and the offer stays.
+      { onclick: () => give(u).then(done, () => {}) },
       h('span', isPDF(u) ? 'Save the PDF' : 'Save the photo'),
     );
     budget.raise(
@@ -277,6 +288,7 @@
 
   // A press answers the message: with the file safe, it leads to the sign-in, taking any unsaved note along.
   async function tryAgain(u) {
+    if (!(await still(u)) || !u.failure) return;
     await send(u);
     if (u.failure?.code !== 'signed-out' || !u.saved) return;
     if (!(await budget.signIn())) kit.toast(kit.words(u.failure));
@@ -286,7 +298,14 @@
   async function catchUp() {
     if (document.visibilityState !== 'visible') return;
     await comeBack();
-    for (const u of uploads) if (u.failure && !u.retried && !u.lost && !u.away && !theirs(u)) send(u, true);
+    // An offer left open would hand its file to whoever has signed in since: it closes instead.
+    if (offered && uploads.has(offered) && $('.rx-which', budget.sheet) && !(await still(offered))) {
+      offered.offered = false;
+      budget.shut();
+    }
+    const due = () => [...uploads].filter((u) => u.failure && !u.retried && !u.lost && !u.away && !theirs(u));
+    // Asked again after the wait, as another return may have sent it meanwhile.
+    for (const u of due()) if ((await still(u)) && u.failure) send(u, true);
     restore();
     offer();
   }
@@ -322,17 +341,15 @@
       // reload by hand: the next request signs in again.
       const { code } = u.failure;
       const reason = code === 'bad-request' || (code === 'signed-out' && !u.saved) ? `. ${kit.words(u.failure)}` : '';
-      // A sheet left open while the page is read for someone else still has the line.
-      const own = (act) => () => {
-        if (!theirs(u)) act();
+      const discard = async () => {
+        if (await still(u)) drop(u);
         repaint(() => addRow() || $('button', box));
       };
-      const discard = own(() => drop(u));
       return h(
         '.unsaved',
         { role: 'status' },
         picture(u),
-        h('div', called(u), h('p', h('span', `Not added${reason}`), act('Try again', own(() => tryAgain(u))), act('Discard', discard))),
+        h('div', called(u), h('p', h('span', `Not added${reason}`), act('Try again', () => tryAgain(u)), act('Discard', discard))),
       );
     }
 
@@ -448,10 +465,10 @@
     for (const u of uploads) {
       if (!u.p.pending || u.lost || theirs(u) || has(u)) continue;
       kit.api('GET', `/api/purchases/${encodeURIComponent(u.p.id)}`).then(
-        ({ purchases }) => {
+        async ({ purchases }) => {
           if (purchases[0].id !== p.id || !uploads.has(u)) return;
           u.p = p;
-          if (u.saved) save(u);
+          if (u.saved && (await still(u))) save(u);
           partFor(u)?.draw();
         },
         () => {},

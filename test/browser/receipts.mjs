@@ -607,7 +607,7 @@ export default async function receipts(helpers) {
       await pick(page, 'b.pdf', 'application/pdf', pdf('let go'));
       await lineSays(page, 'Not added');
       await inLine(page, 'Discard');
-      expect(await page.run(`!${line}`), 'a discarded file is still there');
+      await page.until(`!${line}`, 'the discarded file to go');
       await waitsOnDevice(page, 0);
       expect((await pantry(page)) === before + 1, 'a discarded file was stored');
       await finished(page);
@@ -854,6 +854,17 @@ export default async function receipts(helpers) {
     });
 
     const longAgo = () => ({ at: Date.now() - 15 * 24 * 60 * 60 * 1000 });
+    // What the server says of who is in, turned to another person while other_ is set.
+    const whoIsIn = (page) =>
+      page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await real(url, options);
+          if (!window.other_ || !String(url).startsWith('/api/period')) return answer;
+          const read = await answer.json();
+          return new Response(JSON.stringify({ ...read, me: read.people.find((one) => one.id !== read.me).id }));
+        };
+      })()`);
 
     await check('receipts a file is on the device while it is sent, so an app closed then loses nothing', async () => {
       const { page, before } = await wired('held');
@@ -902,6 +913,73 @@ export default async function receipts(helpers) {
       await answer(open_, 'Discard');
       await shut(open_);
       await finished(open_);
+    });
+
+    await check('receipts a file let go in another tab is not sent', async () => {
+      const { page, before } = await wired('offline');
+      await pick(page, 'r.pdf', 'application/pdf', pdf('let go elsewhere'));
+      await lineSays(page, 'Not added');
+      await waitsOnDevice(page, 1);
+      // As Discard does in another tab, which shares the device's store.
+      await page.run(`new Promise((done) => {
+        indexedDB.open('budget-receipts').onsuccess = (e) => {
+          const change = e.target.result.transaction('files', 'readwrite');
+          change.objectStore('files').clear();
+          change.oncomplete = () => (e.target.result.close(), done());
+        };
+      })`);
+      await page.run(`net_ = ''`);
+      await back(page);
+      await page.until(`!${line}`, 'the line to go');
+      expect((await page.run('posts_')) === 1 && (await pantry(page)) === before, 'a file let go was sent');
+      await finished(page);
+    });
+
+    await check('receipts Discard on a sheet left open deletes nothing once someone else has signed in', async () => {
+      const { page } = await wired('broken');
+      await pick(page, 's.pdf', 'application/pdf', pdf('left open'));
+      await lineSays(page, 'Not added');
+      await waitsOnDevice(page, 1);
+      await whoIsIn(page);
+      await page.run(`window.other_ = true`);
+      await inLine(page, 'Discard');
+      await page.until(`!${line}`, 'the line to go');
+      await waitsOnDevice(page, 1);
+      await page.run(`new Promise((done) => (indexedDB.deleteDatabase('budget-receipts').onsuccess = () => done()))`);
+      await finished(page);
+    });
+
+    await check('receipts an offer left open closes, keeping the file, when the app is back under someone else', async () => {
+      await left('offer left open', unknown);
+      const page = await open(dev.address, phone);
+      await offered(page);
+      await whoIsIn(page);
+      await page.run(`window.other_ = true`);
+      await page.run(`void document.dispatchEvent(new Event('visibilitychange'))`);
+      await shut(page);
+      await waitsOnDevice(page, 1);
+      await page.run(`new Promise((done) => (indexedDB.deleteDatabase('budget-receipts').onsuccess = () => done()))`);
+      await finished(page, ['404']);
+    });
+
+    await check('receipts a file refused before the page is first read is offered at once', async () => {
+      await left('early', unknown);
+      const page = await open(dev.address, phone, false, (p) =>
+        p.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `{
+            const real = window.fetch;
+            let reads = 0;
+            window.fetch = async (url, options) => {
+              if (String(url).startsWith('/api/period') && !reads++) await new Promise((done) => setTimeout(done, 3000));
+              return real(url, options);
+            };
+          }`,
+        }),
+      );
+      await offered(page);
+      await answer(page, 'Discard');
+      await shut(page);
+      await finished(page, ['404']);
     });
 
     await check('receipts a message is taken down before the offer comes up over it', async () => {
@@ -967,18 +1045,6 @@ export default async function receipts(helpers) {
       await finished(page);
     });
 
-    // What the server says of who is in, turned to another person while other_ is set.
-    const whoIsIn = (page) =>
-      page.run(`(() => {
-        const real = window.fetch;
-        window.fetch = async (url, options) => {
-          const answer = await real(url, options);
-          if (!window.other_ || !String(url).startsWith('/api/period')) return answer;
-          const read = await answer.json();
-          return new Response(JSON.stringify({ ...read, me: read.people.find((one) => one.id !== read.me).id }));
-        };
-      })()`);
-
     await check('receipts a file goes only as the person who picked it', async () => {
       const { page } = await wired('offline');
       await pick(page, 'k.pdf', 'application/pdf', pdf('whose'));
@@ -990,10 +1056,10 @@ export default async function receipts(helpers) {
       await page.run(`window.other_ = true`);
       await page.run(`net_ = 'another'`);
       await back(page);
-      await page.until(`posts_ === 2 && !${line}`, 'it to go out of sight');
+      await page.until(`!${line}`, 'it to go out of sight');
       await back(page);
       await page.settled();
-      expect((await page.run('posts_')) === 2, 'it was sent again under another');
+      expect((await page.run('posts_')) === 1, 'it was sent under another');
       expect(await page.run(`!${offer}`), 'it was offered to another');
       await waitsOnDevice(page, 1);
       await page.run(onDevice(longAgo()));
