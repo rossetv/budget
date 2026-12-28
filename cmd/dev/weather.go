@@ -15,6 +15,7 @@ const weatherPath = "/v1/forecast"
 
 // skies are the weathers the pretend service knows. At latitude 50.0 the longitude picks one: the first at
 // -31.0, the next at -32.0 and so on, all in mid-Atlantic. Any other place is under cloud.
+// A person may ask about only 12 new places a day; -weather shows the skies beyond that.
 var skies = []string{
 	"snow-started", "snow-hours", "snow-day", "rain", "sun", "sun-after-snow", "cloud",
 	"leaves", // in autumn; on another day the same wind brings none
