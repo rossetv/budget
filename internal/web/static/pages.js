@@ -1257,7 +1257,7 @@
           null,
           null,
           house.trackFrom ? `Tracking from ${longDay(house.trackFrom)}` : 'Tracking everything',
-          [house.trackFrom ? 'Nothing before this day is shown' : 'Choose a day to leave older purchases out'],
+          [house.trackFrom ? 'Older weeks are hidden' : 'Choose a day to leave older purchases out'],
         ),
       ),
       h('h2.sec', 'People'),
@@ -1319,7 +1319,8 @@
       const mine = ++asked;
       // What the note says is of the day before.
       note.hidden = true;
-      if (!input.value && !was) return;
+      // The day that is saved hides what it hides already.
+      if (input.value === was) return;
       try {
         const { hidden } = await api('POST', '/api/tracking/preview', { from: input.value });
         if (mine !== asked) return;
