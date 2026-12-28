@@ -302,8 +302,9 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	return out, nil
 }
 
-// leftAsOnTheCard gives the running bar what is left as the card above the chart says it: the budget and what
-// was spent, each rounded alone, can be a unit off it.
+// leftAsOnTheCard gives the running bar what is left as the week page and the card above the chart say it: the
+// balance can hold less than the budget has left, and the budget and what was spent, each rounded alone, can be
+// a unit off.
 func (s *sight) leftAsOnTheCard(ctx context.Context, by model.TrendBy, out *model.Trends, same func(model.Cents) bool) error {
 	if len(out.Bars) == 0 {
 		return nil
@@ -313,15 +314,25 @@ func (s *sight) leftAsOnTheCard(ctx context.Context, by model.TrendBy, out *mode
 	if by == model.TrendMonth {
 		rng = model.InsightsMonth
 	}
-	// Without a weekly budget the card's week is not one of the bars.
-	if bar.Compare.Against == nil || bar.First > g.today || bar.Last < g.today || rng == model.InsightsWeek && g.weekly == "" {
+	if bar.Compare.Against == nil || bar.First > g.today || bar.Last < g.today {
 		return nil
 	}
-	rate, err := g.translation(ctx, g.span(rng))
+	// A bar under Week is the budget period itself, whatever its rhythm: the week page's own.
+	span := g.span(rng)
+	if by == model.TrendWeek {
+		span = model.InsightsSpan{First: bar.First, Last: bar.Last}
+	}
+	rate, err := g.translation(ctx, span)
 	if err != nil || g.currency(rate) != out.Currency {
 		return err
 	}
-	h, err := g.card(ctx, rng, model.Daily)
+	var h model.InsightsHero
+	switch {
+	case by == model.TrendMonth:
+		h, err = g.card(ctx, rng, model.Daily)
+	case s.inFigures():
+		err = g.weekPage(ctx, &h)
+	}
 	if err != nil || h.LeftOver == nil || h.Over != nil {
 		return err
 	}

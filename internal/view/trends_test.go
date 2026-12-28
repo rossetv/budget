@@ -434,3 +434,21 @@ func TestTrendTheRunningStretchHasTheCardsFigureLeftInTenge(t *testing.T) {
 		}
 	}
 }
+
+func TestTrendARunningBudgetMonthHasTheWeekPagesFigureLeft(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{"", "KZT"} {
+		// A month's budget larger than the balance, so what is left is what the account holds.
+		h, _ := oneAccount(t, tuesday, 56833, bought("2027-05-03", "2222", 150), bought("2027-04-20", "2222", 100))
+		h.budgets(monthlyFrom("", 250000))
+		if code != "" {
+			h.currency(h.alex, code)
+			h.with(fakeRates{"2027-04-01": 500.4})
+		}
+		bars := h.trends(h.alex, model.TrendWeek, 0).Bars
+		left := h.period(h.alex, 0).Period.Now.BudgetLeft
+		if now := bars[len(bars)-1].Compare; -now.Diff != left {
+			t.Errorf("%q: the chart says %d left, the week page %d", code, -now.Diff, left)
+		}
+	}
+}
