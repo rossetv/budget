@@ -144,6 +144,7 @@ var routeAnswers = map[string]routeAnswer{
 	"PUT /api/push":                     {uncalled: noAnswer, none: "this device of one's own"},
 	"DELETE /api/push":                  {uncalled: noAnswer, none: "this device of one's own"},
 	"POST /api/push/check":              {uncalled: ownAnswer, none: "this device of one's own"},
+	"POST /api/weather":                 {uncalled: noAnswer, none: "names nothing of the household's"},
 	"POST /api/categories":              {uncalled: noAnswer, none: "the household's categories"},
 	"GET /api/categories/{id}/uses":     {reads: []string{"/api/categories/{category}/uses"}, none: "the household's categories"},
 	"PATCH /api/categories/{id}":        {uncalled: noAnswer, none: "the household's categories"},
