@@ -3,9 +3,9 @@
 // is all of it, and each view looks at its part from nearer or from further away. The budget's own view is week.js's,
 // untouched; with nothing but the budget's account there is no deck at all.
 {
-  const { $, $$, h, vars, icons, calm, spring, move, cash, both, api, face, drawing } = kit;
-  const { view, app, home, cap, wide } = budget;
-  const { place, worthOf, pairOf, noFigure, updated, bankBoxes, MARK, warnings, remember } = budget.accountWords;
+  const { $, $$, h, vars, icons, calm, spring, move, cash, api } = kit;
+  const { view, home, cap, wide } = budget;
+  const { updated, bankBoxes } = budget.accountWords;
   const week = $('.week', home);
   const hero = $('.hero', home);
   const stay = $('.stay', hero);
@@ -30,30 +30,10 @@
   let views = ['budget'];
   const more = new Map(); // by its id, what a list says besides: a holding's history, a savings account's entries
 
-  const groupOf = (a) =>
-    a.owes != null || a.kind === 'card' || a.kind === 'loan' ? 'owed' : a.kind === 'savings' ? 'savings' : 'everyday';
-  const ASSETS = { cash: 'everyday', shares: 'investments', other: 'owned' };
-
   function sort() {
-    const rows = [
-      ...data.accounts.map((a) => ({ of: a, id: a.id, name: a.name, group: groupOf(a), worth: a.owes != null ? -a.owes : worthOf(a), account: true })),
-      ...data.assets.map((a) => ({ of: a, id: a.id, name: a.name, group: ASSETS[a.kind], worth: a.why ? null : a.worth })),
-    ];
-    const own = (id) => rows.filter((row) => row.group === id);
-    // The budget's account first, then the largest.
-    const large = (a, b) => !!b.of.counts - !!a.of.counts || (b.worth ?? 0) - (a.worth ?? 0);
-    const named = { everyday: 'Everyday', savings: 'Savings', investments: 'Investments', owned: 'Other things', owed: 'Owed' };
-    groups = Object.entries(named)
-      .map(([id, name]) => {
-        const items = own(id).sort(id === 'owed' ? (a, b) => (a.worth ?? 0) - (b.worth ?? 0) : large);
-        return { id, name, items, worth: items.reduce((sum, row) => sum + (row.worth ?? 0), 0) };
-      })
-      .filter((group) => group.items.length);
-    for (const { items } of groups) {
-      items.forEach((row, i) => (row.step = items.length > 1 ? Math.round((i / (items.length - 1)) * Math.min(62, 24 * (items.length - 1))) : 0));
-    }
+    groups = budget.worth.groups(data);
     const has = (id) => groups.some((group) => group.id === id && group.worth > 0);
-    const only = rows.every((row) => row.of.counts);
+    const only = groups.every((group) => group.items.every((row) => row.of.counts));
     views = !view.page?.period || !data.currency.code || only ? ['budget'] : ['budget', 'worth', ...['savings', 'investments'].filter(has)];
   }
   const group = (id) => groups.find((one) => one.id === id);
@@ -88,87 +68,17 @@
 
   // ---- the lists
 
-  const people = () => budget.view.page.people || [];
-  const lock = drawing('<svg class="dk-lock" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="9" width="11" height="7.5" rx="2"></rect><path d="M7 9V6.6a3 3 0 0 1 6 0V9"></path></svg>');
-  // Who else sees it, quietly: a lock where nobody does.
-  function seers(of) {
-    if (people().length < 2) return null;
-    if (!of.mine) {
-      const owner = people().find((one) => one.id === of.owner);
-      return owner && h('span.dk-sees', { role: 'img', 'aria-label': `${owner.name} shares it` }, face(owner));
-    }
-    const others = people().filter((one) => one.id !== budget.me().id && (of.counts || of.viewers?.includes(one.id)));
-    if (!others.length) return h('span.dk-sees', { role: 'img', 'aria-label': 'Only you see it' }, lock());
-    return h('span.dk-sees', { role: 'img', 'aria-label': `${both(others.map((one) => one.name))} see${others.length > 1 ? '' : 's'} it` }, others.map((one) => face(one)));
-  }
-  const tone = (n) => (n < 0 ? 'sh-down' : 'sh-up');
-  const percent = (n) => `${n < 0 ? '−' : '+'}${(Math.abs(n) / 100).toFixed(1)}%`;
-
-  function line(row, { rich = false } = {}) {
-    const { of } = row;
-    // A bank may give what is owed as a plus; here it is always a minus.
-    const owes = of.owes != null && { ...of, balance: -Math.abs(of.balance), worth: of.worth == null ? null : -of.owes, converted: of.converted == null ? null : -of.owes };
-    const [figure, own] = row.account ? pairOf(owes || of, data.currency) : budget.assetWords.pairOf(of, data.currency);
-    const { about, WHY } = budget.assetWords;
-    if (row.account) remember(of, data.currency);
-    const at = of.kind === 'pocket' ? place(of) : [of.bank, of.ending].filter(Boolean).join('\u00a0');
-    const words = row.account ? [of.counts && 'Budget', at].filter(Boolean).join(', ') : rich ? (of.units == null ? '' : budget.assetWords.unitsOf(of.units)) : about(of) || own;
-    const marks = [
-      ...(row.account ? warnings(of) : [of.old && 'Old price', of.rate_day && 'Old rate']),
-      row.account && !['card', 'loan'].includes(of.why) && MARK[of.why],
-    ].filter(Boolean);
-    const missing = row.account ? noFigure(of) : WHY[of.why] || 'No figure';
-    const end = h('span.sw-end', figure ? h('em', figure) : h('small', missing));
-    if (rich && of.growth != null) end.append(h(`small.${tone(of.growth)}`, percent(of.growth)));
-    else if (own && own !== words) end.append(h('small', own));
-    return h(
-      'li',
-      vars(
-        h(
-          `button.sw-line.${row.group}`,
-          {
-            type: 'button',
-            'data-go': `${row.account ? 'account' : 'asset'}/${row.id}`,
-            onclick: () => budget.push(row.account ? 'account' : 'asset', row.id),
-          },
-          h('i.sw-rule'),
-          h('span.t', h('b', row.name), h('small', seers(of), h('span', words)), marks.length > 0 && h('span.acc-marks', marks.map((text) => h('span.flag.down', text)))),
-          rich && spark(row.id),
-          end,
-        ),
-        { '--step': `${row.step}%` },
-      ),
-    );
-  }
-
-  // The year's price, small. Its place is kept until it is known.
-  function spark(id) {
-    const closes = more.get(id)?.closes || [];
-    const from = kit.addDays(view.page.today, -365);
-    const year = closes.filter(([day]) => day >= from);
-    if (year.length < 8) return h('span.sw-spark');
-    const time = (day) => Date.parse(day);
-    // One close every two weeks throughout, so that the line has one texture, and a calm one at this size.
-    const fortnight = (day) => Math.floor((time(day) / 864e5 - 4) / 14);
-    const weekly = year.filter(([day], i) => i === year.length - 1 || fortnight(day) !== fortnight(year[i + 1][0]));
-    const values = weekly.map(([, value]) => value);
-    const [low, high] = [Math.min(...values), Math.max(...values)];
-    const [t0, t1] = [time(weekly[0][0]), time(weekly.at(-1)[0])];
-    const at = weekly.map(([day, value]) => [(1 + ((time(day) - t0) / (t1 - t0)) * 54).toFixed(1), (25 - ((value - low) / (high - low || 1)) * 22).toFixed(1)]);
-    const [x, y] = at.at(-1);
-    return drawing(`<svg class="sw-spark" viewBox="0 0 58 28" width="58" height="28" aria-hidden="true"><path d="M${at.join('L')}"></path><circle cx="${x}" cy="${y}" r="2.2"></circle></svg>`)();
-  }
-
   const top = (words, add) =>
     h('.sw-top', h('h2', words), add && h('button.lookup', { type: 'button', 'aria-label': add, 'data-go': 'add-asset/', onclick: () => budget.push('add-asset') }, icons.plus()));
-  const rows = (items, options) => h('ul', items.map((row) => line(row, options)));
+  const rows = (items, rich) =>
+    h('ul', items.map((row) => budget.worth.line(row, data.currency, { rich, closes: more.get(row.id)?.closes })));
 
   const PANELS = {
     worth: () => [
       ...bankBoxes(data.accounts),
       top('Everything', 'Add something you own'),
       groups.map((one) => h('section', { 'data-group': one.id }, h('.day', h('h3', one.name), h('span', amount(one.worth))), rows(one.items))),
-      left(),
+      budget.worth.left(data.left_out),
     ],
     savings: () => [
       top('Accounts'),
@@ -178,16 +88,9 @@
     investments: () => [
       top('Holdings', 'Add something you own'),
       h('p.sw-cols', { 'aria-hidden': 'true' }, h('span', 'A year'), h('span', 'Since bought')),
-      rows(group('investments').items, { rich: true }),
+      rows(group('investments').items, true),
     ],
   };
-  // What is in no total and does not say so by its nature.
-  function left() {
-    const without = data.left_out.filter((one) => !['gone', 'card', 'loan'].includes(one.why)).map((one) => one.name);
-    const gone = data.left_out.filter((one) => one.why === 'gone').map((one) => one.name);
-    const words = [without.length && `Without ${both(without)}.`, gone.length && `No longer given by the bank: ${both(gone)}.`].filter(Boolean);
-    return words.length > 0 && h('p.sw-left', words.join(' '));
-  }
   // What went into the savings and out of them, the latest first.
   function flows() {
     const all = group('savings')
