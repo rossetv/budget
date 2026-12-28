@@ -184,9 +184,9 @@ func (l coachLine) graded(over bool) coachLine {
 	return l
 }
 
-// judged gives what a category had taken right after its last purchase that is no bill, bills included, and how
-// much of that the bills were. Money back counts even later, but where a shop had a bill it is that bill's first.
-func (s *sight) judged(bills map[string]bool, category int64, first, last model.Date) (spent, billed model.Cents) {
+// taken gives what a category's purchases came to, and its bills up to the last purchase that is no bill. Money
+// back counts even later, but where a shop had a bill it is that bill's first.
+func (s *sight) taken(bills map[string]bool, category int64, first, last model.Date) (bought, billed model.Cents) {
 	var rows []model.Spending // oldest first
 	for _, b := range slices.Backward(s.money.spending()) {
 		if b.Day() >= first && b.Day() <= last && inSpending(b) && s.categoryID(b) == category {
@@ -212,23 +212,32 @@ func (s *sight) judged(bills map[string]bool, category int64, first, last model.
 		case paidFor(b):
 			for k, cost := range waiting {
 				counted[k] += cost
-				spent += cost
 			}
 			clear(waiting)
-			spent += b.Cost
+			bought += b.Cost
 		default:
 			back := -b.Cost
-			later := min(back, waiting[shop])
-			waiting[shop] -= later
-			back -= later
-			spent -= back
-			counted[shop] -= min(back, counted[shop])
+			for _, of := range []map[string]model.Cents{waiting, counted} {
+				part := min(back, of[shop])
+				of[shop] -= part
+				back -= part
+			}
+			bought -= back
 		}
 	}
 	for _, cost := range counted {
 		billed += cost
 	}
-	return spent, billed
+	return bought, billed
+}
+
+// judged gives the sum that a category is judged by: its purchases, and its bills with them only where the two
+// together reach a level that neither reaches alone.
+func judged(bought, billed model.Cents, level func(model.Cents) int) model.Cents {
+	if both := bought + billed; level(both) > max(level(bought), level(billed)) {
+		return both
+	}
+	return bought
 }
 
 // toldPart is part of an own sum, in the currency and at the rates that the whole was told in.
@@ -257,12 +266,11 @@ func (s goalSight) limitLine(r model.LimitRow, bills map[string]bool) (coachLine
 		}
 		return told, rules.LimitFigures(r.Limit, told, r.First, r.Last, s.money.rules.Today()).State
 	}
-	spent, billed := s.judged(bills, r.Category, max(r.First, s.money.from()), r.Last)
-	told, stood := state(spent)
-	_, alone := state(billed)
-	if alone == model.LimitOver || alone == stood {
-		stood = model.LimitOK
-	}
+	bought, billed := s.taken(bills, r.Category, max(r.First, s.money.from()), r.Last)
+	told, stood := state(judged(bought, billed, func(part model.Cents) int {
+		_, reached := state(part)
+		return slices.Index([]model.LimitState{model.LimitOK, model.LimitCaution, model.LimitOver}, reached)
+	}))
 	l.spent, l.State = 2*told, stood
 	// Without the amount left, a look-back cuts the window, and only over can be told.
 	return l.graded(stood == model.LimitOver), r.Left != nil || stood == model.LimitOver
@@ -312,10 +320,20 @@ func (v *View) coachLines(ctx context.Context, s goalSight, sum model.PeriodSum,
 		if u.Own != nil {
 			own = u.Own.Spent
 		}
-		spent, billed := s.judged(bills, u.ID, max(month, s.money.from()), end)
-		l := coachLine{CoachLine: model.CoachLine{Category: u.ID, First: month}, spent: 2 * toldPart(spent, own, u.Spent), line: 3 * *u.Usual.Month}
-		byBills := 2*toldPart(billed, own, u.Spent) > l.line
-		lines = append(lines, l.graded(!byBills && l.spent > l.line && l.spent-l.line >= 2*day))
+		line := 3 * *u.Usual.Month
+		past := func(part model.Cents) (model.Cents, bool) {
+			spent := 2 * toldPart(part, own, u.Spent)
+			return spent, spent > line && spent-line >= 2*day
+		}
+		bought, billed := s.taken(bills, u.ID, max(month, s.money.from()), end)
+		spent, over := past(judged(bought, billed, func(part model.Cents) int {
+			if _, over := past(part); over {
+				return 1
+			}
+			return 0
+		}))
+		l := coachLine{CoachLine: model.CoachLine{Category: u.ID, First: month}, spent: spent, line: line}
+		lines = append(lines, l.graded(over))
 	}
 
 	slices.SortStableFunc(lines, func(a, b coachLine) int { return cmp.Compare(b.spent-b.line, a.spent-a.line) })
