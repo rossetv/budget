@@ -50,8 +50,8 @@ export default async function piggyGoal(helpers) {
   const FULL = `!!document.querySelector('#sheet:not([hidden]) .gl-win')`;
   const did = (page) => page.run('did_');
 
-  // The goals page with the piggy, if there is one, standing on its bar.
-  async function onGoals(dev, before, noting = true) {
+  // The goals page with the piggy standing on its bar.
+  async function onGoals(dev, before) {
     const page = await open(dev.address, phone, false, before);
     await page.settled();
     // The lanes, the coins, the sheets and its clock need not take their time.
@@ -59,7 +59,7 @@ export default async function piggyGoal(helpers) {
     await page.run(HELPERS);
     await page.run(`budget.push('goals')`);
     await page.until(`!!document.querySelector('.gl-total') && (budget.piggy.pet.each(0.3), hurry_(), budget.piggy.at === 'goals' && !budget.piggy.pet.busy)`, 'the piggy on the goals');
-    if (noting) await page.run('noted_()');
+    await page.run('noted_()');
     return page;
   }
 
@@ -161,11 +161,16 @@ export default async function piggyGoal(helpers) {
       await reached(stopped);
       await stopped.until(FULL, 'the full price with a piggy that has stopped');
       await finished(stopped);
-      const none = await onGoals(dev, undefined, false);
-      await none.run(`document.querySelector('.pet').remove(), delete budget.piggy, true`);
+      // The weather is made for the piggy, and does not come without it.
+      const none = await open(dev.address, phone, false, (page) => page.send('Network.setBlockedURLs', { urls: ['*/static/piggy*', '*/static/weather*'] }));
+      await none.settled();
+      await none.run(HELPERS);
+      await none.run(`budget.push('goals')`);
+      await none.until(`!!document.querySelector('.gl-total')`, 'the goals');
+      expect(!(await none.run(`budget.piggy || document.querySelector('.pet')`)), 'there is a piggy');
       await reached(none);
       await none.until(FULL, 'the full price without a piggy');
-      await finished(none);
+      await finished(none, ['ERR_BLOCKED_BY_CLIENT']);
     });
   }, '2026-12-23');
 }
