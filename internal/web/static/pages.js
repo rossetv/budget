@@ -1105,8 +1105,11 @@
   }
 
   // The form behind a Save button at the top. What was typed stays until the server has it.
+  // unsure(shown) is asked when no answer came to save: true where it was kept all the same, false where it was not,
+  // and nothing once shown() says the form has gone.
   function saving(p, button, { check = () => true, save, unsure, id = 'save' }) {
     const form = h('form', { id, novalidate: true, oninput: () => p.changed() });
+    let note;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (button.disabled || form.hasAttribute('data-unsure') || !check()) return;
@@ -1119,6 +1122,7 @@
       button.disabled = true;
       shutOff(true);
       p.isSaving = Date.now();
+      note?.remove();
       try {
         await save();
       } catch (failure) {
@@ -1132,23 +1136,38 @@
         focused?.focus({ preventScroll: true });
         // The question about leaving would have the message lie over its answers.
         if (p.asked?.isConnected) budget.shut();
-        if (lost) {
-          kit.toast('Not confirmed');
-          await kit.readAnew(unsure);
+        if (!lost) {
+          refuse(failure, form);
+          // What the page was drawn from is no longer so.
+          if (failure.code === 'changed') {
+            budget.reread();
+            // Unread, the page keeps its ticks, and saving again is refused and reads again.
+            await readHouse().then(
+              () => fill(p),
+              () => {},
+            );
+          }
+          return;
+        }
+        note = h('p.wrong', { role: 'alert' }, 'Not confirmed');
+        button.before(note);
+        let kept;
+        try {
+          kept = await unsure(() => budget.stack.includes(p));
+        } catch (refusal) {
+          // Still not known, so the button stays off.
+          return toast(words(refusal));
+        }
+        if (kept === null) return;
+        if (!kept) {
+          note.textContent = 'Not saved';
+          form.addEventListener('input', () => note.remove(), { once: true });
           form.removeAttribute('data-unsure');
-          return p.changed();
+          p.changed();
+          if (document.activeElement === document.body) button.focus({ preventScroll: true });
+          return;
         }
-        refuse(failure, form);
-        // What the page was drawn from is no longer so.
-        if (failure.code === 'changed') {
-          budget.reread();
-          // Unread, the page keeps its ticks, and saving again is refused and reads again.
-          await readHouse().then(
-            () => fill(p),
-            () => {},
-          );
-        }
-        return;
+        note.remove();
       }
       p.isSaving = false;
       form.removeAttribute('data-changed');

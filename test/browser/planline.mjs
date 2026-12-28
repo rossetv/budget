@@ -512,20 +512,36 @@ export default async function planline(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
-    await check('planline a line whose answer is lost is not offered again until the plan is read', async () => {
+    const says = (words) => `top_().querySelector('#pl-form > .wrong')?.textContent === '${words}'`;
+    async function lost(name, kept) {
       const page = await openLine(dev);
-      await type(page, control('name'), 'Gym');
+      await type(page, control('name'), name);
       await type(page, control('amount'), '25');
-      await loseAnswer(page, '/api/plan/lines');
+      await loseAnswer(page, '/api/plan/lines', kept);
       await page.run(`${save}.click()`);
-      await page.until(`document.getElementById('toast').textContent.includes('Not confirmed')`, 'what became of it');
+      await page.until(says('Not confirmed'), 'what became of it');
       await type(page, control('amount'), '26');
-      expect(await page.run(`${save}.disabled`), 'it can be added again before the plan is read');
+      expect((await page.run(says('Not confirmed'))) && (await page.run(`${save}.disabled`)), 'it can be added again before the plan is read');
       await page.run('letRead_()');
-      await page.until(`!${save}.disabled`, 'Add once the plan is read');
-      expect((await value(page, 'name')) === 'Gym', 'what was typed is gone');
-      const kept = (await asJson(page, '/api/plan')).lines.filter((l) => l.name === 'Gym');
-      expect(kept.length === 1, `kept ${quoted(kept)}`);
+      return page;
+    }
+    const named = async (page, name) => (await asJson(page, '/api/plan')).lines.filter((l) => l.name === name);
+
+    await check('planline a line whose answer is lost closes where it was kept', async () => {
+      const page = await lost('Gym', true);
+      await gone(page);
+      expect((await named(page, 'Gym')).length === 1, 'not kept once');
+      await finished(page);
+    });
+
+    await check('planline a line whose answer is lost is offered again where it was not kept', async () => {
+      const page = await lost('Swimming', false);
+      await page.until(says('Not saved'), 'that it was not saved');
+      expect(!(await page.run(`${save}.disabled`)), 'Add stays off');
+      expect((await value(page, 'name')) === 'Swimming' && (await value(page, 'amount')) === '26', 'what was typed is gone');
+      await page.run(`${save}.click()`);
+      await gone(page);
+      expect((await named(page, 'Swimming')).length === 1, 'not kept once');
       await finished(page);
     });
 

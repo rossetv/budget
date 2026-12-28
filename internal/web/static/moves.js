@@ -227,7 +227,8 @@
   }
 
   // Sends a form once at a time. A refusal stays on the form, with all that was typed: refused() gives the
-  // field at fault and what to say of it, or words for the form, or nothing for the usual ones.
+  // field at fault and what to say of it, or words for the form, or nothing for the usual ones. unsure is as
+  // saving's in pages.js. resume on what comes back asks it again, for a form opened again while still not known.
   function submits(form, button, { send, done, refused, unsure }) {
     const said = h('p.wrong.mv-refused', { role: 'alert', hidden: true });
     button.before(said);
@@ -235,11 +236,32 @@
       said.textContent = text;
       said.hidden = !text;
     };
+    // Whether a save with no answer is still to be settled, and whether it is being asked about now.
+    let doubt = false;
+    let asking = false;
     form.addEventListener('input', (e) => {
       form.dataset.changed = '';
       e.target.removeAttribute('aria-invalid');
-      say('');
+      if (!doubt) say('');
     });
+    const shown = () => form.isConnected && !form.closest('[data-leaving]');
+    async function settle() {
+      if (!doubt || asking) return;
+      asking = true;
+      let kept = null;
+      try {
+        kept = await unsure(shown);
+      } catch (failure) {
+        toast(words(failure));
+      }
+      asking = false;
+      if (kept === null) return;
+      doubt = false;
+      if (kept) return done(null, shown());
+      say('Not saved');
+      button.disabled = false;
+      refocus(button);
+    }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (button.disabled) return;
@@ -254,12 +276,11 @@
       } catch (failure) {
         form.removeAttribute('aria-busy');
         if (unsure && kit.unanswered(failure)) {
-          if (form.isConnected) say('Not confirmed');
-          else toast('Not confirmed');
-          // Off until the list has been read, which shows whether it was saved after all.
-          await unsure();
-          button.disabled = false;
-          return refocus(button);
+          // The button stays off until it is known whether this was kept.
+          doubt = true;
+          say('Not confirmed');
+          if (!shown()) toast('Not confirmed');
+          return settle();
         }
         button.disabled = false;
         if (!form.isConnected) return toast(`Not saved. ${words(failure)}`);
@@ -273,6 +294,7 @@
       // Shut, or another sheet in its place, while it was being saved: that one is left alone.
       await done(answer, form.isConnected);
     });
+    say.resume = settle;
     return say;
   }
 
@@ -429,18 +451,24 @@
     form.addEventListener('input', update);
     form.addEventListener('change', update);
     const inputs = { day: date, units, price, fee };
-    submits(form, button, {
+    let had;
+    let sent;
+    const sender = submits(form, button, {
       // Adding twice would make two purchases or sales.
       unsure: move
         ? null
-        : async () => {
-            await kit.readAnew(() => api('GET', '/api/accounts'));
-            // The total in the box counts what is there now.
-            summed.again();
+        : async (shown) => {
+            const now = await kit.readAnew(() => api('GET', `/api/assets/${holding.asset.id}`), shown);
+            const same = (m) => m.kind === sent.kind && m.day === sent.day && m.units === sent.units;
+            // The box may have failed to work it out while the server was silent.
+            if (now) summed.again();
+            return now && now.own.moves.some((m) => !had.has(m.id) && same(m));
           },
       send() {
         const { value, bad, said } = read();
         if (bad) return wrong(bad, said);
+        had = new Set(holding.own.moves.map((m) => m.id));
+        sent = value;
         return () => request(value, false);
       },
       refused(failure) {
@@ -459,6 +487,7 @@
       if (line) line.textContent = undatedLine(holding.own);
       fill();
       summed.again();
+      sender.resume();
     };
     return { form, again, show };
   }

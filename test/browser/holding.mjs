@@ -159,21 +159,37 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
-  await run('shares-history', 'a purchase whose answer is lost is not offered again until it is read', async (dev) => {
+  const saysBeside = (words) => `${SHEET}?.querySelector('.mv-refused:not([hidden])')?.textContent === '${words}'`;
+  const addOff = `${SHEET}.querySelector('button.main').disabled`;
+  async function lostPurchase(dev, kept) {
     const { page, id } = await on(dev);
-    const before = (await holdingOf(page, id)).own.moves.length;
+    const count = async () => (await holdingOf(page, id)).own.moves.length;
+    const before = await count();
     await onPage(page, 'holding-buy/');
     await put(page, 'input[name=units]', '1');
-    await loseAnswer(page, `/api/assets/${id}/moves`);
+    await loseAnswer(page, `/api/assets/${id}/moves`, kept);
     await press(page, 'Add it');
-    await sheetSays(page, 'Not confirmed');
-    await put(page, 'input[name=units]', '2');
-    const off = `${SHEET}.querySelector('button.main').disabled`;
-    expect(await page.run(off), 'it can be added again before the holding is read');
+    await page.until(saysBeside('Not confirmed'), 'what became of it');
+    await put(page, 'input[name=units]', '1');
+    expect((await page.run(saysBeside('Not confirmed'))) && (await page.run(addOff)), 'it can be added again before the holding is read');
     await page.run('letRead_()');
-    await page.until(`!${off}`, 'Add once it is read');
-    const now = (await holdingOf(page, id)).own.moves.length;
-    expect(now === before + 1, `${now} moves where there were ${before}`);
+    return { page, added: async () => (await count()) - before };
+  }
+
+  await run('shares-history', 'a purchase whose answer is lost closes where it was kept', async (dev) => {
+    const { page, added } = await lostPurchase(dev, true);
+    await gone(page);
+    expect((await added()) === 1, `${await added()} moves were added`);
+    await finished(page);
+  });
+
+  await run('shares-history', 'a purchase whose answer is lost is offered again where it was not kept', async (dev) => {
+    const { page, added } = await lostPurchase(dev, false);
+    await page.until(saysBeside('Not saved'), 'that it was not saved');
+    expect(!(await page.run(addOff)), 'Add stays off');
+    await press(page, 'Add it');
+    await gone(page);
+    expect((await added()) === 1, `${await added()} moves were added`);
     await finished(page);
   });
 

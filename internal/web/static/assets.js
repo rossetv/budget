@@ -351,6 +351,8 @@
     let parts = null;
     let typed = false;
     let busy = false;
+    // Those there were before this one, which tells a new one from them.
+    let had = new Set();
     const holder = h('div', bones());
     const total = h('p.acc-worth', { 'aria-live': 'polite' });
     const label = h('span', 'Add it');
@@ -378,9 +380,15 @@
       true,
     );
     seg.classList.add('acc-seg');
-    const form = h('form', { novalidate: true }, seg, holder, total, act);
+    const said = h('p.wrong', { role: 'alert', hidden: true });
+    const told = (text) => {
+      said.textContent = text;
+      said.hidden = !text;
+    };
+    const form = h('form', { novalidate: true }, seg, holder, total, said, act);
     form.addEventListener('input', () => {
       form.dataset.changed = '';
+      if (!busy) told('');
       say();
     });
     form.addEventListener('change', say);
@@ -389,6 +397,7 @@
       const body = current()?.body();
       if (!body || busy) return;
       busy = true;
+      told('');
       say();
       // On its way, it is nothing to be asked about on leaving. The form stays marked as changed, or a read refused
       // once it has failed, with the sign-in run out, would load the page over what was typed.
@@ -397,21 +406,38 @@
         await kit.api('POST', '/api/assets', body);
       } catch (failure) {
         p.isSent = false;
-        if (kit.unanswered(failure)) {
-          kit.toast('Not confirmed');
-          // Off until the list has been read, which shows whether it was added after all.
-          await kit.readAnew(() => kit.api('GET', '/api/accounts'));
-          busy = false;
-          return say();
-        }
+        if (kit.unanswered(failure)) return settle(body);
         busy = false;
         say();
         if (budget.stack.at(-1) !== p) return kit.toast(`${body.name} was not added. ${kit.words(failure)}`);
         return refused(failure, form);
       }
-      budget.reread();
-      if (budget.stack.at(-1) === p) budget.leave();
+      added();
     });
+
+    function added() {
+      p.isSent = true;
+      budget.reread();
+      if (p.asked?.isConnected) budget.shut();
+      if (budget.stack.at(-1) === p) budget.leave();
+    }
+
+    // No answer came, so it may have been kept: Add stays off until the list says whether it was.
+    async function settle(body) {
+      told('Not confirmed');
+      let now;
+      try {
+        now = await kit.readAnew(() => kit.api('GET', '/api/accounts'), () => budget.stack.includes(p));
+      } catch (failure) {
+        return kit.toast(kit.words(failure));
+      }
+      if (!now) return;
+      if (now.assets.some((one) => !had.has(one.id) && one.name === body.name)) return added();
+      busy = false;
+      told('Not saved');
+      say();
+      if (document.activeElement === document.body) act.focus({ preventScroll: true });
+    }
 
     async function load() {
       let page;
@@ -422,6 +448,7 @@
         holder.replaceChildren(kit.didNotLoad(failure, load));
         return;
       }
+      had = new Set(page.assets.map((one) => one.id));
       const currency = page.currency.code || 'EUR';
       const on = page.prices === 'on';
       typed = !on;

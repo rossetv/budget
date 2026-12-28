@@ -136,13 +136,22 @@
       h('span', line ? 'Save' : 'Add it'),
       icons.tick(),
     );
+    const had = new Set(plan.lines.map((l) => l.id));
+    let sent;
     const form = budget.saving(p, act, {
       id: 'pl-form',
       check: valid,
-      save: () =>
-        line ? api('PUT', `/api/plan/lines/${line.id}`, body()) : api('POST', '/api/plan/lines', [body()]),
+      save: () => {
+        sent = body();
+        return line ? api('PUT', `/api/plan/lines/${line.id}`, sent) : api('POST', '/api/plan/lines', [sent]);
+      },
       // Adding twice would make two lines.
-      unsure: line ? null : () => api('GET', '/api/plan'),
+      unsure: line
+        ? null
+        : async (shown) => {
+            const now = await kit.readAnew(() => api('GET', '/api/plan'), shown);
+            return now && now.lines.some((l) => !had.has(l.id) && l.name === sent.name);
+          },
     });
     const fields = h('div');
     let was = '';
