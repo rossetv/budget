@@ -294,7 +294,40 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		bar.Compare = c
 		out.Bars = append(out.Bars, bar)
 	}
+	if !one {
+		if err := s.leftAsOnTheCard(ctx, by, &out, same); err != nil {
+			return model.Trends{}, err
+		}
+	}
 	return out, nil
+}
+
+// leftAsOnTheCard gives the running bar what is left as the card above the chart says it: the budget and what
+// was spent, each rounded alone, can be a unit off it.
+func (s *sight) leftAsOnTheCard(ctx context.Context, by model.TrendBy, out *model.Trends, same func(model.Cents) bool) error {
+	if len(out.Bars) == 0 {
+		return nil
+	}
+	bar := &out.Bars[len(out.Bars)-1]
+	g, rng := s.glance(), model.InsightsWeek
+	if by == model.TrendMonth {
+		rng = model.InsightsMonth
+	}
+	// Without a weekly budget the card's week is not one of the bars.
+	if bar.Compare.Against == nil || bar.First > g.today || bar.Last < g.today || rng == model.InsightsWeek && g.weekly == "" {
+		return nil
+	}
+	rate, err := g.translation(ctx, g.span(rng))
+	if err != nil || g.currency(rate) != out.Currency {
+		return err
+	}
+	h, err := g.card(ctx, rng, model.Daily)
+	if err != nil || h.LeftOver == nil || h.Over != nil {
+		return err
+	}
+	bar.Compare.Diff = -h.LeftOver.Amount
+	bar.Compare.Same = same(bar.Compare.Diff)
+	return nil
 }
 
 // cardBudget is the budget of a month as the overview of it has it; none when the chart is translated and the

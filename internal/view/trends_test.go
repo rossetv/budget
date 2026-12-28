@@ -418,3 +418,19 @@ func onlyItsOwnRhythm(t *testing.T, one, all []model.TrendBar) {
 		t.Errorf("%d bars of another rhythm, %d compared", other, compared)
 	}
 }
+
+func TestTrendTheRunningStretchHasTheCardsFigureLeftInTenge(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "2222", 150), bought("2027-04-20", "2222", 100))
+	h.budgets(weeklyFrom("", 40100))
+	h.currency(h.alex, "KZT")
+	// The budget, the spending and what is left each round their own way at this rate.
+	h.with(fakeRates{"2027-04-01": 500.4})
+	for by, rng := range map[model.TrendBy]model.InsightsRange{model.TrendWeek: model.InsightsWeek, model.TrendMonth: model.InsightsMonth} {
+		card := h.overview(h.alex, rng).Hero.LeftOver
+		bars := h.trends(h.alex, by, 0).Bars
+		if now := bars[len(bars)-1].Compare; card == nil || -now.Diff != card.Amount {
+			t.Errorf("%s: the chart says %d left, the card %+v", by, -now.Diff, card)
+		}
+	}
+}
