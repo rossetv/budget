@@ -1196,3 +1196,15 @@ func TestTheMonthsBeginWhereAWholeOneDoesAndEndWithTodays(t *testing.T) {
 		})
 	}
 }
+
+func TestTheMonthsStopWithTheOneTheEntriesWereLastReadIn(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	h.read(conn, counted("saved", 5000, on("saved", "2027-03-01", 100), on("saved", "2027-04-10", 200)))
+	// Months later the bank's access has ended: nothing says that nothing moved since.
+	h.now = h.now.AddDate(0, 4, 0)
+	want := []model.MonthSum{{Month: "2027-03", Out: 100}, {Month: "2027-04", Out: 200}}
+	if got := months(t, h, h.alex, "saved"); !slices.Equal(got, want) {
+		t.Errorf("got %+v", got)
+	}
+}

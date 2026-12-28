@@ -368,7 +368,14 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 	}
 	out := model.AccountEntries{Currency: in, Entries: []model.AccountEntry{}, More: n < len(rows)}
 	if before == "" && text == "" && account.Currency != "" {
-		out.Months = monthSums(rows, s.money.rules.Today())
+		// Nothing is known past the last read of the entries, so no month after it is given, not even as zero.
+		until := s.money.rules.Today()
+		if read := account.LastRead; !read.IsZero() {
+			until = min(until, model.DateOf(read.In(model.TimeZone(ctx))))
+		} else if len(rows) > 0 {
+			until = min(until, rows[0].Date)
+		}
+		out.Months = monthSums(rows, until)
 	}
 	// Said whether or not anything is older, so that it tells nothing of what is hidden.
 	if !account.Mine && s.money.since != "" {
@@ -409,10 +416,10 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 // monthCount is how many months an account's page draws.
 const monthCount = 6
 
-// monthSums adds up what moved on an account in each of the latest months up to today's, from all its rows,
+// monthSums adds up what moved on an account in each of the latest months up to that of until, from all its rows,
 // newest first, that the person may see. The month the oldest row is in may lack its first days, which the bank or
 // a look-back did not give, so the months begin after it unless that row is on the first.
-func monthSums(rows []model.Purchase, today model.Date) []model.MonthSum {
+func monthSums(rows []model.Purchase, until model.Date) []model.MonthSum {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -421,7 +428,7 @@ func monthSums(rows []model.Purchase, today model.Date) []model.MonthSum {
 		return first
 	}
 	oldest := rows[len(rows)-1].Date
-	from, last := monthOf(oldest), monthOf(today)
+	from, last := monthOf(oldest), monthOf(until)
 	if string(oldest)[8:] != "01" {
 		from = from.AddDate(0, 1, 0)
 	}
