@@ -156,18 +156,23 @@
         input.checked = true;
         return toast('The budget needs one account');
       }
-      if (on && !share) return put().catch((failure) => toast(`Not saved. ${words(failure)}`));
+      const loses = losesTransfer(account, on);
+      if (on && !share && !loses) return put().catch((failure) => toast(`Not saved. ${words(failure)}`));
       // It moves once the person has said yes.
       input.checked = !on;
       const yes = () => {
         input.checked = on;
         return put();
       };
-      if (share) return askToShare(name, yes);
+      const more = loses ? followed(on ? 'from' : 'into') : '';
+      if (share) return askToShare(name, yes, more);
+      if (on) {
+        return budget.ask({ heading: `Put ${name} in the budget?`, body: more.trim(), yes: 'Put it in', no: 'Keep it out', plain: true, act: yes });
+      }
       const owner = account.owner ? house().people.find((one) => one.id === account.owner)?.name || 'its owner' : 'you';
       budget.ask({
         heading: `Take ${name} out of the budget?`,
-        body: `What is spent from it stops coming off what’s left. Only ${owner} will see it then.`,
+        body: `What is spent from it stops coming off what’s left. Only ${owner} will see it then.${more}`,
         yes: 'Take it out',
         no: 'Keep it in',
         act: yes,
@@ -221,10 +226,23 @@
     '<svg class="sw-lock" aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="12" height="8" rx="2.4"></rect><path d="M6.7 9V6.6a3.3 3.3 0 0 1 6.6 0V9"></path></svg>',
   );
 
-  function askToShare(name, share) {
+  // Whether the budget, now or later, follows a transfer that this switch takes from it: putting in the account
+  // a transfer comes from makes it a move within the budget, and so does taking out the one it comes into.
+  function losesTransfer(account, on) {
+    const { budget: status, budgets } = house();
+    const later = budgets.entries.filter((one) => one.matched && one.phase === 'later');
+    return status.transfers.some(
+      (transfer) =>
+        (on ? transfer.account : transfer.into) === account.id &&
+        ((status.matched && transfer.inUse) || later.some((one) => (one.pick ? one.pick === transfer.id : transfer.choice))),
+    );
+  }
+  const followed = (way) => ` The budget follows a transfer ${way} this account and no longer can afterwards. Check the budget then.`;
+
+  function askToShare(name, share, more) {
     budget.ask({
       heading: `Share ${name} with everyone?`,
-      body: `Everyone in the household will see its balance and transactions, people added later too.`,
+      body: `Everyone in the household will see its balance and transactions, people added later too.${more}`,
       yes: 'Share it and put it in',
       no: 'Keep it private',
       plain: true,

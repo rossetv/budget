@@ -386,10 +386,10 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
     const { accounts } = await asJson(page, '/api/accounts');
     for (const name of names) {
       const { id } = accounts.find((a) => a.name === name);
-      const { people } = await asJson(page, `/api/accounts/${encodeURIComponent(id)}`);
+      const { people, viewers } = await asJson(page, `/api/accounts/${encodeURIComponent(id)}`);
       const status = await page.run(`fetch('/api/accounts/${encodeURIComponent(id)}/viewers', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: ${quoted(JSON.stringify({ people: people.slice(1).map((one) => one.id), was: [], counted: false, counts: false }))},
+        body: ${quoted(JSON.stringify({ people: people.slice(1).map((one) => one.id), was: viewers || [], counted: false, counts: false }))},
       }).then((r) => r.status)`);
       expect(status < 300, `sharing ${name} answered ${status}`);
     }
@@ -414,25 +414,25 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
   await withState('several-accounts', '', async (dev) => {
     await check('taking an account out asks first, and says who will see it then', async () => {
       const page = await open(dev.address, phone);
-      await shared(page, ['Budget']);
-      await bankPage(page, 'Example Bank');
-      await page.run(`${toggle('Budget')}.click()`);
-      await page.until(`${toggle('Budget')}.checked && document.getElementById('toast').textContent.includes('in the budget')`, 'it in');
-      await page.run(`${toggle('Budget')}.click()`);
-      await page.until(heading('Take Budget out of the budget?'), 'the question');
+      await shared(page, ['Savings']);
+      await bankPage(page, 'Sample Bank');
+      await page.run(`${toggle('Savings')}.click()`);
+      await page.until(`${toggle('Savings')}.checked && document.getElementById('toast').textContent.includes('in the budget')`, 'it in');
+      await page.run(`${toggle('Savings')}.click()`);
+      await page.until(heading('Take Savings out of the budget?'), 'the question');
       expect(await page.run(`document.querySelector('.ask').textContent.includes('Only you will see it then.')`), 'who sees it then is not said');
       await snap(page, 'bank-page-out');
       await tap(page, 'button', 'Keep it in', 'document');
       await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
-      expect((await counting(page)).includes('Budget'), 'it went out without a yes');
-      await page.run(`${toggle('Budget')}.click()`);
-      await page.until(heading('Take Budget out of the budget?'), 'the question again');
+      expect((await counting(page)).includes('Savings'), 'it went out without a yes');
+      await page.run(`${toggle('Savings')}.click()`);
+      await page.until(heading('Take Savings out of the budget?'), 'the question again');
       await tap(page, 'button', 'Take it out', 'document');
-      await page.until(locked('Budget'), 'only its owner sees it');
-      expect(!(await counting(page)).includes('Budget'), 'it stayed in');
+      await page.until(locked('Savings'), 'only its owner sees it');
+      expect(!(await counting(page)).includes('Savings'), 'it stayed in');
       // It is private again, so it is asked about before it goes back.
-      await page.run(`${toggle('Budget')}.click()`);
-      await page.until(heading('Share Budget with everyone?'), 'the question before sharing');
+      await page.run(`${toggle('Savings')}.click()`);
+      await page.until(heading('Share Savings with everyone?'), 'the question before sharing');
       await finished(page);
     });
   });
@@ -440,12 +440,12 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
   await withState('swipe', '', async (dev) => {
     await check('two switches pressed quickly are both saved', async () => {
       const page = await open(dev.address, phone);
-      await shared(page, ['Current account', 'Holiday pocket']);
+      await shared(page, ['Rainy day', 'Holiday pocket']);
       // The budget's page has the switches of every bank.
       await inSettings(page);
       await tap(page, 'button[data-go="budget/current"]', '');
       const box = (name) => `top_().querySelector('input[aria-label="${name} in the budget"]')`;
-      await page.until(`!!${box('Current account')} && !!${box('Holiday pocket')}`, 'the switches');
+      await page.until(`!!${box('Rainy day')} && !!${box('Holiday pocket')}`, 'the switches');
       await page.run(`(() => {
         const send = window.fetch;
         let release;
@@ -456,12 +456,61 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
           return send(url, options);
         };
       })()`);
-      await page.run(`${box('Current account')}.click(), ${box('Holiday pocket')}.click(), release()`);
+      await page.run(`${box('Rainy day')}.click(), ${box('Holiday pocket')}.click(), release()`);
       await page.until(
-        `fetch('/api/accounts').then((r) => r.json()).then((l) => ['Current account', 'Holiday pocket'].every((n) => l.accounts.find((a) => a.name === n).counts))`,
+        `fetch('/api/accounts').then((r) => r.json()).then((l) => ['Rainy day', 'Holiday pocket'].every((n) => l.accounts.find((a) => a.name === n).counts))`,
         'both in the budget',
       );
-      await page.until(`${box('Current account')}.checked && ${box('Holiday pocket')}.checked`, 'both switches on');
+      await page.until(`${box('Rainy day')}.checked && ${box('Holiday pocket')}.checked`, 'both switches on');
+      await finished(page);
+    });
+  });
+
+  // In swipe the budget follows the transfer from Current account into Main account.
+  await withState('swipe', '', async (dev) => {
+    await check('a switch that takes the followed transfer from the budget says so first, in one question', async () => {
+      let page;
+      const box = (name) => `top_().querySelector('input[aria-label="${name} in the budget"]')`;
+      // Who sees an account is read once for a page, so a fresh one is opened after it changes.
+      const openBudget = async () => {
+        page = await open(dev.address, phone);
+        await inSettings(page);
+        await tap(page, 'button[data-go="budget/current"]', '');
+        await page.until(`!!${box('Current account')}`, 'the switches');
+      };
+      await openBudget();
+      const before = await counting(page);
+      const asks = async (name, title) => {
+        await page.run(`${box(name)}.click()`);
+        await page.until(heading(title), title);
+        return page.run(`document.querySelector('.ask').textContent`);
+      };
+      const keep = async () => {
+        await page.run(`document.querySelector('#sheet button.keep').click()`);
+        await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+      };
+      const private_ = await asks('Current account', 'Share Current account with everyone?');
+      expect(private_.includes('budget follows a transfer from this account'), private_);
+      await keep();
+      const other = await asks('Holiday pocket', 'Share Holiday pocket with everyone?');
+      expect(!other.includes('budget follows'), other);
+      await keep();
+      expect((await counting(page)) === before, 'something moved without a yes');
+      // Shared already, it is still asked about.
+      await shared(page, ['Current account', 'Rainy day']);
+      await finished(page);
+      await openBudget();
+      // Main account is where the transfer comes in.
+      await page.run(`${box('Rainy day')}.click()`);
+      await page.until(`document.getElementById('toast').textContent.includes('in the budget')`, 'another account in');
+      const out = await asks('Main account', 'Take Main account out of the budget?');
+      expect(out.includes('budget follows a transfer into this account'), out);
+      await keep();
+      const into = await asks('Current account', 'Put Current account in the budget?');
+      expect(into.includes('budget follows a transfer from this account'), into);
+      await tap(page, 'button', 'Put it in', 'document');
+      await page.until(`document.getElementById('sheet').hidden`, 'the save');
+      expect((await counting(page)).includes('Current account'), 'it did not go in');
       await finished(page);
     });
   });
@@ -469,8 +518,8 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
   await withState('several-accounts', '', async (dev) => {
     await check('an account just put in says it is not read yet, and its figure follows the read', async () => {
       const page = await open(dev.address, phone);
-      await shared(page, ['Budget']);
-      await bankPage(page, 'Example Bank');
+      await shared(page, ['Savings']);
+      await bankPage(page, 'Sample Bank');
       // Until the read is let through, the server's answer says the account was not read.
       await page.run(`(() => {
         const send = window.fetch;
@@ -483,14 +532,14 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
           const answer = await send(url, options);
           if (url !== '/api/accounts' || (options?.method || 'GET') !== 'GET' || !window.reading) return answer;
           const body = await answer.json();
-          for (const one of body.accounts) if (one.name === 'Budget' && one.counts) Object.assign(one, { balance: null, why: 'not-read' });
+          for (const one of body.accounts) if (one.name === 'Savings' && one.counts) Object.assign(one, { balance: null, why: 'not-read' });
           return new Response(JSON.stringify(body), answer);
         };
       })()`);
-      await page.run(`${toggle('Budget')}.click()`);
-      await page.until(`${row('Budget')}.textContent.includes('Not read yet')`, 'the account saying it is not read');
+      await page.run(`${toggle('Savings')}.click()`);
+      await page.until(`${row('Savings')}.textContent.includes('Not read yet')`, 'the account saying it is not read');
       await page.run(`release()`);
-      await page.until(`/€\\d/.test(${row('Budget')}.textContent)`, 'its figure, without a reload');
+      await page.until(`/€\\d/.test(${row('Savings')}.textContent)`, 'its figure, without a reload');
       await finished(page);
     });
   });
