@@ -90,7 +90,8 @@
       ...bankBoxes(data.accounts),
       top('Everything', 'Add something you own'),
       groups.map((one) => h('section', { 'data-group': one.id }, h('.day', h('h3', one.name), h('span', known(one.id) ? amount(one.worth) : '')), rows(one.items))),
-      budget.worth.left(data.left_out),
+      // A name said under the figure is not said again, unless the list has the reason for it.
+      budget.worth.left(oneShort(leftOf('worth')) ? data.left_out.filter((one) => one.why === 'gone') : data.left_out),
     ],
     savings: () => [
       ...bankBoxes(group('savings').items.map((row) => row.of)),
@@ -151,6 +152,19 @@
       return [grown < 0 ? 'Down ' : 'Up ', strong(amount(Math.abs(grown))), gains.length === all.length ? ' since you bought' : ` on ${gains.length} of ${all.length}`];
     },
   };
+  // What a view's figure leaves out: said under it, one short name, or else how many, and the list names them.
+  function leftOf(id) {
+    if (SUMS[id]() == null) return [];
+    const own = id !== 'worth' && new Set(group(id).items.map((row) => row.id));
+    return data.left_out.filter((one) => !own || own.has(one.id));
+  }
+  const oneShort = (out) => out.length === 1 && out[0].name.length <= 14;
+  function without(id) {
+    const out = leftOf(id);
+    if (!out.length) return '';
+    const things = id === 'investments' ? 'holding' : out.some((one) => data.assets.some((asset) => asset.id === one.id)) ? 'thing' : 'account';
+    return h('span.sw-out', `Without ${oneShort(out) ? out[0].name : `${out.length} ${things}${out.length > 1 ? 's' : ''}`}`);
+  }
   // What a holding has grown by, in the list's currency: with no rate to it, that is not known.
   function grownOf({ id, of }) {
     const got = more.get(id);
@@ -184,7 +198,7 @@
     const text = value == null ? '–' : amount(value);
     sum.className = `sw-sum${text.length > 11 ? ' six' : text.length > 9 ? ' five' : text.length > 8 ? ' four' : ''}`;
     budget.roll(sum, text, still);
-    say.replaceChildren(...[SAYS[id]()].flat());
+    say.replaceChildren(...[SAYS[id](), without(id)].flat());
     const key = JSON.stringify([data, view.page.people, view.page.today]);
     if (list.key === key) return;
     list.key = key;
@@ -674,7 +688,9 @@
     // Where the piggy stands along the bar; x is its place on the budget's view.
     stand(x, wide) {
       if (!on() || (!at && !moving)) return undefined;
-      const spots = views.map((id, i) => (i ? clamp(wide * SPOTS[id], 21, wide - 21) : x));
+      // Under "owed", what is left out is a third line, low enough to meet the piggy: it stands further along then.
+      const clear = (id, i) => (id === 'worth' && data.owed ? ($('.sw-out', sheets[i - 1].say)?.offsetWidth ?? -40) + 40 : 0);
+      const spots = views.map((id, i) => (i ? clamp(Math.max(wide * SPOTS[id], clear(id, i)), 21, wide - 21) : x));
       const i = clamp(Math.floor(p), 0, views.length - 2);
       return lerp(spots[i], spots[i + 1], clamp(p - i, 0, 1));
     },

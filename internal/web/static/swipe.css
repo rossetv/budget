@@ -148,6 +148,11 @@
   font-weight: 600;
   color: #fff;
 }
+.sw-out {
+  display: block;
+  width: max-content;
+  white-space: nowrap;
+}
 .sw-nb {
   display: block;
   white-space: nowrap;

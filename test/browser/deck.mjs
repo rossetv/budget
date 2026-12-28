@@ -249,7 +249,7 @@ async function swiping(helpers) {
 }
 
 async function figures(helpers) {
-  const { withState, check, finished, phone, expect } = helpers;
+  const { withState, check, finished, phone, expect, pause } = helpers;
   const { home, to } = tools(helpers);
 
   await withState('swipe', 'sam', async (dev) => {
@@ -277,7 +277,7 @@ async function figures(helpers) {
       await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
       await to(page, 'worth');
       const text = (await page.run(list)).replaceAll('\u00a0', ' ');
-      for (const words of ['Without Franc account.', 'No exchange rate', 'CHF 640.00', '−€35.00', 'As of 4 Feb', 'Sample Savings needs reconnecting']) {
+      for (const words of ['No exchange rate', 'CHF 640.00', '−€35.00', 'As of 4 Feb', 'Sample Savings needs reconnecting']) {
         expect(text.includes(words), `the list does not say ${words}`);
       }
       const card = await page.run(`${row('Credit card')}.innerText`);
@@ -286,6 +286,32 @@ async function figures(helpers) {
       expect((await page.run(list)).includes('Sample Savings needs reconnecting'), 'the savings do not say which bank to reconnect');
       await finished(page);
     });
+
+    for (const size of [phone, { width: 320, height: 640 }]) {
+      await check(`deck what a total leaves out is said under it, once, clear of the piggy and the bar at ${size.width} wide`, async () => {
+        const page = await home(dev.address, size);
+        await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+        await to(page, 'worth');
+        await page.until(`${said}.includes('Without Franc account')`, 'the account left out, under the figure');
+        expect(!(await page.run(list)).includes('Without Franc account'), 'it is said twice');
+        // The piggy walks to its place, which is where it is looked at.
+        const pig = `JSON.stringify(document.querySelector('.pet').shadowRoot.querySelector('[data-p=root]').getBoundingClientRect())`;
+        let was;
+        for (let is = await page.run(pig); is !== was; is = await page.run(pig)) {
+          was = is;
+          await pause(700);
+        }
+        const [line, body, bar] = await page.run(`(() => {
+          const words = document.createRange();
+          words.selectNodeContents(document.querySelector('.sw-say:not([hidden]) .sw-out'));
+          const box = (of) => of.getBoundingClientRect().toJSON();
+          return [box(words), box(document.querySelector('.pet').shadowRoot.querySelector('[data-p=root]')), box(document.querySelector('.week .bar'))];
+        })()`);
+        expect(line.bottom <= bar.top, 'the line lies on the bar');
+        expect(line.right <= body.left || line.bottom <= body.top, `the piggy at ${body.left},${body.top} covers the line, which ends at ${line.right},${line.bottom}`);
+        await finished(page);
+      });
+    }
 
     await check('deck a card whose debt is not known does not read as one, and is named', async () => {
       const page = await home(dev.address, phone, onNew(answers(`/^\\/api\\/accounts$/`, `(all) => ({
@@ -298,6 +324,7 @@ async function figures(helpers) {
       const card = await page.run(`${row('Credit card')}.innerText`);
       expect(card.includes('Owed not known') && !/[−-]\s*€/.test(card), `the card reads ${card}`);
       expect((await page.run(list)).includes('Without Franc account and Credit card.'), 'it is not named as left out');
+      await page.until(`${said}.includes('Without 2 accounts')`, 'how many are left out, under the figure');
       await finished(page);
     });
   });
