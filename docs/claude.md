@@ -9,7 +9,8 @@ Claude sees what you see in the app, and no more. What it reads goes to your own
 
 1. The admin, once: in Cloudflare Zero Trust, open the `/mcp` application, Edit, Advanced settings, and switch on
    **Managed OAuth**. The grant's session duration there sets how long Claude stays signed in.
-2. Each person: add `https://budget.example.test/mcp`, with your own host, as a connector in Claude and sign in.
+2. Each person: copy **Address for Claude** from Your profile, add it as a connector in Claude and sign in. It is
+   your site's address with `/mcp` at the end.
 
 ## Good to know
 
