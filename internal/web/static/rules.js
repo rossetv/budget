@@ -45,7 +45,8 @@
       if (e.key !== 'Escape' || !open) return;
       e.preventDefault();
       e.stopPropagation();
-      open.box.querySelector('.cancel').click();
+      // Cancelling would forget what a save that is out may still give back.
+      if (!out.has(open.id)) open.box.querySelector('.cancel').click();
     });
 
     const money = (amount) => wholeCash(amount, page.currency);
