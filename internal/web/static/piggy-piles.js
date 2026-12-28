@@ -3,41 +3,67 @@
 // two still drawings, one behind the piggy and one before it: only the piggy moves.
 {
   const { BITS, line, oval, shape } = PiggyArt;
-  const { clamp, smooth, set } = Piggy;
-  const { HATS, SPECS, OUTFITS } = PiggyClothes;
+  const { clamp, smooth, easeOut, set } = Piggy;
+  const { OUTFITS } = PiggyClothes;
   const TAU = Math.PI * 2;
   const n = (value) => (Math.abs(value) < 0.005 ? '0' : value.toFixed(2));
   const swell = (u, edge = 0.15) => smooth(clamp(Math.min(u, 1 - u) / edge, 0, 1));
   const overshoot = (u) => 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2;
-  const { THINGS, KISS, CRATE } = PiggyPiles;
+  const part = (u, a, b) => clamp((u - a) / (b - a), 0, 1);
+  const mix = (a, b, u) => a + (b - a) * u;
+  const { THINGS, KISS, CRATE, BIG, CORN, FOOD, DRINKS, WORN } = PiggyPiles;
+  const heap = () => PiggyPiles.Heap;
+  const LAZY = 30; // degrees it leans back on its cushion
+  const TOP = 17; // how high it sits on a shut case
+  const CLOTHS = ['#ff8fb8', '#ffd166', '#4f73ff', '#fff', '#8a5bd6'];
+
   const Before = Piggy;
   window.Piggy = class PilesPiggy extends Before {
     constructor(element) {
       super(element);
       const root = this.svg.querySelector('[data-p=root]');
-      const add = (into, art, held) => {
+      const add = (into, art, held, first) => {
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         g.innerHTML = art;
         g.style.display = 'none';
         if (held) g.dataset.h = held;
-        into.append(g);
+        first ? into.insertBefore(g, root) : into.append(g);
         return g;
       };
       // Held as an acorn is, about its own middle.
-      for (const name of ['burger', 'pizza', 'chips']) this.parts.held.push(add(root, `<g transform="translate(0 7)">${THINGS[name]}</g>`, name));
+      const holds = (name) => this.parts.held.push(add(root, `<g transform="translate(0 7)">${THINGS[name]}</g>`, name));
+      ['burger', 'pizza', 'chips'].forEach(holds);
       this.own_ = {
         lipstick: add(root, THINGS.lipstick), perfume: add(root, THINGS.perfume), mirror: add(root, THINGS.mirror), crate: add(root, CRATE),
         kiss: add(this.parts.mouth[0], KISS),
         // Over it, and not turned over with it.
         sack: add(this.svg.querySelector('[data-p=paws]').parentNode, `<g transform="scale(2.700 1.900)">${THINGS.bagpink}</g>`),
       };
-      this.heap = '';
-      this.kissed = false;
+      const around = (art, behind) => add(root.parentNode, art, '', behind);
+      this.big = {
+        beanbag: around(BIG.beanbag, true),
+        case: around(`<g>${BIG.clothes}</g>${BIG.case}<g>${BIG.dangles}</g><g>${BIG.lid}</g><g>${BIG.latch}</g>`, true),
+        seat: around(BIG.seat, true),
+        car: around(BIG.car),
+        broom: around(BIG.broom),
+        map: around(BIG.map),
+        strands: around(BIG.strands),
+        item: around(''),
+        shine: around(BIG.shine),
+      };
+      // How much of each is there: it comes and goes quickly, and never at once.
+      this.there = Object.fromEntries(Object.keys(this.big).map((name) => [name, 0]));
+      // And where it was last, while it goes.
+      this.spots = {};
+      this.item_ = '';
+      this.seen_ = 0;
+      ['takeaway', 'popcorn', 'biscuit', 'beans'].forEach(holds);
+      Object.assign(this, { heap: '', kissed: false, loll: 0, side: 1, mine: null, buzzing: 0 });
       this.paint();
     }
 
-    paintProps(turn) {
-      super.paintProps(turn);
+    // The smaller things it uses, about it and on it.
+    paintTools(turn) {
       if (!this.own_ || this.svg !== this.own_.crate.ownerSVGElement) return;
       const { pose, own_: own, hand } = this;
       const place = (el, shown, at) => {
@@ -132,6 +158,7 @@
         if (u < 1) return;
         this.up = 0;
         this.land(14);
+        this.thuds(14);
       }, () => PiggyPiles.Heap.scatter(0.6)), raw: true };
       const full = this.act_(0.9, 'chew', (u) => {
         this.pose.sq = Math.sin(u * TAU * 3) * 0.05;
@@ -240,7 +267,7 @@
         this.pose.spin = 180 * smooth(u);
         this.up = 26 * Math.sin(Math.PI * u);
         this.pose.sack = smooth(Math.min(1, u * 2));
-        if (u >= 1) this.up = 0;
+        if (u >= 1) (this.up = 0), this.thuds(26);
       });
       const kicks = this.act_(2.2, 'dizzy', (u) => {
         const wild = u > 0.35 && u < 0.8 ? 1 : 0.35;
@@ -254,7 +281,7 @@
       const pops = this.act_(0.45, 'wow', (u) => {
         this.pose.spin = 180 * (1 - smooth(u));
         this.up = 24 * Math.sin(Math.PI * u);
-        if (u >= 1) this.up = 0;
+        if (u >= 1) (this.up = 0), this.thuds(24);
       }, () => this.burst(BITS.pop, 1, 0, { y: -24, life: 0.3, s0: 1, s1: 2.2, vr: 0 }));
       const hat = this.do(() => {
         this.wear('bag');
@@ -265,95 +292,12 @@
       return [dives, kicks, pops, hat, this.wait(0.8, 'dizzy'), this.wait(0.6, 'happy'), this.plain()];
     }
 
-    // Among its things it stays where it is, and picks at them now and then.
-    idle(dt) {
-      if (!this.heap || this.bony) return super.idle(dt);
-      this.fidget -= dt;
-      if (this.fidget > 0) return;
-      this.fidget = 5 + Math.random() * 5;
-      const look = () => [this.wait(0.8, null, [-3.5, 1]), this.wait(0.7, null, [3.5, 1]), this.plain()];
-      const ways = {
-        eating: [() => this.feast('chips', 2), look, () => this.sniff(this.hand)],
-        beauty: this.outfit === 'spa' ? [() => this.sigh()] : [() => this.admires(), look],
-        shopping: [look, () => this.sniff(-this.hand), () => this.wiggle(0.6)],
-      }[this.heap];
-      this.then(...ways[Math.floor(Math.random() * ways.length)]());
-      this.idling = true;
-    }
-
-    revel(what, much) {
-      this.kissed = false;
-      const [first, ...more] = {
-        eating: [() => this.feast('burger'), () => this.feast('pizza'), () => this.dives()],
-        beauty: [() => this.paintsLips(), () => this.scents(), () => this.spa()],
-        shopping: [() => this.tries(), () => this.drives(), () => this.stuck()],
-      }[what];
-      // Eating goes on; of the rest, each heap has its own.
-      if (what === 'eating' && much < 3) return [first, ...more].slice(0, much).flatMap((acts) => acts());
-      if (what === 'beauty') return [...(much === 2 ? first() : []), ...[first, ...more][much - 1]()];
-      return [first, ...more][much - 1]();
-    }
-  };
-
-}
-{
-  const { BITS, line, oval } = PiggyArt;
-  const { clamp, smooth, easeOut, set } = Piggy;
-  const { OUTFITS } = PiggyClothes;
-  const { THINGS, BIG, CORN, BEAN, FOOD, DRINKS, WORN } = PiggyPiles;
-  const TAU = Math.PI * 2;
-  const n = (value) => (Math.abs(value) < 0.005 ? '0' : value.toFixed(2));
-  const swell = (u, edge = 0.15) => smooth(clamp(Math.min(u, 1 - u) / edge, 0, 1));
-  const part = (u, a, b) => clamp((u - a) / (b - a), 0, 1);
-  const mix = (a, b, u) => a + (b - a) * u;
-  const heap = () => PiggyPiles.Heap;
-  const LAZY = 30; // degrees it leans back on its cushion
-  const TOP = 17; // how high it sits on a shut case
-  const CLOTHS = ['#ff8fb8', '#ffd166', '#4f73ff', '#fff', '#8a5bd6'];
-
-  const Before = Piggy;
-  window.Piggy = class PileActsPiggy extends Before {
-    constructor(element) {
-      super(element);
-      const root = this.svg.querySelector('[data-p=root]');
-      const add = (art, behind, into = root.parentNode) => {
-        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        g.innerHTML = art;
-        g.style.display = 'none';
-        behind ? into.insertBefore(g, root) : into.append(g);
-        return g;
-      };
-      this.big = {
-        beanbag: add(BIG.beanbag, true),
-        case: add(`<g>${BIG.clothes}</g>${BIG.case}<g>${BIG.dangles}</g><g>${BIG.lid}</g><g>${BIG.latch}</g>`, true),
-        seat: add(BIG.seat, true),
-        car: add(BIG.car),
-        broom: add(BIG.broom),
-        map: add(BIG.map),
-        strands: add(BIG.strands),
-        item: add(''),
-        shine: add(BIG.shine),
-      };
-      // How much of each is there: it comes and goes quickly, and never at once.
-      this.there = Object.fromEntries(Object.keys(this.big).map((name) => [name, 0]));
-      // And where it was last, while it goes.
-      this.spots = {};
-      this.item_ = '';
-      this.seen_ = 0;
-      for (const name of ['takeaway', 'popcorn', 'biscuit', 'beans']) {
-        const g = add(`<g transform="translate(0 7)">${THINGS[name]}</g>`, false, root);
-        g.dataset.h = name;
-        this.parts.held.push(g);
-      }
-      Object.assign(this, { loll: 0, side: 1, mine: null, buzzing: 0 });
-      this.paint();
-    }
-
     // ---- how it is drawn with them
 
     settle(dt) {
       if (!this.there) return super.settle(dt);
-      const lolls = this.pose.loll ?? (this.heap === 'entertainment' && !this.busy && this.mood === 'fine' && !this.perch && this.h === 0 && this.roomy ? 1 : 0);
+      // Bones do not lie back on a cushion.
+      const lolls = this.pose.loll ?? (this.heap === 'entertainment' && !this.bony && !this.busy && this.mood === 'fine' && !this.perch && this.h === 0 && this.roomy ? 1 : 0);
       const before = this.loll;
       this.loll += (lolls - this.loll) * (1 - Math.exp(-dt * 10));
       if (Math.abs(lolls - this.loll) < 0.004) this.loll = lolls;
@@ -370,7 +314,7 @@
     hold() {
       super.hold();
       if (!this.there) return;
-      this.loll = this.heap === 'entertainment' && this.roomy ? 1 : 0;
+      this.loll = this.heap === 'entertainment' && this.roomy && !this.bony ? 1 : 0;
       for (const name of Object.keys(this.there)) this.there[name] = name === 'beanbag' ? this.loll : 0;
       this.paint();
     }
@@ -391,6 +335,7 @@
 
     paintProps(turn) {
       super.paintProps(turn);
+      this.paintTools(turn);
       if (!this.there) return;
       const { pose, big, there, girth = 1 } = this;
       const show = (name, at, draw) => {
@@ -435,12 +380,15 @@
     }
 
     // One more piece on top of what it has on.
-    puts(piece) {
+    // atOnce: in a scene it is on it there and then; at rest it changes into it when it may.
+    puts(piece, atOnce = true) {
       const { hat, specs } = this.wears;
       this.mine = { hat, specs, ...piece };
       const name = `mine ${this.mine.hat || ''} ${this.mine.specs || ''}`;
       OUTFITS[name] = this.mine;
       budget.piggy.hands.wears(name);
+      // Bones wear nothing: it is on them again once they are a pig.
+      if (this.bony || !atOnce) return;
       this.wear(name);
       if (piece.hat) Object.assign(this, { hatH: 14, hatV: 0 });
     }
@@ -454,7 +402,7 @@
       this.varnish(false);
       this.kissed = false;
       this.buzzing = 0;
-      this.wear('bare');
+      this.wear(PiggyClothes.outfitFor(new Date(), 'bar'));
       budget.piggy.hands.wears(null);
     }
 
@@ -623,6 +571,7 @@
         this.S.x = -0.22;
         this.S.v = 0;
         this.E.v += 120;
+        this.thuds(13);
         for (const way of [-1, 1]) this.bit(BITS.paper(CLOTHS[Math.floor(Math.random() * 5)]), { x: way * 27, y: -14 - gap, vx: way * 55, vy: -90, g: 420, life: 0.6, vr: way * 300, flip: 8, s0: 1.3, s1: 1.2 });
       };
       const sits = (u) => (this.pose.legs = [[2, -1, 6], [-2, -1, -6], [-5, -1.500, -26], [5, -1.500, 26]]);
@@ -659,7 +608,7 @@
         acts.push({ ...this.act_(0.42, 'happy', (u) => {
           this.pose.case = u < 0.55 ? { gap: 0, flip: 1 } : undefined;
           this.h = mix(TOP, 0, u) + 15 * Math.sin(Math.PI * u);
-          if (u >= 1) (this.h = 0), this.land(12);
+          if (u >= 1) (this.h = 0), this.land(12), this.thuds(12);
         }), raw: true });
         return [...acts, this.wait(0.7, 'happy'), this.plain()];
       }
@@ -674,7 +623,7 @@
         this.pose.case = u < 0.9 ? { gap: 12, tilt: -58 * easeOut(Math.min(1, u * 4)) } : undefined;
         this.h = mix(TOP, 0, u) + 38 * 4 * u * (1 - u);
         this.pose.spin = hand * 360 * smooth(part(u, 0.05, 0.9));
-        if (u >= 1) (this.h = 0), (this.pose.spin = 0), this.land(22);
+        if (u >= 1) (this.h = 0), (this.pose.spin = 0), this.land(22), this.thuds(22);
       }, () => {
         this.lookAt = [0, 0];
         heap().scatter(0.8);
@@ -740,7 +689,7 @@
         this.h = SEAT + Math.abs(Math.sin(u * 38)) * 1.3;
         this.head = starts * 0.7;
         wheelLegs(starts);
-      }, () => this.fumes(starts, 3)), raw: true });
+      }, () => (this.thuds(12), this.fumes(starts, 3))), raw: true });
       stops.forEach((to, i) => {
         const way = Math.sign(to - from) || dir;
         if (way !== dir) {
@@ -784,7 +733,7 @@
           this.pose.car = u < 0.85 ? { dir: end, made, tilt: end * 9 * Math.sin(Math.PI * Math.min(1, u * 1.6)) } : undefined;
           this.h = mix(SEAT, 0, u) + 34 * 4 * u * (1 - u);
           this.pose.spin = end * 360 * smooth(part(u, 0.08, 0.92));
-          if (u >= 1) (this.h = 0), (this.pose.spin = 0), this.land(20);
+          if (u >= 1) (this.h = 0), (this.pose.spin = 0), this.land(20), this.thuds(20);
         }, () => {
           heap().blast(this.x + end * 26, 330, end * 40);
           this.burst(BITS.star, 5, 90, { x: end * 34, y: -12, life: 0.5 });
@@ -796,7 +745,7 @@
           this.pose.car = u < 0.45 ? { dir: end, made } : undefined;
           this.h = mix(SEAT, 0, u) + 16 * Math.sin(Math.PI * u);
           this.head = end * 0.7 * (1 - u);
-          if (u >= 1) (this.h = 0), this.land(10);
+          if (u >= 1) (this.h = 0), this.land(10), this.thuds(10);
         }), raw: true });
       }
       return [...acts, this.wait(0.5, 'happy'), this.plain()];
@@ -953,7 +902,7 @@
         this.pose.strands = 6.5;
         this.pose.spin = this.hand * 90 * u * u;
         this.up = -2 * u;
-        if (u >= 1) (this.up = 0), (this.S.x = -0.2);
+        if (u >= 1) (this.up = 0), (this.S.x = -0.2), this.thuds(6);
       });
       const stuck = this.act_(1.3, 'squint', (u) => {
         const wild = u > 0.3 ? 1 : 0.2;
@@ -967,7 +916,7 @@
       const free = { ...this.act_(0.42, 'wow', (u) => {
         this.pose.spin = this.hand * 90 * (1 - smooth(u));
         this.h = 26 * Math.sin(Math.PI * u);
-        if (u >= 1) (this.h = 0), this.land(14);
+        if (u >= 1) (this.h = 0), this.land(14), this.thuds(14);
       }, () => {
         for (let i = 0; i < 12; i++) this.bit(line('M-6 2Q-3-5 0 0T6-2', 1.900, i % 2 ? '#c9a5ff' : '#8a5bd6'), { x: (i - 6) * 2, y: -20, vx: (i - 5.500) * 24, vy: -190 - ((i * 41) % 90), g: 520, life: 0.9, vr: (i - 6) * 70 });
       }), raw: true };
@@ -1022,6 +971,7 @@
     // ---- as a heap comes, by how high it is
 
     revel(what, much) {
+      this.kissed = false;
       const { hand } = this;
       const [near, far] = this.range || [21, 320];
       const home = budget.piggy.x ?? this.x;
@@ -1043,13 +993,24 @@
           () => this.motors([far - 16, near + 16, home - 4], { speed: 285, crash: true }),
         ],
         pets: [() => this.heads(4), () => this.kicksOff('ball'), () => [...this.tangles(), ...this.heads(3)]],
+        eating: [() => this.feast('burger'), () => this.feast('pizza'), () => this.dives()],
+        beauty: [() => this.paintsLips(), () => this.scents(), () => this.spa()],
+        shopping: [() => this.tries(), () => this.drives(), () => this.stuck()],
       }[what];
-      return ways ? [...ways[much - 1](), this.plain()] : super.revel(what, much);
+      // Eating goes on, one meal after another, and a gloss comes before the scent. Of the rest each heap has its own.
+      if (what === 'eating' && much < 3) return ways.slice(0, much).flatMap((acts) => acts());
+      if (what === 'eating' || what === 'shopping') return ways[much - 1]();
+      if (what === 'beauty') return [...(much === 2 ? ways[0]() : []), ...ways[much - 1]()];
+      return [...ways[much - 1](), this.plain()];
     }
 
     // Now and then, for its own amusement: as today, and with what lies about.
     idle(dt) {
+      const look = () => [this.wait(0.8, null, [-3.5, 1]), this.wait(0.7, null, [3.5, 1]), this.plain()];
       const ways = {
+        eating: [() => this.feast('chips', 2), look, () => this.sniff(this.hand)],
+        beauty: this.outfit === 'spa' ? [() => this.sigh()] : [() => this.admires(), look],
+        shopping: [look, () => this.sniff(-this.hand), () => this.wiggle(0.6)],
         coffee: [() => [this.jitters(0.5, 1), this.wait(0.5, 'open', [0, 0]), this.plain()], () => [this.jitters(0.35, 0.8), this.wait(0.25), this.jitters(0.35, 0.8), this.plain()]],
         entertainment: [() => [this.corns(2)], () => [this.lounges(1.2, 'yawn', (u) => (this.pose.sq = 0.08 * swell(u, 0.4)))], () => [this.lounges(1.6, 'open', () => (this.lookAt = [this.side * 3, -1]))]],
         travel: [() => this.sniff(this.hand), () => this.reads()],
@@ -1099,6 +1060,7 @@
       const end = width - 21;
       let made;
       let x0;
+      let trod = 0;
       const takes = this.act_(0.32, 'star', (u) => {
         this.pose.broom = { dir: 1, up: 24 * (1 - overshoot(u)), tilt: -30 * (1 - u) };
         this.raise(1, 10, -9, 60);
@@ -1108,7 +1070,8 @@
         const v = u < 0.2 ? 0.5 * u * u / 0.2 / 0.9 : (u - 0.1) / 0.9;
         this.x = mix(x0, end, v);
         made = this.x - x0;
-        this.stride(made, 'run', 1, swell(u, 0.08));
+        const beat = Math.floor(this.stride(made, 'run', 1, swell(u, 0.08)));
+        if (beat !== trod) (trod = beat), this.treads(true);
         this.pose.legs[1] = [10, -9, -60];
         this.pose.broom = { dir: 1, tilt: Math.sin(made / 11) * 7 };
         this.pose.roll = 9 * swell(u, 0.12);
@@ -1120,6 +1083,7 @@
         this.S.x = -0.15;
       }, () => {
         x0 = this.x;
+        trod = 0;
         fills?.();
       }), raw: true };
       const over = this.act_(0.5, 'wow', (u) => {
@@ -1135,6 +1099,7 @@
         this.lookAt = [2, -3];
       }, () => heap().shine());
       const pleased = this.do(() => {
+        this.thuds(6);
         this.S.x = -0.12;
         this.burst(BITS.sparkle, 5, 60, { y: -32, life: 0.55 });
       });
@@ -1146,7 +1111,4 @@
       ];
     }
   };
-  function overshoot(u) {
-    return 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2;
-  }
 }

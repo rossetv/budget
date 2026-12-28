@@ -77,7 +77,8 @@
       el.append(drawn);
       el.setAttribute('class', 'thing');
       this.layers[into].append(el);
-      if (!sizes[name]) {
+      // In a foot that is not shown, a drawing measures nothing: that is not kept.
+      if (!sizes[name]?.[2]) {
         const { x, y, width, height } = drawn.getBBox();
         sizes[name] = [x + width / 2, y + height / 2, width, height];
       }
@@ -110,8 +111,11 @@
     make(what, much, still) {
       this.mount();
       const more = what === this.what && much > this.much && this.things.length;
-      if (!more) this.clear();
-      const { home, width } = this;
+      if (!more) {
+        this.clear();
+        this.spot = this.mid(much);
+      }
+      const { spot: home, width } = this;
       const names = HEAPS[what];
       const from = more ? PLACES.slice(0, this.much).flat().length : 0;
       let i = 0;
@@ -148,10 +152,28 @@
       }
       Object.assign(this, { what, much });
     },
+    // Where the middle of a heap so high lies: by the piggy, but never so near an end that it would be cut off.
+    mid(much) {
+      this.mount();
+      const margin = [45, 55, 65][much - 1];
+      return clamp(this.home, margin, this.width - margin);
+    },
     clear() {
+      for (const el of this.drop()) el.remove();
+    },
+    // The same, going out of sight first. A heap made meanwhile is left alone.
+    fade() {
+      for (const el of this.drop()) move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }).onfinish = () => el.remove();
+    },
+    // Takes every thing out of the heap, and gives their drawings. One in a hand knows that it is gone.
+    drop() {
       cancelAnimationFrame(this.frame);
       Object.assign(this, { frame: 0, what: '', much: 0 });
-      for (const { el } of this.things.splice(0)) el.remove();
+      return this.things.splice(0).map((thing) => {
+        thing.gone = true;
+        thing.awake = false;
+        return thing.el;
+      });
     },
 
     // ---- its weight
@@ -286,7 +308,9 @@
       thing.gone = true;
       thing.awake = false;
       thing.el.remove();
-      this.things.splice(this.things.indexOf(thing), 1);
+      const at = this.things.indexOf(thing);
+      if (at < 0) return;
+      this.things.splice(at, 1);
       this.onlost?.(thing);
     },
 
