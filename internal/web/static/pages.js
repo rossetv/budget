@@ -1161,7 +1161,7 @@
         }
         if (kept === null) return toast(`${named()}: not confirmed`);
         if (!kept) {
-          if (!shown()) return toast(`Not saved. ${words(failure)}`);
+          if (!shown()) return toast(`${named()} was not added.`);
           note.textContent = 'Not saved';
           form.addEventListener('input', () => note.remove(), { once: true });
           form.removeAttribute('data-unsure');

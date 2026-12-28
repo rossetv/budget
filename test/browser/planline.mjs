@@ -557,7 +557,7 @@ export default async function planline(helpers) {
       await page.run(`byText_('#sheet button', 'Discard changes').click()`);
       await page.until(`heading_() !== 'Add to your plan'`, 'the page to close');
       await page.run('letRead_()');
-      await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'that it was not saved');
+      await page.until(`document.getElementById('toast').textContent === 'Rowing was not added.'`, 'that it was not added');
       await finished(page);
     });
 

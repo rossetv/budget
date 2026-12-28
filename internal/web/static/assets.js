@@ -256,7 +256,8 @@
         if (!found || !units || looking) return null;
         return {
           kind: 'shares',
-          name: [...found.name].slice(0, 60).join(''),
+          // Trimmed as the server trims it, or a cut after a space would not be known again.
+          name: [...found.name].slice(0, 60).join('').trim(),
           symbol: found.symbol,
           exchange: [...found.exchange].slice(0, 100).join(''),
           currency: quote?.currency || (found.currency === 'GBX' ? 'GBP' : found.currency),
