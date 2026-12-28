@@ -223,12 +223,23 @@
     const transfer = () => now.transfers.find((one) => one.id === draft.pick);
     const pickOf = (id) => (now.transfers.find((one) => one.id === id)?.choice ? '' : id);
     const dayFor = () => (draft.matched && transfer() ? transfer().day : draft.every === 'day' ? 0 : draft.day);
-    // A first day gives a budget its weekday or day of the month, so one that has a first day moves to the nearest that
-    // has the day chosen: back where no budget comes before it, so that no day is left without one.
+    // Whether a budget with this first day keeps the day it was stored with: the 31st stays that on 28 February.
+    const isOwn = (date) => date === entry?.first && !entry.matched && draft.every === entry.every;
+    // The first day from this one, going on (1) or back (-1), that gives the budget the weekday or day of the month chosen.
+    function starting(date, step) {
+      const on = dayFor();
+      const found = nearest(date, draft.every, on, step);
+      return isOwn(found) && on !== entry.day ? nearest(addDays(found, step), draft.every, on, step) : found;
+    }
+    // The first day of the draft, which the page names and Save sends. It is the next that fits, but the one before where
+    // the next would leave days without a budget, give today to an older one or come after this budget's own end.
     function firstOf() {
-      if (!draft.first || draft.matched || draft.every === 'day') return draft.first;
-      const kept = draft.first === entry?.first && draft.every === entry.every && draft.day === entry.day;
-      return kept ? draft.first : nearest(draft.first, draft.every, draft.day, entry && entries.at(-1) === entry ? -1 : 1);
+      if (!draft.first || draft.matched) return draft.first;
+      const [on, back] = [starting(draft.first, 1), starting(draft.first, -1)];
+      const before = entry && entries[entries.indexOf(entry) + 1];
+      if (!before) return !entry || entry.phase === 'later' ? on : back;
+      const until = isNow && present && draft.first < periodStart() ? periodStart() : entry.last;
+      return until && on > until && back > before.first ? back : on;
     }
     const change = () => ({
       first: firstOf(),
@@ -263,11 +274,13 @@
     // Where its first day is changed by hand, that day says from when.
     const byWhen = () => isNow && !!present?.last && draft.first === entry.first;
     const covers = entry?.periods > 1;
+    // The time chosen, but for a rhythm with no day to begin on among the past ones, which can only begin from now on.
+    const when = () => (!byWhen() ? 'all' : from === 'all' && firstOf() > periodStart() ? 'now' : from);
     const reachesBack = () => isNow && isChanged();
     // With none before it, a budget moved later leaves the weeks it had with none. The list is newest first.
-    const movesFirst = () => !isNew && entries.at(-1) === entry && draft.first > entry.first;
+    const movesFirst = () => !isNew && entries.at(-1) === entry && firstOf() > entry.first;
     // The day there is a budget again: the one picked, or the next budget's where the pick is past its start.
-    const budgetAgain = () => (entry.last && draft.first > entry.last ? addDays(entry.last, 1) : draft.first);
+    const budgetAgain = () => (entry.last && firstOf() > entry.last ? addDays(entry.last, 1) : firstOf());
     // Unless no week that can be seen would be left without a budget.
     const leavesWithout = (o) => movesFirst() && budgetAgain() > view.page.trackFrom && o.span?.from < budgetAgain();
     // The first day of the present period, which the figures give cut where tracking began inside it.
@@ -281,28 +294,21 @@
     // next, or from the later day it was given.
     function fromNow(which = 'now') {
       const start = which === 'next' ? addDays(present.last, 1) : periodStart();
-      const base = draft.first > start ? draft.first : start;
-      if (draft.matched) {
-        // A week begun before the transfer's day would have its amount, and the next one would have it again.
-        const t = !(draft.first > start) && transfer();
-        return { ...change(), first: t ? nearest(base, t.every, t.day, 1) : base };
-      }
-      // A day left alone stays as stored: the 31st is not the 28th its first day happens to be.
-      const kept = draft.first === entry.first && draft.every === entry.every && draft.day === entry.day;
-      const on = draft.every === 'day' ? 0 : kept ? entry.day : dayFor();
-      return { ...change(), first: nearest(base, draft.every, on, 1), day: on };
+      const given = firstOf();
+      const base = given > start ? given : start;
+      // A week begun before the transfer's day would have its amount, and the next one would have it again.
+      const t = draft.matched && !(given > start) && transfer();
+      return { ...change(), first: t ? nearest(base, t.every, t.day, 1) : draft.matched ? base : starting(base, 1) };
     }
     // What a save sends, which is also what is asked about before it.
-    function target(chosen = byWhen() ? from : 'all') {
+    function target(chosen = when()) {
       if (isNew) return ['POST', '', change()];
       if (chosen === 'keep') return ['POST', '', afterKeeping()];
-      if (chosen === 'all' || (chosen === 'now' && byWhen() && inPlace())) return ['PUT', `/${key}`, change()];
+      if (chosen === 'all' || (chosen === 'now' && byWhen() && !covers && firstOf() === entry.first)) return ['PUT', `/${key}`, change()];
       const added = fromNow(chosen);
       // Where this budget began on that very day, it is the one to change.
       return added.first === entry.first ? ['PUT', `/${key}`, added] : ['POST', '', added];
     }
-    // Changed where it stands, unless that would take its first day back over days that have passed.
-    const inPlace = () => !covers && (change().first === entry.first || change().first >= periodStart());
     // Whether what a save sends begins later than the time chosen says it does.
     const startsLater = ({ first: begins }) => begins > (from === 'next' ? addDays(present.last, 1) : periodStart());
     // The budget that stays on for the earlier weeks hands over on its transfer's day, or one would count twice.
@@ -323,7 +329,7 @@
       const heading = `What about earlier ${entry.every}s?`;
       const none = `No budget before ${shortDay(budgetAgain())}`;
       // Past the next budget's start, there are no weeks left for this one to be kept before.
-      if (budgetAgain() < draft.first) {
+      if (budgetAgain() < firstOf()) {
         return budget.ask({ heading, yes: none, no: 'Keep editing', act: async () => go('all') });
       }
       const twin = isTwin();
@@ -331,7 +337,7 @@
       budget.ask({
         heading,
         yes:
-          twin || begins === draft.first
+          twin || begins === firstOf()
             ? `Keep it for earlier ${entry.every}s`
             : `Start on ${shortDay(begins)}, keep earlier ${entry.every}s`,
         no: none,
@@ -395,7 +401,7 @@
           : draft.amount === entry.amount &&
             draft.every === entry.every &&
             (draft.every === 'day' || draft.day === entry.day));
-      if (draft.first !== entry.first && (dateAlone || draft.first < periodStart())) return quietly('all');
+      if (draft.first !== entry.first && (dateAlone || firstOf() < periodStart())) return quietly('all');
       const { first: begins } = fromNow();
       if (cutsNext(begins)) return;
       const seen = outlook.changes - outlook.hidden;
@@ -426,7 +432,7 @@
         }
         if (choice) return true;
         if (byWhen()) {
-          if (from !== 'all' && cutsNext(fromNow(from).first)) return false;
+          if (when() !== 'all' && cutsNext(fromNow(when()).first)) return false;
           return heard === told || hold();
         }
         if (!reachesBack() && !movesFirst()) return heard === told || hold();
@@ -462,6 +468,9 @@
       form.toggleAttribute('data-changed', changed || (!isNew && draft.amount === 0));
       foot.show(changed && !!complete());
       if (whenSeg) whenSeg.hidden = !byWhen();
+      // Today's budget begins as the bar says, unless its past changes too.
+      const shown = when() === 'all' ? firstOf() : draft.first;
+      if (input.value !== shown) input.set(shown);
       preview();
     };
 
@@ -540,10 +549,10 @@
     // changes.
     function shortly(o, body) {
       const words = [];
-      if (from === 'all') {
+      if (when() === 'all') {
         words.push('Changes ', h('b', `${o.changes || 'no'} ${o.changes === 1 ? unit : `${unit}s`}`), o.span ? `, since ${shortDay(o.span.from)}` : '');
         if (o.hidden) words.push(`, ${o.hidden} of them hidden`);
-      } else words.push('From ', h('b', weekdayShort(body.first || present.first)));
+      } else words.push('From ', h('b', weekdayShort(body.first || nearest(view.page.today, body.every, body.day, -1))));
       if (o.opens) words.push(`, with a short ${unit} until ${shortDay(addDays(o.opens, -1))}`);
       if (o.until) words.push(`, until ${shortDay(o.until)}`);
       return words;
@@ -552,13 +561,13 @@
     // The budget before this one, which ends the day before it begins.
     const earlier = () =>
       entries
-        .filter((one) => one !== entry && one.first < draft.first)
+        .filter((one) => one !== entry && one.first < firstOf())
         .sort((a, b) => a.first.localeCompare(b.first))
         .at(-1);
     function outlookWords(o) {
       const words = [];
       // Where one of two answers is still to be chosen, what changes is not yet known.
-      const either = leavesWithout(o) && budgetAgain() === draft.first;
+      const either = leavesWithout(o) && budgetAgain() === firstOf();
       if (o.changes && !either) {
         const each = o.length || 'period';
         words.push('Changes ', h('b', `${o.changes} ${o.changes === 1 ? each : `${each}s`}`), o.span ? ` from ${shortDay(o.span.from)}. ` : '. ');
@@ -566,7 +575,7 @@
       }
       // A budget that keeps its days moves nothing about the ones around it.
       const same =
-        !isNew && draft.first === entry.first && draft.matched === entry.matched && o.every === entry.every && o.day === entry.day;
+        !isNew && firstOf() === entry.first && draft.matched === entry.matched && o.every === entry.every && o.day === entry.day;
       if (!same) {
         const was = earlier();
         if (o.before && !(was && was.amount === null)) {
@@ -576,7 +585,7 @@
         if (o.opens && !either) words.push(`The first whole ${o.every} begins on ${shortDay(o.opens)}. `);
         if (o.until) words.push(`Runs until ${shortDay(o.until)}.`);
       }
-      if (!words.length) return Object.assign(['From ', h('b', draft.first ? weekdayShort(draft.first) : 'the beginning')], { plain: true });
+      if (!words.length) return Object.assign(['From ', h('b', draft.first ? weekdayShort(firstOf()) : 'the beginning')], { plain: true });
       return words;
     }
 
@@ -595,7 +604,7 @@
     const first = input;
     input.addEventListener('input', () => {
       draft.first = input.value;
-      if (draft.first && draft.every !== 'day') draft.day = draft.first === entry?.first ? entry.day || dayOf(draft.first, draft.every) : dayOf(draft.first, draft.every);
+      if (draft.first && draft.every !== 'day') draft.day = isOwn(draft.first) ? entry.day : dayOf(draft.first, draft.every);
       paint();
       p.changed();
     });
@@ -726,7 +735,7 @@
       draft.every = every;
       // A weekday's number means nothing in a month, nor a day of the month in a week.
       draft.day =
-        every === 'day' ? 0 : every === entry?.every && entry.day ? entry.day : draft.first && !byWhen() ? dayOf(draft.first, every) : 1;
+        every === 'day' ? 0 : every === entry?.every && entry.day && draft.first === entry.first ? entry.day : draft.first && !byWhen() ? dayOf(draft.first, every) : 1;
       paint();
       p.changed();
     }, 'How often', true);
@@ -736,11 +745,6 @@
       if (!cell) return;
       byHand();
       draft.day = +cell.value;
-      // Its first day goes along, unless it is the budget of now, which begins as the bar at the bottom says.
-      if (draft.first && !byWhen()) {
-        draft.first = nearest(entry?.first || view.page.today, draft.every, draft.day, 1);
-        input.set(draft.first);
-      }
       paint();
       p.changed();
     });

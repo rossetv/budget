@@ -219,6 +219,90 @@ export default async function budgets({
     });
   }, '2026-10-14');
 
+  // Wednesday 10 February, and a transfer that comes on Fridays. Each row is the budgets there are, the page opened, what
+  // is pressed on it, from when, the first day that must be stored, and whether today's budget is then the new one.
+  await withState('swipe', '', async (dev) => {
+    const hand = (first, every = 'week', day = 1) => ({ first, matched: false, pick: '', amount: 30000, every, day });
+    const follow = (first) => ({ ...hand(first), matched: true, amount: 0 });
+    const old = hand('');
+    const [toHand, press] = [`#matched`, `button.sw-followed`];
+    const on = (day) => `.sw-cells button[value="${day}"]`;
+    const each = (every) => `input[name=every][value=${every}]`;
+    const ROWS = {
+      'today’s budget': [
+        ['followed, taken over', [old, follow('2027-01-06')], 'current', [toHand], 'all', '2027-01-08', true],
+        ['followed since today, pressed', [old, follow('2027-02-10')], 'current', [press], 'now', '2027-02-12'],
+        ['followed, the only one', [follow('2027-02-03')], 'current', [toHand], 'all', '2027-01-29', true],
+        ['another weekday', [old, hand('2027-02-01')], 'current', [on(5)], 'all', '2027-02-05', true],
+        ['another weekday', [old, hand('2027-02-01')], 'current', [on(5)], 'now', '2027-02-12'],
+        ['another weekday', [old, hand('2027-02-01')], 'current', [on(5)], 'next', '2027-02-19'],
+        ['begun this week, another weekday', [old, hand('2027-02-08')], 'current', [on(5)], 'now', '2027-02-12'],
+        ['weeks to months', [old, hand('2027-02-01')], 'current', [each('month'), on(20)], 'all', '2027-01-20', true],
+        ['weeks to months with no room behind', [old, hand('2027-01-25'), hand('2027-02-01')], 'current', [each('month'), on(20)], 'all', '2027-02-20'],
+        ['weeks to days', [old, hand('2027-02-01')], 'current', [each('day')], 'next', '2027-02-15'],
+        ['another day of the month', [old, hand('2026-12-01', 'month')], 'current', [on(15)], 'all', '2026-12-15', true],
+        ['another day of the month', [old, hand('2026-12-01', 'month')], 'current', [on(15)], 'next', '2027-03-15'],
+        ['the 31st to the 30th', [old, hand('2026-11-30', 'month', 31)], 'current', [on(30)], 'all', '2026-12-30', true],
+      ],
+      'any other budget': [
+        ['new, followed and pressed', [old], 'new', [toHand, press], '', '2027-02-12'],
+        ['new, by hand', [old], 'new', [each('month'), on(20)], '', '2027-02-20'],
+        ['later, followed', [old, follow('2027-03-01')], '2027-03-01', [toHand], '', '2027-03-05'],
+        ['later, to months and back', [old, hand('2027-03-01')], '2027-03-01', [each('month'), on(9), each('week'), on(3)], '', '2027-03-03'],
+        ['earlier, followed', [old, follow('2027-01-06'), hand('2027-02-01')], '2027-01-06', [toHand], '', '2027-01-08'],
+        ['earlier, with no room ahead', [old, hand('2027-01-04'), hand('2027-01-11')], '2027-01-04', [each('month'), on(20)], '', '2026-12-20'],
+      ],
+    };
+    const replace = async (page, budgets) => {
+      const must = async (...request) => {
+        const [status, text] = await ask(page, ...request);
+        expect(status === 204, `${request.slice(0, 2).join(' ')} answered ${status} ${text}`);
+      };
+      const [kept, ...others] = (await stored(page)).map((entry) => entry.first || 'beginning').reverse();
+      for (const key of others) await must('DELETE', `/api/budgets/${key}`);
+      await must('PUT', `/api/budgets/${kept}`, old);
+      for (const one of budgets) if (one.first) await must('POST', '/api/budgets', one);
+      if (!budgets.includes(old)) await must('DELETE', '/api/budgets/beginning');
+    };
+    for (const [whose, rows] of Object.entries(ROWS)) {
+      await check(`settings the first day the page names is the one stored, for ${whose}`, async () => {
+        const page = await open(dev.address, phone);
+        const wrong = [];
+        for (const [name, budgets, key, presses, when, first, isPresent] of rows) {
+          await replace(page, budgets);
+          await openCurrent(page);
+          if (key === 'new') await newBudgetPage(page);
+          else if (key !== 'current') await openRow(page, key);
+          for (const selector of presses) await page.run(`top_().querySelector(${quoted(selector)}).click()`);
+          await type(page, 'input[name=amount]', '777');
+          if (when) await whenever(page, when);
+          await noted(page);
+          const said = await page.run(`(() => {
+            const day = top_().querySelector('.sw-cells [aria-pressed=true]');
+            return {
+              every: top_().querySelector('input[name=every]:checked').value,
+              day: day ? +day.value : 0,
+              since: top_().querySelector('button[name=first]').value,
+              note: top_().querySelector('.note').textContent,
+              from: 'From ' + kit.day(${quoted(first)}, { weekday: 'long', day: 'numeric', month: 'long' }),
+            };
+          })()`);
+          await save(page);
+          await page.until(`!top_().querySelector('.sw-savebar.on') || !!top_().querySelector('.wrong') || !document.getElementById('sheet').hidden || heading_() !== ${quoted(key === 'new' ? 'New budget' : 'Budget')}`, `${name}: saved`);
+          const entry = (await stored(page)).find((one) => one.amount === 77700);
+          const at = `${name}${when && `, ${when}`}`;
+          if (entry?.first !== first) wrong.push(`${at}: stored from ${entry?.first}, not ${first}`);
+          if (entry?.every !== said.every || entry?.day !== said.day) wrong.push(`${at}: says ${said.every} ${said.day}, stored ${entry?.every} ${entry?.day}`);
+          // The bar names the day, or the field does where the bar tells of the past.
+          if (when && !isPresent ? said.note !== said.from : said.since !== entry?.first) wrong.push(`${at}: names ${said.since}, ${quoted(said.note)}`);
+          if (isPresent && entry?.phase !== 'now') wrong.push(`${at}: today has another budget`);
+        }
+        expect(!wrong.length, wrong.join('\n'));
+        await finished(page, ['status of 404', 'status of 409']);
+      });
+    }
+  }, '2027-02-10');
+
   // Wednesday 14 October. A month begins later than the week the bar names, so a press must not save before that is read.
   await withState('usual', '', async (dev) => {
     await check('settings Save pressed before the bar names a later day shows the day, and a second press saves', async () => {
