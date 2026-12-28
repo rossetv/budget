@@ -626,6 +626,34 @@ func TestASplitTakesTheGrowthOfAHoldingFromThePageAndTheList(t *testing.T) {
 	}
 }
 
+func TestASaleAcrossASplitIsGivenNoMadeRatherThanALoss(t *testing.T) {
+	t.Parallel()
+	h, id := splitFund(t)
+	change := h.addMoves(id, buy("2026-04-01", unit, 105_000_000), sell("2027-02-01", unit, 12_500_000))
+	for _, own := range []*model.OwnShares{&change.Own, h.page(h.alex, id).Own} {
+		if own.Made != nil || own.Moves[0].Made != nil || !strings.Contains(h.json(own), `"made":null`) {
+			t.Errorf("got %s", h.json(own))
+		}
+	}
+}
+
+func TestAHoldingWhoseLineIsTooLargeToSumDoesNotFailTheList(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, "2027-04-20T12:00:00Z")
+	h.must(h.store.SetPriceKey(t.Context(), model.PriceKey{Key: "k", State: model.KeyWorking}))
+	id := h.addShares("EXBG.DEX", "EUR", 40_000_000*unit)
+	h.price("EXBG.DEX", "EUR", model.Close{Day: "2027-03-31", Price: 1_000_000})
+	h.addMoves(id, buy("2027-01-05", 40_000_000*unit, 1_000_000))
+	// Today's worth fits, that at an earlier close does not.
+	h.price("EXBG.DEX", "EUR", model.Close{Day: "2027-01-31", Price: model.MaxFigure}, model.Close{Day: "2027-03-31", Price: 1_000_000})
+	list, err := h.Assets(t.Context(), h.alex)
+	h.must(err)
+	if got := list.Assets[0]; got.Growth == nil || *got.Growth != nil {
+		t.Errorf("listed %s", h.json(got))
+	}
+	h.page(h.alex, id)
+}
+
 func TestASplitHoldingInAnotherCurrencyHasNoGainAndKeepsItsSteps(t *testing.T) {
 	t.Parallel()
 	h, id := splitFund(t)

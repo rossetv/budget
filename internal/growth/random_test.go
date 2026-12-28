@@ -33,8 +33,9 @@ func randomInput(r *rand.Rand) Input {
 	if r.IntN(5) > 0 {
 		in.Ledger.Counted, in.Ledger.CountedOn = model.Units(r.IntN(40))*one, day()
 	}
+	// No close is so far from the one before that it is a jump, across which money is not given.
 	for d := model.Date("2024-12-01"); d <= in.Today; d = d.AddDays(1 + r.IntN(20)) {
-		in.Closes = append(in.Closes, Close{d, price(50 + r.IntN(100))})
+		in.Closes = append(in.Closes, Close{d, price(90 + r.IntN(30))})
 	}
 	in.Latest = &in.Closes[len(in.Closes)-1]
 	return in

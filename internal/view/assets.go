@@ -56,7 +56,8 @@ func (v *View) breakGrowth(ctx context.Context, s *sight, stored []model.Asset, 
 		}
 		f, err := growth.Work(growth.Input{Ledger: ledgers[a.ID], Currency: model.CurrencyOf(a.Currency),
 			Closes: closes, Latest: latest, Today: s.money.rules.Today()})
-		if err != nil {
+		// The line's sums can be too large where the row's are not: the row then has no growth, as the page has none.
+		if err != nil && !errors.Is(err, growth.ErrTooLarge) {
 			return err
 		}
 		*row.Growth = f.Growth

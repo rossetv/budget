@@ -116,6 +116,7 @@ func Work(in Input) (Figures, error) {
 	w := &work{Input: in, h: h, closes: in.Closes}
 	w.join()
 	w.jumped = w.jumps()
+	w.unmake()
 	now := h.at(noEnd)
 	f := Figures{
 		Dated: now.dated, Undated: now.undated, Held: now.dated + now.undated,
@@ -138,14 +139,20 @@ func Work(in Input) (Figures, error) {
 			f.Grown, f.Growth = &grown, ratio(dated, now.cost)
 		}
 	}
+	// The total is not known when what one of the sales made is not.
 	var made *big.Rat
 	for _, s := range h.moves {
-		if s.known > 0 {
-			if made == nil {
-				made = new(big.Rat)
-			}
-			made.Add(made, s.made)
+		if s.known == 0 {
+			continue
 		}
+		if s.made == nil {
+			made = nil
+			break
+		}
+		if made == nil {
+			made = new(big.Rat)
+		}
+		made.Add(made, s.made)
 	}
 	if made != nil {
 		c := w.cents(made)
@@ -223,13 +230,36 @@ func (w *work) moves() []Move {
 		row := Move{ShareMove: t.move, InCount: covered && t.move.Day <= counted}
 		if t.lot != nil {
 			w.purchase(&row, t.lot)
-		} else if t.known > 0 {
+		} else if row.MadeOn = t.known; t.made != nil && t.known > 0 {
 			made := w.cents(t.made)
-			row.Made, row.MadeOn = &made, t.known
+			row.Made = &made
 		}
 		out = append(out, row)
 	}
 	return out
+}
+
+// unmake takes what was made off each sale of units bought before a jump that the sale came after.
+func (w *work) unmake() {
+	var lots []model.ShareMove
+	var sold model.Units
+	for i, t := range w.h.moves {
+		if t.lot != nil {
+			lots = append(lots, t.move)
+			continue
+		}
+		// Sales take the oldest units first, so this one's oldest are the first that those before it left.
+		var upTo model.Units
+		for _, l := range lots {
+			if upTo += l.Units; upTo > sold {
+				if t.known > 0 && w.crossed(l.Day, t.move.Day) {
+					w.h.moves[i].made = nil
+				}
+				break
+			}
+		}
+		sold += t.known
+	}
 }
 
 func (w *work) purchase(row *Move, l *lot) {

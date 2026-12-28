@@ -208,7 +208,7 @@ func TestEachPurchaseCostsWholeCentsSoThatEverySumAgrees(t *testing.T) {
 	a, b := buy("2026-01-05", one/2, 201, 0), buy("2026-01-06", one/2, 201, 0)
 	f := work1(t, Input{Ledger: model.ShareLedger{Counted: 3 * one, CountedOn: "2026-01-10", Moves: []model.ShareMove{a, b}},
 		Currency: eur, Latest: &Close{"2026-01-30", price(333)}, Today: "2026-01-30",
-		Closes: closes("2025-12-31", 200)})
+		Closes: closes("2025-12-31", 250)})
 	check(t, "rows and card", []model.Cents{*f.Moves[0].Paid, *f.Moves[1].Paid, f.Paid}, []model.Cents{101, 101, 202})
 	check(t, "paid, grown and undated add up", f.Paid+*f.Grown+*f.UndatedWorth, *f.Worth)
 }
@@ -537,6 +537,18 @@ func TestTheWholeGrowsAgainOnceNothingFromBeforeAJumpIsHeld(t *testing.T) {
 	in.Ledger.Moves = append(in.Ledger.Moves, sell("2026-03-03", one, 1100, 0))
 	f := work1(t, in)
 	check(t, "grown", []string{show(f.Grown), show(f.Growth)}, []string{"200", "1820"})
+}
+
+func TestASaleAcrossAJumpHasNothingMadeAndNeitherHasTheTotal(t *testing.T) {
+	in := split()
+	in.Ledger.Moves = []model.ShareMove{
+		buy("2025-01-06", 10*one, 10000, 0), sell("2025-06-02", one, 11000, 0), sell("2026-03-02", 9*one, 1000, 0),
+		buy("2026-03-03", one, 1000, 0), sell("2026-03-04", one, 1200, 0),
+	}
+	f := work1(t, in)
+	check(t, "made by each sale", []string{show(f.Moves[1].Made), show(f.Moves[2].Made), show(f.Moves[4].Made)},
+		[]string{"1000", "-", "200"})
+	check(t, "made in all", show(f.Made), "-")
 }
 
 func TestTheLineHasATradeAfterTheLastCloseAtItsOwnDay(t *testing.T) {
