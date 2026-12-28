@@ -1816,7 +1816,8 @@
       if (o.before && !(was && was.amount === null)) {
         words.push(`${was && was.amount !== null ? entryTitle(was) : 'The budget before it'} ends on ${weekdayDay(o.before)}. `);
       }
-      if (o.opens) {
+      // Only one of two answers may open with a short period.
+      if (o.opens && !either) {
         words.push(
           `It opens with a short period until ${weekdayDay(addDays(o.opens, -1))}, and its first whole one begins on ${weekdayDay(o.opens)}. `,
         );

@@ -661,6 +661,25 @@ export default async function settings({
     });
   }, '2026-10-14');
 
+  // Kept, a matched budget starts on its transfer's day, so only the other answer would open with a short period.
+  await withState('usual', '', async (dev) => {
+    await check('settings the note above Save says nothing of a short period that only one answer would bring', async () => {
+      const page = await open(dev.address, phone);
+      const { day } = await usualTransfer(page);
+      const today = await dayFrom(page, 0);
+      // Three days after a transfer's day, two or three weeks back.
+      const to = await dayFrom(page, -((weekday(today) - day + 7) % 7) - 18);
+      await openMatched(page);
+      await pickDay(page, 'button[name=first]', to);
+      await noted(page);
+      const said = await page.run(`top_().querySelector('.note').textContent`);
+      expect(!/short period/.test(said) && /runs until/.test(said), `it says ${quoted(said)}`);
+      await save(page);
+      expect((await answers(page))[1].startsWith('No budget before'), `the answers are ${await answers(page)}`);
+      await finished(page, ['status of 404']);
+    });
+  }, '2026-10-14');
+
   // The answer about a change takes longer than the page waits for it, every time.
   await withState('usual', '', async (dev) => {
     await check('settings Save on today’s budget uses an answer that came after the wait for it', async () => {
