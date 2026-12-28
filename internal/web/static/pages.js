@@ -1515,8 +1515,11 @@
     let deciding = false;
     const reachesBack = () => entry?.phase === 'now' && isChanged();
     // With none before it, a budget moved later leaves the weeks it had with none. The list is newest first.
-    const movesFirst = () =>
-      !isNew && entries.at(-1) === entry && draft.first > entry.first && (!entry.last || draft.first <= entry.last);
+    const movesFirst = () => !isNew && entries.at(-1) === entry && draft.first > entry.first;
+    // The day there is a budget again: the one picked, or the next budget's where the pick is past its start.
+    const budgetAgain = () => (entry.last && draft.first > entry.last ? addDays(entry.last, 1) : draft.first);
+    // Unless no week that can be seen would be left without a budget.
+    const leavesWithout = (o) => movesFirst() && budgetAgain() > view.page.trackFrom && o.span?.from < budgetAgain();
     // The first day of the present period, which the figures give cut where tracking began inside it.
     function periodStart() {
       const { first: start } = view.page.period;
@@ -1543,6 +1546,40 @@
     function afterKeeping() {
       const t = draft.matched && transfer();
       return { ...change(), ...(t && { first: nearest(draft.first, t.every, t.day, 1) }) };
+    }
+    // Whether the budget kept from that day is this one over again.
+    function isTwin() {
+      const kept = afterKeeping();
+      return (
+        draft.matched === entry.matched &&
+        kept.every === entry.every &&
+        (draft.matched ? draft.pick === (entry.pick || usual) : draft.amount === entry.amount && kept.day === entry.day)
+      );
+    }
+    function askEarlier(go) {
+      const heading = `What about earlier ${entry.every}s?`;
+      const none = `No budget before ${shortDay(budgetAgain())}`;
+      // Past the next budget's start, there are no weeks left for this one to be kept before.
+      if (budgetAgain() < draft.first) {
+        return budget.ask({ heading, yes: none, no: 'Keep editing', act: async () => go('all') });
+      }
+      const twin = isTwin();
+      const { first: begins } = afterKeeping();
+      budget.ask({
+        heading,
+        yes:
+          twin || begins === draft.first
+            ? `Keep it for earlier ${entry.every}s`
+            : `Start on ${shortDay(begins)}, keep earlier ${entry.every}s`,
+        no: none,
+        plain: true,
+        // A second budget like this one would change nothing, so there is nothing to save.
+        act: async () => {
+          if (twin) return void setTimeout(() => top() === p && pop(), 420);
+          if (!cutsNext(afterKeeping().first)) go('keep');
+        },
+        other: () => go('all'),
+      });
     }
     // Begun after the next budget does, it would cut that one short and leave this one as it is.
     function cutsNext(begins) {
@@ -1572,17 +1609,7 @@
         choice = chosen;
         form.requestSubmit();
       };
-      // Unless no week that can be seen would be left without a budget.
-      if (movesFirst() && draft.first > view.page.trackFrom && outlook.span?.from < draft.first) {
-        return budget.ask({
-          heading: `What about earlier ${entry.every}s?`,
-          yes: `Keep it for earlier ${entry.every}s`,
-          no: `No budget before ${shortDay(draft.first)}`,
-          plain: true,
-          act: async () => void (cutsNext(afterKeeping().first) || go('keep')),
-          other: () => go('all'),
-        });
-      }
+      if (leavesWithout(outlook)) return askEarlier(go);
       // Saved with no question, it is the note that says what changes.
       // A note that came only since the press is left up to be read, and the next press saves.
       const quietly = (chosen) => {
@@ -1736,7 +1763,9 @@
         .at(-1);
     function outlookWords(o) {
       const words = [];
-      if (o.changes) {
+      // Where one of two answers is still to be chosen, what changes is not yet known.
+      const either = leavesWithout(o) && budgetAgain() === draft.first;
+      if (o.changes && !either) {
         const unit = o.length || 'period';
         const today = view.page.today;
         const present = o.changes === 1 && o.span && o.span.from <= today && !(o.span.to < today);
