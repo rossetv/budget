@@ -18,10 +18,12 @@
   }
 
   app.addEventListener('pointerdown', (e) => {
+    // Another finger beside the first changes nothing: what is under way goes on.
+    if (!e.isPrimary) return;
     swallow = false;
     press = null;
     // A receipt on show swipes by itself, and must drag neither the sheet nor the page behind.
-    if (e.button || !e.isPrimary || e.target.closest('.viewer')) return;
+    if (e.button || e.target.closest('.viewer')) return;
     // What dims the page behind a sheet must not drag it either.
     if (e.target.closest('.dim')) return;
     // A slider takes the whole of its drag, however far it drifts.
@@ -83,7 +85,7 @@
       budget.deck.start();
       return 'deck';
     }
-    if (isSideways && view.page?.period) {
+    if (isSideways && view.page?.period && !budget.deck?.away) {
       view.settle?.();
       return 'period';
     }
@@ -109,8 +111,8 @@
 
   addEventListener('pointermove', (e) => {
     if (!press || e.pointerId !== press.id) return;
-    // A finger the piggy runs after leads it, and moves nothing else.
-    if (budget.piggy?.led) return (press = null);
+    // A finger the piggy runs after leads it, and moves nothing else; a drag already under way is seen to its end.
+    if (budget.piggy?.led && !press.now) return (press = null);
     const dx = e.clientX - press.x;
     const dy = e.clientY - press.y;
     press.seen.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
@@ -194,7 +196,12 @@
   home.addEventListener(
     'touchstart',
     (e) => {
-      startY = budget.canPull() && e.touches.length === 1 && !e.target.closest('.pet, .thing') ? e.touches[0].clientY : null;
+      // A second finger leaves a pull under way as it is, and starts none.
+      if (e.touches.length > 1) {
+        if (!isPulling) startY = null;
+        return;
+      }
+      startY = budget.canPull() && !e.target.closest('.pet, .thing') ? e.touches[0].clientY : null;
       startX = e.touches[0].clientX;
       isPulling = false;
     },

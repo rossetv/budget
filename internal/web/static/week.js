@@ -406,6 +406,8 @@
   }
 
   const isLate = () => seconds() >= 3 * 3600;
+  // An earlier period is on show: not while the home is on a view of what there is now.
+  const isPast = () => view.ago > 0 && !window.budget?.deck?.away;
   // A finger is told to pull the page down. A mouse is shown that the line itself can be clicked.
   const byFinger = () => matchMedia('(pointer: coarse)').matches;
   // Whether the figures are old enough, or missing, for the person to ask for them.
@@ -713,7 +715,7 @@
 
   function sayAge(still) {
     week.classList.toggle('busy', view.busy);
-    const quiet = view.ago > 0 || !canAsk();
+    const quiet = isPast() || !canAsk();
     age.hidden = quiet;
     if (quiet) return;
     const now = ageWords();
@@ -1313,6 +1315,8 @@
     pager.replaceChildren(h('.list', stuck ? [] : bones()));
     home.scrollTop = 0;
     fit();
+    // With no period there is no view but the budget's.
+    window.budget?.deck?.painted();
   }
 
   // A screen of one colour with one thing to say, for when there is nothing else to show.
@@ -1338,6 +1342,7 @@
         },
       ),
     );
+    window.budget?.deck?.painted();
   }
 
   function notYet() {
@@ -1582,7 +1587,7 @@
   async function refresh(byPerson) {
     const before = view.page;
     if (view.busy || !before || !canAsk(before) || kindOf(before) === 'first') return;
-    if (byPerson && (view.ago || budget.stack.length)) return;
+    if (byPerson && (isPast() || budget.stack.length)) return;
     const justNow = seconds() < 60;
     view.busy = true;
     if (byPerson) {
@@ -1835,7 +1840,7 @@
     // A sheet on its way out leaves the page already usable.
     (budget.sheet.hidden || !$('.panel:not([data-leaving])', budget.sheet)) &&
     !view.busy &&
-    !view.ago &&
+    !isPast() &&
     (view.page?.state === 'live' ||
       (isOld() && view.page.period && canAsk()) ||
       (view.page?.state === 'loading' && stuck)) &&
@@ -1845,6 +1850,8 @@
     const isFar = y > PULL;
     setY(y);
     if (y > 6 && age.dataset.on !== String(isFar)) {
+      // It was put away with an earlier period, which a view of what there is now can be pulled from.
+      age.hidden = false;
       age.dataset.on = isFar;
       text(age, isFar ? 'Let go to refresh' : 'Pull down to refresh', 0, 4);
     }
