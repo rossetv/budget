@@ -8,7 +8,7 @@
   const { plainPage, section } = budget;
   const { plus, fact, length, shortDay, connectTitle, allAccounts } = budget.pageWords;
   const { daysLeft, leftSaid, room } = budget.bankWords;
-  const { shownCash, bankCash, budgetTitle, entryTitle } = budget.budgetWords;
+  const { shownCash, bankCash, budgetTitle, entryTitle, lapsed } = budget.budgetWords;
 
   // ---- Settings
 
@@ -48,16 +48,20 @@
     const { every, day: on, amount } = wanted;
     const starts = every === 'week' ? `On ${WEEKDAYS[on - 1]}s` : every === 'month' ? `On the ${ordinal(on)}` : 'Each morning';
     const into = counting.length ? `, into ${counting.length > 2 ? `${counting.length} accounts` : both(counting)}` : '';
+    // An amount the home no longer goes by is not said.
+    const none = amount !== null && lapsed();
     return h(
       'button.row.sw-grand',
       { type: 'button', 'data-go': 'budget/current', onclick: () => push('budget', 'current') },
       h(
         'span.t',
-        amount !== null
+        none
+          ? h('b.sw-words', 'No budget yet')
+          : amount !== null
           ? h('b', shownCash(amount, wanted.currency), ' ', h('u', EACH[every]))
           : h('b.sw-words', budgetTitle()),
-        h('small', amount !== null ? `${starts}${into}` : wanted.matched ? 'It follows a transfer' : 'Choose how much, and how often'),
-        amount !== null && bankCash(amount, wanted.currency),
+        h('small', none ? 'Set a budget' : amount !== null ? `${starts}${into}` : wanted.matched ? 'It follows a transfer' : 'Choose how much, and how often'),
+        !none && amount !== null && bankCash(amount, wanted.currency),
         next && h('small', `${entryTitle(next)} from ${shortDay(next.first)}`),
       ),
       icons.arrow(),

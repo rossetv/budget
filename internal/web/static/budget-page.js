@@ -35,6 +35,12 @@
   const bankCash = (amount, currency) =>
     amount !== null && inOwn(amount, currency) !== null && bankFigure(amount, currency);
 
+  // The budget keeps an old amount after its transfer is lost, so whether one is in force is read where the home reads it.
+  function lapsed() {
+    const { period } = view.page;
+    return period?.budget === null && !period.now.expected;
+  }
+
   function budgetTitle() {
     const { matched, amount, looked } = house().budget;
     if (amount !== null) return `${shownCash(amount, house().budget.currency)} ${rhythm(house().budget)}`;
@@ -200,8 +206,11 @@
     const { entries, current, next } = house().budgets;
     const isCurrent = p.name === 'budgets' || p.id === 'current';
     const wanted = isCurrent ? (current || next) && keyOfBudget(current || next) : p.id;
-    const entry = entries.find((one) => keyOfBudget(one) === wanted);
-    const isNew = p.id === 'new' || (isCurrent && !entry);
+    const found = entries.find((one) => keyOfBudget(one) === wanted);
+    // A budget no longer in force is only what a new one starts from.
+    const old = lapsed() && found?.phase === 'now' && found.amount !== null ? found : null;
+    const entry = old ? undefined : found;
+    const isNew = p.id === 'new' || !!old || (isCurrent && !entry);
     if (!isNew && !entry) return plainPage('Budget', h('.none', h('h3', 'This budget is no longer here')));
     const key = entry && keyOfBudget(entry);
     const now = house().budget;
@@ -218,6 +227,14 @@
       every: startEvery,
       day: entry?.day || (entry?.first === '' ? 1 : dayOf(entry?.first || view.page.today, startEvery)),
     };
+    if (old) {
+      const { every } = old;
+      const on = old.day || dayOf(view.page.today, every);
+      const amount = old.currency.code === currency.code ? old.amount : null;
+      Object.assign(draft, { every, day: on, amount, first: nearest(view.page.today, every, on, -1) });
+    }
+    // What is offered and not yet touched is not the person's change, so leaving asks nothing.
+    let offered = !!old;
     // Only the budget that has no first day may go without one.
     const mayBlank = entry?.first === '';
     const transfer = () => now.transfers.find((one) => one.id === draft.pick);
@@ -263,7 +280,7 @@
               (entry.matched && !!transfer() && transfer().every !== entry.every)
             : draft.amount !== entry.amount || draft.every !== entry.every || draft.day !== entry.day);
 
-    const act = saveButton(isNew ? 'Add' : 'Save');
+    const act = saveButton(isNew && !old ? 'Add' : 'Save');
 
     // ---- from when: the budget of today is the budget of the past periods it covers too
 
@@ -304,6 +321,8 @@
     // What a save sends, which is also what is asked about before it. A change that begins later than this budget did is a
     // budget of its own, and this one keeps the days before it: moved instead, it would hand them to the budget before.
     function target(chosen = when()) {
+      // Two budgets cannot begin on one day.
+      if (old && firstOf() === old.first) return ['PUT', `/${keyOfBudget(old)}`, change()];
       if (isNew) return ['POST', '', change()];
       if (chosen === 'keep') return ['POST', '', afterKeeping()];
       const whole = chosen === 'all' || (chosen === 'now' && byWhen() && !covers);
@@ -467,7 +486,7 @@
     p.changed = () => {
       const changed = isChanged();
       marks(form, act, changed && !!complete());
-      form.toggleAttribute('data-changed', changed || (!isNew && draft.amount === 0));
+      form.toggleAttribute('data-changed', !offered && (changed || (!isNew && draft.amount === 0)));
       foot.show(changed && !!complete());
       if (whenSeg) whenSeg.hidden = !byWhen();
       // Unless its first day was changed by hand, today's budget keeps it, and the bar says from when the change holds.
@@ -754,7 +773,7 @@
     const card = h(
       'header.deck-card',
       kit.sky(),
-      h('.deck-in', h('.field.sw-amountfield', amountRow, translated, unfit), often, cells, starts),
+      h('.deck-in', old && h('p.sw-note', 'No budget yet'), h('.field.sw-amountfield', amountRow, translated, unfit), often, cells, starts),
     );
 
     // ---- the paper: the transfer it follows, its first day, and all that goes with the budget of now
@@ -856,7 +875,7 @@
           h('.row.fact.sw-first', h('label.t', { for: 'first' }, h('b', isNew || entry.phase === 'later' ? 'Starts' : 'Since')), input),
           entry?.last && h('.row.fact', h('span.t', h('b', 'Until')), h('span.val', longDay(entry.last))),
         ),
-        isMain && isCurrent && aroundIt(entry),
+        isMain && isCurrent && aroundIt(old || entry),
         remove,
       ),
       foot,
@@ -865,7 +884,8 @@
     paint();
     if (isNew || isChanged()) p.changed();
     else if (whenSeg) whenSeg.hidden = !byWhen();
-    return h('.in.deck.sw.sw-budget', bar(isNew ? 'New budget' : 'Budget'), form);
+    offered = false;
+    return h('.in.deck.sw.sw-budget', bar(isNew && !old ? 'New budget' : 'Budget'), form);
   }
   const MINUS = kit.drawing(
     '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4.5 10h11"></path></svg>',
@@ -892,7 +912,7 @@
     });
   }
 
-  budget.budgetWords = { shownCash, bankCash, budgetTitle, entryTitle };
+  budget.budgetWords = { shownCash, bankCash, budgetTitle, entryTitle, lapsed };
   // Home opens budgets where none is set yet.
   Object.assign(budget.views, { budgets: budgetPage, budget: budgetPage, tracking: trackingPage });
 }
