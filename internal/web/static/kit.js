@@ -256,6 +256,14 @@
   const EASE = 'cubic-bezier(.32,.72,0,1)';
   vars(document.documentElement, { '--soft': SOFT, '--pop': POP });
 
+  // A tick draws itself for the person's own change, which the mark says, and not each time it is shown.
+  addEventListener('change', (e) => e.target.matches('input') && (e.target.dataset.ink = ''), true);
+  addEventListener(
+    'animationend',
+    (e) => e.animationName === 'ink' && delete e.target.closest('label')?.querySelector('input')?.dataset.ink,
+    true,
+  );
+
   const move = (el, frames, options = {}) =>
     el.animate(frames, {
       duration: 500,
