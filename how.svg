@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="766" viewBox="0 0 830 766" role="img" aria-label="How Budget works out one net worth. Banks, a share price service and what you type in by hand feed it; the server keeps only what the person asking may see; one net worth is worked out from that, naming what it leaves out; and the home, the Accounts page and Claude all show that same figure."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:8.8s linear infinite}
+@keyframes k0{0%,5.68%{opacity:0}7.95%,10.8%{opacity:1}13.07%,100%{opacity:0}}@keyframes k1{0%,9.66%{opacity:0;stroke-dashoffset:58}9.89%{opacity:1;stroke-dashoffset:58}13.07%,16.48%{opacity:1;stroke-dashoffset:0}19.89%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,9.66%{transform:translate(141px,180px);opacity:0}10%{transform:translate(141px,180px);opacity:1}13.07%{transform:translate(141px,238px);opacity:1}15.34%,100%{transform:translate(141px,238px);opacity:0}}@keyframes k3{0%,13.07%{opacity:0}15.34%,18.18%{opacity:1}20.45%,100%{opacity:0}}@keyframes k4{0%,17.05%{opacity:0;stroke-dashoffset:58}17.27%{opacity:1;stroke-dashoffset:58}20.45%,23.86%{opacity:1;stroke-dashoffset:0}27.27%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,17.05%{transform:translate(141px,356px);opacity:0}17.39%{transform:translate(141px,356px);opacity:1}20.45%{transform:translate(141px,414px);opacity:1}22.73%,100%{transform:translate(141px,414px);opacity:0}}@keyframes k6{0%,20.45%{opacity:0}22.73%,25.57%{opacity:1}27.84%,100%{opacity:0}}@keyframes k7{0%,24.43%{opacity:0;stroke-dashoffset:58}24.66%{opacity:1;stroke-dashoffset:58}27.84%,31.25%{opacity:1;stroke-dashoffset:0}34.66%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,24.43%{transform:translate(430px,532px);opacity:0}24.77%{transform:translate(430px,532px);opacity:1}27.84%{transform:translate(430px,590px);opacity:1}30.11%,100%{transform:translate(430px,590px);opacity:0}}@keyframes k9{0%,27.84%{opacity:0}30.11%,34.66%{opacity:1}36.93%,100%{opacity:0}}@keyframes k10{0%,38.07%{opacity:0}40.34%,46.02%{opacity:1}48.3%,100%{opacity:0}}@keyframes k11{0%,44.89%{opacity:0;stroke-dashoffset:58}45.11%{opacity:1;stroke-dashoffset:58}48.3%,51.7%{opacity:1;stroke-dashoffset:0}55.11%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k12{0%,44.89%{transform:translate(141px,356px);opacity:0}45.23%{transform:translate(141px,356px);opacity:1}48.3%{transform:translate(141px,414px);opacity:1}50.57%,100%{transform:translate(141px,414px);opacity:0}}@keyframes k13{0%,48.3%{opacity:0}50.57%,53.41%{opacity:1}55.68%,100%{opacity:0}}@keyframes k14{0%,52.27%{opacity:0;stroke-dashoffset:58}52.5%{opacity:1;stroke-dashoffset:58}55.68%,59.09%{opacity:1;stroke-dashoffset:0}62.5%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k15{0%,52.27%{transform:translate(189px,532px);opacity:0}52.61%{transform:translate(189px,532px);opacity:1}55.68%{transform:translate(189px,590px);opacity:1}57.95%,100%{transform:translate(189px,590px);opacity:0}}@keyframes k16{0%,55.68%{opacity:0}57.95%,62.5%{opacity:1}64.77%,100%{opacity:0}}@keyframes k17{0%,65.91%{opacity:0}68.18%,71.02%{opacity:1}73.3%,100%{opacity:0}}@keyframes k18{0%,69.89%{opacity:0;stroke-dashoffset:58}70.11%{opacity:1;stroke-dashoffset:58}73.3%,76.7%{opacity:1;stroke-dashoffset:0}80.11%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k19{0%,69.89%{transform:translate(141px,180px);opacity:0}70.23%{transform:translate(141px,180px);opacity:1}73.3%{transform:translate(141px,238px);opacity:1}75.57%,100%{transform:translate(141px,238px);opacity:0}}@keyframes k20{0%,73.3%{opacity:0}75.57%,78.41%{opacity:1}80.68%,100%{opacity:0}}@keyframes k21{0%,77.27%{opacity:0;stroke-dashoffset:58}77.5%{opacity:1;stroke-dashoffset:58}80.68%,84.09%{opacity:1;stroke-dashoffset:0}87.5%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k22{0%,77.27%{transform:translate(141px,356px);opacity:0}77.61%{transform:translate(141px,356px);opacity:1}80.68%{transform:translate(141px,414px);opacity:1}82.95%,100%{transform:translate(141px,414px);opacity:0}}@keyframes k23{0%,80.68%{opacity:0}82.95%,92.05%{opacity:1}94.32%,100%{opacity:0}}@keyframes k24{0%,5.68%{opacity:0}7.95%,34.66%{opacity:1}36.93%,100%{opacity:0}}@keyframes k25{0%,38.07%{opacity:0}40.34%,62.5%{opacity:1}64.77%,100%{opacity:0}}@keyframes k26{0%,65.91%{opacity:0}68.18%,92.05%{opacity:1}94.32%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="765" rx="14" class="page"/>
+<text x="24" y="40" textLength="460.4" class="f-title c-ink">One net worth, counted once for each person</text>
+<text x="24" y="63" textLength="441.6" class="f-sub c-quiet">Filled blue is new, outlined blue is changed, grey was there already.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k24">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="90" textLength="382.3" class="f-label c-grey">A glance at your net worth: the same figure wherever it is shown.</text>
+<circle cx="29" cy="105.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k25">
+<circle cx="29" cy="105.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="110" textLength="447.9" class="f-label c-grey">A member asks: only what is theirs or shared with them, and their own total.</text>
+<circle cx="29" cy="125.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k26">
+<circle cx="29" cy="125.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="130" textLength="425.7" class="f-label c-grey">No exchange rate, or a card whose debt is unknown: left out and named.</text>
+<g transform="translate(0 68)">
+<rect x="24" y="97.5" width="234" height="84" rx="10" class="shade"/>
+<rect x="24" y="96" width="234" height="84" rx="10" class="card"/>
+<rect x="36" y="123" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 128.4) scale(0.8)" class="icon s-white"><ellipse cx="12" cy="6.4" rx="7.6" ry="2.9"/><path d="M4.4 6.4v11.2c0 1.6 3.4 2.9 7.6 2.9s7.6-1.3 7.6-2.9V6.4M4.4 12c0 1.6 3.4 2.9 7.6 2.9s7.6-1.3 7.6-2.9"/></g>
+<text x="76" y="126" textLength="38.4" class="f-bold c-ink">Banks</text>
+<text x="76" y="142.5" textLength="112.2" class="f-small c-quiet">give each account’s</text>
+<text x="76" y="159" textLength="131.3" class="f-small c-quiet">balance and its entries.</text>
+<rect x="280" y="97.5" width="234" height="84" rx="10" class="shade"/>
+<rect x="280" y="96" width="234" height="84" rx="10" class="card"/>
+<rect x="292" y="123" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(297.4 128.4) scale(0.8)" class="icon s-white"><path d="M4 20l1-4.2L16.2 4.6l3.2 3.2L8.2 19zM14 6.8l3.2 3.2"/></g>
+<text x="332" y="126" textLength="81.3" class="f-bold c-ink">You, by hand</text>
+<text x="332" y="142.5" textLength="126.4" class="f-small c-quiet">type in cash, shares, a</text>
+<text x="332" y="159" textLength="93.6" class="f-small c-quiet">pension or a car.</text>
+<rect x="536" y="97.5" width="270" height="84" rx="10" class="shade"/>
+<rect x="536" y="96" width="270" height="84" rx="10" class="card"/>
+<rect x="548" y="123" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(553.4 128.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c5 5 5 12.6 0 17.6M12 3.2c-5 5-5 12.6 0 17.6"/></g>
+<text x="588" y="134.3" textLength="121.5" class="f-bold c-ink">Share price service</text>
+<text x="588" y="150.8" textLength="165.9" class="f-small c-quiet">gives one closing price a day.</text>
+<rect x="24" y="239.5" width="490" height="118" rx="10" class="shade"/>
+<rect x="24" y="238" width="490" height="118" rx="10" class="card"/>
+<rect x="36" y="282" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 287.4) scale(0.8)" class="icon s-white"><path d="M12 3l7.6 2.8v5.6c0 4.5-3.1 7.8-7.6 9.6-4.5-1.8-7.6-5.1-7.6-9.6V5.8zM8.6 12l2.5 2.5 4.4-4.7"/></g>
+<text x="76" y="276.8" textLength="169.8" class="f-bold c-ink">What each person may see</text>
+<text x="76" y="293.3" textLength="367.8" class="f-small c-quiet">The server keeps only the accounts and things the person asking</text>
+<text x="76" y="309.8" textLength="378.3" class="f-small c-quiet">may see, before anything is summed. A member gets what is theirs</text>
+<text x="76" y="326.3" textLength="169" class="f-small c-quiet">and what is shared with them.</text>
+<rect x="536" y="239.5" width="270" height="118" rx="10" class="shade"/>
+<rect x="536" y="238" width="270" height="118" rx="10" class="card marked"/>
+<rect x="548" y="282" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(553.4 287.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.6"/><path d="M12 7v5.2l3.4 2"/></g>
+<text x="588" y="276.8" textLength="80" class="f-bold c-ink">Price history</text>
+<text x="588" y="293.3" textLength="172.5" class="f-small c-quiet">breaks the line at a share split,</text>
+<text x="588" y="309.8" textLength="167.3" class="f-small c-quiet">so it is not read as a loss, and</text>
+<text x="588" y="326.3" textLength="172.7" class="f-small c-quiet">puts each trade at its own day.</text>
+<rect x="24" y="415.5" width="490" height="118" rx="10" class="shade"/>
+<rect x="24" y="414" width="490" height="118" rx="10" class="tint-blue marked"/>
+<rect x="36" y="458" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 463.4) scale(0.8)" class="icon s-white"><path d="M4.6 18a8.8 8.8 0 1 1 14.8 0M12 14l4-5"/><circle cx="12" cy="14" r="1.4"/></g>
+<text x="76" y="444.5" textLength="89.6" class="f-bold c-ink">One net worth</text>
+<text x="76" y="461" textLength="349.5" class="f-small c-quiet">takes what they owe from what they have, each thing counted</text>
+<text x="76" y="477.5" textLength="359.3" class="f-small c-quiet">once, in the person’s currency. What has no exchange rate, or a</text>
+<text x="76" y="494" textLength="375.1" class="f-small c-quiet">card whose debt is unknown, is left out and named, never counted</text>
+<text x="76" y="510.5" textLength="44.4" class="f-small c-quiet">as zero.</text>
+<rect x="536" y="415.5" width="270" height="118" rx="10" class="shade"/>
+<rect x="536" y="414" width="270" height="118" rx="10" class="card marked"/>
+<rect x="548" y="458" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(553.4 463.4) scale(0.8)" class="icon s-white"><path d="M3.6 8h16.8M3.6 16h16.8M7 5.4v5.2M15.4 13.4v5.2"/></g>
+<text x="588" y="444.5" textLength="182.5" class="f-bold c-ink">The budget’s account switch</text>
+<text x="588" y="461" textLength="162.5" class="f-small c-quiet">works at once. It asks first to</text>
+<text x="588" y="477.5" textLength="177.8" class="f-small c-quiet">share an account, take one out,</text>
+<text x="588" y="494" textLength="127.3" class="f-small c-quiet">or end the transfer the</text>
+<text x="588" y="510.5" textLength="86.7" class="f-small c-quiet">budget follows.</text>
+<rect x="376" y="591.5" width="430" height="84" rx="10" class="shade"/>
+<rect x="376" y="590" width="430" height="84" rx="10" class="tint-blue marked"/>
+<rect x="388" y="617" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(393.4 622.4) scale(0.8)" class="icon s-white"><rect x="6.8" y="2.8" width="10.4" height="18.4" rx="2.4"/><path d="M10.8 18h2.4"/></g>
+<text x="428" y="620" textLength="141.6" class="f-bold c-ink">The home’s four views</text>
+<text x="428" y="636.5" textLength="297.2" class="f-small c-quiet">show Budget, Net worth, Savings and Investments, a</text>
+<text x="428" y="653" textLength="69.1" class="f-small c-quiet">swipe apart.</text>
+<rect x="24" y="591.5" width="330" height="84" rx="10" class="shade"/>
+<rect x="24" y="590" width="330" height="84" rx="10" class="card marked"/>
+<rect x="36" y="617" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 622.4) scale(0.8)" class="icon s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="76" y="620" textLength="196" class="f-bold c-ink">The Accounts page and Claude</text>
+<text x="76" y="636.5" textLength="228.8" class="f-small c-quiet">give the same person the same figure as</text>
+<text x="76" y="653" textLength="56.7" class="f-small c-quiet">the home.</text>
+<path d="M141 180L141 238" class="line"/>
+<path d="M137.4 233.2L141 238L144.6 233.2" class="line"/>
+<text x="153" y="213" textLength="117.1" class="f-small c-quiet">balances and entries</text>
+<path d="M397 180L397 238" class="line"/>
+<path d="M393.4 233.2L397 238L400.6 233.2" class="line"/>
+<text x="409" y="213" textLength="48.7" class="f-small c-quiet">amounts</text>
+<path d="M671 180L671 238" class="line"/>
+<path d="M667.4 233.2L671 238L674.6 233.2" class="line"/>
+<text x="683" y="213" textLength="78.5" class="f-small c-quiet">closing prices</text>
+<path d="M141 356L141 414" class="line"/>
+<path d="M137.4 409.2L141 414L144.6 409.2" class="line"/>
+<text x="153" y="389" textLength="170.9" class="f-small c-quiet">only what this person may see</text>
+<path d="M580 356L580 379Q580 388 571 388L429 388Q420 388 420 397L420 414" class="line"/>
+<path d="M416.4 409.2L420 414L423.6 409.2" class="line"/>
+<text x="452" y="376" textLength="75.2" class="f-small c-quiet">the last close</text>
+<path d="M189 532L189 590" class="line"/>
+<path d="M185.4 585.2L189 590L192.6 585.2" class="line"/>
+<text x="201" y="565" textLength="75.5" class="f-small c-quiet">the net worth</text>
+<path d="M430 532L430 590" class="line"/>
+<path d="M426.4 585.2L430 590L433.6 585.2" class="line"/>
+<text x="442" y="565" textLength="88.1" class="f-small c-quiet">the same figure</text>
+<path d="M640 532L640 590" class="line"/>
+<path d="M636.4 585.2L640 590L643.6 585.2" class="line"/>
+<text x="652" y="565" textLength="134.3" class="f-small c-quiet">what the budget counts</text>
+<g class="play" style="animation-name:k0">
+<rect x="23" y="95" width="236" height="86" rx="11" class="ring l-grey"/>
+</g>
+<path d="M141 180L141 238" stroke-dasharray="58" class="play hot l-grey" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="23" y="237" width="492" height="120" rx="11" class="ring l-grey"/>
+</g>
+<path d="M141 356L141 414" stroke-dasharray="58" class="play hot l-blue" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="23" y="413" width="492" height="120" rx="11" class="ring l-blue"/>
+</g>
+<path d="M430 532L430 590" stroke-dasharray="58" class="play hot l-blue" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k9">
+<rect x="375" y="589" width="432" height="86" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k10">
+<rect x="23" y="237" width="492" height="120" rx="11" class="ring l-grey"/>
+</g>
+<path d="M141 356L141 414" stroke-dasharray="58" class="play hot l-blue" style="animation-name:k11"/>
+<g class="play" style="animation-name:k12"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k13">
+<rect x="23" y="413" width="492" height="120" rx="11" class="ring l-blue"/>
+</g>
+<path d="M189 532L189 590" stroke-dasharray="58" class="play hot l-blue" style="animation-name:k14"/>
+<g class="play" style="animation-name:k15"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k16">
+<rect x="23" y="589" width="332" height="86" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k17">
+<rect x="23" y="95" width="236" height="86" rx="11" class="ring l-grey"/>
+</g>
+<path d="M141 180L141 238" stroke-dasharray="58" class="play hot l-grey" style="animation-name:k18"/>
+<g class="play" style="animation-name:k19"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k20">
+<rect x="23" y="237" width="492" height="120" rx="11" class="ring l-grey"/>
+</g>
+<path d="M141 356L141 414" stroke-dasharray="58" class="play hot l-blue" style="animation-name:k21"/>
+<g class="play" style="animation-name:k22"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k23">
+<rect x="23" y="413" width="492" height="120" rx="11" class="ring l-blue"/>
+</g>
+<rect x="714.9" y="227" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="724.9" y="242.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="452.9" y="403" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="462.9" y="418.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="714.9" y="403" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="724.9" y="418.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="744.9" y="579" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="594.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="262.9" y="579" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="272.9" y="594.2" textLength="51" class="f-label c-blue">changed</text>
+</g>
+</svg>
