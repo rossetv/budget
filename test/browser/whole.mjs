@@ -1,5 +1,5 @@
 // The whole app walked as a finger walks it: the four views, a page from each and back, the piggy at every stop.
-export default async function whole({ withState, check, open, finished, expect, phone }) {
+export default async function whole({ withState, check, open, finished, expect, pause, phone }) {
   // The middle of what a person aims at: the words of a name or a button, not the whole of its box.
   const middle = (find) => `(() => {
     const at = document.createRange();
@@ -7,9 +7,20 @@ export default async function whole({ withState, check, open, finished, expect, 
     const box = at.getBoundingClientRect();
     return [box.x + box.width / 2, box.y + box.height / 2];
   })()`;
-  async function press(page, find) {
+  // Where it is once it has stopped sliding in: a finger sent to where it was lands on something else.
+  async function atRest(page, find) {
     await page.until(`!!(${find})`, find);
-    const [x, y] = await page.run(middle(find));
+    for (let was = [], tries = 0; tries < 40; tries++) {
+      await page.settled();
+      const is = await page.run(middle(find));
+      if (is.join() === was.join()) return is;
+      was = is;
+      await pause(120);
+    }
+    throw new Error(`${find} never came to rest`);
+  }
+  async function press(page, find) {
+    const [x, y] = await atRest(page, find);
     await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
     await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   }
