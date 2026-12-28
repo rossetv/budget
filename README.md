@@ -6,7 +6,7 @@ A private page, on your own server, that shows a household what is left of its b
 month, and a swipe away its net worth, savings and investments. It reads your bank accounts through [Enable Banking](https://enablebanking.com) and can never move money.
 The household can also save up in it for bigger things.
 
-![Three pages on a phone: Home with what is left this week, Trends with each day and where the money went, and Plan with what comes in and goes out this month](docs/screens.svg)
+![Four pages on a phone: Budget with what is left this week, Net worth a swipe away with every account under it, Trends with each day and where the money went, and Plan with what comes in and goes out this month](docs/screens.svg)
 
 The piggy stands at the end of what is left, hands a coin to each new purchase and catches the money that
 comes back. It grows fat or thin with the budget, turns skeleton when it is gone, cheers and scolds, and, if you
