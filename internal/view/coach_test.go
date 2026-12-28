@@ -324,14 +324,82 @@ func TestCoachAndLimitsDoNotTellWhetherSomethingOlderIsStored(t *testing.T) {
 	}
 }
 
-func TestCoachCountsQuietDaysFromWhereALookBackBegins(t *testing.T) {
+func TestALookBackThatHidesNothingChangesNoFigure(t *testing.T) {
 	t.Parallel()
-	debit := cafe("2027-04-20", 900)
+	daily := func(first model.Date) (out []model.Entry) {
+		for d := first; d <= "2027-05-21"; d = d.AddDays(1) {
+			out = append(out, cafe(d, 1000))
+		}
+		return out
+	}
+	home := func(t *testing.T, back model.LookBack, entries ...model.Entry) *home {
+		h, conn := oneAccount(t, friday, 100000)
+		h.must(h.store.SetMerchantCategory(t.Context(), "Tidewater Cafe", ptr(model.CategoryEatingOut)))
+		h.read(conn, counted("main", 100000, entries...))
+		h.weeklyBudget(7000)
+		h.limit(h.sam, back)
+		return h
+	}
+	debit := cafe("2027-05-10", 900)
 	debit.Kind, debit.Creditor.Name = model.EntryDebit, "Northwind Power"
-	for _, entries := range [][]model.Entry{{debit}, {debit, cafe("2027-03-01", 700)}} {
+	for _, c := range []struct {
+		name        string
+		entries     []model.Entry
+		back        model.LookBack
+		week, month model.Cents // the usual ones of eating out, -1 for none
+		quiet       int
+		fourth      int
+	}{
+		{"since the first of April, a year", daily("2027-04-01"), model.LookBackYear, 7000, 30000, 0, 0},
+		{"since the fifth of April, a year", daily("2027-04-05"), model.LookBackYear, 7000, 26000, 0, 0},
+		{"since a Wednesday, a month", daily("2027-04-28"), model.LookBackMonth, 7000, -1, 0, 0},
+		{"since the tenth of May, a month", daily("2027-05-10"), model.LookBackMonth, 7000, -1, 0, 0},
+		{"four visits in the first week, a year", daily("2027-05-18"), model.LookBackYear, -1, -1, 0, 0},
+		{"five weeks before the fourth visit, a year", append(daily("2027-05-18"), purchaseAt("2027-04-17", "Fern Books", "5942", 500)), model.LookBackYear, -1, -1, 0, 1},
+		{"only a bill, a year", []model.Entry{debit}, model.LookBackYear, -1, -1, 11, 0},
+	} {
+		h := home(t, c.back, c.entries...)
+		limits, coach := h.limits(h.sam), *h.coachFor(h.sam)
+		if want := h.limits(h.alex); !reflect.DeepEqual(limits, want) {
+			t.Errorf("%s: limits %+v, the admin's %+v", c.name, limits, want)
+		}
+		if want := *h.coachFor(h.alex); !reflect.DeepEqual(coach, want) {
+			t.Errorf("%s: coach %+v, the admin's %+v", c.name, coach, want)
+		}
+		for _, u := range limits.Unset {
+			if u.ID == model.CategoryEatingOut && (deref(u.Usual.Week) != c.week || deref(u.Usual.Month) != c.month) {
+				t.Errorf("%s: usual week %d and month %d, want %d and %d", c.name, deref(u.Usual.Week), deref(u.Usual.Month), c.week, c.month)
+			}
+		}
+		if line := lineFor(&coach, model.CategoryEatingOut); line != nil && line.Step != 0 {
+			t.Errorf("%s: step %d", c.name, line.Step)
+		}
+		fourth := 0
+		for _, m := range coach.Marks {
+			if m.Kind == model.MarkFourth {
+				fourth++
+			}
+		}
+		if coach.Quiet != c.quiet || fourth != c.fourth {
+			t.Errorf("%s: %d quiet days and %d fourth visits, want %d and %d", c.name, coach.Quiet, fourth, c.quiet, c.fourth)
+		}
+
+		h = home(t, c.back, append(slices.Clone(c.entries), cafe("2026-03-01", 700))...)
+		if got := h.limits(h.sam); !reflect.DeepEqual(got, limits) {
+			t.Errorf("%s: limits %+v with an older purchase, %+v without", c.name, got, limits)
+		}
+		if got := *h.coachFor(h.sam); !reflect.DeepEqual(got, coach) {
+			t.Errorf("%s: coach %+v with an older purchase, %+v without", c.name, got, coach)
+		}
+	}
+}
+
+func TestCoachCountsNoQuietDaysWithoutAPurchaseInSight(t *testing.T) {
+	t.Parallel()
+	for _, entries := range [][]model.Entry{nil, {cafe("2027-03-01", 700)}} {
 		h := coachHome(t, friday, entries...)
 		h.limit(h.sam, model.LookBackMonth)
-		if got := h.coachFor(h.sam); got.Quiet != 32 || got.Since != "2027-04-19" {
+		if got := h.coachFor(h.sam); got.Quiet != 0 || got.Since != "" {
 			t.Errorf("%d stored: %d since %q", len(entries), got.Quiet, got.Since)
 		}
 	}

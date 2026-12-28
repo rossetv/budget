@@ -1,9 +1,11 @@
 package view
 
 import (
+	"context"
 	"errors"
 	"math"
 	"math/big"
+	"slices"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -402,6 +404,48 @@ func TestTheUsualSpendingCountsNoWindowFromBeforeTheFirstPurchase(t *testing.T) 
 	// April is the only whole month since the first purchase, so it is the average by itself.
 	if got := eatingOut(t, h.limits(h.alex)).Usual.Month; deref(got) != 900 {
 		t.Errorf("month %d, want 900", deref(got))
+	}
+}
+
+func TestTheUsualMonthMayBeginUpToAWeekBeforeTheFirstPurchase(t *testing.T) {
+	t.Parallel()
+	for first, want := range map[model.Date]model.Cents{"2027-04-07": 900, "2027-04-08": -1} {
+		h, _ := oneAccount(t, "2027-05-20T11:30:00Z", 100000, cafe(first, 900))
+		h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+		h.setLimit(model.CategoryEatingOut, 5000, model.LimitMonth)
+		if got := eatingOut(t, h.limits(h.alex)).Usual.Month; deref(got) != want {
+			t.Errorf("first on %s: month %d, want %d", first, deref(got), want)
+		}
+	}
+}
+
+// ratesByDay has 1.10 dollars to the euro up to 16 May 2027 and 1.20 after it, but none for 9 May.
+type ratesByDay struct{}
+
+func (ratesByDay) Wake() {}
+
+func (ratesByDay) Rate(_ context.Context, _, _ string, day model.Date) (model.Rate, error) {
+	switch {
+	case day == "2027-05-09":
+		return model.Rate{}, model.ErrNoRate
+	case day <= "2027-05-16":
+		return model.Rate{Value: 1.1, Day: day}, nil
+	}
+	return model.Rate{Value: 1.2, Day: day}, nil
+}
+
+func TestADayWithoutARateOrAPurchaseInSightChangesNoTranslatedLimit(t *testing.T) {
+	t.Parallel()
+	seen := []model.Entry{cafe("2027-05-11", 1000), cafe("2027-05-18", 1000)}
+	for _, entries := range [][]model.Entry{seen, append(slices.Clone(seen), cafe("2027-03-01", 700))} {
+		h := coachHome(t, friday, entries...)
+		h.with(ratesByDay{})
+		h.currency(h.sam, "USD")
+		h.limit(h.sam, model.LookBackMonth)
+		h.setLimit(model.CategoryEatingOut, 5000, model.LimitMonth)
+		if got := eatingOut(t, h.limits(h.sam)); got.Spent != 2300 {
+			t.Errorf("%d stored: spent %d, want 2300", len(entries), got.Spent)
+		}
 	}
 }
 

@@ -61,26 +61,14 @@ func (s *sight) categoryID(b model.Spending) int64 {
 // paidFor says that the row is a purchase that counts, not money back or moved.
 func paidFor(b model.Spending) bool { return !b.Excluded && b.As == model.FlowSpending && b.Cost > 0 }
 
-// knownFrom is the first day of which this person knows what was spent: where their look-back or the tracking
-// start cuts, else where the purchases begin. A look-back counts even with nothing older stored, so that the
-// answer does not tell which it is.
+// knownFrom is the first day of which this person knows what was spent: that of the oldest purchase they can see,
+// or empty with none. The start of a look-back is no such day: whether anything is stored there is not theirs to know.
 func (s *sight) knownFrom() model.Date {
-	m := s.money
-	from := m.from()
-	switch {
-	case m.since == "":
-		if all := m.rules.Spending(); len(all) > 0 {
-			from = max(from, all[len(all)-1].Day())
-		}
-	case m.reach() > 0:
-		// since is the start of the look-back's period only where that period exists. With no purchase they can
-		// see in it, its existence would tell of an older one, so the look-back's own first day counts.
-		last := m.rules.Frame(m.reach()).Last
-		if !slices.ContainsFunc(m.spending(), func(b model.Spending) bool { return b.Day() <= last }) {
-			from = max(firstDay(s.me.LookBack, m.rules.Today()), m.track)
-		}
+	seen := s.money.spending()
+	if len(seen) == 0 {
+		return ""
 	}
-	return from
+	return seen[len(seen)-1].Day()
 }
 
 // bills gives the purchases that are bills. Regular payments are found in what this person may see alone.

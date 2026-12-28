@@ -157,21 +157,28 @@ func (v *View) limitsOf(ctx context.Context, s goalSight) (model.Limits, error) 
 }
 
 // asTrends gives what each category took in the window of a limit, in the person's currency, as Trends adds it
-// up. Nil where the amounts are not translated, or a day of the window has no rate: today's then stands for all.
+// up. Nil where the amounts are not translated, or a purchase in the window has no rate: today's then stands for all.
 func (s goalSight) asTrends(ctx context.Context, every model.LimitEvery, window model.InsightsSpan) (map[int64]model.Cents, error) {
 	if !s.conv.active() {
 		return nil, nil
 	}
 	g := s.glance()
-	rate, err := g.translation(ctx, window)
-	if err != nil || !g.shown {
-		return nil, err
+	// Only days with a purchase in sight are asked for: the period of any other can be there for a hidden one.
+	for d := window.First; d <= window.Last; d = d.AddDays(1) {
+		if _, spent := g.spent[d]; !spent {
+			continue
+		}
+		c, err := g.rateOf(ctx, d)
+		if err != nil || !c.active() {
+			return nil, err
+		}
 	}
+	g.shown = true
 	rng := model.InsightsMonth
 	if every == model.LimitWeek {
 		rng = model.InsightsWeek
 	}
-	in, err := g.lists(ctx, rng, rate)
+	in, err := g.lists(ctx, rng, s.conv.line)
 	if err != nil {
 		return nil, err
 	}
@@ -189,8 +196,12 @@ func (s goalSight) asTrends(ctx context.Context, every model.LimitEvery, window 
 // usualWindows is how many whole windows a usual figure is averaged over, at most.
 const usualWindows = 3
 
+// monthGrace is how many days into a month the first purchase in sight may lie for the month to count as whole:
+// often nothing is bought on the 1st.
+const monthGrace = 6
+
 // usualSpending reads the purchases once and gives each category's Usual: the windows before the current one
-// that lie wholly within what the person knows of.
+// that the person knows of from their beginning, a month but for its grace.
 func (s goalSight) usualSpending(counted []model.Spending, today model.Date, period model.Period) func(category int64) model.Usual {
 	from := s.knownFrom()
 	// The windows, newest first: each ends where the one before it began.
@@ -203,7 +214,11 @@ func (s goalSight) usualSpending(counted []model.Spending, today model.Date, per
 			} else {
 				first, _ = rules.LimitWindow(every, last, period)
 			}
-			if len(counted) == 0 || first < from {
+			begins := first
+			if every == model.LimitMonth {
+				begins = first.AddDays(monthGrace)
+			}
+			if from == "" || begins < from {
 				break
 			}
 			out = append(out, model.InsightsSpan{First: first, Last: last})
