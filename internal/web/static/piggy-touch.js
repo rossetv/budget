@@ -568,12 +568,13 @@
     const got = () => {
       const side = caught++ % 2 ? 1 : -1;
       pet.heart(side * 9);
-      if (caught % 3 === 1) pet.burst(BITS.sparkle, 5, 62, { y: -40, life: 0.5 });
+      if (caught % 3 === 1 && !pet.weary()) pet.burst(BITS.sparkle, 5, 62, { y: -40, life: 0.5 });
     };
     pet.now(
       pet.wait(0.16, 'wow'),
       ...pet.pursue(goal, pet.range, { reach: 66, got }),
-      pet.wait(0.4, pet.thin > 0.34 ? null : 'happy', [0, 0]),
+      pet.do(() => pet.weary() || (pet.face = 'happy')),
+      pet.wait(0.4, undefined, [0, 0]),
       pet.do(hands.settle),
     );
     return true;
