@@ -425,14 +425,17 @@
     // No answer came, so it may have been kept: Add stays off until the list says whether it was.
     async function settle(body) {
       told('Not confirmed');
+      const shown = () => budget.stack.includes(p);
+      const unknown = `${body.name}: not confirmed`;
       let now;
       try {
-        now = await kit.readAnew(() => kit.api('GET', '/api/accounts'), () => budget.stack.includes(p));
+        now = await kit.readAnew(() => kit.api('GET', '/api/accounts'), shown);
       } catch (failure) {
-        return kit.toast(kit.words(failure));
+        return kit.toast(shown() ? kit.words(failure) : unknown);
       }
-      if (!now) return;
+      if (!now) return kit.toast(unknown);
       if (now.assets.some((one) => !had.has(one.id) && one.name === body.name)) return added();
+      if (!shown()) return kit.toast(`${body.name} was not added.`);
       busy = false;
       told('Not saved');
       say();

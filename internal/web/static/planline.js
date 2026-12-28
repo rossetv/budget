@@ -152,6 +152,7 @@
             const now = await kit.readAnew(() => api('GET', '/api/plan'), shown);
             return now && now.lines.some((l) => !had.has(l.id) && l.name === sent.name);
           },
+      named: () => sent.name,
     });
     const fields = h('div');
     let was = '';

@@ -193,6 +193,19 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
+  await run('shares-history', 'a purchase whose sheet is shut while it is not confirmed, and not kept, is still said', async (dev) => {
+    const { page, id } = await on(dev);
+    await onPage(page, 'holding-buy/');
+    await put(page, 'input[name=units]', '1');
+    await loseAnswer(page, `/api/assets/${id}/moves`, false);
+    await press(page, 'Add it');
+    await page.until(saysBeside('Not confirmed'), 'what became of it');
+    await close(page);
+    await page.run('letRead_()');
+    await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'that it was not saved');
+    await finished(page);
+  });
+
   await run('shares-history', 'the owner’s row on Accounts shows how the holding has grown', async (dev) => {
     const page = await app(dev);
     const { growth, id } = (await asJson(page, '/api/accounts')).assets.find((a) => a.name === FUND);
@@ -769,7 +782,7 @@ export default async function holding(helpers) {
     await put(page, 'input[name=units]', '3');
     await put(page, 'input[name=price]', '99');
     await press(page, 'Add it');
-    await sheetSays(page, 'Not saved.');
+    await sheetSays(page, 'Not saved');
     expect((await value(page, 'input[name=units]')) === '3' && (await value(page, 'input[name=price]')) === '99', 'the failed save lost what was typed');
     await close(page);
     await onPage(page, 'holding-buy/');

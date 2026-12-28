@@ -1106,8 +1106,8 @@
 
   // The form behind a Save button at the top. What was typed stays until the server has it.
   // unsure(shown) is asked when no answer came to save: true where it was kept all the same, false where it was not,
-  // and nothing once shown() says the form has gone.
-  function saving(p, button, { check = () => true, save, unsure, id = 'save' }) {
+  // and null where no answer to that came either. named() says which thing it was, once the form has gone.
+  function saving(p, button, { check = () => true, save, unsure, named, id = 'save' }) {
     const form = h('form', { id, novalidate: true, oninput: () => p.changed() });
     let note;
     form.addEventListener('submit', async (e) => {
@@ -1151,15 +1151,17 @@
         }
         note = h('p.wrong', { role: 'alert' }, 'Not confirmed');
         button.before(note);
+        const shown = () => budget.stack.includes(p);
         let kept;
         try {
-          kept = await unsure(() => budget.stack.includes(p));
+          kept = await unsure(shown);
         } catch (refusal) {
           // Still not known, so the button stays off.
-          return toast(words(refusal));
+          return toast(shown() ? words(refusal) : `${named()}: not confirmed`);
         }
-        if (kept === null) return;
+        if (kept === null) return toast(`${named()}: not confirmed`);
         if (!kept) {
+          if (!shown()) return toast(`Not saved. ${words(failure)}`);
           note.textContent = 'Not saved';
           form.addEventListener('input', () => note.remove(), { once: true });
           form.removeAttribute('data-unsure');

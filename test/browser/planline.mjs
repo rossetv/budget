@@ -545,6 +545,22 @@ export default async function planline(helpers) {
       await finished(page);
     });
 
+    await check('planline a line left while it is not confirmed, and not kept, is still said', async () => {
+      const page = await openLine(dev);
+      await type(page, control('name'), 'Rowing');
+      await type(page, control('amount'), '25');
+      await loseAnswer(page, '/api/plan/lines', false);
+      await page.run(`${save}.click()`);
+      await page.until(says('Not confirmed'), 'what became of it');
+      await page.run('budget.leave()');
+      await page.until(`!!byText_('#sheet button', 'Discard changes')`, 'the question');
+      await page.run(`byText_('#sheet button', 'Discard changes').click()`);
+      await page.until(`heading_() !== 'Add to your plan'`, 'the page to close');
+      await page.run('letRead_()');
+      await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'that it was not saved');
+      await finished(page);
+    });
+
     await check('planline a tick and an answer to a payment are greyed only while a slow save is out', async () => {
       const page = await openLine(dev, 'Phone');
       // The time asks whether a payment was it, and every save waits until it is let go.

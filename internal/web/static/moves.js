@@ -228,16 +228,17 @@
 
   // Sends a form once at a time. A refusal stays on the form, with all that was typed: refused() gives the
   // field at fault and what to say of it, or words for the form, or nothing for the usual ones. unsure is as
-  // saving's in pages.js. resume on what comes back asks it again, for a form opened again while still not known.
-  function submits(form, button, { send, done, refused, unsure }) {
+  // saving's in pages.js, and so is named. resume on what comes back asks again, for a form opened again while still
+  // not known.
+  function submits(form, button, { send, done, refused, unsure, named }) {
     const said = h('p.wrong.mv-refused', { role: 'alert', hidden: true });
     button.before(said);
     const say = (text) => {
       said.textContent = text;
       said.hidden = !text;
     };
-    // Whether a save with no answer is still to be settled, and whether it is being asked about now.
-    let doubt = false;
+    // The failure of a save with no answer that is still to be settled, and whether that is being asked about now.
+    let doubt = null;
     let asking = false;
     form.addEventListener('input', (e) => {
       form.dataset.changed = '';
@@ -248,19 +249,22 @@
     async function settle() {
       if (!doubt || asking) return;
       asking = true;
-      let kept = null;
+      let kept;
       try {
         kept = await unsure(shown);
       } catch (failure) {
-        toast(words(failure));
+        return toast(shown() ? words(failure) : `${named()}: not confirmed`);
+      } finally {
+        asking = false;
       }
-      asking = false;
-      if (kept === null) return;
-      doubt = false;
+      if (kept === null) return toast(`${named()}: not confirmed`);
+      const lost = doubt;
+      doubt = null;
       if (kept) return done(null, shown());
       say('Not saved');
       button.disabled = false;
       refocus(button);
+      if (!shown()) toast(`Not saved. ${words(lost)}`);
     }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -277,9 +281,8 @@
         form.removeAttribute('aria-busy');
         if (unsure && kit.unanswered(failure)) {
           // The button stays off until it is known whether this was kept.
-          doubt = true;
+          doubt = failure;
           say('Not confirmed');
-          if (!shown()) toast('Not confirmed');
           return settle();
         }
         button.disabled = false;
@@ -464,6 +467,7 @@
             if (now) summed.again();
             return now && now.own.moves.some((m) => !had.has(m.id) && same(m));
           },
+      named: () => holding.asset.name,
       send() {
         const { value, bad, said } = read();
         if (bad) return wrong(bad, said);
@@ -478,7 +482,8 @@
         return failure.code === 'bad-request' && inputs[field] ? [inputs[field], FIELDS[field]] : null;
       },
       done(_, stillOpen) {
-        if (!move) drafts.delete(key);
+        // Started again while this one was not known, there is another draft by now.
+        if (!move && drafts.get(key)?.form === form) drafts.delete(key);
         return saved(stillOpen, move ? 'Saved' : 'Added');
       },
     });

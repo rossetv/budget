@@ -864,20 +864,20 @@
   }
   // No answer came to a write, from the server or through what stands before it, so it may have been kept.
   const unanswered = (failure) => failure.code === 'offline' || (failure.status >= 500 && !failure.problem);
-  // Gives what read answers, asked again for as long as the server is silent and shown() says the form is still there.
-  // Once the form has gone there is nothing to give, and the pages are read once more.
+  // Gives what read answers, asked again for as long as the server is silent: without end while shown() says the
+  // form is there, and for a minute once it has gone, after which it gives nothing.
   async function readAnew(read, shown) {
-    while (shown()) {
+    let gone;
+    for (;;) {
       try {
-        const answer = await read();
-        if (shown()) return answer;
+        return await read();
       } catch (failure) {
         if (!unanswered(failure)) throw failure;
-        await wait(3000);
       }
+      gone = shown() ? undefined : (gone ?? Date.now());
+      if (Date.now() - gone > 60000) return null;
+      await wait(3000);
     }
-    budget.reread().catch(() => {});
-    return null;
   }
 
   const words = (failure) =>
