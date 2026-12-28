@@ -114,6 +114,12 @@ func swipe(step int) (example, sample, savings Ledger) {
 	add(&dollars, "2026-12-12", "15:00", 500_00, "USD", "TRANSFER", "Juniper Studio", "Invoice 13")
 	add(&dollars, "2027-01-07", "15:00", 320_00, "USD", "TRANSFER", "Juniper Studio", "Invoice 14")
 	add(&dollars, "2027-01-22", "15:00", -200_00, "USD", "TRANSFER", "Foxglove Travel", "Booking")
+	var francs, notice []entry
+	add(&francs, "2027-01-05", "10:00", 640_00, "CHF", "TRANSFER", "Juniper Studio", "Invoice 12")
+	add(&notice, "2026-12-01", "08:00", 2400_00, "EUR", "TRANSFER", "", "Opening deposit")
+	add(&notice, "2027-01-02", "08:00", 600_00, "EUR", "TRANSFER", "", "Own transfer")
+	// A line's reference counts the lines before it: what changes from step to step comes last, so that the next
+	// read knows every other line again.
 	owed, bought := model.Cents(-412_40), []model.Date{"2027-01-17", "2027-01-29", "2027-02-03"}
 	// Early enough that the read after the last of them is weeks past it, or the payment would teach nothing.
 	if step >= 0 {
@@ -159,10 +165,6 @@ func swipe(step int) (example, sample, savings Ledger) {
 	if step < 0 {
 		return example, sample, Ledger{}
 	}
-	var francs, notice []entry
-	add(&francs, "2027-01-05", "10:00", 640_00, "CHF", "TRANSFER", "Juniper Studio", "Invoice 12")
-	add(&notice, "2026-12-01", "08:00", 2400_00, "EUR", "TRANSFER", "", "Opening deposit")
-	add(&notice, "2027-01-02", "08:00", 600_00, "EUR", "TRANSFER", "", "Own transfer")
 	sample.booked = true
 	sample.accounts = append(sample.accounts,
 		account(Bills, "Bills account", "CACC", "EUR", "", "90000000005555", -35_00, nil),

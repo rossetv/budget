@@ -27,5 +27,16 @@ func showsSwipeEdges(s shown) {
 	s.is("a bank's access ended on 4 February, its account last read then", old.Trouble != nil && *old.Trouble == model.TroubleEnded &&
 		model.DateOf(*old.Read) == "2027-02-04" && old.Worth != nil && *old.Worth == 3000_00)
 	s.is("the other banks were read today", model.DateOf(*rows[devbank.CreditCard].Read) == "2027-02-10" && model.DateOf(*rows[devbank.Main].Read) == "2027-02-10")
+	movements, err := s.h.view.AccountEntries(s.t.Context(), s.person(alex), devbank.Notice, "")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	paid := 0
+	for _, e := range movements.Entries {
+		if e.Date == "2027-01-02" {
+			paid++
+		}
+	}
+	s.is("what was read twice is there once", paid == 1)
 	s.is("the net worth is as old as the oldest read", model.DateOf(*page.Oldest) == "2027-02-04")
 }
