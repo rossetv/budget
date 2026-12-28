@@ -117,7 +117,8 @@ export async function launchChrome(path) {
     { stdio: ['ignore', 'ignore', 'pipe'] },
     'SIGKILL',
   );
-  const [, address] = await lineMatching(chrome.stderr, /DevTools listening on (ws:\/\/\S+)/, 'DevTools address');
+  // A busy machine can take far longer to start Chrome than anything Chrome does once it is up.
+  const [, address] = await lineMatching(chrome.stderr, /DevTools listening on (ws:\/\/\S+)/, 'DevTools address', 60000);
   const browser = await Browser.connect(address);
   browser.close = async () => {
     browser.socket.close();
