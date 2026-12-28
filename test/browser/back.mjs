@@ -162,6 +162,7 @@ export default async function back({
       await change(page);
       await hold(page, 'POST', '/api/budgets');
       await page.until(`!top_().querySelector('.save').disabled`, 'Add to be ready');
+      await page.until(`!!top_().querySelector('.note:not([hidden])')`, 'what the change would do');
       await page.run(`top_().querySelector('form').requestSubmit(); top_().querySelector('.sure .btn')?.click()`);
       await page.until('!!window.held_', 'the save to be out');
       await goBack(page);
@@ -188,6 +189,7 @@ export default async function back({
         };
       })()`);
       await page.until(`!top_().querySelector('.save').disabled`, 'Add to be ready');
+      await page.until(`!!top_().querySelector('.note:not([hidden])')`, 'what the change would do');
       await page.run(`top_().querySelector('form').requestSubmit(); top_().querySelector('.sure .btn')?.click()`);
       await page.until('!!window.held_', 'the save to be out');
       await tapAlert(page, '/#/regular');
@@ -295,6 +297,7 @@ export default async function back({
       await change(page);
       await hold(page, 'POST', '/api/budgets');
       await page.until(`!top_().querySelector('.save').disabled`, 'Add to be ready');
+      await page.until(`!!top_().querySelector('.note:not([hidden])')`, 'what the change would do');
       await page.run(`top_().querySelector('form').requestSubmit(); top_().querySelector('.sure .btn')?.click()`);
       await page.until('!!window.held_', 'the save to be out');
       await goBack(page);

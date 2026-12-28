@@ -51,7 +51,7 @@ export default async function prices(helpers) {
     await tap(page, 'button.backto', 'Settings');
     await page.until(`heading_() === 'Settings'`, 'Settings again');
     await tap(page, 'button.row', 'Example Bank');
-    await until(page, 'what ticking means', '/shared budget, and everyone in the household sees them/');
+    await until(page, 'what ticking means', '/Shared by everyone/');
     await fits(page);
     await snap(page, 'bank-page');
     await finished(page);
@@ -160,8 +160,9 @@ export default async function prices(helpers) {
     await check('prices setup asks before it shares an account', async () => {
       const page = await open(dev.address, phone);
       await page.until(`!!byText_('h1', 'Which accounts do you spend from?')`, 'the accounts');
-      await until(page, 'what ticking means', '/everyone in the household sees them\\. The others are private to you, in Accounts/');
       await page.run(`top_().querySelector('input[type=checkbox]').click()`);
+      const row = await page.run(`top_().querySelector('.way').textContent`);
+      expect(/Shared/.test(row), `a ticked account does not say it is shared: ${row}`);
       await tap(page, 'button.btn.main', 'Continue');
       await until(page, 'the question', '/with everyone\\?/');
       await snap(page, 'setup-ask');

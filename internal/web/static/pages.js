@@ -142,6 +142,7 @@
           pop();
         },
       });
+      p.asked = $('#sheet-title');
     };
     // A name still in its field is saved first. One that cannot be keeps the page open, and if it had
     // failed before, it can be left behind: with no connection it would hold the page for ever.
@@ -623,7 +624,7 @@
         ...(wanted
           ? [matching(), group('', held)]
           : [
-              group(who.admin && others.length > 1 ? 'Yours' : 'Ticked', [...cards.filter(on), ...shown.filter((way) => !isCard(way) && on(way))]),
+              group(who.id === view.page.me ? 'Yours' : `${who.name}’s`, [...cards.filter(on), ...shown.filter((way) => !isCard(way) && on(way))]),
               toGive(),
               group('Used most recently', cards.filter((way) => !on(way))),
               group('', shown.filter((way) => !isCard(way) && !on(way))),
@@ -1102,15 +1103,20 @@
       e.preventDefault();
       if (button.disabled || !check()) return;
       const focused = document.activeElement;
+      // The way back stays live, so a save with no answer does not hold the person here.
+      const shutOff = (on) => {
+        p.el.firstElementChild.toggleAttribute('data-saving', on);
+        for (const part of p.el.firstElementChild.children) part.inert = on && !part.matches('.lead');
+      };
       button.disabled = true;
-      p.el.firstElementChild.inert = true;
+      shutOff(true);
       p.isSaving = Date.now();
       try {
         await save();
       } catch (failure) {
         p.isSaving = false;
         budget.saveFailed();
-        p.el.firstElementChild.inert = false;
+        shutOff(false);
         p.changed();
         focused?.focus({ preventScroll: true });
         refuse(failure, form);
@@ -1128,6 +1134,8 @@
       p.isSaving = false;
       form.removeAttribute('data-changed');
       button.classList.add('done');
+      // Nothing is left to discard.
+      if (p.asked?.isConnected) budget.shut();
       await Promise.all([readAgain(), wait(620)]);
       if (top() === p) pop();
     });
@@ -1311,7 +1319,7 @@
             : hidden
               ? [
                   h('b', `${hidden.toLocaleString('en-IE')} older ${hidden === 1 ? 'purchase' : 'purchases'} will be hidden.`),
-                  ' Kept, just hidden.',
+                  ' Still kept.',
                 ]
               : [h('b', 'Nothing will be hidden.'), ' No purchase is older than this day.']),
         );
@@ -1331,11 +1339,7 @@
     }
     form.append(kit.field('First day', input), note, h('div', all));
     p.changed();
-    return page(
-      'Tracking from',
-      [h('p.hint.under', 'The app ignores everything before this day.'), form],
-      act,
-    );
+    return page('Tracking from', form, act);
   }
 
   const MOST_BUDGET = 1e12; // the most the server takes, in the currency's smallest unit
@@ -1509,6 +1513,9 @@
     let choice = null;
     let deciding = false;
     const reachesBack = () => entry?.phase === 'now' && isChanged();
+    // With none before it, a budget moved later leaves the weeks it had with none. The list is newest first.
+    const movesFirst = () =>
+      !isNew && entries.at(-1) === entry && draft.first > entry.first && (!entry.last || draft.first <= entry.last);
     // The first day of the present period, which the figures give cut where tracking began inside it.
     function periodStart() {
       const { first: start } = view.page.period;
@@ -1531,25 +1538,60 @@
       const on = draft.every === 'day' ? 0 : kept ? entry.day : dayFor();
       return { ...change(), first: nearest(base, draft.every, on, 1), day: on };
     }
+    // The budget that stays on for the earlier weeks hands over on its transfer's day, or one would count twice.
+    function afterKeeping() {
+      const t = draft.matched && transfer();
+      return { ...change(), ...(t && { first: nearest(draft.first, t.every, t.day, 1) }) };
+    }
+    // Begun after the next budget does, it would cut that one short and leave this one as it is.
+    function cutsNext(begins) {
+      if (!entry.last || begins <= entry.last) return false;
+      const next = day(addDays(entry.last, 1), { weekday: 'short', day: 'numeric', month: 'short' });
+      beside(form.elements.day || first, `The next budget begins first, on ${next}.`);
+      return true;
+    }
     async function decide() {
       if (deciding) return;
       deciding = true;
+      // Read at the press: the note can arrive while this waits for its own answer.
+      const read = heard === told;
       const asked = JSON.stringify(change());
       let outlook;
       try {
-        outlook = await api('POST', `/api/budgets/${p.id}/preview`, change());
+        outlook = await Promise.race([api('POST', `/api/budgets/${p.id}/preview`, change()), wait(8000)]);
       } catch (failure) {
         return refuse(failure, form);
       } finally {
         deciding = false;
       }
       if (top() !== p || JSON.stringify(change()) !== asked) return;
+      // No answer: say so, and let the next press ask again.
+      if (!outlook) return unchecked();
       const go = (chosen) => {
         choice = chosen;
         form.requestSubmit();
       };
+      // Unless no week that can be seen would be left without a budget.
+      if (movesFirst() && draft.first > view.page.trackFrom && outlook.span?.from < draft.first) {
+        return budget.ask({
+          heading: `What about earlier ${entry.every}s?`,
+          yes: `Keep it for earlier ${entry.every}s`,
+          no: `No budget before ${shortDay(draft.first)}`,
+          plain: true,
+          act: async () => void (cutsNext(afterKeeping().first) || go('keep')),
+          other: () => go('all'),
+        });
+      }
+      // Saved with no question, it is the note that says what changes.
+      // A note that came only since the press is left up to be read, and the next press saves.
+      const quietly = (chosen) => {
+        if (heard !== told) return hold();
+        if (read || note.hidden) return go(chosen);
+        note.scrollIntoView({ block: 'nearest', behavior: kit.calm() ? 'auto' : 'smooth' });
+      };
+      if (!reachesBack()) return quietly('all');
       const current = view.page.period;
-      if (!current || !outlook.span || outlook.span.from >= periodStart()) return go('all');
+      if (!current || !outlook.span || outlook.span.from >= periodStart()) return quietly('all');
       // A new start that “From …” could not keep, being before this period or the only change, is saved as
       // written, as the note above Save says.
       const dateAlone =
@@ -1559,16 +1601,12 @@
           : draft.amount === entry.amount &&
             draft.every === entry.every &&
             (draft.every === 'day' || draft.day === entry.day));
-      if (draft.first !== entry.first && (dateAlone || draft.first < periodStart())) return go('all');
+      if (draft.first !== entry.first && (dateAlone || draft.first < periodStart())) return quietly('all');
       const { first: begins } = fromNow();
-      // Begun after the next budget does, it would cut that one short and leave this one as it is.
-      if (entry.last && begins > entry.last) {
-        const next = day(addDays(entry.last, 1), { weekday: 'short', day: 'numeric', month: 'short' });
-        return beside(form.elements.day || first, `The next budget begins first, on ${next}.`);
-      }
+      if (cutsNext(begins)) return;
       const seen = outlook.changes - outlook.hidden;
       // Every earlier week it would change is hidden, so they are left as they are.
-      if (outlook.hidden && seen <= 1 && !(outlook.span.to < periodStart())) return go('now');
+      if (outlook.hidden && seen <= 1 && !(outlook.span.to < periodStart())) return quietly('now');
       const from =
         begins === periodStart()
           ? `From ${current.every === 'day' ? 'today' : `this ${current.every}`}`
@@ -1592,7 +1630,8 @@
           explain(new kit.Failure('bad-request', 'amount'), form);
           return false;
         }
-        if (choice || !reachesBack()) return true;
+        if (choice) return true;
+        if (!reachesBack() && !movesFirst()) return heard === told || hold();
         decide();
         return false;
       },
@@ -1603,6 +1642,7 @@
         clearTimeout(timer);
         asked++;
         if (isNew) return api('POST', '/api/budgets', change());
+        if (chosen === 'keep') return api('POST', '/api/budgets', afterKeeping());
         if (chosen !== 'now') return api('PUT', `/api/budgets/${p.id}`, change());
         const added = fromNow();
         // Where this budget began on that very day, it is the one to change.
@@ -1621,12 +1661,34 @@
     let asked = 0;
     let timer;
     let told = '';
+    // The values the note has answered, and those a press of Save is waiting for it to answer.
+    let heard = '';
+    let waiting = '';
+    function hold() {
+      const mine = asked;
+      const values = told;
+      waiting = values;
+      // A preview with no answer must not keep the budget from being saved.
+      setTimeout(() => {
+        if (mine === asked && waiting === values) unchecked();
+      }, 8000);
+      return false;
+    }
+    function unchecked() {
+      heard = told;
+      waiting = '';
+      note.replaceChildren(UNCHECKED);
+      note.hidden = false;
+    }
     function preview() {
       clearTimeout(timer);
       const mine = ++asked;
       // What the note says is of other values.
       const values = JSON.stringify(change());
-      if (values !== told) note.hidden = true;
+      if (values !== told) {
+        note.hidden = true;
+        heard = waiting = '';
+      }
       told = values;
       if (!complete() || (!isNew && !isChanged())) {
         note.hidden = true;
@@ -1648,8 +1710,16 @@
               { opacity: 1, transform: 'none' },
             ]);
           }
+          const pressed = waiting === values;
+          heard = values;
+          waiting = '';
+          if (!pressed || top() !== p) return;
+          if (note.hidden) form.requestSubmit();
+          else note.scrollIntoView({ block: 'nearest', behavior: kit.calm() ? 'auto' : 'smooth' });
         } catch (failure) {
           if (mine !== asked) return;
+          heard = values;
+          waiting = '';
           note.hidden = failure.code === 'same-day';
           if (failure.code === 'same-day') refuse(failure, form);
           else note.replaceChildren(UNCHECKED);
@@ -2000,7 +2070,8 @@
     const ticked = () => $$('input[name=account]:checked', form).map((input) => input.value);
     const was = bank.accounts.filter((account) => account.counts).map((account) => account.id);
     // The accounts the admin may see, by id, once read; until then every one of theirs counts as private.
-    let seen = new Map();
+    // null until the accounts are read.
+    let seen = null;
     let agreed = [];
     const toShare = () =>
       bank.accounts.filter(
@@ -2008,7 +2079,7 @@
           !account.owner &&
           !account.counts &&
           ticked().includes(account.id) &&
-          !sharedWithAll(seen.get(account.id)),
+          !sharedWithAll(seen?.get(account.id)),
       );
     const sharedWithAll = (row) =>
       house.people.every((one) => one.id === view.page.me || row?.viewers?.includes(one.id));
@@ -2031,6 +2102,7 @@
     });
     p.changed = () => {
       agreed = [];
+      sayWhoSees();
       marks(form, act, ticked().sort().join() !== [...was].sort().join());
     };
 
@@ -2049,6 +2121,7 @@
       // Of someone else's account only its name and whose it is are known here.
       const reason = account.owner ? whose(account) : why(account);
       const off = !account.counts && !!reason;
+      const hint = h('span.hint', reason || (account.ending ? `${kind} ending ${account.ending}` : kind));
       const input = h('input', {
         type: 'checkbox',
         name: 'account',
@@ -2062,14 +2135,24 @@
         h(
           'span.t',
           h('b', reason ? nameOfAccount(account) : account.name || kind),
-          h('span.hint', reason || (account.ending ? `${kind} ending ${account.ending}` : kind)),
+          hint,
         ),
         h('span.tickbox.square', icons.tick()),
       );
-      inputs.set(account.id, { input, row });
+      inputs.set(account.id, { input, row, hint, said: hint.textContent });
       return row;
     });
     form.append(h('.ways', rows));
+    // Which of your own only you see. One that never counted may be shown to some by name.
+    function sayWhoSees() {
+      if (!seen) return;
+      for (const account of bank.accounts) {
+        const { input, hint, said } = inputs.get(account.id);
+        if (account.owner) continue;
+        const named = !account.counts && budget.seenWords(seen.get(account.id)?.viewers || []);
+        hint.textContent = input.checked ? said : `${said} · ${named || 'Only you'}`;
+      }
+    }
     // What was ticked and not saved when the page was drawn again, put back where it can still be ticked.
     const { kept } = p;
     delete p.kept;
@@ -2092,6 +2175,7 @@
           row.classList.remove('off');
           retick(account.id);
         }
+        sayWhoSees();
       },
       // Without it, nothing of another's can be ticked and each of the admin's own is asked about.
       () => {},
@@ -2102,19 +2186,14 @@
       return `${name}’s account${account.counts ? '' : '. It can count once everyone sees it.'}`;
     }
     const access = bank.connected
-      ? `Access lasts until ${longDay(bank.accessEnds)}, then you approve it again`
+      ? `Until ${longDay(bank.accessEnds)}`
       : bank.accessEnds
         ? 'Access has run out'
         : 'Not approved yet';
     return page(
       bank.name,
       [
-        h(
-          'p.hint.under',
-          `Ticked accounts count in the shared budget, and everyone in the household sees them. The others are ${
-            bank.accounts.some((account) => account.owner) ? 'private, in Accounts.' : 'private to you, in Accounts.'
-          }`,
-        ),
+        bank.accounts.length > 0 && h('h2.sec', 'Shared by everyone'),
         form,
         h('h2.sec', 'Access'),
         h(

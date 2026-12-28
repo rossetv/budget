@@ -254,6 +254,8 @@ type PersonDetail struct {
 	LookBack LookBack `json:"lookBack"`
 	Currency string   `json:"currency"` // the code they chose from OwnCurrencies or the account's own; empty until they choose
 	TimeZone string   `json:"timeZone"` // the IANA zone they chose; empty follows the device
+	// Keeps says they have a plan or something kept by hand, which removing them deletes. Setup alone says it.
+	Keeps bool `json:"keeps,omitempty"`
 }
 
 // OwnedWay is a row of "Pays with": the cards seen or given to a member, last used first,

@@ -305,10 +305,30 @@ func (v *View) Setup(ctx context.Context) (model.Setup, error) {
 		return model.Setup{}, err
 	}
 	settings := s.settings()
+	if err := v.sayWhoKeeps(ctx, settings.People); err != nil {
+		return model.Setup{}, err
+	}
 	return model.Setup{
 		Step: s.setupStep(), Bank: s.ledger.Installation.Bank, Settings: &settings,
 		Today: s.money.rules.Today(), Earliest: s.earliest,
 	}, nil
+}
+
+// sayWhoKeeps marks those with a plan or a thing kept by hand, and reads nothing else of either.
+func (v *View) sayWhoKeeps(ctx context.Context, people []model.PersonDetail) error {
+	planners, err := v.store.PlanOwners(ctx)
+	if err != nil {
+		return err
+	}
+	for i, p := range people {
+		assets, err := v.store.Assets(ctx, model.Person{ID: p.ID})
+		if err != nil {
+			return err
+		}
+		own := func(a model.Asset) bool { return a.Owner == p.ID }
+		people[i].Keeps = slices.Contains(planners, p.ID) || slices.ContainsFunc(assets, own)
+	}
+	return nil
 }
 
 func (v *View) PreviewBudgets(ctx context.Context, e model.BudgetEdit) (model.BudgetOutlook, error) {

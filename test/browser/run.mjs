@@ -2580,7 +2580,7 @@ try {
     await pickDay(page, 'button[name=from]', from);
     await page.until(`/\\d+ older purchases will be hidden/.test(top_().innerText)`, 'the count of purchases to hide');
     const note = await page.run(`top_().querySelector('.note').innerText`);
-    expect(/Kept, just hidden/.test(note), `the note says: ${note}`);
+    expect(/Still kept/.test(note), `the note says: ${note}`);
     await fits(page);
     await snap(page, 'tracking-from');
     await page.run(`top_().querySelector('button.save').click()`);
@@ -2779,6 +2779,7 @@ try {
       await page.until(`!!top_().querySelector('input[name=every]')`, 'the fields by hand');
       expect(await page.run(`top_().querySelector('input[name=every]:checked').value`) === 'week', 'it does not start on weeks');
       await type(page, 'input[name=amount]', '400');
+      await page.until(`!!top_().querySelector('.note:not([hidden])')`, 'what the change would do');
       await page.run(`top_().querySelector('button.save').click()`);
       await page.until(`heading_() === 'Budgets'`, 'the list again');
       const after = await periods(page);
@@ -3118,7 +3119,7 @@ try {
       await goBack();
       await page.settled();
       expect((await page.run(`heading_()`)) === 'Sam’s cards' && !(await sheetOpen(page)), 'leaving did not simply stay on the page');
-      expect(await page.run(`!top_().querySelector('.in[inert], .backto:disabled')`), 'the page stayed busy');
+      expect(await page.run(`!top_().querySelector('.in[inert], .in[data-saving], .backto:disabled')`), 'the page stayed busy');
       for (const wanted of ['zzzz', '']) {
         await type(page, 'input.search', wanted);
         expect((await page.run(`${nameField(digits)}?.value`)) === 'Not kept', `searching “${wanted}” dropped what was typed`);

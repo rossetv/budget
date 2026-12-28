@@ -239,8 +239,8 @@
       ]),
     );
   }
-  // A page about one thing, over a step. Leaving it with changes not saved asks first.
-  function page(back, heading, ...parts) {
+  // A page about one thing, over a step, which its way back names. Leaving it with changes not saved asks first.
+  function page(from, back, heading, ...parts) {
     const question = h('.note.sure', { hidden: true });
     const keep = () => {
       question.hidden = true;
@@ -268,7 +268,12 @@
     }
     const el = h(
       '.screen.step.page',
-      h('.in', h('.lead', backButton(leave, 'Back')), question, h('h1', heading), ...parts),
+      h(
+        '.in',
+        h('.lead', backButton(leave, h('span', from)), h('h1', heading), h('.lead-end')),
+        question,
+        ...parts,
+      ),
     );
     return el;
   }
@@ -579,7 +584,7 @@
     }, budget().every);
     $('input', form).dataset.first = '';
     if (!known()) $('option[value=period]', form).textContent = CURRENT.only;
-    const screen = page(() => show(peopleStep(), -1), 'Add a person', form);
+    const screen = page('People', () => show(peopleStep(), -1), 'Add a person', form);
     return screen;
   }
 
@@ -600,19 +605,43 @@
     const sure = h('.note.sure', { hidden: true });
     const leave = h('button.quiet.leave', { type: 'button', onclick: ask }, `Remove ${person.name}`);
 
-    function ask() {
-      sure.hidden = false;
-      leave.hidden = true;
-      sure.replaceChildren(
-        h('b', `Remove ${person.name}?`),
-        ' The cards given to them become yours. Their plan and the things they kept by hand are deleted. Any account of theirs comes back to you: one that counts stays as it is, and the others lose the notes, receipts and categories on their transactions.',
-        h(
-          '.pair',
-          h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep')),
-          h('button.btn.danger', { type: 'button', onclick: remove }, h('span', 'Remove')),
-        ),
-      );
-      $('.danger', sure).focus();
+    function losses(now) {
+      const held = cards(person).length;
+      const theirs = accounts().filter((account) => account.owner === person.id);
+      return [
+        now.keeps && ' Their plan and what they keep by hand are deleted.',
+        held > 0 && ` Their ${held > 1 ? 'cards become' : 'card becomes'} yours.`,
+        ...[true, false].map((counts) => {
+          const n = theirs.filter((account) => account.counts === counts).length;
+          const without = counts ? '' : `, without ${n > 1 ? 'their' : 'its'} notes, receipts and categories`;
+          return n > 0 && ` ${n > 1 ? `${n} accounts come` : 'An account comes'} back to you${without}.`;
+        }),
+      ].filter(Boolean);
+    }
+    // They may have signed in and added something since the page was drawn, so it is read again first.
+    async function ask() {
+      await busy(leave, async () => {
+        try {
+          await reread();
+        } catch (failure) {
+          return toast(say(failure));
+        }
+        if (current !== screen) return;
+        const now = house().people.find((one) => one.id === person.id);
+        if (!now) return show(peopleStep(), -1);
+        sure.hidden = false;
+        leave.hidden = true;
+        sure.replaceChildren(
+          h('b', `Remove ${person.name}?`),
+          ...losses(now),
+          h(
+            '.pair',
+            h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep')),
+            h('button.btn.danger', { type: 'button', onclick: remove }, h('span', 'Remove')),
+          ),
+        );
+        $('.danger', sure).focus();
+      });
     }
     function keep() {
       sure.hidden = true;
@@ -697,7 +726,7 @@
       leave,
       button,
     );
-    const screen = page(() => show(peopleStep(), -1), person.name, form);
+    const screen = page('People', () => show(peopleStep(), -1), person.name, form);
     return screen;
   }
 
@@ -858,6 +887,8 @@
 
   const accounts = () => house().banks.flatMap((bank) => bank.accounts);
   const usable = (account) => account.state === 'open' && account.currency;
+  // Ticked, but the answer to whether to share it was not yet: it stays private until asked again.
+  const declined = new Set();
 
   function accountsStep(failure) {
     const line = problem();
@@ -878,8 +909,11 @@
         const other = usable(account) && currency && account.currency !== currency;
         input.disabled = !usable(account) || (other && !input.checked);
         input.closest('.way').classList.toggle('off', input.disabled);
-        hint.textContent =
-          other && !input.checked ? `In ${account.currency}. Those ticked are in ${currency}.` : base;
+        hint.textContent = input.checked
+          ? `${base} · ${!account.counts && declined.has(account.id) ? 'Private' : 'Shared'}`
+          : other
+            ? `In ${account.currency}. Those ticked are in ${currency}.`
+            : base;
       }
       button.disabled = !ticked.length;
       agreed = false;
@@ -893,7 +927,8 @@
         ? `${account.name} ending ${account.ending}`
         : account.name;
 
-    const banks = house().banks.map((bank) =>
+    // One connected a second time has no accounts left to head.
+    const banks = house().banks.filter((bank) => bank.accounts.length).map((bank) =>
       h(
         'section.bank',
         h('h2.bk', tile(bank.name), bank.name),
@@ -904,7 +939,7 @@
             // Of someone else's account only its name and whose it is are known here.
             const whose = account.owner && house().people.find((one) => one.id === account.owner)?.name;
             const base = whose
-              ? `${whose}’s account. It can count once everyone sees it.`
+              ? `${whose}’s account${account.counts ? '' : '. It can count once everyone sees it.'}`
               : !account.currency
                 ? 'Holds several currencies, so it can’t count'
                 : STATES[account.state] || (account.ending ? `${kind} ending ${account.ending}` : kind);
@@ -912,7 +947,7 @@
               type: 'checkbox',
               value: account.id,
               checked: kept && usable(account) ? kept.includes(account.id) : account.counts,
-              onchange: () => (keepTicks(ticks()), update()),
+              onchange: () => (declined.delete(account.id), keepTicks(ticks()), update()),
             });
             const hint = h('span.hint', base);
             rows.push({ account, input, hint, base });
@@ -953,12 +988,14 @@
     function ask(form, share) {
       const names = share.map((row) => toldApart(row.account) || KINDS[row.account.kind] || 'Account');
       const keep = () => {
-        sure.hidden = true;
+        share.forEach((row) => declined.add(row.account.id));
+        update();
         button.focus();
       };
       const yes = () => {
+        share.forEach((row) => declined.delete(row.account.id));
+        update();
         agreed = true;
-        sure.hidden = true;
         form.requestSubmit();
       };
       sure.hidden = false;
@@ -986,10 +1023,6 @@
           h('span.av.plus', { 'aria-hidden': 'true' }, icons.plus()),
           h('.t', h('b', 'Connect another bank')),
         ),
-      ),
-      h(
-        'p.hint.after',
-        'Ticked accounts count in the shared budget, and everyone in the household sees them. The others are private to you, in Accounts.',
       ),
       sure,
       line,
@@ -1122,14 +1155,7 @@
             ? 'The app is still reading the accounts for a transfer that arrives regularly, such as every Monday.'
             : 'The budget can come from a transfer that arrives regularly, such as every Monday. The app hasn’t seen one yet.',
         },
-        h(
-          '.grow',
-          h(
-            '.note',
-            h('b', 'Leave it to the app,'),
-            ' and the budget appears once the same transfer has arrived three times. Or set it yourself now.',
-          ),
-        ),
+        h('.grow'),
         line,
         later,
         myself,
@@ -1323,6 +1349,7 @@
 
     days();
     return page(
+      'Budget',
       () => show(budgetStep(), -1),
       'Set the budget',
       h(

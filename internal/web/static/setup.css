@@ -64,11 +64,6 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.page h1 {
-  font-size: 32px;
-  line-height: 1.2;
-  margin-bottom: 6px;
-}
 .intro {
   margin-top: 8px;
   color: var(--mute);
@@ -216,11 +211,23 @@ button.row.add b {
   flex-direction: column;
   min-height: 100%;
 }
+/* the app's page header: the way back, which names where it leads, and the title in the middle */
 .page .lead {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  column-gap: 10px;
   min-height: 60px;
+  margin-bottom: 14px;
   padding-top: 8px;
+}
+.page .lead .backto {
+  justify-self: start;
+}
+.page .lead h1 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
 }
 .adding {
   flex: 1;

@@ -72,6 +72,9 @@ const AT_REST = `(() => {
   return at === 'bar' && !pet.busy && pet.h === 0 && Math.abs(x - Math.min(Math.max(...ends) - 11, bar.left + bar.width - 21)) < 2;
 })()`;
 
+// The household stands in mid-week: on a week's first day, the day before is last week's.
+const WEDNESDAY = '2027-05-05';
+
 export default async function piggyMoney(helpers) {
   const { withState, check, open, finished, expect, quoted } = helpers;
   // Tall enough for five rows under the figures.
@@ -499,5 +502,5 @@ export default async function piggyMoney(helpers) {
       expect(!seen.faces.includes('star') && seen.turned === 0 && !(seen.left < 100), `it played all the same: ${seen.left}`);
       await finished(page);
     });
-  });
+  }, WEDNESDAY);
 }

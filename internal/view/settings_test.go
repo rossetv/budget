@@ -222,6 +222,42 @@ func TestSettingsSayTheRateOfTheAdminsOwnCurrencyForTheBudgets(t *testing.T) {
 	}
 }
 
+// Removing a person deletes their plan and what they keep by hand, so setup is told that there is some.
+func TestSetupSaysWhoHasAPlanOrThingsKeptByHandAndNothingMore(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 1000)
+	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.SetUp = false }))
+	has := func() []bool {
+		s, err := h.Setup(t.Context())
+		h.must(err)
+		var out []bool
+		for _, p := range s.Settings.People {
+			if p.ID == h.sam.ID {
+				out = append(out, p.Keeps)
+			}
+		}
+		return out
+	}
+	if got := has(); !slices.Equal(got, []bool{false}) {
+		t.Fatalf("with nothing of theirs, setup says %v", got)
+	}
+	line := h.planLines(h.sam, model.PlanLine{Name: "Rent", Amount: 100, Currency: "EUR", Every: model.EveryMonth, Monthday: 1})
+	if got := has(); !slices.Equal(got, []bool{true}) {
+		t.Errorf("with a plan, setup says %v", got)
+	}
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	if slices.ContainsFunc(s.People, func(p model.PersonDetail) bool { return p.Keeps }) {
+		t.Error("Settings says it too")
+	}
+	h.must(h.store.RemovePlanLine(t.Context(), h.sam, line[0]))
+	_, err = h.store.AddAsset(t.Context(), h.sam, model.AssetInput{Kind: model.AssetCash, Name: "Drawer", Currency: "EUR", SetOn: "2027-04-20"})
+	h.must(err)
+	if got := has(); !slices.Equal(got, []bool{true}) {
+		t.Errorf("with cash kept by hand, setup says %v", got)
+	}
+}
+
 func TestSettingsGiveEarlierBudgetsTheRateOfTheFirstPeriodTheyWereUsedIn(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, tuesday, 100000, bought("2027-04-13", "2222", 99), bought("2027-05-03", "2222", 30840))

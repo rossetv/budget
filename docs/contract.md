@@ -151,7 +151,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/connect` | site | admin | `ConnectRequest` | `ConnectResponse` |
 | `GET /connect/start?state=…` | connect | admin | | to the bank's approval page |
 | `GET /connect/callback` | connect | admin | the bank's `code` and `state`, or `error` | to `/` or `/setup`, see below |
-| `GET /api/setup` | site | anyone until claimed, then the admin | | `Setup` |
+| `GET /api/setup` | site | anyone until claimed, then the admin | | `Setup`; in its `settings.people`, `keeps` is true for one with a plan or something kept by hand, which removing them deletes, and is left out otherwise |
 | `POST /api/setup/claim` | site | anyone until claimed | `ClaimRequest` | 204 |
 | `POST /api/setup/admin` | site | admin | `AdminRequest` | 204 |
 | `POST /api/setup/done` | site | admin | | 204, for good; 409 `none-counts` while no account counts |
