@@ -201,16 +201,22 @@
 .sw-part.owned {
   --c: var(--owned);
 }
+/* The budget's parts keep their colours where its view has them, and are one with the rest of everyday money on
+   Net worth: they blend over on the way. */
 .sw-part.left {
-  --c: #fff;
+  --c: color-mix(in oklab, #fff, var(--everyday) var(--near, 0%));
   border-radius: 0;
 }
 .sw-part.extra {
-  --c: var(--extra);
+  --c: color-mix(in oklab, var(--extra), var(--everyday) var(--near, 0%));
   border-radius: 0 calc(7px * var(--apart, 1)) calc(7px * var(--apart, 1)) 0;
 }
 .sw-part.due {
-  background: repeating-linear-gradient(135deg, var(--extra) 0 3px, rgb(255 209 102/0.45) 3px 5px);
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--extra), var(--everyday) var(--near, 0%)) 0 3px,
+    color-mix(in oklab, rgb(255 209 102/0.45), var(--everyday) var(--near, 0%)) 3px 5px
+  );
 }
 .sw-tag {
   position: absolute;

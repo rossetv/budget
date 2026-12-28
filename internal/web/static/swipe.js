@@ -325,7 +325,7 @@
     week.classList.toggle('sw-strip', near > 0);
     week.classList.toggle('sw-gone', near === 1);
     const apart = clamp(Math.abs(p - 1) * 2.2, 0, 1);
-    vars(whole, { '--apart': apart.toFixed(3) });
+    vars(whole, { '--apart': apart.toFixed(3), '--near': `${(near * 100).toFixed(1)}%` });
     parts.forEach((part, i) => {
       const [a, b] = [px(part.x, part.budget), px(part.x + part.size, part.budget)];
       const next = parts[i + 1];
