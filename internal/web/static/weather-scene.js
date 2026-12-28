@@ -40,7 +40,8 @@
     // Dry: what fell before still lies there, and the sun takes it away if it does not freeze.
     const wet = snow > 0.04 ? { kind: 'snow', level: deep(snow, 1) } : rain > 0.04 ? { kind: 'rain', level: deep(rain, 1) } : null;
     const warm = current.temperature_2m > 0;
-    return { weather: code <= 1 ? 'sun' : 'cloud', night, wet, thaw: warm ? 0.15 : 1 };
+    // Outside autumn a wind takes no leaves: it shows in the clouds, the ears and the hat.
+    return { weather: code <= 1 ? 'sun' : 'cloud', night, wet, thaw: warm ? 0.15 : 1, windy: windy(current.wind_speed_10m, current.wind_gusts_10m) };
   }
   budget.sceneOf = sceneOf;
 }
