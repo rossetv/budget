@@ -80,7 +80,7 @@
       ...categories.map((c) => chip(c.name, flip(on.categories, c.id))),
     ];
     const clear = h('button.chip.srch-clear', { type: 'button' }, 'Clear');
-    clear.onclick = () => {
+    function unfilter() {
       on.persons.clear();
       on.categories.clear();
       on.min = false;
@@ -88,7 +88,15 @@
       arrange(null);
       minChip.focus({ preventScroll: true });
       find(0);
-    };
+    }
+    clear.onclick = unfilter;
+    // Where nothing matches, what was typed goes with the filters.
+    function startOver() {
+      clearTimeout(timer);
+      input.value = '';
+      text = '';
+      unfilter();
+    }
     const chips = h('.chips', minChip, filters);
 
     // The chosen filters lead the row, then the amount's. held is the one just pressed.
@@ -218,7 +226,12 @@
         drawn = from + answer.rows.length;
         more.hidden = !answer.more;
         if (!list.children.length) {
-          say(icons.search(), h('h3', 'Nothing matches'), on.persons.size + on.categories.size || on.min || text ? 'Try fewer filters or other words.' : 'Nothing has been bought yet.');
+          const narrowed = on.persons.size + on.categories.size || on.min || text;
+          say(
+            icons.search(),
+            h('h3', 'Nothing matches'),
+            narrowed ? h('button.btn', { type: 'button', onclick: startOver }, h('span', 'Clear')) : 'Nothing has been bought yet.',
+          );
         } else say();
       } catch (failure) {
         if (mine !== asked || again) return;

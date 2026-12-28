@@ -647,6 +647,18 @@ export default async function insights({ everyLook, withState, check, open, fini
     await page.until(found, 'purchases');
     const said = await page.run(`top_().querySelector('.srch-line').textContent`);
     expect(/ spent · \d+ transactions/.test(said), `the line reads ${said}`);
+  await once('search that finds nothing offers to clear the search, in no sentence', 'search', async (dev) => {
+    const page = await opened(dev);
+    await page.until(found, 'purchases');
+    await page.run(`[...top_().querySelectorAll('.chips .chip')].at(-1).click()`);
+    await page.run(`(() => { const field = top_().querySelector('#search-q'); field.value = 'zzzz'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.until(`top_().querySelector('.none h3')?.offsetParent`, 'nothing found');
+    const none = await page.run(`top_().querySelector('.none').textContent`);
+    expect(none === 'Nothing matchesClear', `it reads ${none}`);
+    await page.run(`top_().querySelector('.none .btn').click()`);
+    await page.until(found, 'purchases again');
+    const [typed, pressed] = await page.run(`[top_().querySelector('#search-q').value, top_().querySelectorAll('.chips [aria-pressed=true]').length]`);
+    expect(!typed && !pressed, `after Clear the field holds ${quoted(typed)} and ${pressed} filters are on`);
     await finished(page);
   });
 
