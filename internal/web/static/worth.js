@@ -5,8 +5,9 @@
 
   // ---- what they have, by group
 
-  const groupOf = (a) =>
-    a.owes != null || a.kind === 'card' || a.kind === 'loan' ? 'owed' : a.kind === 'savings' ? 'savings' : 'everyday';
+  // What counts in the budget is for everyday, whatever the bank calls it.
+  const isDebt = (a) => a.kind === 'card' || a.kind === 'loan';
+  const groupOf = (a) => (isDebt(a) ? 'owed' : a.kind === 'savings' && !a.counts ? 'savings' : 'everyday');
   const ASSETS = { cash: 'everyday', shares: 'investments', other: 'owned' };
 
   // What /api/accounts answered, by group: each with its rows and their sum, and none without a row.
@@ -50,20 +51,24 @@
   const tone = (n) => (n < 0 ? 'sh-down' : 'sh-up');
   const percent = (n) => `${n < 0 ? '−' : '+'}${(Math.abs(n) / 100).toFixed(1)}%`;
 
-  // currency is the list's. A rich row has the year's price, drawn from closes, and the growth since it was bought.
-  function line(row, currency, { rich = false, closes } = {}) {
+  // currency is the list's. A rich row has the year's price, drawn from closes and broken off at the jumps, and the
+  // growth since it was bought.
+  function line(row, currency, { rich = false, closes, jumps } = {}) {
     const { place, pairOf, noFigure, MARK, warnings, remember } = budget.accountWords;
     const { of } = row;
-    // A bank may give what is owed as a plus; here it is always a minus.
-    const owes = of.owes != null && { ...of, balance: -Math.abs(of.balance), worth: of.worth == null ? null : -of.owes, converted: of.converted == null ? null : -of.owes };
-    const [figure, own] = row.account ? pairOf(owes || of, currency) : budget.assetWords.pairOf(of, currency);
-    const { about, WHY } = budget.assetWords;
+    const { about, WHY, unitsOf, priceOf } = budget.assetWords;
+    const { shortDay } = budget.pageWords;
+    const [figure, own] = row.account ? pairOf(of, currency) : budget.assetWords.pairOf(of, currency);
     if (row.account) remember(of, currency);
     const at = of.kind === 'pocket' ? place(of) : [of.bank, of.ending].filter(Boolean).join('\u00a0');
-    const words = row.account ? [of.counts && 'Budget', at].filter(Boolean).join(', ') : rich ? (of.units == null ? '' : budget.assetWords.unitsOf(of.units)) : about(of) || own;
+    // An old price says its day in the mark beside it.
+    const held = () => (of.old ? `${unitsOf(of.units)} at ${priceOf(of.price, of.currency)}` : about(of) || own);
+    const words = row.account ? [of.counts && 'Budget', at].filter(Boolean).join(', ') : rich ? (of.units == null ? '' : unitsOf(of.units)) : held();
+    const rateOf = of.rate_day && `Old rate of ${shortDay(of.rate_day)}`;
     const marks = [
-      ...(row.account ? warnings(of) : [of.old && 'Old price', of.rate_day && 'Old rate']),
-      row.account && !['card', 'loan'].includes(of.why) && MARK[of.why],
+      ...(row.account
+        ? [...warnings(of).map((mark) => (mark === 'Old rate' ? rateOf : mark)), MARK[of.why]]
+        : [of.old && `Price of ${shortDay(of.price_day)}`, rateOf]),
     ].filter(Boolean);
     const missing = row.account ? noFigure(of) : WHY[of.why] || 'No figure';
     const end = h('span.sw-end', figure ? h('em', figure) : h('small', missing));
@@ -81,7 +86,7 @@
           },
           h('i.sw-rule'),
           h('span.t', h('b', row.name), h('small', seers(of), h('span', words)), marks.length > 0 && h('span.acc-marks', marks.map((text) => h('span.flag.down', text)))),
-          rich && spark(closes),
+          rich && spark(closes, jumps),
           end,
         ),
         { '--step': `${row.step}%` },
@@ -89,8 +94,9 @@
     );
   }
 
-  // The year's price, small. Its place is kept until it is known.
-  function spark(closes = []) {
+  // The year's price, small. Its place is kept until it is known. Across a split the price is on another scale, so
+  // only what came since the last one is drawn, where it stands in the year.
+  function spark(closes = [], jumps = []) {
     const from = kit.addDays(budget.view.page.today, -365);
     const year = closes.filter(([day]) => day >= from);
     if (year.length < 8) return h('span.sw-spark');
@@ -98,17 +104,20 @@
     // One close every two weeks throughout, so that the line has one texture, and a calm one at this size.
     const fortnight = (day) => Math.floor((time(day) / 864e5 - 4) / 14);
     const weekly = year.filter(([day], i) => i === year.length - 1 || fortnight(day) !== fortnight(year[i + 1][0]));
-    const values = weekly.map(([, value]) => value);
+    const split = jumps.filter((day) => day > year[0][0]).sort().at(-1);
+    const drawn = split ? weekly.filter(([day]) => day >= split) : weekly;
+    if (drawn.length < 2) return h('span.sw-spark');
+    const values = drawn.map(([, value]) => value);
     const [low, high] = [Math.min(...values), Math.max(...values)];
     const [t0, t1] = [time(weekly[0][0]), time(weekly.at(-1)[0])];
-    const at = weekly.map(([day, value]) => [(1 + ((time(day) - t0) / (t1 - t0)) * 54).toFixed(1), (25 - ((value - low) / (high - low || 1)) * 22).toFixed(1)]);
+    const at = drawn.map(([day, value]) => [(1 + ((time(day) - t0) / (t1 - t0)) * 54).toFixed(1), (25 - ((value - low) / (high - low || 1)) * 22).toFixed(1)]);
     const [x, y] = at.at(-1);
     return drawing(`<svg class="sw-spark" viewBox="0 0 58 28" width="58" height="28" aria-hidden="true"><path d="M${at.join('L')}"></path><circle cx="${x}" cy="${y}" r="2.2"></circle></svg>`)();
   }
 
-  // What is in no total and does not say so by its nature.
+  // What is in no total, by name.
   function left(out) {
-    const without = out.filter((one) => !['gone', 'card', 'loan'].includes(one.why)).map((one) => one.name);
+    const without = out.filter((one) => one.why !== 'gone').map((one) => one.name);
     const gone = out.filter((one) => one.why === 'gone').map((one) => one.name);
     const words = [without.length && `Without ${both(without)}.`, gone.length && `No longer given by the bank: ${both(gone)}.`].filter(Boolean);
     return words.length > 0 && h('p.sw-left', words.join(' '));

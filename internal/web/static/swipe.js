@@ -30,15 +30,25 @@
   let views = ['budget'];
   const more = new Map(); // by its id, what a list says besides: a holding's history, a savings account's entries
 
+  // A view is there for what is listed, not for what it comes to: there is something besides the one account of the
+  // budget, and something to put in it.
   function sort() {
-    groups = budget.worth.groups(data);
-    const has = (id) => groups.some((group) => group.id === id && group.worth > 0);
-    const only = groups.every((group) => group.items.every((row) => row.of.counts));
-    views = !view.page?.period || !data.currency.code || only ? ['budget'] : ['budget', 'worth', ...['savings', 'investments'].filter(has)];
+    groups = data ? budget.worth.groups(data) : [];
+    const rows = groups.flatMap((one) => one.items);
+    const more = rows.length > 1 || rows.some((row) => !row.of.counts);
+    views = !view.page?.period || !data?.currency.code || !more ? ['budget'] : ['budget', 'worth', ...['savings', 'investments'].filter(group)];
   }
   const group = (id) => groups.find((one) => one.id === id);
   const amount = (n) => cash(n, data.currency);
   const round = (n) => kit.wholeCash(Math.round(n / 100) * 100, data.currency);
+  const drawn = (items) => items.reduce((sum, row) => sum + Math.max(0, row.worth ?? 0), 0);
+  // A group's part of all that the bar draws, which is what every share of it says.
+  function share(id) {
+    const all = drawn(groups.filter((one) => one.id !== 'owed').flatMap((one) => one.items));
+    return all > 0 ? Math.round((100 * drawn(group(id).items)) / all) : null;
+  }
+  // Nothing to show in a group of which no figure is known.
+  const known = (id) => group(id).items.some((row) => row.worth != null);
 
   // ---- the parts of the page the deck adds
 
@@ -71,30 +81,33 @@
   const top = (words, add) =>
     h('.sw-top', h('h2', words), add && h('button.lookup', { type: 'button', 'aria-label': add, 'data-go': 'add-asset/', onclick: () => budget.push('add-asset') }, icons.plus()));
   const rows = (items, rich) =>
-    h('ul', items.map((row) => budget.worth.line(row, data.currency, { rich, closes: more.get(row.id)?.closes })));
+    h('ul', items.map((row) => budget.worth.line(row, data.currency, { rich, closes: more.get(row.id)?.closes, jumps: more.get(row.id)?.jumps })));
 
   const PANELS = {
     worth: () => [
       ...bankBoxes(data.accounts),
       top('Everything', 'Add something you own'),
-      groups.map((one) => h('section', { 'data-group': one.id }, h('.day', h('h3', one.name), h('span', amount(one.worth))), rows(one.items))),
+      groups.map((one) => h('section', { 'data-group': one.id }, h('.day', h('h3', one.name), h('span', known(one.id) ? amount(one.worth) : '')), rows(one.items))),
       budget.worth.left(data.left_out),
     ],
     savings: () => [
+      ...bankBoxes(group('savings').items.map((row) => row.of)),
       top('Accounts'),
       rows(group('savings').items),
       flows(),
     ],
     investments: () => [
-      top('Holdings', 'Add something you own'),
+      top('Holdings', 'Add a holding'),
       h('p.sw-cols', { 'aria-hidden': 'true' }, h('span', 'A year'), h('span', 'Since bought')),
       rows(group('investments').items, true),
     ],
   };
-  // What went into the savings and out of them, the latest first.
+  // What went into the savings and out of them, the latest first. What never moved money is in neither.
   function flows() {
+    const { NEVER } = budget.accountWords;
     const all = group('savings')
       .items.flatMap(({ of }) => (more.get(of.id)?.entries || []).map((entry) => ({ entry, of, in: entry.currency || more.get(of.id).currency })))
+      .filter(({ entry }) => !NEVER.includes(entry.kind))
       .sort((a, b) => (a.entry.date < b.entry.date ? 1 : a.entry.date > b.entry.date ? -1 : 0))
       .slice(0, 12);
     if (!all.length) return null;
@@ -124,28 +137,39 @@
   const strong = (text) => h('b', text);
   const SAYS = {
     worth: () => (data.owed ? [strong(amount(data.have)), ' less ', h('span.sw-nb', h('i.sw-owes'), strong(amount(data.owed)), ' owed')] : ''),
-    savings: () => (data.have > 0 ? [strong(`${Math.round((100 * group('savings').worth) / data.have)}%`), ' of what you have'] : ''),
+    savings: () => (known('savings') && share('savings') != null ? [strong(`${share('savings')}%`), ' of what you have'] : ''),
     investments() {
-      const mine = group('investments').items.filter(({ of }) => of.mine);
-      const known = mine.map((row) => [row, (more.get(row.id)?.theirs?.own ?? more.get(row.id)?.own)?.grown]);
-      if (known.some(([row]) => row.of.growth != null && !more.has(row.id))) return ' ';
-      const sums = known.filter(([, grown]) => grown != null);
-      if (!sums.length) return '';
-      const grown = sums.reduce((sum, [, one]) => sum + one, 0);
-      const all = sums.length === group('investments').items.length;
-      return [grown < 0 ? 'Down ' : 'Up ', strong(amount(Math.abs(grown))), all ? ' since you bought' : ` on ${sums.length} of ${group('investments').items.length}`];
+      const all = group('investments').items;
+      const mine = all.filter(({ of }) => of.mine && of.growth != null);
+      if (mine.some((row) => !more.has(row.id))) return ' ';
+      const gains = mine.map(grownOf).filter((grown) => grown != null);
+      if (!gains.length) return '';
+      const grown = gains.reduce((sum, one) => sum + one, 0);
+      return [grown < 0 ? 'Down ' : 'Up ', strong(amount(Math.abs(grown))), gains.length === all.length ? ' since you bought' : ` on ${gains.length} of ${all.length}`];
     },
   };
+  // What a holding has grown by, in the list's currency: with no rate to it, that is not known.
+  function grownOf({ id, of }) {
+    const got = more.get(id);
+    return (got.theirs?.own ?? (of.currency === data.currency.code ? got.own : null))?.grown;
+  }
   const oldest = (items) => items.map((row) => row.of.read).filter(Boolean).sort()[0];
   const AGES = {
     worth: () => ({ since: data.oldest, words: updated(data.oldest) }),
     savings: () => ({ since: oldest(group('savings').items), words: updated(oldest(group('savings').items)) }),
     investments() {
-      const days = group('investments').items.filter(({ of }) => of.symbol && of.price_day).map(({ of }) => of.price_day).sort();
-      return { words: days.length ? `Prices of ${kit.day(days[0], { day: 'numeric', month: 'long', ...kit.yearOf(days[0], view.page.today) })}` : '' };
+      // Of the looked up prices the oldest day; where every price was typed, of those.
+      const items = group('investments').items.filter(({ of }) => of.price_day);
+      const looked = items.filter(({ of }) => of.symbol);
+      const [first] = (looked.length ? looked : items).map(({ of }) => of.price_day).sort();
+      return { words: first ? `Prices of ${budget.pageWords.longDay(first)}` : '' };
     },
   };
-  const SUMS = { worth: () => data.net, savings: () => group('savings').worth, investments: () => group('investments').worth };
+  const SUMS = {
+    worth: () => data.net,
+    savings: () => (known('savings') ? group('savings').worth : null),
+    investments: () => (known('investments') ? group('investments').worth : null),
+  };
 
   function write(sheet, still) {
     const { id, note, sum, say, list } = sheet;
@@ -153,14 +177,17 @@
     note.textContent = words;
     if (since) note.dataset.since = since;
     else delete note.dataset.since;
-    const text = amount(SUMS[id]());
+    const value = SUMS[id]();
+    const text = value == null ? '–' : amount(value);
     sum.className = `sw-sum${text.length > 11 ? ' six' : text.length > 9 ? ' five' : text.length > 8 ? ' four' : ''}`;
     budget.roll(sum, text, still);
     say.replaceChildren(...[SAYS[id]()].flat());
-    const key = JSON.stringify([data, view.page.people, ...group(id === 'worth' ? 'everyday' : id)?.items.map((row) => more.has(row.id)) ?? []]);
+    const key = JSON.stringify([data, view.page.people, view.page.today]);
     if (list.key === key) return;
     list.key = key;
+    const focused = list.contains(document.activeElement) && document.activeElement.dataset.go;
     list.replaceChildren(...PANELS[id]().flat(Infinity).filter(Boolean));
+    if (focused) $(`[data-go="${focused}"]`, list)?.focus({ preventScroll: true });
   }
 
   // ---- the bar
@@ -193,9 +220,9 @@
     }
     const spans = groups
       .filter(({ id }) => id !== 'owed')
-      .map(({ id, name, worth }) => {
+      .map(({ id, name }) => {
         const own = parts.filter((part) => part.group === id);
-        return own.length && { id, name, worth, x: own[0].x, end: own.at(-1).x + own.at(-1).size };
+        return own.length && { id, name, x: own[0].x, end: own.at(-1).x + own.at(-1).size };
       })
       .filter(Boolean);
     const total = Math.max(1, x);
@@ -204,7 +231,8 @@
       if (id === 'budget') return [0, begun];
       if (id === 'worth') return [0, total];
       const span = spans.find((one) => one.id === id);
-      return [span.x, span.end];
+      // A view with nothing to draw looks past the end of the bar.
+      return span ? [span.x, span.end] : [1.1 * total, 2.1 * total];
     });
     parts.total = total;
     for (const part of parts) {
@@ -214,7 +242,7 @@
     const tag = (kind, words, figure) => h(`span.sw-tag${kind}`, h('small', words), h('strong', figure));
     marks = [
       ...parts.filter((part) => part.row && views.includes(part.group)).map((part) => ({ x: part.x, end: part.x + part.size, at: views.indexOf(part.group), el: tag('', part.row.name, round(part.size)), part })),
-      ...spans.map((span) => ({ x: span.x, end: span.end, at: 1, el: tag('.all', span.name, `${Math.round((100 * span.worth) / total)}%`), span })),
+      ...spans.map((span) => ({ x: span.x, end: span.end, at: 1, el: tag('.all', span.name, `${share(span.id)}%`), span })),
     ];
     whole.replaceChildren(...parts.map((part) => part.el), ...marks.map((mark) => mark.el));
     measure();
@@ -231,6 +259,8 @@
 
   // Between two views it zooms at an even rate, about the point that stays still between them.
   function camera(t) {
+    // With the budget's view alone there is nowhere to look.
+    if (cams.length < 2) return [0, 1];
     const i = clamp(Math.floor(t), 0, cams.length - 2);
     const u = clamp(t - i, 0, 1);
     const [a, b] = [cams[i], cams[i + 1]];
@@ -328,6 +358,10 @@
     // Drawn anew at rest on the budget's view, nothing has moved for the piggy, which may be asleep.
     if (moving || at) budget.piggy?.moved();
     budget.deck.onMove?.(p);
+    if (!left && p > 0.02) {
+      left = true;
+      besides();
+    }
   }
   let drawnNear = 0;
   let tallFoot = 0; // the budget's own, as last seen
@@ -350,6 +384,8 @@
   function rest() {
     moving = false;
     p = at;
+    // The window may have changed its size under the movement.
+    if (bar.clientWidth && bar.clientWidth !== width) measure();
     draw();
     week.classList.remove('sw-moving');
     for (const el of slid) el.style.translate = el.style.opacity = '';
@@ -358,6 +394,7 @@
     // The weather and the piggy look anew at where they are.
     if (!at) budget.piggy?.moved();
     budget.deck.onRest?.(views[at]);
+    if (stale) paint(true);
   }
 
   let stop = () => {};
@@ -396,41 +433,81 @@
 
   // ---- drawn from the server's answer
 
+  // The accounts are read with the home. An answer that comes after a newer one has been drawn is let go.
   let page = null; // the answer of the budget the deck was last read for
+  let sent = 0;
+  let taken = 0;
   async function load() {
+    const mine = ++sent;
     let answer;
     try {
       answer = await api('GET', '/api/accounts');
     } catch {
       return; // the budget says what is wrong; what is drawn stays
     }
+    if (mine < taken) return;
+    taken = mine;
     if (JSON.stringify(answer) !== JSON.stringify(data)) {
       data = answer;
       paint(true);
     }
-    // Then what the lists say besides, one after another and unseen.
-    for (const { id, items } of groups.filter((one) => views.includes(one.id))) {
+    besides();
+  }
+
+  // What the lists say besides, read one after another and unseen: once the budget has been left, and again only
+  // when the accounts have answered differently. A read that failed is made again with the next one.
+  let left = false;
+  const readFor = new Map(); // by its id, the answer of the accounts a row's own was read after
+  async function besides() {
+    if (!left) return;
+    for (const { id, items } of groups.filter((one) => views.includes(one.id) && one.id !== 'worth')) {
       for (const row of items) {
         if (id === 'investments' && !row.of.symbol && row.of.growth == null) continue;
+        const after = data;
+        if (readFor.get(row.id) === after) continue;
+        readFor.set(row.id, after);
         const path = id === 'savings' ? `/api/accounts/${encodeURIComponent(row.id)}/entries` : `/api/assets/${row.id}`;
-        await api('GET', path).then((got) => more.set(row.id, got), () => {});
-      }
-      const sheet = sheets.find((one) => one.id === id);
-      if (sheet && data === answer) {
-        sheet.list.key = '';
-        write(sheet, true);
+        const got = await api('GET', path).catch(() => null);
+        // A newer answer of the accounts has asked for it again meanwhile.
+        if (readFor.get(row.id) !== after) continue;
+        if (!got) {
+          readFor.delete(row.id);
+          continue;
+        }
+        more.set(row.id, got);
+        const sheet = sheets.find((one) => one.id === id);
+        if (sheet) {
+          sheet.list.key = '';
+          write(sheet, true);
+        }
       }
     }
   }
 
+  // The parts the deck puts into the page, there only while it has views besides the budget's.
+  function mount(is) {
+    if (is === strip.isConnected) return;
+    if (!is) return [strip, faces, says, whole, owing, lists].forEach((el) => el.remove());
+    $('.capbg', cap).after(strip, faces);
+    stay.append(says);
+    bar.append(whole);
+    bar.after(owing);
+    paper.append(lists);
+  }
+
+  let stale = false; // to be drawn again once it stands still
   function paint(still) {
-    if (!data || !view.page?.period) return;
+    // Nothing is drawn anew under a movement: it is once that is over.
+    stale = moving;
+    if (moving) return;
     const was = views[at];
     sort();
     const now = Math.max(0, views.indexOf(was));
     const active = on();
     week.classList.toggle('decked', active);
     strip.hidden = !active;
+    mount(active);
+    budget.nameHome?.();
     if (names.key !== views.join()) {
       names.key = views.join();
       names.replaceChildren(...views.map((id, i) => h('button', { type: 'button', 'data-view': id, onclick: () => to(i) }, NAMES[id])));
@@ -442,9 +519,12 @@
     }
     if (!active) {
       if (at) {
-        stop();
-        at = p = 0;
+        at = 0;
+        cams = [];
+        parts = Object.assign([], { total: 0 });
+        marks = [];
         settled();
+        budget.deck.onTurn?.(views[at], was);
         rest();
       }
       return;
@@ -453,10 +533,15 @@
     build();
     if (now !== at) {
       at = now;
-      if (!moving) p = at;
+      settled();
+      budget.deck.onTurn?.(views[at], was);
+      rest();
+    } else {
+      p = at;
+      settled();
+      draw();
     }
-    settled();
-    draw();
+    besides();
   }
 
   // The budget has been drawn: with a new answer, what they have is read again too.
@@ -466,7 +551,7 @@
       load();
     }
     title.classList.toggle('plain', title.said === JSON.stringify('Balance'));
-    if (on() && !moving) paint(true);
+    if (data) paint(true);
   }
   let sized = 0;
   new ResizeObserver(() => {
@@ -475,7 +560,7 @@
     measure();
     draw();
   }).observe(bar);
-  document.fonts.ready.then(() => on() && !moving && (measure(), draw()));
+  document.fonts.ready.then(() => on() && !moving && data && (measure(), draw()));
 
   // ---- the bar pressed: nearer to a group, or into one thing
 
@@ -505,7 +590,7 @@
   home.addEventListener(
     'wheel',
     (e) => {
-      if (!on() || Math.abs(e.deltaX) <= Math.abs(e.deltaY) || !(at || e.target.closest('.hero, .cap'))) return;
+      if (!on() || Math.abs(e.deltaX) <= Math.abs(e.deltaY) || !(at || e.target.closest('.hero, .cap')) || e.target.closest('.menu')) return;
       e.preventDefault();
       clearTimeout(quiet);
       quiet = setTimeout(() => {
@@ -539,6 +624,9 @@
     get id() {
       return views[at];
     },
+    get name() {
+      return NAMES[views[at]];
+    },
     get moving() {
       return moving;
     },
@@ -549,7 +637,8 @@
     painted,
     load,
     // Whether a sideways drag that starts there is the deck's: on the blue, and on the lists that have no weeks.
-    takes: (el) => on() && (at > 0 || !!el.closest('.hero, .cap')) && !el.closest('.menu'),
+    // What has a drag of its own keeps it.
+    takes: (el) => on() && (at > 0 || !!el.closest('.hero, .cap')) && !el.closest('.menu, input, select, textarea'),
     start() {
       stop();
       from = clamp(p, 0, views.length - 1);
@@ -557,6 +646,8 @@
       p = from;
     },
     drag(dx) {
+      // The deck may have gone from under the finger.
+      if (!moving) return;
       const next = from - dx / (hero.clientWidth || 390);
       const end = views.length - 1;
       p = next < 0 ? next / 3 : next > end ? end + (next - end) / 3 : next;
@@ -570,6 +661,8 @@
     },
     key(e) {
       if (!on() || (!at && document.activeElement?.closest('.paper'))) return false;
+      // On the budget the arrows turn the weeks as they always have; only past the present one does the right go on.
+      if (!at && (e.key === 'ArrowLeft' || view.ago)) return false;
       e.preventDefault();
       to(at + (e.key === 'ArrowRight' ? 1 : -1));
       return true;
