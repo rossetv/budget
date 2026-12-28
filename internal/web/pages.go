@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/rossetv/budget/internal/access"
@@ -26,7 +27,7 @@ var files embed.FS
 type file struct {
 	body []byte
 	kind string
-	etag string
+	hash string
 }
 
 var kinds = map[string]string{
@@ -41,8 +42,15 @@ var kinds = map[string]string{
 // assets are the files under /static/, by their path. The two pages are served at their own addresses only.
 var assets, indexPage, setupHTML = load()
 
+// load reads the files and names each one, in the pages and the sheets, by the hash of what it holds. An
+// address that says the hash is kept without asking again, so a changed file must get another one.
 func load() (map[string]file, []byte, []byte) {
 	all := make(map[string]file)
+	add := func(name, kind string, body []byte) {
+		sum := sha256.Sum256(body)
+		all[name] = file{body: body, kind: kind, hash: hex.EncodeToString(sum[:12])}
+	}
+	sheets := make(map[string][]byte)
 	err := fs.WalkDir(files, "static", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -52,8 +60,11 @@ func load() (map[string]file, []byte, []byte) {
 			return nil
 		}
 		body, err := files.ReadFile(name)
-		sum := sha256.Sum256(body)
-		all["/"+name] = file{body: body, kind: kind, etag: `"` + hex.EncodeToString(sum[:12]) + `"`}
+		if path.Ext(name) == ".css" {
+			sheets["/"+name] = body
+		} else {
+			add("/"+name, kind, body)
+		}
 		return err
 	})
 	index, err1 := files.ReadFile("static/index.html")
@@ -61,11 +72,22 @@ func load() (map[string]file, []byte, []byte) {
 	if err := errors.Join(err, err1, err2); err != nil {
 		panic(err)
 	}
+	// A sheet names its fonts from where it lies, and has its own hash only once they are named.
+	for name, body := range sheets {
+		for font, f := range all {
+			from := strings.TrimPrefix(font, "/static/")
+			body = bytes.ReplaceAll(body, []byte("url("+from+")"), []byte("url("+from+"?v="+f.hash+")"))
+		}
+		add(name, kinds[".css"], body)
+	}
 	// An iPhone asks for this icon without the sign-in and would be refused, so each page carries it.
 	const icon = "/static/apple-touch-icon.png"
 	carried := "data:image/png;base64," + base64.StdEncoding.EncodeToString(all[icon].body)
 	for _, page := range []*[]byte{&index, &setup} {
 		*page = bytes.Replace(*page, []byte(icon), []byte(carried), 1)
+		for name, f := range all {
+			*page = bytes.ReplaceAll(*page, []byte(`"`+name+`"`), []byte(`"`+name+`?v=`+f.hash+`"`))
+		}
 	}
 	return all, index, setup
 }
@@ -141,7 +163,7 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 	writePage(w, setupHTML)
 }
 
-// static serves the page's own files. They hold nothing personal, so they may be kept, and asked again.
+// static serves the page's own files. They hold nothing personal, so the browser may keep them.
 func (s *server) static(w http.ResponseWriter, r *http.Request) { s.serveAsset(w, r, r.URL.Path) }
 
 // serviceWorker is served at the root so that its scope is the whole site. The browser's fetch of it carries
@@ -171,8 +193,14 @@ func (s *server) serveAsset(w http.ResponseWriter, r *http.Request, name string)
 		return
 	}
 	w.Header().Set("Content-Type", f.kind)
-	w.Header().Set("Cache-Control", "private, no-cache")
-	w.Header().Set("ETag", f.etag)
+	// Only the file's own hash is kept for good: a page from before an update or a rollback must not pin what
+	// is served now under its address. The two files at the root are asked for every time.
+	keep := "private, no-cache"
+	if r.URL.Path == name && r.URL.Query().Get("v") == f.hash {
+		keep = "private, max-age=31536000, immutable"
+	}
+	w.Header().Set("Cache-Control", keep)
+	w.Header().Set("ETag", `"`+f.hash+`"`)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.body))
 }
 
