@@ -901,9 +901,6 @@
 
   const accounts = () => house().banks.flatMap((bank) => bank.accounts);
   const usable = (account) => account.state === 'open' && account.currency;
-  // Ticked, but the answer to whether to share it was not yet: it stays private until asked again.
-  const declined = new Set();
-
   function accountsStep(failure) {
     const line = problem();
     const button = go('Continue');
@@ -924,7 +921,7 @@
         input.disabled = !usable(account) || (other && !input.checked);
         input.closest('.way').classList.toggle('off', input.disabled);
         hint.textContent = input.checked
-          ? `${base} · ${!account.counts && declined.has(account.id) ? 'Private' : 'Shared'}`
+          ? `${base} · Shared`
           : other
             ? `In ${account.currency}. Those ticked are in ${currency}.`
             : base;
@@ -961,7 +958,7 @@
               type: 'checkbox',
               value: account.id,
               checked: kept && usable(account) ? kept.includes(account.id) : account.counts,
-              onchange: () => (declined.delete(account.id), keepTicks(ticks()), update()),
+              onchange: () => (keepTicks(ticks()), update()),
             });
             const hint = h('span.hint', base);
             rows.push({ account, input, hint, base });
@@ -1002,12 +999,10 @@
     function ask(form, share) {
       const names = share.map((row) => toldApart(row.account) || KINDS[row.account.kind] || 'Account');
       const keep = () => {
-        share.forEach((row) => declined.add(row.account.id));
         update();
         button.focus();
       };
       const yes = () => {
-        share.forEach((row) => declined.delete(row.account.id));
         update();
         agreed = true;
         form.requestSubmit();

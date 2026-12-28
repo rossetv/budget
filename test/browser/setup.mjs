@@ -266,7 +266,7 @@ export default async function setup({ withState, check, open, finished, reload, 
     await is('Shared', 'ticked');
     await tap(page, 'button.btn.main', 'Continue');
     await tap(page, '.sure button', 'Not yet');
-    await is('Private', 'after Not yet');
+    await is('Shared', 'after Not yet, as the tick still means');
     await page.run(`${first}.click()`);
     await is('', 'the tick taken away');
     await page.run(`${first}.click()`);
@@ -301,7 +301,7 @@ export default async function setup({ withState, check, open, finished, reload, 
     await page.run(`top_().querySelectorAll('input[type=checkbox]')[1].click()`);
     await tap(page, 'button.btn.main', 'Continue');
     await tap(page, '.sure button', 'Not yet');
-    expect((await page.run(said))[1] === 'Private', `after Not yet: ${quoted(await page.run(said))}`);
+    expect((await page.run(said))[1] === 'Shared', `after Not yet: ${quoted(await page.run(said))}`);
     // Shared from another tab, which the late answer brings here.
     await page.run(`(() => {
       const [first, second] = [...top_().querySelectorAll('input[type=checkbox]')].map((box) => box.value);
