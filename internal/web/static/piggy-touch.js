@@ -466,8 +466,9 @@
   let lingers = 0;
   let bored = false; // the mouse stood still too long: it has to go away first
 
-  // On the blue, and not on anything there that does something itself.
-  const onBlue = (e) => e.target.closest?.('.hero, .cap') && !e.target.closest('button, a, input, .pet, .thing, .notice, .menu');
+  // On the blue, and not on anything there that does something itself. A thing of a pile counts for a finger held
+  // there, but not for a tap.
+  const onBlue = (e) => e.target.closest?.('.hero, .cap') && !e.target.closest('button, a, input, .pet, .notice, .menu');
 
   // It stands on the bar and is awake: not in a hand, nor on its way home.
   const playful = () => !calm() && hands.place === 'bar' && !hands.free && pet.mood !== 'sleep';
@@ -510,7 +511,7 @@
     if (!e.isPrimary) return;
     unlead();
     if (e.button || !onBlue(e)) return;
-    finger = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+    finger = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, onThing: !!budget.piggy.thingAt(e) };
     // With less motion it is tapped and fed, but not led about.
     if (calm()) return;
     finger.timer = setTimeout(() => safe(() => {
@@ -557,7 +558,7 @@
     if (finger?.id !== e.pointerId) return;
     const was = finger;
     unlead();
-    if (was.leads) return;
+    if (was.leads || was.onThing) return;
     if (was.gone || e.type === 'pointercancel' || e.timeStamp - was.t > 300) return void (dropped = null);
     const twice = dropped && e.timeStamp - dropped.t < 340 && Math.hypot(e.clientX - dropped.x, e.clientY - dropped.y) < 40;
     dropped = twice ? null : { x: e.clientX, y: e.clientY, t: e.timeStamp };

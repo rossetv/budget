@@ -6,12 +6,13 @@
   const { calm } = kit;
   const { app } = budget;
   const { pet, hands } = budget.piggy;
-  const { Heap, FOOD, DRINKS } = PiggyPiles;
+  const { Heap, FOOD, DRINKS, WORN } = PiggyPiles;
   const clamp = Piggy.clamp;
   const AWAY = 650; // pixels a second: faster than that, it is flicked away
   const HARDEST = 1700;
   let hand = null;
   let frame = 0;
+  let content = 0; // until it stops looking pleased with what it was given
 
   const able = () => hands.under === 'bar' && !hands.free && pet.mood !== 'sleep';
   // While a thing is in the hand, nothing else begins to lead the piggy about.
@@ -21,8 +22,8 @@
   }
 
   function press(e) {
-    const thing = e.target.closest?.('.thing')?.thing;
-    if (!thing || e.button || !e.isPrimary || hand || calm() || thing.slot !== undefined || thing.flung) return;
+    const thing = budget.piggy.thingAt(e)?.thing;
+    if (!thing || e.button || !e.isPrimary || hand || thing.slot !== undefined || thing.flung) return;
     hand = { id: e.pointerId, thing, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, touch: e.pointerType === 'touch', seen: [], vx: 0 };
     note(e);
   }
@@ -39,7 +40,8 @@
     thing.held = true;
     thing.awake = false;
     Object.assign(thing, { front: 0, vx: 0, vy: 0, va: 0 });
-    Heap.unprop(thing);
+    // With less motion what lay on it stays where it is.
+    if (!calm()) Heap.unprop(thing);
     Heap.into(thing, 'loose');
     thing.el.dataset.held = '';
     // Moved to another layer, it would lose the finger that moves it.
@@ -49,7 +51,7 @@
       // That finger has already gone.
     }
     hands.stir();
-    frame ||= requestAnimationFrame(carry);
+    if (!calm()) frame ||= requestAnimationFrame(carry);
   }
 
   function drag(e) {
@@ -59,18 +61,33 @@
     Object.assign(hand, { x: e.clientX, y: e.clientY });
     note(e);
     if (!hand.on && Math.hypot(hand.x - hand.x0, hand.y - hand.y0) > 6) take();
+    if (hand.on && calm()) set();
+  }
+
+  // Where the hand has it: above a finger, which would hide it, and at the pointer of a mouse.
+  function goal() {
+    const [x, y] = Heap.at(hand.x, hand.y);
+    return [x, y + (hand.touch ? 24 : 0)];
+  }
+
+  // With less motion it is at the hand at once, and nothing about it or the piggy moves until it is put to the snout.
+  function set() {
+    const { thing } = hand;
+    const [x, y] = goal();
+    Object.assign(thing, { x, y, size: 1.22 });
+    Heap.draw(thing);
+    if (able() && atSnout(thing)) give(thing);
   }
 
   // It hangs after the hand a little, and leans as it is moved.
   function carry() {
     frame = 0;
     if (!hand?.on) return;
-    const { thing, touch } = hand;
-    const [x, y] = Heap.at(hand.x, hand.y);
-    const goal = [x, y + (touch ? 24 : 0)];
-    const dx = goal[0] - thing.x;
+    const { thing } = hand;
+    const [x, y] = goal();
+    const dx = x - thing.x;
     thing.x += dx * 0.55;
-    thing.y += (goal[1] - thing.y) * 0.55;
+    thing.y += (y - thing.y) * 0.55;
     hand.vx += (dx - hand.vx) * 0.3;
     thing.a += (clamp(hand.vx * 2.4, -42, 42) + Math.round(thing.a / 360) * 360 - thing.a) * 0.25;
     thing.size += (1.22 - thing.size) * 0.25;
@@ -85,10 +102,16 @@
     return [thing.x - x, thing.y - y - 4];
   }
 
+  // Put there, and not on its way past.
+  function atSnout(thing) {
+    const [dx, dy] = near(thing);
+    return Math.abs(dx) < 19 && dy < 28 && dy > -22 && Math.hypot(...speed(performance.now())) < 620;
+  }
+
   function watch(thing) {
+    if (atSnout(thing)) return give(thing);
     const [dx, dy] = near(thing);
     const far = Math.hypot(dx, dy);
-    if (Math.abs(dx) < 19 && dy < 28 && dy > -22 && Math.hypot(...speed(performance.now())) < 620) return give(thing);
     if (pet.busy && !pet.idling) return;
     if (pet.idling && far < 120) pet.now(pet.plain());
     const much = Math.min(1, 14 / (far || 1)) * 0.27;
@@ -118,8 +141,25 @@
     delete thing.el.dataset.held;
     letGo();
     Heap.lose(thing);
+    if (calm()) return keeps(name);
     pet.hand = pet.x > Heap.width / 2 ? 1 : -1;
     pet.now(...pet.gets(name), pet.do(hands.settle));
+  }
+
+  // With less motion it has it at once: on, if it is something to wear, and it looks pleased for a while.
+  function keeps(name) {
+    if (WORN[name]) {
+      pet.puts(WORN[name]);
+      pet.hatH = 0;
+    }
+    clearTimeout(content);
+    Object.assign(pet, { face: 'happy', meal: name in FOOD ? 0.24 : pet.meal });
+    pet.wake();
+    content = setTimeout(() => {
+      pet.meal = 0;
+      hands.settle();
+      pet.wake();
+    }, 9000);
   }
 
   function speed(now) {
@@ -144,6 +184,7 @@
     thing.size = 1;
     const fun = able();
     const plays = ['ball', 'biscuit', 'mouse', 'yarn'].includes(thing.name);
+    if (calm()) return fast > AWAY && !plays ? Heap.lose(thing) : lay(thing);
     if (fast > AWAY && !plays) {
       Object.assign(thing, { flung: true });
       Heap.stir(thing, vx, vy, vx * 1.3);
@@ -159,6 +200,12 @@
     if (!fun) return;
     if (plays && fast > 190) pet.now(...pet.fetches(thing), pet.do(hands.settle));
     else calmDown();
+  }
+
+  // With less motion it lies where it is let go.
+  function lay(thing) {
+    Heap.into(thing, 'behind');
+    Heap.draw(thing);
   }
 
   // Off it goes, and it looks where. Something to eat is mourned; the last of the heap is waved off.
@@ -180,6 +227,10 @@
       console.error(error);
     }
   };
+  // A browser gives a finger to something near it that listens for a click, the piggy for one, unless what it came
+  // down on listens too. A thing then draws a finger from beside it as well, so what it is really on is asked.
+  budget.piggy.thingAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('.thing');
+  for (const layer of Object.values(Heap.layers)) layer.addEventListener('click', () => {});
   app.addEventListener('pointerdown', safe(press));
   addEventListener('pointermove', safe(drag));
   // Nor does the page scroll with a finger that came down on a thing, which only touch events can stop.

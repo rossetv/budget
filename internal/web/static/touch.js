@@ -26,8 +26,8 @@
     if (e.target.closest('.dim')) return;
     // A slider takes the whole of its drag, however far it drifts.
     if (e.target.closest('input[type=range]')) return;
-    // The piggy is picked up, not what it stands on; over a sheet's edge it is part of the sheet.
-    if (e.target.closest('.pet') && !e.target.closest('.panel')) return;
+    // The piggy and the things about it are picked up, not what they stand on; over a sheet's edge it is part of the sheet.
+    if ((e.target.closest('.pet') || budget.piggy?.thingAt(e)) && !e.target.closest('.panel')) return;
     // The calendar lies over the sheet it was opened from.
     if (e.target.closest('.cal')) return;
     const isMouse = e.pointerType === 'mouse';
@@ -187,7 +187,7 @@
   home.addEventListener(
     'touchstart',
     (e) => {
-      startY = budget.canPull() && e.touches.length === 1 && !e.target.closest('.pet') ? e.touches[0].clientY : null;
+      startY = budget.canPull() && e.touches.length === 1 && !e.target.closest('.pet, .thing') ? e.touches[0].clientY : null;
       startX = e.touches[0].clientX;
       isPulling = false;
     },

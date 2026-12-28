@@ -153,11 +153,6 @@
 .petheap.before .thing {
   pointer-events: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .thing {
-    pointer-events: none;
-  }
-}
 /* Its skin, once that has slipped off: over the whole of the coloured part, and never in the way of a finger. */
 .petskin {
   position: absolute;
