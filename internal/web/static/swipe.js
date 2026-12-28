@@ -25,7 +25,8 @@
 
   // ---- what they have, by group
 
-  let data = null; // the last answer of /api/accounts
+  let latest = null; // the last answer of /api/accounts
+  let data = null; // the one that groups and all that is drawn are of: during a movement still the one before
   let groups = [];
   let views = ['budget'];
   const more = new Map(); // by its id, what a list says besides: a holding's history, a savings account's entries
@@ -33,6 +34,7 @@
   // A view is there for what is listed, not for what it comes to: there is something besides the one account of the
   // budget, and something to put in it.
   function sort() {
+    data = latest;
     groups = data ? budget.worth.groups(data) : [];
     const rows = groups.flatMap((one) => one.items);
     const more = rows.length > 1 || rows.some((row) => !row.of.counts);
@@ -102,12 +104,13 @@
       rows(group('investments').items, true),
     ],
   };
-  // What went into the savings and out of them, the latest first. What never moved money is in neither.
+  // What went into the savings and out of them, the latest first. What never moved money is in neither, nor is what
+  // was in another currency than the account's: how much it moved is not known.
   function flows() {
     const { NEVER } = budget.accountWords;
     const all = group('savings')
       .items.flatMap(({ of }) => (more.get(of.id)?.entries || []).map((entry) => ({ entry, of, in: entry.currency || more.get(of.id).currency })))
-      .filter(({ entry }) => !NEVER.includes(entry.kind))
+      .filter(({ entry }) => !NEVER.includes(entry.kind) && entry.kind !== 'foreign')
       .sort((a, b) => (a.entry.date < b.entry.date ? 1 : a.entry.date > b.entry.date ? -1 : 0))
       .slice(0, 12);
     if (!all.length) return null;
@@ -399,22 +402,26 @@
 
   let stop = () => {};
   function to(next, v = 0) {
+    // The views may have gone from the page while a finger held them.
+    if (!on()) return void (moving && (stop(), rest()));
     next = clamp(next, 0, views.length - 1);
-    if (!on()) return;
     stop();
     stir();
-    const changed = next !== at;
-    const before = at;
-    at = next;
-    settled();
-    if (changed) {
+    if (next !== at) {
       // Scrolled into a list, the next one begins at its top.
       const most = Math.max(0, hero.offsetHeight - 28 - 68);
       if (home.scrollTop > most) home.scrollTop = wide() ? 0 : most;
-      budget.deck.onTurn?.(views[at], views[before]);
-    }
+      turn(next);
+    } else settled();
     const across = hero.clientWidth || 390;
     stop = spring(p * across, at * across, v, (x) => ((p = x / across), draw()), rest, Math.abs(at - p) > 1.2 ? 90 : 150);
+  }
+  function turn(next) {
+    at = next;
+    settled();
+    // Whether the age of the figures is said depends on the view: an earlier week has none.
+    if (view.page.period) budget.sayAge(true);
+    budget.deck.onTurn?.(views[at]);
   }
   // Which view is on, for the styles, the keyboard and who reads the page aloud.
   function settled() {
@@ -447,8 +454,8 @@
     }
     if (mine < taken) return;
     taken = mine;
-    if (JSON.stringify(answer) !== JSON.stringify(data)) {
-      data = answer;
+    if (JSON.stringify(answer) !== JSON.stringify(latest)) {
+      latest = answer;
       paint(true);
     }
     besides();
@@ -502,8 +509,10 @@
     if (moving) return;
     const was = views[at];
     sort();
-    const now = Math.max(0, views.indexOf(was));
     const active = on();
+    const now = active ? Math.max(0, views.indexOf(was)) : 0;
+    const turned = now !== at;
+    at = now;
     week.classList.toggle('decked', active);
     strip.hidden = !active;
     mount(active);
@@ -518,23 +527,19 @@
       if (active) move(strip, [{ opacity: 0 }, { opacity: 1 }], { duration: 400 });
     }
     if (!active) {
-      if (at) {
-        at = 0;
+      if (turned) {
         cams = [];
         parts = Object.assign([], { total: 0 });
         marks = [];
-        settled();
-        budget.deck.onTurn?.(views[at], was);
+        turn(at);
         rest();
       }
       return;
     }
     for (const sheet of sheets) write(sheet, still);
     build();
-    if (now !== at) {
-      at = now;
-      settled();
-      budget.deck.onTurn?.(views[at], was);
+    if (turned) {
+      turn(at);
       rest();
     } else {
       p = at;
@@ -551,12 +556,10 @@
       load();
     }
     title.classList.toggle('plain', title.said === JSON.stringify('Balance'));
-    if (data) paint(true);
+    if (latest) paint(true);
   }
-  let sized = 0;
   new ResizeObserver(() => {
-    if (!on() || moving || bar.clientWidth === sized) return;
-    sized = bar.clientWidth;
+    if (!on() || moving || bar.clientWidth === width) return;
     measure();
     draw();
   }).observe(bar);
@@ -680,9 +683,6 @@
     },
     get figure() {
       return at ? sheets[at - 1].sum : undefined;
-    },
-    get data() {
-      return data;
     },
     whole: () => ({ bar, parts, camera: () => camera(p) }),
     row: (id) => groups.flatMap((one) => one.items).find((row) => row.id === id),

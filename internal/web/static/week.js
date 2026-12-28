@@ -1900,6 +1900,7 @@
     dropSlide,
     unslide,
     stillAgain,
+    sayAge,
     arrived,
     // The key of a purchase's row in the list.
     keyOf: (p) => keys.get(p),

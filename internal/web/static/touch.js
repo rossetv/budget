@@ -20,8 +20,9 @@
   app.addEventListener('pointerdown', (e) => {
     // Another finger beside the first changes nothing: what is under way goes on.
     if (!e.isPrimary) return;
+    // A mouse beside a finger is a press of its own, and calls off what the finger was doing.
+    finish(true);
     swallow = false;
-    press = null;
     // A receipt on show swipes by itself, and must drag neither the sheet nor the page behind.
     if (e.button || e.target.closest('.viewer')) return;
     // What dims the page behind a sheet must not drag it either.
@@ -135,15 +136,16 @@
     else dragPeriod(dx);
   });
 
-  function lift(e) {
-    if (!press || e.pointerId !== press.id) return;
+  // Sees the press to its end, from where the pointer was last. One called off goes to where it rests, and is not
+  // taken as let go.
+  function finish(isOff) {
     const was = press;
-    const [vx, vy] = speed(was);
-    const dx = e.clientX - was.x;
-    const dy = e.clientY - was.y;
-    const isOff = e.type === 'pointercancel';
     press = null;
-    if (!was.now) return;
+    if (!was?.now) return;
+    const [vx, vy] = speed(was);
+    const last = was.seen.at(-1);
+    const dx = last.x - was.x;
+    const dy = last.y - was.y;
     view.held = false;
     if (was.now === 'sheet') budget.drop(dy, vy, isOff);
     else if (was.now === 'back') {
@@ -152,7 +154,7 @@
         const page = top();
         page.stop = spring(page.x, 0, vx, (x) => budget.place(page, x), null, 260);
       }
-    } else if (was.now === 'pull') budget.letGo();
+    } else if (was.now === 'pull') isOff ? budget.pullBack() : budget.letGo();
     else if (was.now === 'deck') budget.deck.drop(isOff ? 0 : vx);
     else if (view.slide) {
       const { dir } = view.slide;
@@ -165,8 +167,7 @@
     }
     budget.stillAgain();
   }
-  addEventListener('pointerup', lift);
-  addEventListener('pointercancel', lift);
+  for (const name of ['pointerup', 'pointercancel']) addEventListener(name, (e) => e.pointerId === press?.id && finish(name === 'pointercancel'));
   app.addEventListener(
     'click',
     (e) => {

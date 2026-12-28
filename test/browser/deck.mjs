@@ -139,6 +139,67 @@ async function swiping(helpers) {
       await finished(page);
     });
 
+    await check('deck a mouse pressed while a finger holds a swipe ends the swipe on a view', async () => {
+      const page = await home(dev.address, phone);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      await touch(page, 'touchStart', [320, 190]);
+      for (const x of [290, 250, 200]) await touch(page, 'touchMove', [x, 190]);
+      expect(await page.run(`budget.deck.moving`), 'the finger holds nothing');
+      await page.run(`document.querySelector('.paper').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 99, pointerType: 'mouse', isPrimary: true, bubbles: true, clientX: 200, clientY: 700 }))`);
+      await page.until(`!budget.deck.moving`, 'the views to stand still');
+      expect(await page.run(`Number.isInteger(budget.deck.where) && !budget.view.held`), `they stand at ${await page.run(`budget.deck.where`)}`);
+      await touch(page, 'touchEnd');
+      await finished(page);
+    });
+
+    await check('deck the home giving way to a message during a swipe leaves nothing moving', async () => {
+      const page = await home(dev.address, phone);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      await touch(page, 'touchStart', [320, 190]);
+      for (const x of [290, 250, 200]) await touch(page, 'touchMove', [x, 190]);
+      await page.run(`budget.apply({ ...budget.view.page, state: 'disconnected', period: undefined })`);
+      await touch(page, 'touchEnd');
+      await page.until(`!budget.deck.moving && !budget.deck.away && budget.deck.where === 0`, 'the views to be at rest on the budget');
+      await finished(page);
+    });
+
+    await check('deck a phone turned during a swipe and back again has the whole bar in view', async () => {
+      const page = await home(dev.address, phone);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      const turn = (width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+      // How far the end of the bar is from the end of the last of the savings, which fill it on their view.
+      const short = `(() => { const end = (el) => el.getBoundingClientRect().right; return Math.abs(end(document.querySelector('.sw-whole')) - end([...document.querySelectorAll('.sw-part.savings')].at(-1))); })()`;
+      await to(page, 'worth');
+      await touch(page, 'touchStart', [320, 190]);
+      for (const x of [290, 250, 200]) await touch(page, 'touchMove', [x, 190]);
+      await turn(700, 390);
+      await page.until(`innerWidth === 700`, 'the phone on its side');
+      for (const x of [150, 100]) await touch(page, 'touchMove', [x, 190]);
+      await touch(page, 'touchEnd');
+      await there(page, 'savings');
+      await page.until(`${short} < 4`,'the whole bar on its side');
+      await turn(phone.width, phone.height);
+      await page.until(`innerWidth === ${phone.width} && ${short} < 4`, 'the whole bar upright');
+      await finished(page);
+    });
+
+    await check('deck back on an earlier week no age of the figures lies over its title', async () => {
+      const page = await home(dev.address, phone, (p) => p.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+        const every = window.setInterval;
+        window.ticks_ = [];
+        window.setInterval = (run, ms, ...rest) => (ms === 5000 && ticks_.push(run), every(run, ms, ...rest));
+      })()` }));
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      await pressKey(page, 'ArrowLeft');
+      await page.until(`budget.view.ago === 1 && !budget.view.settle`, 'the week before');
+      await to(page, 'worth');
+      await page.run(`ticks_.forEach((run) => run())`);
+      await page.run(`budget.deck.to('budget')`);
+      expect(await page.run(`!document.querySelector('.cap .sync').checkVisibility({ visibilityProperty: true })`), 'the age is on show');
+      await there(page, 'budget');
+      await finished(page);
+    });
+
     for (const size of [{ width: 320, height: 640 }, computer]) {
       await check(`deck every view fits at ${size.width} wide`, async () => {
         const page = await home(dev.address, size);
@@ -238,15 +299,20 @@ async function figures(helpers) {
       await finished(page);
     });
 
-    await check('deck what never moved money is not among what went in and out', async () => {
+    await check('deck what never moved money, or no known amount, is not among what went in and out', async () => {
       const page = await home(dev.address, phone, onNew(answers(`/\\/entries$/`, `(got) => ({
         ...got,
-        entries: [{ id: 'x', date: '2027-02-09', name: 'Refused payment', signed: -100, kind: 'declined' }, ...got.entries],
+        entries: [
+          { id: 'x', date: '2027-02-09', name: 'Refused payment', signed: -100, kind: 'declined' },
+          { id: 'y', date: '2027-02-09', name: 'Paid in francs', signed: 0, kind: 'foreign' },
+          ...got.entries,
+        ],
       })`)));
       await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
       await to(page, 'savings');
       await page.until(`${list}.includes('In and out')`, 'what went in and out');
       expect(!(await page.run(list)).includes('Refused payment'), 'a declined payment is listed');
+      expect(!(await page.run(list)).includes('Paid in francs'), 'a payment of an unknown amount is listed');
       await finished(page);
     });
 
@@ -272,7 +338,7 @@ async function figures(helpers) {
 
 async function reading(helpers) {
   const { withState, check, finished, phone, expect, pause, inSettings, tap, quoted } = helpers;
-  const { home, to, there } = tools(helpers);
+  const { home, to, there, touch } = tools(helpers);
   const besides = `asked_.filter((url) => /entries|assets\\//.test(url)).length`;
   const watched = onNew(answers(`/^\\/api\\/(accounts|assets\\/)/`, `() => undefined`));
 
@@ -300,6 +366,28 @@ async function reading(helpers) {
       await page.run(`window.failed_ = true; budget.deck.load()`);
       await page.until(`${list}.includes('In and out')`, 'what went in and out');
       await finished(page, ['500']);
+    });
+
+    await check('deck accounts that answer during a swipe change the figure and the rows together', async () => {
+      const page = await home(dev.address, phone, watched);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      await to(page, 'worth');
+      await page.settled();
+      const read = await page.run(besides);
+      await page.run(answers(`/^\\/api\\/accounts$/`, `(all) => ({ ...all, accounts: all.accounts.map((a) => (a.name === 'Rainy day' ? { ...a, balance: a.balance + 100000, worth: a.worth + 100000 } : a)) })`));
+      await touch(page, 'touchStart', [320, 190]);
+      for (const x of [290, 250, 200]) await touch(page, 'touchMove', [x, 190]);
+      await page.run(`budget.deck.load()`);
+      await page.settled();
+      for (const x of [150, 100]) await touch(page, 'touchMove', [x, 190]);
+      await touch(page, 'touchEnd');
+      await there(page, 'savings');
+      const figure = await page.run(`budget.deck.figure.value`);
+      expect(figure === '€16,750.00', `the figure is ${figure}`);
+      const rainy = await page.run(`${row('Rainy day')}.innerText`);
+      expect(rainy.includes('15,250.00'), `the row reads ${rainy}`);
+      await page.until(`${besides} > ${read}`, 'what the lists say besides, for the new accounts');
+      await finished(page);
     });
 
     await check('deck an older reading of the accounts that answers last is let go', async () => {
@@ -381,6 +469,18 @@ async function theWayBack(helpers) {
 
       await to(page, 'budget');
       await fromMenu(page, 'Accounts', 'Accounts');
+      expect((await backWord(page)) === 'Budget', `it leads back to ${await backWord(page)}`);
+      await finished(page);
+    });
+
+    await check('deck a page over a view that goes leads back to the budget, and says so', async () => {
+      const page = await home(dev.address, phone);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      await to(page, 'savings');
+      await fromMenu(page, 'Accounts', 'Accounts');
+      await page.run(answers(`/^\\/api\\/accounts$/`, `(all) => ({ ...all, accounts: all.accounts.filter((a) => a.kind !== 'savings') })`));
+      await page.run(`budget.deck.load()`);
+      await page.until(`budget.deck.id === 'budget'`, 'the savings to go');
       expect((await backWord(page)) === 'Budget', `it leads back to ${await backWord(page)}`);
       await finished(page);
     });
