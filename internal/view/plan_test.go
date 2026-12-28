@@ -148,6 +148,18 @@ func TestPlanPaymentsAreThoseOfTheLinesWindowAndBankKey(t *testing.T) {
 	}
 }
 
+func TestPlanPaymentsCarryTheNameGivenToThePayee(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2027-04-03", 1234, model.Party{Name: "Power Co"}))
+	ids := h.planLines(h.alex, monthlyLine("Heating", "main", 1, 9999))
+	h.must(h.store.RenameMerchant(t.Context(), "Power Co", "Light bill"))
+	got, err := h.PlanPayments(t.Context(), h.alex, ids[0], "2027-04-01")
+	h.must(err)
+	if len(got) != 1 || got[0].Name != "Light bill" {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestPlanAViewerLearnsNothingOfAnAccountThatIsNotTheirsToSee(t *testing.T) {
 	t.Parallel()
 	h := planHome(t)

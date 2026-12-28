@@ -254,7 +254,7 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 		f.plan.Accounts[key] = account
 		// A move is named as on the account's page, never by the bank's words for it.
 		name := merchant
-		if custom := f.s.merchants[words].Custom; own && custom != "" {
+		if custom := f.s.merchants[words].Custom; custom != "" {
 			name = custom
 		} else if to := f.moveTo[other]; own && to != "" {
 			f.moved[key+"\x00"+e.Key] = to
