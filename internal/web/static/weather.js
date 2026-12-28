@@ -1770,7 +1770,7 @@
     get level() {
       return level;
     },
-    recut, stats, relay: () => redraw(!begins), felt: feel, perform,
+    recut, stats, felt: feel, perform,
     ball: () => ball?.x,
     kick(dir) {
       if (ball) Object.assign(ball, { v: dir * 230, vu: 150 });
