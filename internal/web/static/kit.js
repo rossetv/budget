@@ -694,7 +694,7 @@
 
   // ---- banks
 
-  const KINDS = { current: 'Current account', savings: 'Savings', card: 'Credit card', loan: 'Loan' };
+  const KINDS = { current: 'Current account', savings: 'Savings', pocket: 'Pocket', card: 'Credit card', loan: 'Loan' };
   const tile = (name) =>
     h('span.tile', { 'aria-hidden': 'true' }, ([...name.trim()][0] || '?').toUpperCase());
   const sky = () => h('.sky', { 'aria-hidden': 'true' }, h('i.glow.a'), h('i.glow.b'));
@@ -838,7 +838,7 @@
     'too-large': 'That picture is too large.',
     unavailable: 'The bank can’t be reached right now. Try again in a few minutes.',
     'bad-request': 'Something here can’t be used. Check it and try again.',
-    'none-counts': 'Tick at least one account.',
+    'none-counts': 'The budget needs one account.',
     currencies: 'The accounts that count must all be in one currency.',
     unusable: 'The bank can’t read that account. Choose another one.',
     'not-shared': 'Not everyone sees that account yet. It has to be shown to everyone before it can count.',
