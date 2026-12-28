@@ -1,7 +1,7 @@
 'use strict';
 // The heap under a hand: a thing in it is picked up as the piggy is, put to it, let fall, or flicked away. What a finger
-// does today is as it was: a thing is only taken once the finger has moved, so that held still or tapped twice there, it
-// is the bar that is touched.
+// does today is as it was: a thing is only taken once the finger has moved, so that held still there, it is the bar
+// that is touched.
 {
   const { calm } = kit;
   const { app } = budget;
@@ -10,6 +10,7 @@
   const clamp = Piggy.clamp;
   const AWAY = 650; // pixels a second: faster than that, it is flicked away
   const HARDEST = 1700;
+  const HIGHEST = 54; // as in piggy-heap.js: above it are words
   let hand = null;
   let frame = 0;
   let content = 0; // until it stops looking pleased with what it was given
@@ -202,8 +203,13 @@
     else calmDown();
   }
 
-  // With less motion it lies where it is let go.
+  // With less motion it lies on the bar at once, or on what lies there, unless that would put it before the words.
   function lay(thing) {
+    const reach = Heap.reach(thing);
+    thing.x = clamp(thing.x, reach, Heap.width - reach);
+    const half = Heap.half(thing);
+    const floor = Heap.floor(thing);
+    thing.y = (floor + half * 2 > HIGHEST ? 0 : floor) + half;
     Heap.into(thing, 'behind');
     Heap.draw(thing);
   }

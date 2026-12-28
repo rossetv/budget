@@ -184,22 +184,24 @@ export default async function piggyPileHands({ withState, check, open, finished,
 
     const calm = (page) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 
-    await check('pile hands: with less motion a thing moves with the finger and lies where it is let go', async () => {
+    await check('pile hands: with less motion a thing moves with the finger, and wherever it is let go it lies on the bar', async () => {
       const page = await among('eating', { before: calm });
-      const [x, y] = await page.run('find_()');
-      const to = [x + 120, y - 90];
-      await take(page, '', to);
-      const held = await page.run('({ ...state_(), at: spot_(had_) })');
-      expect(held.held && Math.abs(held.at[0] - to[0]) < 2 && Math.abs(held.at[1] - (to[1] - 24)) < 3, `under a finger at ${to} it is ${quoted(held)}`);
-      expect(!held.moving && !held.frame && !held.busy && !held.ago && !held.scrolled && !held.pulled, quoted(held));
-      await touch(page, 'touchEnd');
-      await pause(400);
-      const let_ = await page.run('({ ...state_(), at: spot_(had_) })');
-      expect(!let_.held && !let_.gone && let_.x === held.x && let_.y === held.y, `let go, it is ${quoted(let_)}, not where it was: ${quoted(held)}`);
-      expect(!let_.moving && !let_.frame && !let_.busy, `something moves: ${quoted(let_)}`);
-      // And there it can be taken again.
-      await take(page, '', await page.run('spot_(had_)'));
-      await touch(page, 'touchEnd');
+      // In the sentence, under the bar, over the balance, and past the end of the bar.
+      for (const [dx, dy] of [[120, -90], [90, 60], [100, -200], [400, 10]]) {
+        const [x, y] = await page.run('find_()');
+        const to = [Math.min(phone.width - 4, x + dx), y + dy];
+        await take(page, '', to);
+        const held = await page.run('({ ...state_(), at: spot_(had_) })');
+        expect(held.held && Math.abs(held.at[0] - to[0]) < 2 && Math.abs(held.at[1] - (to[1] - 24)) < 3, `under a finger at ${to} it is ${quoted(held)}`);
+        expect(!held.moving && !held.frame && !held.busy && !held.ago && !held.scrolled && !held.pulled, quoted(held));
+        // Held still a moment, so that it is let go and not flicked.
+        await pause(120);
+        await touch(page, 'touchEnd');
+        const lies = await page.run(`(({ Heap }) => ({ ...state_(), under: had_.y - Heap.half(had_), top: had_.y + Heap.half(had_), width: Heap.width }))(PiggyPiles)`);
+        expect(!lies.held && !lies.gone && lies.under >= 0 && lies.top < 62 && lies.x > 0 && lies.x < lies.width, `let go at ${to}, it is ${quoted(lies)}`);
+        expect(!lies.moving && !lies.frame && !lies.busy, `something moves: ${quoted(lies)}`);
+        expect(await page.run(`document.elementFromPoint(...spot_(had_))?.closest('.thing') === had_.el`), `let go at ${to}, it cannot be taken again`);
+      }
       await finished(page);
     });
 
