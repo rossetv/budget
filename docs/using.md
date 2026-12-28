@@ -15,7 +15,8 @@ It stands at the end of what is left, shows money come and go, and follows this 
 | on track, with money beside it | fatter, the more there is; fattest at 90 days' budget |
 | nothing, or overspent | a skeleton, until new money puts the budget back above nothing |
 
-It does not slim while the app says the budget will last.
+It does not slim while the app says the budget will last, and slims only a little on a period's first day or with a
+daily budget.
 
 It reacts to what you do with your money, at most one big reaction each visit:
 
