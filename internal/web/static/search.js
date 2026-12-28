@@ -148,7 +148,7 @@
         ...parts.map(({ one, total }) =>
           h(
             '.srch-share',
-            one ? face(one) : h('span.srch-noface'),
+            one ? face(one) : h('span.srch-noface', icons.check()),
             h('span', one ? one.name : NOBODY),
             h('b', cash(total, result.currency)),
           ),

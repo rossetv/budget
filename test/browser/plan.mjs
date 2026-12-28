@@ -806,6 +806,8 @@ export default async function plan(helpers) {
       await fits(page);
       await tap(page, 'button', '2 payments like ones');
       await page.until(`heading_() === 'Payments that repeat' && top_().querySelectorAll('.way input').length === 3`, 'the payments that repeat');
+      const offered = await page.run(`[...top_().querySelectorAll('[data-key^="add/"]')].map((b) => b.textContent.trim()).join()`);
+      expect(/^Add(,Add)*$/.test(offered), `with nothing ticked the buttons read ${offered}`);
       await finished(page);
     });
   });

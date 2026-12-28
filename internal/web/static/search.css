@@ -61,7 +61,9 @@
 }
 /* The room of a face, so that the names stay in line. */
 .srch-share .srch-noface {
+  display: grid;
   flex: none;
+  place-items: center;
   width: 30px;
 }
 /* A total of seven digits stays on one line in the narrow card beside the list. */

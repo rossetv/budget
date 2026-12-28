@@ -175,6 +175,23 @@ export default async function rulesChecks({ withState, check, open, finished, ex
   });
 
   await withState('rules', 'alex', async (dev) => {
+    await check('rules keep what was typed when Escape is pressed during a save that then fails', async () => {
+      const page = await onRules(dev);
+      await failing(page, 'PUT');
+      await openRule(page, 0);
+      await type(page, nameField, 'cafes');
+      await save(page);
+      await page.until(`!!window.release_`, 'the answer to be held');
+      await page.run(`top_().querySelector('.rl-rule.open .rl-open').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+      await release(page);
+      await notSaved(page).catch(() => {});
+      await page.until(`top_().querySelector('.rl-rule.open form')?.inert === false`, 'the fields to be given back');
+      expect((await value(page, nameField)) === 'cafes', `the name reads ${await value(page, nameField)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('rules', 'alex', async (dev) => {
     await check('rules keep what was typed in one while another is open, and ask before leaving it', async () => {
       const page = await onRules(dev);
       const asked = () => page.run(`!!byText_('button', 'Keep editing', document)`);

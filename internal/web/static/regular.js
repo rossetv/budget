@@ -125,7 +125,7 @@
       return h(
         'button.row.add',
         go,
-        h('span.av.plus', icons.plus()),
+        h('span.av.plus.onward', icons.arrow()),
         h('span.t', h('b', likes === 1 ? '1 payment like one in your plan' : `${likes} payments like ones in your plan`)),
         icons.arrow(),
       );

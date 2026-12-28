@@ -42,6 +42,8 @@
 }
 /* The words can take two lines beside the figure, which the row's height holds, so the chart stays put. */
 .sh-said span {
+  /* So that no word is left on a line of its own. */
+  text-wrap: balance;
   flex: 1 1 0;
   line-height: 15px;
   font-size: 14px;

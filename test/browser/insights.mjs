@@ -643,7 +643,7 @@ export default async function insights({ everyLook, withState, check, open, fini
         await page.until(found.replace(" && !top_().querySelector('.srch-line').hidden", wide ? '' : " && !top_().querySelector('.srch-line').hidden"), 'purchases');
         const names = await addUp(page, wide, `${currency} at ${size.width}`);
         expect(names.join() === 'Alex,Sam,Nobody’s', `the rows are ${names}`);
-        if (wide) expect(await page.run(`!top_().querySelector('.srch-share:last-child :is(svg, .av)')`), 'nobody has a picture');
+        if (wide) expect(await page.run(`!!top_().querySelector('.srch-share:last-child .srch-noface svg')`), 'no card stands where a face would');
         const before = await page.run(`top_().querySelector('.srch-line').textContent`);
         await type(page, 'exchanged to kzt');
         await page.until(`top_().querySelector('.srch-line').textContent !== ${quoted(before)}`, 'the filtered total');

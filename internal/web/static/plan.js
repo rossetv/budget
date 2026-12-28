@@ -458,7 +458,7 @@
     const say = () => {
       const n = picked().length;
       for (const button of buttons) {
-        button.firstChild.textContent = repeats.length === 1 ? 'Add it' : n > 1 && n === repeats.length ? `Add all ${n}` : `Add ${n}`;
+        button.firstChild.textContent = !n ? 'Add' : repeats.length === 1 ? 'Add it' : n > 1 && n === repeats.length ? `Add all ${n}` : `Add ${n}`;
         button.disabled = adding || !n;
       }
     };
@@ -547,7 +547,7 @@
         h(
           'button.row.add',
           { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') },
-          h('span.av.plus', icons.plus()),
+          h('span.av.plus.onward', icons.arrow()),
           h('span.t', h('b', likes === 1 ? '1 payment like one in your plan' : `${likes} payments like ones in your plan`)),
           icons.arrow(),
         ),
