@@ -229,8 +229,10 @@
 /* A narrow phone, or a calendar beside the sheet, gives the day a line of its own, so that the figures under it are read
    whole. */
 @container mv-form (max-width: 332px) {
+  /* The headings above the columns are gone, and their room with them. */
   .mv-rows {
     gap: 16px;
+    margin-top: 14px;
   }
   .mv-row {
     grid-template-columns: 1fr 1fr 24px;
