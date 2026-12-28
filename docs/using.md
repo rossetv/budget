@@ -3,7 +3,7 @@
 ![Six pages on a phone: the menu, Accounts, Limits, Regular payments, Search and Category rules](tour.svg)
 
 Budget, Net worth, Trends and Plan are pictured in the [README](../README.md). Pull down on Home, or on a computer click the
-line under Balance, to ask the bank for fresh figures.
+line that says when it was updated, to ask the bank for fresh figures.
 
 ## Home
 
