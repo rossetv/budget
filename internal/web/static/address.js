@@ -49,10 +49,10 @@
     add: forAdmin(always),
     'share-prices': forAdmin(always),
     person: forAdmin(({ people }, id) => has(people, id)),
-    // One's own have no id; anyone's by id are the admin's to choose.
-    cards: async (id) => id === undefined || CHECKS.person(id),
+    // One's own may go by no id or by one's own; anyone else's are the admin's to choose.
+    cards: async (id) => id === undefined || id === view.page.me || CHECKS.person(id),
     bank: forAdmin(({ banks }, id) => has(banks, id)),
-    budget: forAdmin(({ budgets }, id) => id === 'new' || budgets.entries.some((one) => (one.first || 'beginning') === id)),
+    budget: forAdmin(({ budgets }, id) => id === 'new' || id === 'current' || budgets.entries.some((one) => (one.first || 'beginning') === id)),
     account: async (id) => !!(await api('GET', `/api/accounts/${encodeURIComponent(id)}`)),
     asset: async (id) => has((await api('GET', '/api/accounts')).assets, id),
     plan: async (id) => id === undefined || id === view.page.me || (await api('GET', '/api/plan')).shared.includes(id),

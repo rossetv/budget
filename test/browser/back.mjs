@@ -131,6 +131,15 @@ export default async function back({
       await finished(page);
     });
 
+    await check('back the budget opened from Settings is still there when the page is loaded again', async () => {
+      const page = await opened(dev);
+      await push(page, ['settings'], ['budget', 'current']);
+      await shows(page, 'settings/budget:current');
+      await reload(page);
+      await shows(page, 'settings/budget:current');
+      await finished(page);
+    });
+
     await check('back the address of what is not there opens Home', async () => {
       for (const address of ['#/settings/bank:99999', '#/nothing', '#/constructor', '#/whose', '#/plan/plan-line:gone', '#/%zz']) {
         const page = await opened(dev, address);
@@ -445,6 +454,16 @@ export default async function back({
       }
       const page = await opened(dev, '#/accounts/cards');
       await shows(page, 'accounts/cards');
+      await finished(page);
+    });
+
+    await check('back a member’s own cards are still there when the page is loaded again', async () => {
+      const page = await opened(dev);
+      const { id } = (await asJson(page, '/api/profile')).person;
+      await push(page, ['profile'], ['cards', id]);
+      await shows(page, `profile/cards:${id}`);
+      await reload(page);
+      await shows(page, `profile/cards:${id}`);
       await finished(page);
     });
   });
