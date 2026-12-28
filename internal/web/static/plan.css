@@ -10,6 +10,23 @@
     font-size: min(76px, calc(600px / var(--n, 1)));
   }
 }
+/* The dot before a sum stands in the gap, so the one that would begin a row falls outside and is not seen. */
+.deck-fig p.plan-sums {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.9em;
+  overflow: hidden;
+}
+.plan-sums span {
+  position: relative;
+}
+.plan-sums span::before {
+  content: '·';
+  position: absolute;
+  right: 100%;
+  width: 0.9em;
+  text-align: center;
+}
 .plan-bar {
   display: flex;
   height: 16px;

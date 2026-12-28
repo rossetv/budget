@@ -418,7 +418,7 @@
     const figure = [
       // A long figure is made smaller, so that it stays on one line.
       kit.vars(h('span.fig', left), { '--n': left.length }),
-      h('p', sums.filter(Boolean).map(([label, n]) => `${label}\u00a0${money(n)}`).join(' · ')),
+      h('p.plan-sums', sums.filter(Boolean).map(([label, n]) => h('span', `${label}\u00a0${money(n)}`))),
     ];
     const whole = Math.max(month.in, month.out, 1);
     const part = (n, of) => kit.vars(h(`i${of}`), { width: `${(Math.max(n, 0) / whole) * 100}%` });
