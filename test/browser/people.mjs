@@ -1,7 +1,7 @@
 // Your profile, a person's page, the cards and the adding of a person: what is saved as it is changed, what is
 // asked first, and what each person is shown.
 export default async function people(helpers) {
-  const { withState, check, open, finished, phone, expect, pause, quoted, backWord, inProfile, inSettings, fromMenu, ask, asJson, tap, type } = helpers;
+  const { withState, check, open, finished, reload, phone, expect, pause, quoted, backWord, inProfile, inSettings, fromMenu, ask, asJson, tap, type } = helpers;
 
   const ways = async (page) => Object.fromEntries((await asJson(page, '/api/settings')).ways.map((w) => [w.last4 || w.kind, w.person]));
   const idOf = async (page, name) => (await asJson(page, '/api/settings')).people.find((p) => p.name === name).id;
@@ -464,6 +464,41 @@ export default async function people(helpers) {
       expect(!(await sent(page)).length, 'something was sent before the answer');
       await page.run(`[...document.querySelectorAll('.note.sure button')].find((b) => b.textContent === 'Move it').click()`);
       await server(page, 'added Kim', async () => (await asJson(page, '/api/setup')).settings.people.some((p) => p.name === 'Kim'));
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people the page of one with another currency opens, and theirs is picked there', async () => {
+      const page = await open(dev.address, phone);
+      const sam = await idOf(page, 'Sam');
+      expect((await ask(page, 'PATCH', `/api/people/${sam}`, { currency: 'KZT' }))[0] === 204, 'Sam did not get tenge');
+      // Set behind the page’s back, so the page is loaded anew.
+      await reload(page);
+      const theirs = async () => (await asJson(page, '/api/settings')).people.find((p) => p.id === sam).currency || '';
+      const coin = (code) => `top_().querySelector('input[name=currency][value=${code}]')`;
+      const opened = async (name, code) => {
+        await person(page, name);
+        expect(await page.run(`!!${coin(code)}?.checked`), `${code} is not picked for ${name}`);
+        expect(await page.run(`!top_().querySelector('.rate').offsetParent`), `${name}’s page says a rate`);
+      };
+
+      await opened('Jamie', 'EUR');
+      await tap(page, 'button.backto', 'Settings');
+      await page.until(`heading_() === 'Settings'`, 'Settings again');
+
+      await opened('Sam', 'KZT');
+      await page.run(`${coin('EUR')}.click()`);
+      await server(page, 'took euros', async () => (await theirs()) === '');
+      await page.settled();
+      await page.run(`${coin('KZT')}.click()`);
+      await server(page, 'took tenge back', async () => (await theirs()) === 'KZT');
+      await page.settled();
+
+      await watch(page);
+      await page.run(`window.refuse_ = 1; ${coin('EUR')}.click()`);
+      await page.until(`${coin('KZT')}.checked`, 'tenge to be picked again after the failed save');
+      expect((await theirs()) === 'KZT', 'the refused pick was saved');
       await finished(page);
     });
   });
