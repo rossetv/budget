@@ -560,10 +560,16 @@ func (v *View) PlanFoundByWords(ctx context.Context, p model.Person, line string
 	return false, nil
 }
 
+// dueDays is how far from today a due day may be asked about: past the ten years either way that a line may start in.
+const dueDays = 11 * 366
+
 func (v *View) PlanPayments(ctx context.Context, p model.Person, line string, due model.Date) ([]model.PlanPayment, error) {
 	f, err := v.feed(ctx, p, p.ID)
 	if err != nil {
 		return nil, err
+	}
+	if due < f.plan.Today.AddDays(-dueDays) || due > f.plan.Today.AddDays(dueDays) {
+		return nil, &model.FieldError{Field: "due", Message: "is too far from today"}
 	}
 	i := slices.IndexFunc(f.plan.Lines, func(l planner.Line) bool { return l.ID == line })
 	if i < 0 {
