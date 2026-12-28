@@ -245,4 +245,37 @@ export default async function weather(helpers) {
       }
     });
   }
+
+  await withState('swipe', 'alex', async (dev) => {
+    await check('weather on another view the piggy leaves the snow on the budget’s bar as it lies', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('snow', { level: 1 })})`);
+      await atRest(page);
+      const lies = async () => {
+        await atRest(page);
+        return page.run(`document.querySelector('.wx-ground').toDataURL()`);
+      };
+      // The piggy walks to and fro along the bar, drawn at every step.
+      const walk = () =>
+        page.run(`(() => {
+          const { pet } = budget.piggy;
+          for (const x of [40, 300, 120]) {
+            pet.now(...pet.go(x));
+            for (let i = 0; i < 200 && pet.busy; i++) pet.tick(0.034);
+          }
+        })()`);
+      const trodden = async () => {
+        const before = await lies();
+        await walk();
+        return (await lies()) !== before;
+      };
+      await page.run(`budget.deck.to('worth')`);
+      await page.until('!budget.deck.moving', 'the other view');
+      expect(!(await trodden()), 'the snow is trodden from another view');
+      await page.run(`budget.deck.to('budget')`);
+      await page.until('!budget.deck.moving', 'the budget');
+      expect(await trodden(), 'on the budget a walk leaves no tracks');
+      await finished(page);
+    });
+  });
 }

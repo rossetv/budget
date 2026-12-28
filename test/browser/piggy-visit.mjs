@@ -849,4 +849,34 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
   });
+
+  await withState('swipe', 'alex', async (dev) => {
+    const turn = async (page, id) => {
+      await page.run(`budget.deck.to(${quoted(id)})`);
+      await page.until('!budget.deck.moving', `the view of ${id}`);
+    };
+    const over = `spend_(period, { categoryId: eating_() }); limit_(coach, 'over', 1)`;
+
+    await check('piggy-visit what is due while another view is on waits, and plays once back on the budget', async () => {
+      const page = await standing(dev);
+      await turn(page, 'worth');
+      await answer(page, over);
+      same(await played(page), [], 'on the other view');
+      await turn(page, 'budget');
+      const back = await played(page);
+      expect(back.filter((name) => name === 'over').length === 1, `back on the budget it played ${quoted(back)}`);
+      await finished(page);
+    });
+
+    await check('piggy-visit with less motion the card it holds up does not go along to another view', async () => {
+      const page = await standing(dev, {
+        before: (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+      });
+      await answer(page, over);
+      await page.until('budget.piggy.pet.stand && budget.piggy.pet.pose.show === 1', 'the card');
+      await turn(page, 'worth');
+      expect(await page.run(`!budget.piggy.pet.pose.show && budget.piggy.pet.outfit !== 'coach'`), 'it holds the card there');
+      await finished(page);
+    });
+  });
 }

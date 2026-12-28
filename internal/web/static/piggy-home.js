@@ -325,7 +325,7 @@
   function dressed() {
     if (costume && performance.now() > costume.until) costume = null;
     const now = new Date();
-    const kept = lasting && atHome() && !PiggyClothes.isLate(now) && !PiggyClothes.feastOn(now) && lasting;
+    const kept = lasting && atHome() && !budget.piggy.visiting && !PiggyClothes.isLate(now) && !PiggyClothes.feastOn(now) && lasting;
     const usual = PiggyClothes.outfitFor(now, here?.name);
     // Bones wear nothing but what the snow asks for, whatever else is meant for it; dressed in that, they would
     // change over and over.
@@ -339,6 +339,10 @@
   function wears(name) {
     lasting = name;
     redress();
+  }
+  // At once, with no changing of clothes to be seen.
+  function dress() {
+    if (here && !free) pet.wear(dressed());
   }
   // Night falls, or the fun is over: it changes, unseen if it is asleep.
   function redress() {
@@ -810,6 +814,7 @@
       leave,
       dressUp,
       wears,
+      dress,
       get ground() {
         return free ? free.ground : holder.getBoundingClientRect().top - app.getBoundingClientRect().top;
       },

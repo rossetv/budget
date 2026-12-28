@@ -1334,6 +1334,8 @@
   let trodden = null;
   function feel(p) {
     if (!kind || !barW) return;
+    // Away from the budget, or carried there, it leaves what lies on the bar alone.
+    if (budget.deck?.away || budget.deck?.moving || budget.piggy.visiting) return void (felt = null);
     let [x, up] = [p.x, p.h + p.up];
     if (hands.free) {
       const offset = foot.getBoundingClientRect().left - app.getBoundingClientRect().left;
@@ -1738,11 +1740,11 @@
     if (type === 'touchmove' && e.cancelable) e.preventDefault();
   }, { capture: true, passive: false });
 
-  // The weather there is, which the piggy goes by too.
+  // The weather there is, which the piggy goes by too, on the budget and nowhere else.
   budget.sky = {
     set, plays, shed, flicker,
     get kind() {
-      return kind;
+      return budget.piggy.visiting ? '' : kind;
     },
     get night() {
       return night();
@@ -1774,7 +1776,7 @@
     },
     // How deep the snow is that it stands in.
     get deep() {
-      return snow.length ? level * DEEPEST : 0;
+      return snow.length && !budget.piggy.visiting ? level * DEEPEST : 0;
     },
     get level() {
       return level;

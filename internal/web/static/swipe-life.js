@@ -15,6 +15,37 @@
   let nap = 0;
   let lastCoin = -COIN;
 
+  // The pages it goes along to; on any other page it is as it was.
+  const PAGES = ['account', 'asset', 'accounts'];
+  const visiting = () => (budget.stack.length ? budget.stack.some((p) => PAGES.includes(p.name)) : deck.away);
+  Object.defineProperty(budget.piggy, 'visiting', { get: visiting });
+
+  // Away from the budget it has its ordinary size and nothing of the budget's about it. What the figures made of it
+  // is kept underneath, and is there again on the budget.
+  const PLAIN = { build: 0, full: 0.6, flesh: 1, broke: false, heap: '', kissed: false, load: 0, wind: 0, stand: null };
+  for (const [name, plain] of Object.entries(PLAIN)) {
+    let from = pet;
+    while (from && !Object.hasOwn(from, name)) from = Object.getPrototypeOf(from);
+    const own = from && Object.getOwnPropertyDescriptor(from, name);
+    let kept = own?.value;
+    const read = own?.get ? () => own.get.call(pet) : () => kept;
+    Object.defineProperty(pet, name, {
+      configurable: true,
+      get: () => (visiting() ? plain : read()),
+      set: own?.set ? (value) => own.set.call(pet, value) : (value) => (kept = value),
+    });
+  }
+
+  // Leaving the budget, what it was in the middle of there ends. Either way it is dressed for where it now is.
+  deck.onTurn = (id) => {
+    if (id !== 'budget') {
+      pet.now();
+      pet.rest();
+      pet.up = 0;
+    }
+    hands.dress();
+  };
+
   // The wind of the swipe in its ears, and in what it wears.
   let was = 0;
   deck.onMove = (p) => {

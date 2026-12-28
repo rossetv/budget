@@ -515,7 +515,8 @@
     // Another finger beside the first changes nothing.
     if (!e.isPrimary) return;
     unlead();
-    if (e.button || !onBlue(e)) return;
+    // On another view than the budget's the bar is the view's own to press.
+    if (e.button || !onBlue(e) || (budget.deck?.away && e.target.closest('.bar'))) return;
     finger = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, onThing: !!budget.piggy.thingAt?.(e) };
     // With less motion it is tapped and fed, but not led about.
     if (calm()) return;

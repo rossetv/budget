@@ -590,7 +590,8 @@ export default async function piggyHome(helpers) {
         })()`);
       expect((await drawn()) > 10, 'it is not drawn on the bar');
       for (const [open, shut] of [
-        [`budget.push('accounts')`, `budget.pop()`],
+        // A page with no place for it.
+        [`budget.push('settings')`, `budget.pop()`],
         // A sheet with no place for it, as tall as the screen.
         [`budget.raise([document.createElement('h2')])`, `budget.shut()`],
       ]) {
@@ -992,6 +993,59 @@ export default async function piggyHome(helpers) {
         const after = await page.run(`(${wake}, [sleep_(10), budget.piggy.pet.mood])`);
         expect(after[0] > 100 && after[1] === 'sleep', `after ${what} it is drawn ${after[0]} times, ${after[1]}`);
       }
+      await finished(page);
+    });
+  });
+
+  await withState('swipe', 'alex', async (dev) => {
+    const turn = async (page, id) => {
+      await page.run(`budget.deck.to(${quoted(id)})`);
+      await page.until('!budget.deck.moving', `the view of ${id}`);
+    };
+    // What of the budget's can be seen on it and about it.
+    const worn = (page) =>
+      page.run(`(() => {
+        pass_();
+        const { pet } = budget.piggy;
+        const layers = Object.values(PiggyPiles.Heap.layers);
+        return { mood: pet.mood, bones: pet.bony, size: Math.round(pet.shaped * 10) / 10, snow: pet.outfit.startsWith('w-'),
+          pile: layers.some((el) => el.isConnected && el.style.visibility !== 'hidden') };
+      })()`);
+    const plain = { mood: 'fine', bones: false, size: 0, snow: false, pile: false };
+
+    await check('piggy-home away from the budget it has its ordinary size and nothing of the budget on it, which is all there once back', async () => {
+      const page = await standing(dev);
+      // Nothing is left of the week, there is snow and a pile lies on the bar.
+      await page.run(`Object.assign(PiggyClothes, { isLate: () => false, feastOn: () => '' })`);
+      await figures(page, `n.budgetLeft = 0; n.pace = { ...n.pace, kind: 'spent' }`);
+      await page.run(`budget.sky.set({ weather: 'snow', night: '', level: 0.5 }), budget.piggy.pile.lies('eating', 2)`);
+      const spent = { mood: 'flat', bones: true, size: -1, snow: true, pile: true };
+      const isSpent = `(pass_(), (({ pet }) => pet.bony && pet.mood === 'flat' && pet.outfit === 'w-bones' && !pet.busy)(budget.piggy))`;
+      await page.until(isSpent, 'it to be bones in the snow');
+      expect(quoted(await worn(page)) === quoted(spent), `on the budget it is ${quoted(await worn(page))}`);
+      for (const id of ['worth', 'savings', 'investments']) {
+        await turn(page, id);
+        const got = await worn(page);
+        expect(quoted(got) === quoted(plain), `on ${id} it is ${quoted(got)}`);
+      }
+      await page.run(`kit.api('GET', '/api/accounts').then((all) => budget.push('account', all.accounts.find((a) => a.name === 'Rainy day').id))`);
+      await page.until(`(pass_(), budget.piggy.at === 'months')`, 'it on the account');
+      const there = await worn(page);
+      expect(quoted(there) === quoted(plain), `on an account it is ${quoted(there)}`);
+      await page.run('history.back()');
+      await page.until(`!budget.stack.length`, 'the home');
+      await turn(page, 'budget');
+      await page.until(isSpent, 'it to be bones again');
+      await page.until(`(pass_(), Object.values(PiggyPiles.Heap.layers).some((el) => el.style.visibility !== 'hidden'))`, 'the pile again');
+      expect(quoted(await worn(page)) === quoted(spent), `back on the budget it is ${quoted(await worn(page))}`);
+      await finished(page);
+    });
+
+    await check('piggy-home a card it holds up on the budget is gone as soon as the view turns', async () => {
+      const page = await standing(dev);
+      await page.run(`budget.piggy.play((pet) => pet.nears('cup', 0.9))`);
+      await page.until('(budget.piggy.pet.tick(0.1), !!budget.piggy.pet.coaching)', 'the card');
+      expect(!(await page.run(`(budget.deck.to('worth'), !!budget.piggy.pet.coaching)`)), 'the card goes along');
       await finished(page);
     });
   });
