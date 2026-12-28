@@ -24,7 +24,7 @@ It reacts to what you do with your money, at most one big reaction each visit:
 | a purchase brings a category to 80% of its limit, or over it | shows a yellow card, or a red one |
 | a refund takes that purchase back | tears up the red card |
 | one purchase takes half of what was left, or more | shows what is left |
-| it is the fourth time this week at the same shop, more than usual | counts the visits |
+| it is the fourth time in seven days at the same shop, more than usual | counts the visits |
 | a regular bill is paid | ticks it off |
 | three whole days, and again seven, pass with nothing spent but bills | flexes |
 | a week or month ends with budget left | lifts a trophy |

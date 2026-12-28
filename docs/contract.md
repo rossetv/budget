@@ -393,8 +393,10 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - An unset category is `{id, name, icon, income, spent, since?, usual, own?}`, `spent` being this calendar
   month's and `own` being `{spent}`.
 - `usual` is `{week, month}`: the average of up to the last three whole windows of that length that the person
-  may see and that begin no earlier than the first purchase, each null with no such window or an average of
-  nothing or less. It only offers a figure to type.
+  knows of from their beginning, each null with no such window or an average of nothing or less. Knowledge begins
+  at the oldest purchase the person may see: a week counts when it starts on that day or later, and a month also
+  when that purchase falls on its 1st to 7th. With no purchase in sight both are null. It offers a figure to type,
+  and its `month` is what the coach holds a category without a limit against.
 - `RulesPage` is `{rules, categories, currency, rate, limited}`. A rule's `amount` is in `currency`, with `own`
   beside it while translated. Every person sees every rule.
 - `RuleDraft` is `{contains, band, amount, currency?, category, past}`, and `id` in a preview.
@@ -407,7 +409,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   for a cent worth more than ten), that is within half a cent of them, unless that would make them nothing. The
   other amounts are not rounded.
 - A translated `spent` is added up as Trends adds it up, each purchase at its period's rate, or at today's where
-  a day of the window has no rate. `left` is `limit` less `spent` as both are told, and `state`, `forecast` and
+  a day with a purchase in sight has no rate. `left` is `limit` less `spent` as both are told, and `state`, `forecast` and
   `over` follow from those two. Where the account's spending is within its limit and the rounding alone would
   tell it as past, `spent` is told as `limit`.
 - A rule is refused when another has the same words, as matching compares them, and the same amount band, or
@@ -905,9 +907,11 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - `coach` (`Coach`) comes with the current period only, from `GET /api/period` and `POST /api/refresh`, never for
   Claude, and is left out when it cannot be worked out. It holds only what this person may see, in their currency:
   a category whose limit state they cannot be told has no line, `before` is null where the tracking start or look-back
-  cuts that period, and a fourth visit needs five weeks in sight. A category with no limit has a line against 1.5
+  cuts that period, and a fourth visit is marked only when the five weeks up to its day are within what they know of,
+  from the oldest purchase they may see. A category with no limit has a line against 1.5
   times its usual month (none for Health & beauty, Bills, cash or fees), over only when also past it by a day's share
-  of the budget. `quiet` is 0 until the bank has been read today.
+  of the budget. `quiet` counts from that oldest purchase at the earliest, is 0 with none in sight, and is 0 until the
+  bank has been read today.
 - `ago` counts periods back. Asking past the look-back gives 403 `out-of-reach`, and past the oldest period
   stored 404 `not-found`.
 - Every amount is in `currency`, with `decimals` digits after the point; an amount said "without cents" is in
