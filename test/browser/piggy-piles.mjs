@@ -203,6 +203,55 @@ export default async function piggyPiles({ withState, check, open, finished, pho
       await finished(page);
     });
 
+    await check('piggy piles: a skeleton has the same things in use as the pig, before it and behind it alike', async () => {
+      const page = await home();
+      const [pig, bones] = await page.run(`(() => {
+        const props = Object.entries({ ...pet.big, ...pet.own_, ...Object.fromEntries(pet.parts.held.map((el) => [el.dataset.h, el])) }).filter(([name]) => name !== 'kiss');
+        const seen = (el) => el.getBoundingClientRect().width > 0;
+        const plays = { sweep: () => pet.sweeps(), sack: () => pet.stuck(), ${['burger', 'takeaway', 'tocup', 'lipstick', 'mirror', 'parcel', 'controller', 'trunk', 'map', 'car', 'yarn'].map((what) => `${what}: () => pet.gets('${what}')`).join(', ')} };
+        return [false, true].map((broke) => {
+          Object.defineProperty(pet, 'broke', { configurable: true, value: broke });
+          const used = {};
+          for (const [play, acts] of Object.entries(plays)) {
+            pet.now(...acts());
+            const had = new Set();
+            pass_(3, () => {
+              const body = [...pet.box.querySelectorAll('[data-p=squash]')].find(seen);
+              for (const [name, el] of props) if (seen(el)) had.add(name + (body.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING ? ' before it' : ' behind it'));
+            });
+            used[play] = [...had].sort();
+            pet.now();
+            pass_(1);
+          }
+          return used;
+        });
+      })()`);
+      for (const [play, had] of Object.entries(pig)) {
+        expect(had.length > 0, `${play}: the pig has nothing in use`);
+        expect(quoted(bones[play]) === quoted(had), `${play}: the pig has ${quoted(had)}, the skeleton ${quoted(bones[play])}`);
+      }
+      await finished(page);
+    });
+
+    await check('piggy piles: a ball it brings back is put down, and the others lie still', async () => {
+      const page = await home();
+      const [before, after, moved] = await page.run(`(() => {
+        const { Heap } = PiggyPiles;
+        budget.piggy.pile.lies('pets', 3);
+        pass_(1);
+        const balls = () => Heap.things.filter((thing) => thing.name === 'ball');
+        const [ball, ...others] = balls();
+        const spots = others.map(({ x, y }) => [x, y]);
+        pet.now(...pet.fetches(ball));
+        let after = 0;
+        pass_(12, () => (after = balls().length));
+        return [others.length + 1, after, others.filter((other, i) => other.x !== spots[i][0] || other.y !== spots[i][1]).length];
+      })()`);
+      expect(before > 1 && after === before, `of ${before} balls there are ${after}`);
+      expect(!moved, `${moved} of the others moved`);
+      await finished(page);
+    });
+
     await check('piggy piles: a new week sweeps them all off, also when a hand cuts it short', async () => {
       const page = await home();
       for (const after of [null, 0.2, 1, 2]) {
