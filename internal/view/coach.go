@@ -167,14 +167,16 @@ func (s *sight) quiet(bills map[string]bool) (int, model.Date) {
 type coachLine struct {
 	model.CoachLine
 	spent, line model.Cents
+	together    bool // over only by its purchases and bills together
 }
 
-// graded fills the share and, when over, the step: just over up to 1.25 times the line, well over up to 1.6.
+// graded fills the share and, when over, the step: just over up to 1.25 times the line, well over up to 1.6. What
+// is over only together is just over, else a refund that leaves it so could raise the step, and a purchase lower it.
 func (l coachLine) graded(over bool) coachLine {
 	l.Share = math.Round(float64(max(l.spent, 0))/float64(l.line)*100) / 100
 	switch {
 	case !over:
-	case l.spent*4 <= l.line*5:
+	case l.together || l.spent*4 <= l.line*5:
 		l.Step = 1
 	case l.spent*5 <= l.line*8:
 		l.Step = 2
@@ -233,11 +235,11 @@ func (s *sight) taken(bills map[string]bool, category int64, first, last model.D
 
 // judged gives the sum that a category is judged by: its purchases, and its bills with them only where the two
 // together reach a level that neither reaches alone.
-func judged(bought, billed model.Cents, level func(model.Cents) int) model.Cents {
+func judged(bought, billed model.Cents, level func(model.Cents) int) (sum model.Cents, together bool) {
 	if both := bought + billed; level(both) > max(level(bought), level(billed)) {
-		return both
+		return both, true
 	}
-	return bought
+	return bought, false
 }
 
 // toldPart is part of an own sum, in the currency and at the rates that the whole was told in.
@@ -267,11 +269,12 @@ func (s goalSight) limitLine(r model.LimitRow, bills map[string]bool) (coachLine
 		return told, rules.LimitFigures(r.Limit, told, r.First, r.Last, s.money.rules.Today()).State
 	}
 	bought, billed := s.taken(bills, r.Category, max(r.First, s.money.from()), r.Last)
-	told, stood := state(judged(bought, billed, func(part model.Cents) int {
+	sum, together := judged(bought, billed, func(part model.Cents) int {
 		_, reached := state(part)
 		return slices.Index([]model.LimitState{model.LimitOK, model.LimitCaution, model.LimitOver}, reached)
-	}))
-	l.spent, l.State = 2*told, stood
+	})
+	told, stood := state(sum)
+	l.spent, l.State, l.together = 2*told, stood, together
 	// Without the amount left, a look-back cuts the window, and only over can be told.
 	return l.graded(stood == model.LimitOver), r.Left != nil || stood == model.LimitOver
 }
@@ -326,13 +329,14 @@ func (v *View) coachLines(ctx context.Context, s goalSight, sum model.PeriodSum,
 			return spent, spent > line && spent-line >= 2*day
 		}
 		bought, billed := s.taken(bills, u.ID, max(month, s.money.from()), end)
-		spent, over := past(judged(bought, billed, func(part model.Cents) int {
+		judgedBy, together := judged(bought, billed, func(part model.Cents) int {
 			if _, over := past(part); over {
 				return 1
 			}
 			return 0
-		}))
-		l := coachLine{CoachLine: model.CoachLine{Category: u.ID, First: month}, spent: spent, line: line}
+		})
+		spent, over := past(judgedBy)
+		l := coachLine{CoachLine: model.CoachLine{Category: u.ID, First: month}, spent: spent, line: line, together: together}
 		lines = append(lines, l.graded(over))
 	}
 

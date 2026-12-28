@@ -191,12 +191,17 @@ func TestCoachJudgesPurchasesAndNotBills(t *testing.T) {
 		{"a purchase over the limit, a bill over it, then a purchase", 10000, []model.Entry{cafe("2027-05-17", 11000), bill("2027-05-18", 15000), cafe("2027-05-19", 500)}, over, 1, true},
 		{"a purchase over the limit, a bill near it, then a purchase", 10000, []model.Entry{cafe("2027-05-17", 11000), bill("2027-05-18", 9000), cafe("2027-05-19", 500)}, over, 1, true},
 		{"purchases brought under the limit by a refund, with a bill over it", 10000, []model.Entry{cafe("2027-05-17", 11000), bill("2027-05-18", 15000), cafe("2027-05-19", 500), back(cafe("2027-05-20", 2000))}, near, 0, true},
-		{"a bill and a purchase well over the limit only together", 10000, []model.Entry{bill("2027-05-17", 7000), cafe("2027-05-18", 8000)}, over, 2, true},
+		{"a bill and a purchase far over the limit only together", 10000, []model.Entry{bill("2027-05-17", 9500), cafe("2027-05-18", 9500)}, over, 1, true},
+		{"a bill and a purchase over the limit together, then purchases over it alone", 10000, []model.Entry{bill("2027-05-17", 9500), cafe("2027-05-18", 9500), cafe("2027-05-19", 600)}, over, 1, true},
+		{"a bill, then a purchase over the limit alone", 10000, []model.Entry{bill("2027-05-17", 5000), cafe("2027-05-18", 11000)}, over, 1, true},
+		{"a bill and a purchase over the limit alone, then a refund", 10000, []model.Entry{bill("2027-05-17", 5000), cafe("2027-05-18", 11000), back(cafe("2027-05-19", 2000))}, over, 1, true},
+		{"a purchase near the limit, a bill near it, then a purchase", 10000, []model.Entry{cafe("2027-05-17", 8500), bill("2027-05-18", 9000), cafe("2027-05-19", 500)}, over, 1, true},
 		{"no limit, a bill alone", 0, []model.Entry{cafe("2027-04-01", 10000), bill("2027-05-18", 25000)}, "", 0, false},
 		{"no limit, a bill past the line, then a purchase", 0, []model.Entry{cafe("2027-04-01", 10000), bill("2027-05-17", 16000), cafe("2027-05-18", 500)}, "", 0, true},
 		{"no limit, a purchase past the line on top of a bill", 0, []model.Entry{cafe("2027-04-01", 10000), bill("2027-05-17", 9000), cafe("2027-05-18", 7000)}, "", 1, true},
 		{"no limit, a purchase past the line, a bill past it, then a purchase", 0, []model.Entry{cafe("2027-04-01", 10000), cafe("2027-05-17", 40000), bill("2027-05-18", 20000), cafe("2027-05-19", 500)}, "", 3, true},
 		{"no limit, a bill under a day's budget past the line, then a purchase", 0, []model.Entry{cafe("2027-04-01", 10000), bill("2027-05-17", 15500), cafe("2027-05-18", 1000)}, "", 1, true},
+		{"no limit, a bill and a purchase far past the line only together", 0, []model.Entry{cafe("2027-04-01", 10000), bill("2027-05-17", 14000), cafe("2027-05-18", 14000)}, "", 1, true},
 		{"no limit, a purchase, then a bill past the line", 0, []model.Entry{cafe("2027-04-01", 10000), cafe("2027-05-17", 5000), bill("2027-05-18", 20000)}, "", 0, true},
 	} {
 		h := coachHome(t, friday, c.entries...)
