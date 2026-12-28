@@ -2762,6 +2762,48 @@ export default async function goals(helpers) {
   });
 
   await household('goals-kzt', async (dev) => {
+    await check('goals a new goal’s button names the amount the field holds, and that is what is saved', async () => {
+      const page = await goalsPage(dev);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Kettle');
+      const differ = [];
+      const compare = async (at) => {
+        const field = `₸${await value(page, EACH)}`;
+        const button = await text(page, SUBMIT);
+        if (!button.includes(`save ${field} a `)) differ.push(`${at}: the field holds ${field}, the button says ${button}`);
+      };
+      for (const price of [5010, 9990, 1000]) {
+        await typeInto(page, '#sheet input[name=price]', String(price));
+        if (price === 5010) await press(page, '#sheet .gl-ways label', 'Each week');
+        // The server works out the amounts for a price, and the last is all of so small a one.
+        const told = `Fast₸${price.toLocaleString('en-IE')}`;
+        await page.until(`document.querySelector('#sheet .gl-presets').textContent.endsWith('${told}')`, told);
+        for (const place of [200, 500, 800]) {
+          await page.run(`(() => {
+            const range = document.querySelector('#sheet .gl-range');
+            range.value = ${place};
+            range.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          await compare(`${price} at ${place}`);
+        }
+        for (const kind of ['Easy', 'Fast']) {
+          await press(page, '#sheet .gl-presets button', kind);
+          await compare(`${price}, ${kind}`);
+        }
+      }
+      expect(!differ.length, differ.join('; '));
+      const shown = await value(page, EACH);
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      const kettle = await named(dev, 'Kettle');
+      expect(kettle.saving === kettle.price, `it saves ${kettle.saving} of ${kettle.price} each week`);
+      await openGoal(page, kettle);
+      expect((await value(page, EACH)) === shown, `saved, the field holds ${await value(page, EACH)}, and held ${shown}`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-kzt', async (dev) => {
     await check('goals money put in reads in tenge as it was typed, on the chips and in the history too', async () => {
       const page = await goalsPage(dev);
       const goal = (await server(dev)).goals.find((g) => g.state !== 'bought' && !g.saved);

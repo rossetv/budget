@@ -858,7 +858,7 @@
       go.firstChild.textContent = buying()
         ? `Add, and put in ${money(state.price)}`
         : state.pick && state.price
-          ? `Add, and save ${money(state.pick.amount)} a ${data().every}`
+          ? `Add, and save ${money(G.even(state.pick.amount))} a ${data().every}`
           : state.first
             ? `Add, and put in ${money(state.first)}`
             : 'Add';
