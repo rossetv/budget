@@ -1481,7 +1481,7 @@
     const excludeRow = h(
       '.excluderow',
       h('span.caticon', CHART()),
-      h('label.t', { for: 'exclude-switch' }, h('b', 'Don’t count')),
+      h('label.t', { for: 'exclude-switch' }, h('b', 'Exclude from analytics')),
       excludeBox,
     );
     excludeBox.addEventListener('change', async () => {

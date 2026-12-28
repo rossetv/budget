@@ -787,7 +787,7 @@ export default async function purchase({
     expect((await page.run(`!!document.querySelector('#sheet #exclude-switch')`)) === false, 'a switch that cannot be used is shown');
     await close(page);
     await openPurchaseSheet(page, 'Corner Grocer');
-    expect((await text(page, '#sheet .excluderow')) === 'Don’t count', `the row says ${await text(page, '#sheet .excluderow')}`);
+    expect((await text(page, '#sheet .excluderow')) === 'Exclude from analytics', `the row says ${await text(page, '#sheet .excluderow')}`);
     await finished(page);
   });
 
