@@ -722,6 +722,7 @@ export default async function piggyVisit(helpers) {
       const page = await standing(dev);
       await answer(page, `delete page.coach; const row = spend_(period)`);
       same(await played(page), [], 'a purchase without a coach');
+      await answer(page, `page.coach = { week: period.first, lines: [], marks: [], quiet: 0, since: '', before: null }`);
       await hide(page);
       await answer(page, huge);
       await answer(page, `delete page.coach`);
