@@ -3,7 +3,7 @@
 // purchase, a refund, the top-up and the walk while the bank is asked. None of it starts by itself.
 {
   const { $, $$, calm, move, POP } = kit;
-  const { app, cap, pager } = budget;
+  const { app, cap, pager, keyOf } = budget;
   const { pet, coins } = budget.piggy;
 
   // Half its width: the near end of the bar it trots to.
@@ -81,10 +81,10 @@
     watching ||= requestAnimationFrame(watch);
   }
 
-  // Takes up news, by the keys of its rows. busy says that a scene under way would keep the coins waiting.
+  // Takes up news. busy says that a scene under way would keep the coins waiting.
   function take(fresh, busy, takenOver) {
     cut = takenOver;
-    if (!busy) hold(fresh.purchases, purchases.length);
+    if (!busy) hold(fresh.purchases.map(keyOf), purchases.length);
     purchases.push(...fresh.purchases);
     refunds.push(...fresh.refunds);
     topUp ||= fresh.topUp;
@@ -112,24 +112,39 @@
   const gulp = () => atHome() && pet.gulp();
   const toEnd = () => pet.do(() => atHome() && pet.next(...pet.go(budget.piggy.x)));
 
-  function spending(keys) {
-    const spit = (key) => {
+  // huge: the id of the one that has a huge coin, if any.
+  function spending(bought, huge) {
+    const spit = (key, big) => {
       const row = atHome() && rowOf(key);
-      if (row) coins.spit(row).then(() => reveal(key));
-      else show(key);
+      if (!row) return show(key);
+      const landing = coins.spit(row);
+      const coin = big && $$('.petcoin', app).at(-1);
+      // The drawing in it: the coin itself is on its way, which would grow with it.
+      if (coin) coin.firstChild.style.scale = '2.3';
+      landing.then(() => {
+        reveal(key);
+        if (!coin) return;
+        row.animate([{ transform: 'none' }, { transform: 'translateY(5px)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+        pet.S.v = 2;
+      });
     };
-    const each = keys.flatMap((key, i) => [
+    const cough = (key, big) => {
       // With its row out of sight there is no coin, so no hiccup either.
-      pet.do(() => (atHome() && rowOf(key) ? pet.next(...pet.hiccup(), pet.do(() => spit(key))) : show(key))),
-      pet.wait(i < keys.length - 1 ? 0.25 : 0.62),
-    ]);
+      if (!atHome() || !rowOf(key)) return show(key);
+      // Told only while the acts are made, so that nothing cut short leaves it set.
+      pet.huge = big;
+      const acts = pet.hiccup();
+      pet.huge = false;
+      pet.next(...acts, pet.do(() => spit(key, big)));
+    };
+    const each = bought.flatMap((p, i) => [pet.do(() => cough(keyOf(p), p.id === huge)), pet.wait(i < bought.length - 1 ? 0.25 : 0.62)]);
     return [...each, pet.wait(0.25, 'open', [0, 0]), toEnd()];
   }
 
-  function refunded(keys) {
-    const each = keys.flatMap((key) => [
+  function refunded(returned) {
+    const each = returned.flatMap((p) => [
       pet.do(() => {
-        const row = atHome() && rowOf(key);
+        const row = atHome() && rowOf(keyOf(p));
         if (row) coins.toss($('.sum', row) || row, 'slot', { up: 46, stare: true }).then(gulp);
       }),
       pet.wait(0.135),
@@ -167,6 +182,17 @@
     return [pet.wait(0.15, 'wow'), ...(away ? [...meal, toEnd()] : [toEnd(), ...meal]), ...party, pet.wait(0.2)];
   }
 
+  // New money for what is only bones: six coins from the balance blow it up again.
+  function revives() {
+    const from = (i) => {
+      const outer = app.getBoundingClientRect();
+      const big = $('.big', cap).getBoundingClientRect();
+      return [big.left - outer.left + 26 + i * 24, big.top - outer.top + big.height * 0.7];
+    };
+    const feed = (i, landed) => coins.toss(from(i), 'slot', { up: 44, stare: true }).then(landed);
+    return [...pet.revive(6, feed), pet.do(() => pet.next(...pet.go(budget.piggy.x), pet.wait(0.5, 'happy')))];
+  }
+
   // What it does while the bank is asked, and once it has answered.
   function walks(out, found) {
     if (out) {
@@ -181,19 +207,24 @@
     return [toEnd(), cheer];
   }
 
-  // The acts for all the news there is. between comes before the top-up; without party the top-up gets none.
-  function acts(away, between = [], party = true) {
+  // The acts for all the news there is. between comes before the top-up; without party the top-up gets none; huge is
+  // the id of a purchase that is huge.
+  function acts(away, { between = [], party = true, huge } = {}) {
     const bought = purchases.splice(0).slice(0, MOST);
     const returned = refunds.splice(0).slice(0, MOST);
     const fed = topUp && party;
     topUp = false;
+    // Nobody is kept waiting for a row, whatever the piggy's size.
+    const hurries = (quick) => (bought.length || returned.length ? [pet.do(() => (pet.hurry = quick))] : []);
     return [
-      ...(bought.length ? spending(bought) : []),
+      ...hurries(true),
+      ...(bought.length ? spending(bought, huge) : []),
       ...(returned.length ? refunded(returned) : []),
+      ...hurries(false),
       ...between,
       ...(fed ? toppedUp(away) : []),
     ];
   }
 
-  budget.piggy.money = { take, waiting, acts, walks, drop, showAll, atHome };
+  budget.piggy.money = { take, waiting, acts, revives, walks, drop, showAll, atHome };
 }

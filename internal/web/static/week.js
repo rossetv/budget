@@ -1433,10 +1433,9 @@
       JSON.stringify(before.currency) === JSON.stringify(page.currency);
     if (!comparable) return null;
     const added = arrived(old, fresh);
-    const keysWhere = (test) => added.filter(test).map((p) => keys.get(p));
     return {
-      purchases: keysWhere((p) => p.as === 'spending' && !p.excluded),
-      refunds: keysWhere((p) => p.as === 'refund' && !p.excluded),
+      purchases: added.filter((p) => p.as === 'spending' && !p.excluded),
+      refunds: added.filter((p) => p.as === 'refund' && !p.excluded),
       topUp: added.some((p) => p.topUp === true),
     };
   }
@@ -1900,6 +1899,8 @@
     unslide,
     stillAgain,
     arrived,
+    // The key of a purchase's row in the list.
+    keyOf: (p) => keys.get(p),
     canPull,
     pullTo,
     letGo,

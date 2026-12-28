@@ -1,5 +1,5 @@
 // What the piggy does on a visit, and in what order. The figures are changed on the way in, what was played is read
-// from the names the acts note, and the piggy's clock is stepped by hand.
+// from the acts that are called for, and the piggy's clock is stepped by hand.
 
 const PAGE = `
   window.play_ = () => {
@@ -13,12 +13,12 @@ const PAGE = `
   window.played_ = async () => {
     for (let quiet = 0, i = 0; i < 30 && quiet < 3; i++) {
       play_();
-      const before = budget.piggy.noted.length;
+      const before = noted_.length;
       await new Promise((done) => setTimeout(done, 340));
       play_();
-      quiet = budget.piggy.noted.length === before && !budget.piggy.pet.busy ? quiet + 1 : 0;
+      quiet = noted_.length === before && !budget.piggy.pet.busy ? quiet + 1 : 0;
     }
-    return budget.piggy.noted.splice(0);
+    return noted_.splice(0);
   };
   // The figures as they are on show, changed.
   window.next_ = (change) => {
@@ -54,6 +54,23 @@ const OVERRIDE = `{
   if (!sessionStorage.seen_) localStorage.removeItem('over_');
   if (!sessionStorage.seen_ || localStorage.forget_) localStorage.removeItem('piggy-visit');
   localStorage.removeItem('forget_');
+  // Every act that is called for, by what it is for.
+  window.noted_ = [];
+  const notes_ = (on, names) => {
+    for (const [method, name] of Object.entries(names)) {
+      const own = on[method];
+      on[method] = (...args) => (noted_.push(name), own.apply(on, args));
+    }
+  };
+  addEventListener('DOMContentLoaded', () => {
+    if (!window.budget?.piggy) return;
+    notes_(budget.piggy.pet, {
+      wane: 'usedUp', revive: 'newLife', lifts: 'trophy', reckon: 'huge', fouls: 'over', takesBack: 'torn', nears: 'near',
+      counts: 'fourth', flexes: 'quiet', ticks: 'bill', approve: 'nod', resizes: 'resize',
+    });
+    notes_(budget.piggy.pile, { sweeps: 'sweep', comes: 'comes', lies: 'lies', goes: 'goes' });
+    notes_(budget.sky, { plays: 'weather' });
+  });
   sessionStorage.seen_ = 1;
   const ask_ = window.fetch;
   window.fetch = (url, options) =>
@@ -290,7 +307,7 @@ export default async function piggyVisit(helpers) {
         coach.lines = [];
         coach.before = { first: kit.addDays(period.first, -7), every: 'week', leftOver: 4100 };
       }`);
-      same(await played(page), ['trophy', 'sweep', 'newLife'], 'the new week');
+      same(await played(page), ['lies', 'trophy', 'sweep', 'newLife'], 'the new week');
       await again(page);
       same(await played(page), [], 'an opening later');
       await finished(page);
@@ -302,7 +319,7 @@ export default async function piggyVisit(helpers) {
       same(await played(page), [], 'the same stage');
       await answer(page, `period.now.budgetLeft = 100000; period.now.extra = 5000000`);
       same(await played(page), ['resize'], 'another stage');
-      await page.run(`budget.sky = { has: true, rolls() {}, felt() {}, shed() {} }; budget.piggy.weathered()`);
+      await page.run(`budget.sky = { has: true, plays: () => noted_.push('weather'), rolls() {}, felt() {}, shed() {} }; budget.piggy.weathered()`);
       same(await played(page), ['weather'], 'weather');
       await page.run('budget.piggy.weathered()');
       same(await played(page), [], 'weather a second time');
@@ -342,7 +359,7 @@ export default async function piggyVisit(helpers) {
       // Nothing that moves the bar, or the walk to its new end would pass for the scene.
       await answer(page, `coach.quiet = 3; coach.since = kit.addDays(period.first, -3)`);
       await made(page);
-      expect(!(await page.run('budget.piggy.noted.length')), 'it had played already');
+      expect(!(await page.run('noted_.length')), 'it had played already');
       await page.run('void budget.piggy.pet.now()');
       same(await played(page), ['quiet'], 'after the cut');
       await finished(page);
@@ -423,12 +440,128 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
 
-    await check('piggy-visit what is noted does not grow without end', async () => {
+    await check('piggy-visit no shop and no amount can be read in what the device keeps, and an older record that has them goes', async () => {
       const page = await standing(dev);
-      await page.run(`budget.piggy.noted.push(...Array(20).fill('old'))`);
-      await answer(page, huge);
+      await hide(page);
+      await answer(page, `spend_(period, { name: 'Zebra Bistro', merchant: 'zebra-bistro', amount: 61237 })`);
+      const waits = await page.run(`localStorage.getItem('piggy-visit')`);
+      expect(JSON.parse(waits).owed?.kind === 'huge', 'nothing waits');
+      await unhide(page);
+      await played(page);
+      await page.run('later_(130)');
+      await answer(page, `spend_(period, { name: 'Yak Noodles', merchant: 'yak-noodles', amount: 4567, categoryId: eating_() }); limit_(coach, 'over')`);
+      await played(page);
+      const carded = await page.run(`localStorage.getItem('piggy-visit')`);
+      expect(Object.keys(JSON.parse(carded).cards).length === 1, 'no card is kept');
+      await again(page);
+      const opened = await page.run(`localStorage.getItem('piggy-visit')`);
+      // What was left before the huge one is an amount too.
+      const told = await page.run(`budget.view.page.period.days.flatMap((d) => d.purchases).flatMap((p) => [p.name, p.merchant, p.amount]).concat('Zebra', 'Yak', 'zebra', 'yak')`);
+      for (const text of [waits, carded, opened]) {
+        const leaves = [];
+        JSON.parse(text, (key, value) => (typeof value === 'object' || leaves.push(value), value));
+        const read = told.filter((one) => one && (typeof one === 'number' ? leaves.includes(one) || leaves.includes(String(one)) : text.includes(one)));
+        expect(!read.length, `it can be read there: ${quoted(read)}`);
+      }
+      await page.run(`localStorage.setItem('piggy-visit', JSON.stringify({ ...kept_(), version: 1, purchases: [{ id: 'x', name: 'Zebra Bistro', amount: 61237 }] }))`);
+      await again(page, `(page, period) => { spend_(period, { amount: 60000 }) }`);
       const got = await played(page);
-      expect(got.length === 20 && got.at(-1) === 'huge', `noted ${quoted(got)}`);
+      expect(!got.includes('huge'), `after an older record: played ${quoted(got)}`);
+      expect(!(await page.run(`localStorage.getItem('piggy-visit')`)).includes('Zebra'), 'the older record is still there');
+      await finished(page);
+    });
+
+    // Runs its clock until what says so is true.
+    const until = (page, says, what) =>
+      page.until(`(() => {
+        const { pet } = budget.piggy;
+        for (let i = 0; i < 900 && !(${says}); i++) pet.tick(0.034);
+        return ${says};
+      })()`, what);
+
+    await check('piggy-visit the trophy, the broom and the top-up follow each other, and a purchase in the sweep gets its coin', async () => {
+      const page = await standing(dev);
+      await answer(page, `limit_(coach, 'over', 1)`);
+      await played(page);
+      await page.run(`window.coins_ = 0; new MutationObserver((all) => all.forEach((c) => c.addedNodes.forEach((n) => (coins_ += !!n.matches?.('.petcoin'))))).observe(document.querySelector('#app'), { childList: true })`);
+      const week = `
+        period.first = period.next;
+        page.today = period.first;
+        period.next = kit.addDays(period.first, 7);
+        period.days = [{ date: period.first, total: 0, purchases: [{ ...period.days[0].purchases[0], id: 'top' + period.first, name: 'Allowance', as: 'income', topUp: true, amount: -100000 }] }];
+        coach.week = period.first;
+        coach.lines = [];
+        coach.before = { first: kit.addDays(period.first, -7), every: 'week', leftOver: 4100 };`;
+      await answer(page, week);
+      same(await played(page), ['trophy', 'sweep'], 'the new week');
+      expect((await page.run('coins_')) === 5, `after the broom, the top-up threw ${await page.run('coins_')} coins`);
+      expect(await page.run(`!budget.piggy.pile.what && !document.querySelector('.petheap .thing')`), 'something is left of the pile');
+      // Again a week on, with nothing left over.
+      await page.run('later_(130)');
+      await answer(page, `limit_(coach, 'over', 1)`);
+      await played(page);
+      await page.run('void budget.piggy.pet.stop()');
+      await answer(page, `${week} coach.before.leftOver = 0; period.days[0].purchases[0].id = 'top'`);
+      await until(page, `noted_.includes('sweep')`, 'the sweep');
+      await page.run('coins_ = 0');
+      await answer(page, `spend_(period)`);
+      const got = await played(page);
+      expect((await page.run('coins_')) === 1 && !got.includes('trophy'), `in the sweep a purchase threw ${await page.run('coins_')} coins`);
+      expect(await page.run(`!document.querySelector('.petheap .thing')`), 'a sweep cut short leaves something behind');
+      await finished(page);
+    });
+
+    await check('piggy-visit a tap on its card is answered, and the pile comes all the same', async () => {
+      const page = await standing(dev);
+      await page.run('void budget.piggy.pet.stop()');
+      await answer(page, `spend_(period, { categoryId: eating_() }); limit_(coach, 'over', 1); coach.lines[0].share = 1.11`);
+      await until(page, 'budget.piggy.pet.coaching?.ready', 'the card up');
+      expect((await page.run('budget.piggy.pet.filled')) === 1.11, 'the card shows another share than that of the limit');
+      expect(await page.run(`budget.piggy.pet.touched('prop')`), 'its card feels nothing');
+      same(await played(page), ['over', 'comes'], 'after the tap');
+      await finished(page);
+    });
+
+    await check('piggy-visit new life cut short by a hand still ends whole, at the size of the figures', async () => {
+      const page = await standing(dev);
+      await answer(page, `used_(period)`);
+      await played(page);
+      await page.run('void budget.piggy.pet.stop()');
+      await answer(page, `period.now.budgetLeft = 100000; period.now.extra = 5000000`);
+      await until(page, `noted_.includes('newLife') && budget.piggy.pet.filling`, 'the coins on their way');
+      await page.run('void budget.piggy.pet.now()');
+      await played(page);
+      await page.run('for (let i = 0; i < 40; i++) budget.piggy.pet.tick(0.034)');
+      expect(
+        await page.run(`(({ pet }) => pet.flesh === 1 && !pet.keeps && !pet.reviving && pet.asked === undefined && pet.build === 1)(budget.piggy)`),
+        `it is not whole: ${await page.run(`(({ pet }) => [pet.flesh, pet.keeps, pet.reviving, pet.asked, pet.build, pet.rush, pet.sent, pet.busy].join())(budget.piggy)`)}`,
+      );
+      await finished(page);
+    });
+
+    await check('piggy-visit a huge purchase coughs up its coin with a hiccup of its own, and shows its row in time', async () => {
+      const page = await standing(dev);
+      await answer(page, `period.now.budgetLeft = 5000`);
+      await played(page);
+      await page.run(`void budget.piggy.pet.stop(); window.heaved_ = 0; { const { pet } = budget.piggy; const own = pet.heave; pet.heave = () => (heaved_++, own.call(pet)); }`);
+      await answer(page, `spend_(period, { amount: 300 }); spend_(period, { amount: 60000 })`);
+      const longest = await page.run(`Math.max(...budget.pager.getAnimations({ subtree: true }).filter((a) => a.effect.target.matches('li')).map((a) => a.effect.getComputedTiming().endTime))`);
+      expect(longest <= 3500, `its row may stay unseen for ${longest} ms`);
+      const got = await played(page);
+      expect(got.includes('huge') && (await page.run('heaved_')) === 1, `played ${quoted(got)}, with ${await page.run('heaved_')} huge coins`);
+      expect(!(await page.run('budget.piggy.pet.huge || budget.piggy.pet.hurry')), 'it goes on hurrying');
+      await finished(page);
+    });
+
+    await check('piggy-visit with less motion it holds its card up still, then is itself again with the pile there', async () => {
+      const page = await standing(dev, {
+        before: (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+      });
+      await answer(page, `spend_(period, { categoryId: eating_() }); limit_(coach, 'over', 1)`);
+      await page.until(`budget.piggy.pet.stand && budget.piggy.pet.pose.show === 1 && document.querySelector('.petline')?.textContent.endsWith('has eaten its limit.')`, 'the card and its line');
+      expect(!(await page.run('budget.piggy.pile.what')), 'the pile lies over its line');
+      await page.until(`!budget.piggy.pet.stand && budget.piggy.pile.what === 'eating'`, 'the pile after it');
+      expect(await page.run(`!budget.piggy.pet.pose.show && budget.piggy.pet.outfit !== 'coach'`), 'it still holds the card');
       await finished(page);
     });
 
