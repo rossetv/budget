@@ -409,7 +409,7 @@
               type: 'button',
               'data-k': `${text.toLowerCase()} ${t.due}`,
               'aria-label': `${text}, ${line.incoming ? 'from' : 'to'} ${t.maybe.name}: ${dueName(t)}`,
-              onclick: () => tick(t, body),
+              onclick: (e) => tick(t, body, e.currentTarget),
             },
             h('span', text),
           );
@@ -430,9 +430,12 @@
       return [line.incoming ? 'Not arrived yet' : 'Not paid yet'];
     }
 
-    async function tick(t, body) {
+    async function tick(t, body, button) {
       if (busy) return;
       busy = true;
+      const keyed = button && document.activeElement === button;
+      // Greyed only once the save is slow, so that nothing flashes at a quick one.
+      const slow = button && setTimeout(() => (button.disabled = true), 150);
       try {
         await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, ...body });
         keepTapped(t, body.payment);
@@ -440,6 +443,12 @@
         await budget.reread();
       } catch (failure) {
         toast(words(failure));
+      }
+      clearTimeout(slow);
+      if (button?.disabled) {
+        button.disabled = false;
+        // Greying it dropped the focus, which the page drawn again takes along.
+        if (keyed && document.activeElement === document.body) button.focus({ preventScroll: true });
       }
       busy = false;
     }
@@ -564,7 +573,7 @@
             : ['Tick off', true];
       const button = h(
         'button.btn',
-        { type: 'button', 'data-k': `tick ${t.due}`, 'aria-label': `${label}: ${dueName(t)}`, onclick: () => tick(t, { paid }) },
+        { type: 'button', 'data-k': `tick ${t.due}`, 'aria-label': `${label}: ${dueName(t)}`, onclick: (e) => tick(t, { paid }, e.currentTarget) },
         h('span', label),
       );
       const which =

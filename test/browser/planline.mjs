@@ -508,4 +508,36 @@ export default async function planline(helpers) {
       await finished(page);
     }
   });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('planline a tick and an answer to a payment are greyed only while a slow save is out', async () => {
+      const page = await openLine(dev, 'Phone');
+      // The time asks whether a payment was it, and every save waits until it is let go.
+      await page.run(`{
+        const real = window.fetch;
+        window.fetch = async (address, options) => {
+          if (options?.method === 'PUT') {
+            await new Promise((done) => (window.letGo_ = done));
+            return new Response(null, { status: 204 });
+          }
+          const answer = await real(address, options);
+          if (address !== '/api/plan') return answer;
+          const plan = await answer.json();
+          const line = plan.lines.find((l) => l.name === 'Phone');
+          line.times[0].maybe = { id: 'y', day: line.times[0].due, name: 'Corner Shop', amount: 2100, amount_now: 2100 };
+          return new Response(JSON.stringify(plan));
+        };
+        budget.stack.at(-1).again();
+      }`);
+      await page.until(`!!byText_('.plan-answers button', 'Yes')`, 'the question');
+      for (const [selector, word] of [['.plan-answers button', 'Yes'], ['.plan-line-time .row button', 'Tick off']]) {
+        const button = `byText_('${selector}', '${word}')`;
+        expect(!(await page.run(`${button}.click(), ${button}.disabled`)), `${word} is greyed at once`);
+        await page.until(`${button}.disabled`, `${word} to be greyed`);
+        await page.run('letGo_()');
+        await page.until(`!${button}.disabled`, `${word} back once saved`);
+      }
+      await finished(page);
+    });
+  });
 }
