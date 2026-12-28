@@ -396,7 +396,7 @@
     const from = isSent ? `sent from ${p.account}` : !back && !isIn && several && `from ${p.account}`;
     const kind = budget.rowKind(p);
     const line = capital([kind || back || isIn, from, !kind && p.pending && 'pending'].filter(Boolean).join(', '));
-    return struck(p) ? capital([line, 'excluded'].filter(Boolean).join(' · ')) : line;
+    return struck(p) ? capital([line, 'ignored'].filter(Boolean).join(' · ')) : line;
   }
   // An account outside the budget is in no total to be excluded from: money that left it is crossed out only
   // where a person left it out, or where none moved.
@@ -1481,7 +1481,7 @@
     const excludeRow = h(
       '.excluderow',
       h('span.caticon', CHART()),
-      h('label.t', { for: 'exclude-switch' }, h('b', 'Exclude from analytics')),
+      h('label.t', { for: 'exclude-switch' }, h('b', 'Ignore')),
       excludeBox,
     );
     excludeBox.addEventListener('change', async () => {

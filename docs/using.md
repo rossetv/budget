@@ -28,7 +28,7 @@ With reduced motion set on the device, it stands still.
 | To | Do this |
 |---|---|
 | sort a purchase | open it and pick a category; the shop's next purchases follow |
-| leave a payment out of the totals | open it and switch on **Exclude from analytics** |
+| leave a payment out of the totals | open it and switch on **Ignore** |
 | add a note or a receipt | open the purchase; it holds up to 10 receipts |
 | see, download or remove a receipt | open the purchase and tap the receipt |
 | see euros, dollars, pounds or tenge | Your profile, **Show amounts in** |

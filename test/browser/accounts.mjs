@@ -1226,14 +1226,14 @@ export default async function accounts({
   );
 
   await withState('usual', '', (dev) =>
-    check('accounts money that left an account outside the budget is not called excluded', async () => {
+    check('accounts money that left an account outside the budget is not called ignored', async () => {
       const page = await open(dev.address, phone);
       await openAccounts(page);
       await openAccount(page, 'Holidays');
       await page.run(`[...top_().querySelectorAll('button.buy')].find((r) => r.textContent.includes('Exchanged to')).click()`);
       await page.until(`!!document.querySelector('#sheet .kindline')`, 'the details');
       const [line, struck] = await page.run(`[document.querySelector('#sheet .kindline').textContent, !!document.querySelector('#sheet .paid.off')]`);
-      expect(!/excluded/i.test(line) && !struck, `the sheet says ${line}${struck ? ', struck through' : ''}`);
+      expect(!/ignored/i.test(line) && !struck, `the sheet says ${line}${struck ? ', struck through' : ''}`);
       await finished(page);
     }),
   );

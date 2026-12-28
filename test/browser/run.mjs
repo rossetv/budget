@@ -2330,7 +2330,7 @@ try {
       expect(text.startsWith('+') && green, `${name} shows “${text}”, green ${green}`);
     }
     // The card repayment counts as spending, and is not left out.
-    expect(!(await listRow(page, 'Alex Robin Sample')).includes('xcluded'), 'the card repayment is called excluded');
+    expect(!(await listRow(page, 'Alex Robin Sample')).includes('gnored'), 'the card repayment is called ignored');
     await fits(page);
     await snap(page, 'every-kind');
     await finished(page);
@@ -2416,7 +2416,7 @@ try {
       const before = await spent();
       const repayment = (await daysOf(page))[0].purchases.find((p) => p.name === 'Alex Robin Sample');
       await openPurchaseSheet(page, 'Alex Robin Sample');
-      expect(await page.run(`document.getElementById('sheet').textContent.includes('Exclude from analytics')`), 'the sheet has no Exclude from analytics');
+      expect(await page.run(`document.getElementById('sheet').textContent.includes('Ignore')`), 'the sheet has no Ignore');
       expect(!(await page.run(`document.getElementById('exclude-switch').checked`)), 'the repayment starts counted, not excluded');
       await flipExcluded(page, repayment.id, true);
       await page.until(`!!(${rowWith('Alex Robin Sample')})?.matches('li.off')`, 'the row to fade');
@@ -2456,7 +2456,7 @@ try {
     await page.run(PAGE_HELPERS);
     await page.settled();
     // An ordinary purchase has the way to leave it out, so its absence on the top-up means something.
-    const offered = () => page.run(`!!document.querySelector('#sheet #exclude-switch') || document.getElementById('sheet').textContent.includes('Exclude from analytics')`);
+    const offered = () => page.run(`!!document.querySelector('#sheet #exclude-switch') || document.getElementById('sheet').textContent.includes('Ignore')`);
     const ordinary = (await daysOf(page)).flatMap((d) => d.purchases).find((p) => !p.topUp && !p.locked);
     await openPurchaseSheet(page, ordinary.name);
     expect(await offered(), `the sheet of ${ordinary.name} has no way to leave it out`);

@@ -14,7 +14,7 @@ What budget cannot do, or does in a way that may surprise you.
 | Limits and rules in another currency | They are kept in the account's, so their figures move with the rate. |
 | Cards and loans | They are in no total, if the bank marks them as such. |
 | Finding your budget | It needs the same transfer three times, so a monthly one takes about 3 months. Until then, set it by hand. |
-| Card repayments | They count as spending, as does any transfer to someone with your own name. Exclude them by hand. |
+| Card repayments | They count as spending, as does any transfer to someone with your own name. Switch on **Ignore** by hand. |
 | Own transfers | One between two of your accounts looks like spending until both banks show it. |
 | Declined payments | They show only if the bank reports them. Many do not. |
 | Payments abroad | Where the bank gives no original amount and it could only be worked out, a row names its currency, unless that is the one on show. |
