@@ -1,7 +1,9 @@
 'use strict';
 // The piggy away from the budget: it goes along from view to view, and each place has one thing of its own that it
 // does there. It has no opinion of what it sees: it neither cheers a gain nor minds a loss or a debt.
-{
+(() => {
+  // Where there is no piggy there is nothing to take along.
+  if (!budget.piggy) return;
   const { $, calm, vars } = kit;
   const { app, deck } = budget;
   const { pet, hands, play, coins } = budget.piggy;
@@ -139,4 +141,4 @@
   }
   addEventListener('pointerdown', () => rests(), true);
   addEventListener('keydown', () => rests(), true);
-}
+})();
