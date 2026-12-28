@@ -585,8 +585,9 @@ export default async function planline(helpers) {
         const button = `byText_('${selector}', '${word}')`;
         expect(!(await page.run(`${button}.click(), ${button}.disabled`)), `${word} is greyed at once`);
         await page.until(`${button}.disabled`, `${word} to be greyed`);
-        await page.run('letGo_()');
-        await page.until(`!${button}.disabled`, `${word} back once saved`);
+        // Once saved the page reads its times again, and draws new buttons in the place of these.
+        await page.run(`window.pressed_ = ${button}, letGo_()`);
+        await page.until(`!pressed_.disabled && !pressed_.isConnected && !${button}.disabled`, `${word} back once saved`);
       }
       await finished(page);
     });
