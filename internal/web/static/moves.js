@@ -228,7 +228,7 @@
 
   // Sends a form once at a time. A refusal stays on the form, with all that was typed: refused() gives the
   // field at fault and what to say of it, or words for the form, or nothing for the usual ones.
-  function submits(form, button, { send, done, refused }) {
+  function submits(form, button, { send, done, refused, unsure }) {
     const said = h('p.wrong.mv-refused', { role: 'alert', hidden: true });
     button.before(said);
     const say = (text) => {
@@ -252,8 +252,16 @@
       try {
         answer = await body();
       } catch (failure) {
-        button.disabled = false;
         form.removeAttribute('aria-busy');
+        if (unsure && kit.unanswered(failure)) {
+          if (form.isConnected) say('Not confirmed');
+          else toast('Not confirmed');
+          // Off until the list has been read, which shows whether it was saved after all.
+          await unsure();
+          button.disabled = false;
+          return refocus(button);
+        }
+        button.disabled = false;
         if (!form.isConnected) return toast(`Not saved. ${words(failure)}`);
         const at = refused(failure);
         if (Array.isArray(at)) wrong(...at);
@@ -422,6 +430,14 @@
     form.addEventListener('change', update);
     const inputs = { day: date, units, price, fee };
     submits(form, button, {
+      // Adding twice would make two purchases or sales.
+      unsure: move
+        ? null
+        : async () => {
+            await kit.readAnew(() => api('GET', '/api/accounts'));
+            // The total in the box counts what is there now.
+            summed.again();
+          },
       send() {
         const { value, bad, said } = read();
         if (bad) return wrong(bad, said);

@@ -1,4 +1,6 @@
 // The page of one holding of shares, and the sheets that enter what was bought and sold.
+import { loseAnswer } from './lost.mjs';
+
 export default async function holding(helpers) {
   const { withState, everyLook, check, open, finished, phone, computer, fits, expect, tap, pressKey, typeDay, pickDay, settleSheet, snap, quoted, ask, asJson, dismissal, dismissals, startsAtOnce, printsMissing, zeroMoney, touchDrag, pause } = helpers;
 
@@ -154,6 +156,24 @@ export default async function holding(helpers) {
     expect((await said()).includes('what you paid'), await said());
     await tap(page, 'label', 'Price');
     await shows(page, 'in six months');
+    await finished(page);
+  });
+
+  await run('shares-history', 'a purchase whose answer is lost is not offered again until it is read', async (dev) => {
+    const { page, id } = await on(dev);
+    const before = (await holdingOf(page, id)).own.moves.length;
+    await onPage(page, 'holding-buy/');
+    await put(page, 'input[name=units]', '1');
+    await loseAnswer(page, `/api/assets/${id}/moves`);
+    await press(page, 'Add it');
+    await sheetSays(page, 'Not confirmed');
+    await put(page, 'input[name=units]', '2');
+    const off = `${SHEET}.querySelector('button.main').disabled`;
+    expect(await page.run(off), 'it can be added again before the holding is read');
+    await page.run('letRead_()');
+    await page.until(`!${off}`, 'Add once it is read');
+    const now = (await holdingOf(page, id)).own.moves.length;
+    expect(now === before + 1, `${now} moves where there were ${before}`);
     await finished(page);
   });
 

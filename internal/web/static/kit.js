@@ -860,6 +860,22 @@
       ? `That would leave your sale of ${unitsOf(sale.units)} on ${on} short: there would be only ${unitsOf(held)} for it.`
       : `You had ${unitsOf(held)} on ${on}, so a sale of ${unitsOf(sale.units)} can’t be entered.`;
   }
+  // No answer came to a write, from the server or through what stands before it, so it may have been kept.
+  const unanswered = (failure) => failure.code === 'offline' || (failure.status >= 500 && !failure.problem);
+  // Returns once the server has answered read, and the pages are drawn from what it holds now.
+  async function readAnew(read) {
+    for (;;) {
+      try {
+        await read();
+        break;
+      } catch (failure) {
+        if (!unanswered(failure)) break;
+        await wait(3000);
+      }
+    }
+    await budget.reread().catch(() => {});
+  }
+
   const words = (failure) =>
     failure.message_ ||
     (failure.code === 'short-sale' && failure.problem?.sale && shortSale(failure.problem)) ||
@@ -1240,6 +1256,8 @@
     // For a press that answers the message: the next read loads the page at once.
     readNow: () => (refused = 0),
     words,
+    unanswered,
+    readAnew,
     wordsByButton,
     signIn,
     held,

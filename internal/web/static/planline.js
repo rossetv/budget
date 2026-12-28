@@ -141,11 +141,13 @@
       check: valid,
       save: () =>
         line ? api('PUT', `/api/plan/lines/${line.id}`, body()) : api('POST', '/api/plan/lines', [body()]),
+      // Adding twice would make two lines.
+      unsure: line ? null : () => api('GET', '/api/plan'),
     });
     const fields = h('div');
     let was = '';
     p.changed = () => {
-      act.disabled = !valid();
+      act.disabled = form.hasAttribute('data-unsure') || !valid();
       form.toggleAttribute('data-changed', JSON.stringify([body(), d.amount]) !== was);
     };
 

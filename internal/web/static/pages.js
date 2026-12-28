@@ -1105,11 +1105,11 @@
   }
 
   // The form behind a Save button at the top. What was typed stays until the server has it.
-  function saving(p, button, { check = () => true, save, id = 'save' }) {
+  function saving(p, button, { check = () => true, save, unsure, id = 'save' }) {
     const form = h('form', { id, novalidate: true, oninput: () => p.changed() });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (button.disabled || !check()) return;
+      if (button.disabled || form.hasAttribute('data-unsure') || !check()) return;
       const focused = document.activeElement;
       // The way back stays live, so a save with no answer does not hold the person here.
       const shutOff = (on) => {
@@ -1125,10 +1125,19 @@
         p.isSaving = false;
         budget.saveFailed();
         shutOff(false);
+        const lost = unsure && kit.unanswered(failure);
+        // Off until the list has been read, which shows whether it was saved after all.
+        form.toggleAttribute('data-unsure', !!lost);
         p.changed();
         focused?.focus({ preventScroll: true });
         // The question about leaving would have the message lie over its answers.
         if (p.asked?.isConnected) budget.shut();
+        if (lost) {
+          kit.toast('Not confirmed');
+          await kit.readAnew(unsure);
+          form.removeAttribute('data-unsure');
+          return p.changed();
+        }
         refuse(failure, form);
         // What the page was drawn from is no longer so.
         if (failure.code === 'changed') {

@@ -1,5 +1,7 @@
 // One line of the Plan: adding it, changing it, and saying what was paid. The made-up household's today is
 // 10 February 2027.
+import { loseAnswer } from './lost.mjs';
+
 export default async function planline(helpers) {
   const { withState, everyLook, check, open, finished, phone, fits, expect, tap, type, pickDay, snap, quoted, asJson, ask, toastText } =
     helpers;
@@ -510,6 +512,23 @@ export default async function planline(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
+    await check('planline a line whose answer is lost is not offered again until the plan is read', async () => {
+      const page = await openLine(dev);
+      await type(page, control('name'), 'Gym');
+      await type(page, control('amount'), '25');
+      await loseAnswer(page, '/api/plan/lines');
+      await page.run(`${save}.click()`);
+      await page.until(`document.getElementById('toast').textContent.includes('Not confirmed')`, 'what became of it');
+      await type(page, control('amount'), '26');
+      expect(await page.run(`${save}.disabled`), 'it can be added again before the plan is read');
+      await page.run('letRead_()');
+      await page.until(`!${save}.disabled`, 'Add once the plan is read');
+      expect((await value(page, 'name')) === 'Gym', 'what was typed is gone');
+      const kept = (await asJson(page, '/api/plan')).lines.filter((l) => l.name === 'Gym');
+      expect(kept.length === 1, `kept ${quoted(kept)}`);
+      await finished(page);
+    });
+
     await check('planline a tick and an answer to a payment are greyed only while a slow save is out', async () => {
       const page = await openLine(dev, 'Phone');
       // The time asks whether a payment was it, and every save waits until it is let go.

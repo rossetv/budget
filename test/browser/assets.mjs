@@ -1,4 +1,5 @@
 import { canExpire, expire, toldThenSignsIn } from './expired.mjs';
+import { loseAnswer } from './lost.mjs';
 
 export default async function assets({ withState, check, open, phone, finished, expect, asJson, ask, tap, type, fits, snap, everyLook, zeroMoney, toastText, pause }) {
   // The page of a name, over Accounts as a person gets to it.
@@ -31,6 +32,25 @@ export default async function assets({ withState, check, open, phone, finished, 
       expect(tenge.includes('₸150,000') && tenge.includes('Sam sees it'), tenge);
       expect(missing.includes('No price yet') && !zeroMoney.test(missing), missing);
       expect(old.includes('Old price'), old);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('assets an add whose answer is lost is not offered again until the list is read', async () => {
+      const page = await open(dev.address, phone);
+      await on(page, 'add-asset');
+      await tap(page, '.acc-seg label', 'Other');
+      await type(page, 'input[name=name]', 'Bicycle');
+      await type(page, 'input[name=amount]', '300');
+      await loseAnswer(page, '/api/assets');
+      await tap(page, 'button', 'Add it');
+      await page.until(`document.getElementById('toast').textContent.includes('Not confirmed')`, 'what became of it');
+      await type(page, 'input[name=amount]', '301');
+      expect(await addOff(page), 'it can be added again before the list is read');
+      await page.run('letRead_()');
+      await page.until(`!top_().querySelector('button.main').disabled`, 'Add once the list is read');
+      expect((await owned(page)).filter((a) => a.name === 'Bicycle').length === 1, 'not kept once');
       await finished(page);
     });
   });

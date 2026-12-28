@@ -396,7 +396,15 @@
       try {
         await kit.api('POST', '/api/assets', body);
       } catch (failure) {
-        busy = p.isSent = false;
+        p.isSent = false;
+        if (kit.unanswered(failure)) {
+          kit.toast('Not confirmed');
+          // Off until the list has been read, which shows whether it was added after all.
+          await kit.readAnew(() => kit.api('GET', '/api/accounts'));
+          busy = false;
+          return say();
+        }
+        busy = false;
         say();
         if (budget.stack.at(-1) !== p) return kit.toast(`${body.name} was not added. ${kit.words(failure)}`);
         return refused(failure, form);
