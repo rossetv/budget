@@ -530,8 +530,14 @@
   const utc = (date) => Date.parse(`${date}T00:00:00Z`);
   const addDays = (date, n) => new Date(utc(date) + n * DAY).toISOString().slice(0, 10);
   const daysBetween = (from, to) => Math.round((utc(to) - utc(from)) / DAY);
-  const day = (date, options) =>
-    new Intl.DateTimeFormat('en-IE', { ...options, timeZone: 'UTC' }).format(utc(date)).replace(',', '');
+  // A formatter is dear to make, and a long list asks for the same ones at every row.
+  const dateFormats = new Map();
+  function dates(locale, options) {
+    const key = locale + JSON.stringify(options);
+    if (!dateFormats.has(key)) dateFormats.set(key, new Intl.DateTimeFormat(locale, options));
+    return dateFormats.get(key);
+  }
+  const day = (date, options) => dates('en-IE', { ...options, timeZone: 'UTC' }).format(utc(date)).replace(',', '');
   const weekday = (date) => day(date, { weekday: 'long' });
   // Options that add the year to a day of another year than today's.
   const yearOf = (date, today) => (date.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' });
@@ -547,13 +553,11 @@
   const setZone = (zone) => (shownZone = zone || browserZone());
   // Instants arrive in UTC, and the page shows the clock in the person's time zone.
   const clock = (time) =>
-    new Intl.DateTimeFormat('en-IE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: shownZone }).format(
-      new Date(time),
-    );
+    dates('en-IE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: shownZone }).format(new Date(time));
   // The calendar day an instant falls on in the person's time zone, written 2006-01-02.
   const localDay = (time) => {
     const parts = Object.fromEntries(
-      new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: shownZone })
+      dates('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: shownZone })
         .formatToParts(new Date(time))
         .map((part) => [part.type, part.value]),
     );
