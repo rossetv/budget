@@ -50,7 +50,9 @@
   // The two amounts of an account: the person's own currency first, then the bank's where it is another.
   // What is owed is a minus and what is in the person's favour is not, whichever sign the bank gives them.
   function amountsOf(a, currency) {
-    const signed = (amount) => (a.owes > 0 ? -Math.abs(amount) : a.owes === 0 ? Math.abs(amount) : amount);
+    // A loan in no total comes without what is owed, but its booked balance is owed whatever the sign.
+    const owed = a.owes > 0 || (a.kind === 'loan' && a.owes == null && a.why != null && !unknown(a));
+    const signed = (amount) => (owed ? -Math.abs(amount) : a.owes === 0 ? Math.abs(amount) : amount);
     const own = a.balance != null && a.currency ? money(signed(a.balance), a.currency) : '';
     const worth = a.owes > 0 ? -a.owes : a.owes === 0 ? a.converted && Math.abs(a.converted) : converted(a);
     if (worth == null) return [own, ''];
@@ -58,7 +60,9 @@
   }
   // In a list, a card with nothing owed says so in place of a figure.
   const pairOf = (a, currency) => (a.owes === 0 ? ['', ''] : amountsOf(a, currency));
-  const warnings = (a) => [asOf(a, shortDay), a.rate_day && 'Old rate', unknown(a) && 'Owed not known'].filter(Boolean);
+  // Nor is it known for a card in no total with a balance above zero: which way its sign runs is not told here.
+  const doubtful = (a) => unknown(a) || (a.kind === 'card' && a.owes == null && a.why != null && a.why !== 'gone' && a.balance > 0);
+  const warnings = (a) => [asOf(a, shortDay), a.rate_day && 'Old rate', doubtful(a) && 'Owed not known'].filter(Boolean);
   // The large figure shrinks on a computer, where a long amount would not fit.
   const figureClass = (text) => `span.fig.acc-fit${text.length > 11 ? '.acc-longer' : text.length > 8 ? '.acc-long' : ''}`;
   // A figure never breaks: on a card still too narrow for it, it takes the size that fits. Again only for a new
@@ -422,7 +426,7 @@
       gone.length > 0 && h('small.fine', `No longer given by the bank: ${some(gone)}.`),
     ].filter(Boolean);
     const card = [
-      h('.deck-head', h('b', owed ? 'Net worth' : 'Everything here'), h('small', { 'data-since': data.oldest }, updated(data.oldest))),
+      h('.deck-head', h('b', 'Net worth'), h('small',{ 'data-since': data.oldest }, updated(data.oldest))),
       summed
         ? h('.deck-fig', figureOf(amount(data.net)))
         : h(
@@ -453,7 +457,7 @@
 
   budget.register('accounts', (p) => {
     const screen = budget.screen({ title: 'Accounts', card: [], body: [], look: '.sw.acc-all' });
-    live(p, screen, { read: () => api('GET', '/api/accounts'), draw: accountsPage, label: 'Everything here' });
+    live(p, screen, { read: () => api('GET', '/api/accounts'), draw: accountsPage, label: 'Net worth' });
     // A page under another is inert, so losing that is being come back to: what may be seen can have changed.
     new MutationObserver(() => !p.el.inert && p.again()).observe(p.el, { attributeFilter: ['inert'] });
     return screen;
@@ -677,7 +681,7 @@
   // The card of one account.
   function balanceCard(a) {
     const [figure, own] = amountsOf(a, a.worth_in);
-    const debt = a.owes > 0 ? 'What is owed on it comes off your net worth.' : a.owes === 0 && 'Nothing is owed on it.';
+    const debt = a.owes > 0 ? 'What is owed on it comes off your net worth.' : a.owes === 0 ? 'Nothing is owed on it.' : !unknown(a) && doubtful(a) && 'What is owed on it isn’t known.';
     return [
       h('.deck-head', h('b', 'Balance'), h('small', place(a)), a.bank_name && h('small', `The bank calls it ${a.bank_name}`)),
       h(

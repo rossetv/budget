@@ -69,7 +69,7 @@ export default async function accounts({
     expect(await seen(page, 'Main account') === 'Sam and Jamie see it', `the Main account is seen: ${await seen(page, 'Main account')}`);
     expect(await seen(page, 'Budget') === 'Only you see it', `the private account is seen: ${await seen(page, 'Budget')}`);
     const shown = await text(page);
-    for (const words of ['Everything here', 'Add something you own', 'Owed not known']) {
+    for (const words of ['Net worth', 'Add something you own', 'Owed not known']) {
       expect(shown.includes(words), `the page lacks “${words}”: ${shown.slice(0, 500)}`);
     }
     expect(!/Only you see this total|Not in the total|At your banks|Kept by hand/.test(shown), 'the card explains its total');
@@ -1567,6 +1567,35 @@ export default async function accounts({
       await openAccount(page, 'Credit card');
       const card = await text(page);
       expect(card.includes('What is owed on it isn’t known') && !card.includes('comes off your net worth'), `the card reads ${card.slice(0, 300)}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
+    check('accounts what is owed and in no total is never shown as money had', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await answered(page, /\/api\/accounts(\/[^/]+)?$/, `
+        for (const a of data.accounts || [data]) {
+          // Francs with no rate to add them up by, from a bank that gives what is owed as a plus.
+          if (a.name !== 'Car loan' && a.name !== 'Credit card') continue;
+          delete a.owes;
+          delete a.converted;
+          Object.assign(a, { why: 'no-rate', currency: 'CHF', balance: 620000 });
+        }`);
+      await openAccounts(page);
+      const all = await rows(page);
+      const line = (name) => all.find((r) => r.startsWith(name));
+      expect(/−CHF\s6,200\.00$/.test(line('Car loan')), `the loan reads ${line('Car loan')}`);
+      // Which way a card's balance runs is not told here, so it says that it may be owed.
+      expect(line('Credit card').includes('Owed not known'), `the card reads ${line('Credit card')}`);
+      await openAccount(page, 'Car loan');
+      const figure = await page.run(`top_().querySelector('.deck-fig .fig').textContent`);
+      expect(/^−CHF\s6,200\.00$/.test(figure), `the loan’s page reads ${figure}`);
+      await back(page);
+      await page.until(`heading_() === 'Accounts'`, 'Accounts');
+      await openAccount(page, 'Credit card');
+      expect((await text(page)).includes('What is owed on it isn’t known.'), `the card reads ${(await text(page)).slice(0, 300)}`);
       await finished(page);
     }),
   );
