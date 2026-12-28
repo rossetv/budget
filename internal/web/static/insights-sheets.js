@@ -147,15 +147,16 @@
 
   // ---- what they hold
 
-  // Bars scaled to the tallest; a missing value is a short pale bar, the week that holds today is blue, and a week
-  // seen only in part is narrow.
+  // Bars scaled to the tallest; a week with nothing spent is a hairline on the base, a missing value a short pale bar,
+  // the week that holds today is blue, and a week seen only in part is narrow.
   function measure(values, spans, tall) {
     const top = Math.max(1, ...values.filter((v) => v != null));
     const today = view.page.today;
     return values.map((v, i) => {
       const here = spans[i].first <= today && today <= spans[i].last;
       const bar = h(`span${here ? '.sx-now' : ''}${v == null ? '.sx-gap' : ''}${budget.isPart(spans[i]) ? '.sx-part' : ''}`);
-      return vars(bar, { '--h': `${Math.max(v == null ? 3 : 4, Math.round((Math.max(0, v ?? 0) / top) * tall))}px`, '--i': i });
+      const least = v == null ? 3 : v > 0 ? 4 : 1;
+      return vars(bar, { '--h': `${Math.max(least, Math.round((Math.max(0, v ?? 0) / top) * tall))}px`, '--i': i });
     });
   }
   const spark = (values, spans) => h('.sx-spark', { 'aria-hidden': 'true' }, measure(values, spans, 26));
@@ -187,7 +188,8 @@
       measure(values, weeks, 54).map((bar, i) =>
         h(
           '.sx-col',
-          h(`b${lean(i)}`, all || i === current || i === tallest ? said[i] : ''),
+          // Refunds that outweigh the spending have no bar, so their figure is always said.
+          h(`b${lean(i)}`, all || i === current || i === tallest || values[i] < 0 ? said[i] : ''),
           bar,
           h('small', short(weeks[i])),
         ),
