@@ -227,19 +227,45 @@
   }
 
   // Sends a form once at a time. A refusal stays on the form, with all that was typed: refused() gives the
-  // field at fault and what to say of it, or words for the form, or nothing for the usual ones.
-  function submits(form, button, { send, done, refused }) {
+  // field at fault and what to say of it, or words for the form, or nothing for the usual ones. unsure is as
+  // saving's in pages.js, and so is named. resume on what comes back asks again, for a form opened again while still
+  // not known.
+  function submits(form, button, { send, done, refused, unsure, named }) {
     const said = h('p.wrong.mv-refused', { role: 'alert', hidden: true });
     button.before(said);
     const say = (text) => {
       said.textContent = text;
       said.hidden = !text;
     };
+    // The failure of a save with no answer that is still to be settled, and whether that is being asked about now.
+    let doubt = null;
+    let asking = false;
     form.addEventListener('input', (e) => {
       form.dataset.changed = '';
       e.target.removeAttribute('aria-invalid');
-      say('');
+      if (!doubt) say('');
     });
+    const shown = () => form.isConnected && !form.closest('[data-leaving]');
+    async function settle() {
+      if (!doubt || asking) return;
+      asking = true;
+      let kept;
+      try {
+        kept = await unsure(shown);
+      } catch (failure) {
+        return toast(shown() ? words(failure) : `${named()}: not confirmed`);
+      } finally {
+        asking = false;
+      }
+      if (kept === null) return toast(`${named()}: not confirmed`);
+      const lost = doubt;
+      doubt = null;
+      if (kept) return done(null, shown());
+      say('Not saved');
+      button.disabled = false;
+      refocus(button);
+      if (!shown()) toast(`Not saved. ${words(lost)}`);
+    }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (button.disabled) return;
@@ -252,8 +278,14 @@
       try {
         answer = await body();
       } catch (failure) {
-        button.disabled = false;
         form.removeAttribute('aria-busy');
+        if (unsure && kit.unanswered(failure)) {
+          // The button stays off until it is known whether this was kept.
+          doubt = failure;
+          say('Not confirmed');
+          return settle();
+        }
+        button.disabled = false;
         if (!form.isConnected) return toast(`Not saved. ${words(failure)}`);
         const at = refused(failure);
         if (Array.isArray(at)) wrong(...at);
@@ -265,6 +297,7 @@
       // Shut, or another sheet in its place, while it was being saved: that one is left alone.
       await done(answer, form.isConnected);
     });
+    say.resume = settle;
     return say;
   }
 
@@ -421,10 +454,25 @@
     form.addEventListener('input', update);
     form.addEventListener('change', update);
     const inputs = { day: date, units, price, fee };
-    submits(form, button, {
+    let had;
+    let sent;
+    const sender = submits(form, button, {
+      // Adding twice would make two purchases or sales.
+      unsure: move
+        ? null
+        : async (shown) => {
+            const now = await kit.readAnew(() => api('GET', `/api/assets/${holding.asset.id}`), shown);
+            const same = (m) => m.kind === sent.kind && m.day === sent.day && m.units === sent.units;
+            // The box may have failed to work it out while the server was silent.
+            if (now) summed.again();
+            return now && now.own.moves.some((m) => !had.has(m.id) && same(m));
+          },
+      named: () => holding.asset.name,
       send() {
         const { value, bad, said } = read();
         if (bad) return wrong(bad, said);
+        had = new Set(holding.own.moves.map((m) => m.id));
+        sent = value;
         return () => request(value, false);
       },
       refused(failure) {
@@ -434,7 +482,8 @@
         return failure.code === 'bad-request' && inputs[field] ? [inputs[field], FIELDS[field]] : null;
       },
       done(_, stillOpen) {
-        if (!move) drafts.delete(key);
+        // Started again while this one was not known, there is another draft by now.
+        if (!move && drafts.get(key)?.form === form) drafts.delete(key);
         return saved(stillOpen, move ? 'Saved' : 'Added');
       },
     });
@@ -443,6 +492,7 @@
       if (line) line.textContent = undatedLine(holding.own);
       fill();
       summed.again();
+      sender.resume();
     };
     return { form, again, show };
   }

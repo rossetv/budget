@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -405,5 +406,35 @@ func TestClaudeIsToldWhatIsPendingAtABookedBalance(t *testing.T) {
 	said, failed := call(t, h.claude("alex@example.com"), "get_budget", nil, &got)
 	if failed || got.Pending == nil || got.Pending.Amount != "18.40" || !strings.Contains(said, "EUR 18.40 is still pending") {
 		t.Errorf("pending %+v, said %q", got.Pending, said)
+	}
+}
+
+func TestAWeeklyPaymentSaysHowManyTimesTheTotalCountsIt(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var rows []model.Entry
+	for week := range 5 {
+		rows = append(rows, shop(bought(model.DateOf(noon).AddDays(-7*week-6), "1111", 2000), "Window Cleaner Co"))
+	}
+	h.alsoRead(rows...)
+	// A month, so that a weekly payment falls in it more than once.
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 200000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 31}}}}}, nil
+	}))
+	var got struct {
+		Coming []struct {
+			Times int `json:"times"`
+		} `json:"coming"`
+		ComingTotal money `json:"comingTotal"`
+	}
+	said, failed := call(t, h.claude("alex@example.com"), "list_regular_payments", nil, &got)
+	if failed {
+		t.Fatal(said)
+	}
+	if len(got.Coming) != 1 || got.Coming[0].Times < 2 {
+		t.Fatalf("coming %+v", got.Coming)
+	}
+	if want := fmt.Sprintf("%d.00", 20*got.Coming[0].Times); got.ComingTotal.Amount != want {
+		t.Errorf("total %s, want %s for %d times", got.ComingTotal.Amount, want, got.Coming[0].Times)
 	}
 }

@@ -1,4 +1,6 @@
 // The page of one holding of shares, and the sheets that enter what was bought and sold.
+import { loseAnswer } from './lost.mjs';
+
 export default async function holding(helpers) {
   const { withState, everyLook, check, open, finished, phone, computer, fits, expect, tap, pressKey, typeDay, pickDay, settleSheet, snap, quoted, ask, asJson, dismissal, dismissals, startsAtOnce, printsMissing, zeroMoney, touchDrag, pause } = helpers;
 
@@ -154,6 +156,53 @@ export default async function holding(helpers) {
     expect((await said()).includes('what you paid'), await said());
     await tap(page, 'label', 'Price');
     await shows(page, 'in six months');
+    await finished(page);
+  });
+
+  const saysBeside = (words) => `${SHEET}?.querySelector('.mv-refused:not([hidden])')?.textContent === '${words}'`;
+  const addOff = `${SHEET}.querySelector('button.main').disabled`;
+  async function lostPurchase(dev, kept) {
+    const { page, id } = await on(dev);
+    const count = async () => (await holdingOf(page, id)).own.moves.length;
+    const before = await count();
+    await onPage(page, 'holding-buy/');
+    await put(page, 'input[name=units]', '1');
+    await loseAnswer(page, `/api/assets/${id}/moves`, kept);
+    await press(page, 'Add it');
+    await page.until(saysBeside('Not confirmed'), 'what became of it');
+    await put(page, 'input[name=units]', '1');
+    expect((await page.run(saysBeside('Not confirmed'))) && (await page.run(addOff)), 'it can be added again before the holding is read');
+    await page.run('letRead_()');
+    return { page, added: async () => (await count()) - before };
+  }
+
+  await run('shares-history', 'a purchase whose answer is lost closes where it was kept', async (dev) => {
+    const { page, added } = await lostPurchase(dev, true);
+    await gone(page);
+    expect((await added()) === 1, `${await added()} moves were added`);
+    await finished(page);
+  });
+
+  await run('shares-history', 'a purchase whose answer is lost is offered again where it was not kept', async (dev) => {
+    const { page, added } = await lostPurchase(dev, false);
+    await page.until(saysBeside('Not saved'), 'that it was not saved');
+    expect(!(await page.run(addOff)), 'Add stays off');
+    await press(page, 'Add it');
+    await gone(page);
+    expect((await added()) === 1, `${await added()} moves were added`);
+    await finished(page);
+  });
+
+  await run('shares-history', 'a purchase whose sheet is shut while it is not confirmed, and not kept, is still said', async (dev) => {
+    const { page, id } = await on(dev);
+    await onPage(page, 'holding-buy/');
+    await put(page, 'input[name=units]', '1');
+    await loseAnswer(page, `/api/assets/${id}/moves`, false);
+    await press(page, 'Add it');
+    await page.until(saysBeside('Not confirmed'), 'what became of it');
+    await close(page);
+    await page.run('letRead_()');
+    await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'that it was not saved');
     await finished(page);
   });
 
@@ -733,7 +782,7 @@ export default async function holding(helpers) {
     await put(page, 'input[name=units]', '3');
     await put(page, 'input[name=price]', '99');
     await press(page, 'Add it');
-    await sheetSays(page, 'Not saved.');
+    await sheetSays(page, 'Not saved');
     expect((await value(page, 'input[name=units]')) === '3' && (await value(page, 'input[name=price]')) === '99', 'the failed save lost what was typed');
     await close(page);
     await onPage(page, 'holding-buy/');

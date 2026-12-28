@@ -136,16 +136,28 @@
       h('span', line ? 'Save' : 'Add it'),
       icons.tick(),
     );
+    const had = new Set(plan.lines.map((l) => l.id));
+    let sent;
     const form = budget.saving(p, act, {
       id: 'pl-form',
       check: valid,
-      save: () =>
-        line ? api('PUT', `/api/plan/lines/${line.id}`, body()) : api('POST', '/api/plan/lines', [body()]),
+      save: () => {
+        sent = body();
+        return line ? api('PUT', `/api/plan/lines/${line.id}`, sent) : api('POST', '/api/plan/lines', [sent]);
+      },
+      // Adding twice would make two lines.
+      unsure: line
+        ? null
+        : async (shown) => {
+            const now = await kit.readAnew(() => api('GET', '/api/plan'), shown);
+            return now && now.lines.some((l) => !had.has(l.id) && l.name === sent.name);
+          },
+      named: () => sent.name,
     });
     const fields = h('div');
     let was = '';
     p.changed = () => {
-      act.disabled = !valid();
+      act.disabled = form.hasAttribute('data-unsure') || !valid();
       form.toggleAttribute('data-changed', JSON.stringify([body(), d.amount]) !== was);
     };
 
@@ -410,9 +422,9 @@
               type: 'button',
               'data-k': `${text.toLowerCase()} ${t.due}`,
               'aria-label': `${text}, ${line.incoming ? 'from' : 'to'} ${t.maybe.name}: ${dueName(t)}`,
-              onclick: () => {
+              onclick: (e) => {
                 answered = true;
-                tick(t, body);
+                tick(t, body, e.currentTarget);
               },
             },
             h('span', text),
@@ -434,9 +446,12 @@
       return [line.incoming ? 'Not arrived yet' : 'Not paid yet'];
     }
 
-    async function tick(t, body) {
+    async function tick(t, body, button) {
       if (busy) return;
       busy = true;
+      const keyed = button && document.activeElement === button;
+      // Greyed only once the save is slow, so that nothing flashes at a quick one.
+      const slow = button && setTimeout(() => (button.disabled = true), 150);
       try {
         await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, ...body });
         keepTapped(t, body.payment);
@@ -444,6 +459,12 @@
         await budget.reread();
       } catch (failure) {
         toast(words(failure));
+      }
+      clearTimeout(slow);
+      if (button?.disabled) {
+        button.disabled = false;
+        // Greying it dropped the focus, which the page drawn again takes along.
+        if (keyed && document.activeElement === document.body) button.focus({ preventScroll: true });
       }
       busy = false;
     }
@@ -568,7 +589,7 @@
             : ['Tick off', true];
       const button = h(
         'button.btn',
-        { type: 'button', 'data-k': `tick ${t.due}`, 'aria-label': `${label}: ${dueName(t)}`, onclick: () => tick(t, { paid }) },
+        { type: 'button', 'data-k': `tick ${t.due}`, 'aria-label': `${label}: ${dueName(t)}`, onclick: (e) => tick(t, { paid }, e.currentTarget) },
         h('span', label),
       );
       const which =

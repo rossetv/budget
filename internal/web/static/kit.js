@@ -862,6 +862,24 @@
       ? `That would leave your sale of ${unitsOf(sale.units)} on ${on} short: there would be only ${unitsOf(held)} for it.`
       : `You had ${unitsOf(held)} on ${on}, so a sale of ${unitsOf(sale.units)} can’t be entered.`;
   }
+  // No answer came to a write, from the server or through what stands before it, so it may have been kept.
+  const unanswered = (failure) => failure.code === 'offline' || (failure.status >= 500 && !failure.problem);
+  // Gives what read answers, asked again for as long as the server is silent: without end while shown() says the
+  // form is there, and for a minute once it has gone, after which it gives nothing.
+  async function readAnew(read, shown) {
+    let gone;
+    for (;;) {
+      try {
+        return await read();
+      } catch (failure) {
+        if (!unanswered(failure)) throw failure;
+      }
+      gone = shown() ? undefined : (gone ?? Date.now());
+      if (Date.now() - gone > 60000) return null;
+      await wait(3000);
+    }
+  }
+
   const words = (failure) =>
     failure.message_ ||
     (failure.code === 'short-sale' && failure.problem?.sale && shortSale(failure.problem)) ||
@@ -1242,6 +1260,8 @@
     // For a press that answers the message: the next read loads the page at once.
     readNow: () => (refused = 0),
     words,
+    unanswered,
+    readAnew,
     wordsByButton,
     signIn,
     held,

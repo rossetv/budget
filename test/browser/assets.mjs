@@ -1,4 +1,5 @@
 import { canExpire, expire, toldThenSignsIn } from './expired.mjs';
+import { loseAnswer } from './lost.mjs';
 
 export default async function assets({ withState, check, open, phone, finished, expect, asJson, ask, tap, type, fits, snap, everyLook, zeroMoney, toastText, pause }) {
   // The page of a name, over Accounts as a person gets to it.
@@ -31,6 +32,44 @@ export default async function assets({ withState, check, open, phone, finished, 
       expect(tenge.includes('₸150,000') && tenge.includes('Sam sees it'), tenge);
       expect(missing.includes('No price yet') && !zeroMoney.test(missing), missing);
       expect(old.includes('Old price'), old);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    const bicycles = async (page, name) => (await owned(page)).filter((a) => a.name === name).length;
+    const off = `top_().querySelector('button.main').disabled`;
+    const says = (words) => `top_().querySelector('form > .wrong:not([hidden])')?.textContent === '${words}'`;
+    async function lost(name, kept) {
+      const page = await open(dev.address, phone);
+      await on(page, 'add-asset');
+      await tap(page, '.acc-seg label', 'Other');
+      await type(page, 'input[name=name]', name);
+      await type(page, 'input[name=amount]', '300');
+      await loseAnswer(page, '/api/assets', kept);
+      await tap(page, 'button', 'Add it');
+      await page.until(says('Not confirmed'), 'what became of it');
+      await type(page, 'input[name=amount]', '301');
+      expect((await page.run(says('Not confirmed'))) && (await page.run(off)), 'it can be added again before the list is read');
+      await page.run('letRead_()');
+      return page;
+    }
+
+    await check('assets an add whose answer is lost closes where it was kept', async () => {
+      const page = await lost('Bicycle', true);
+      await page.until(`heading_() === 'Accounts'`, 'back on Accounts');
+      expect((await bicycles(page, 'Bicycle')) === 1, 'not kept once');
+      await finished(page);
+    });
+
+    await check('assets an add whose answer is lost is offered again where it was not kept', async () => {
+      const page = await lost('Scooter', false);
+      await page.until(says('Not saved'), 'that it was not saved');
+      expect(!(await page.run(off)), 'Add stays off');
+      expect((await page.run(`top_().querySelector('input[name=amount]').value`)) === '301', 'what was typed is gone');
+      await tap(page, 'button', 'Add it');
+      await page.until(`heading_() === 'Accounts'`, 'back on Accounts');
+      expect((await bicycles(page, 'Scooter')) === 1, 'not kept once');
       await finished(page);
     });
   });

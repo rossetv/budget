@@ -1105,11 +1105,14 @@
   }
 
   // The form behind a Save button at the top. What was typed stays until the server has it.
-  function saving(p, button, { check = () => true, save, id = 'save' }) {
+  // unsure(shown) is asked when no answer came to save: true where it was kept all the same, false where it was not,
+  // and null where no answer to that came either. named() says which thing it was, once the form has gone.
+  function saving(p, button, { check = () => true, save, unsure, named, id = 'save' }) {
     const form = h('form', { id, novalidate: true, oninput: () => p.changed() });
+    let note;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (button.disabled || !check()) return;
+      if (button.disabled || form.hasAttribute('data-unsure') || !check()) return;
       const focused = document.activeElement;
       // The way back stays live, so a save with no answer does not hold the person here.
       const shutOff = (on) => {
@@ -1119,27 +1122,54 @@
       button.disabled = true;
       shutOff(true);
       p.isSaving = Date.now();
+      note?.remove();
       try {
         await save();
       } catch (failure) {
         p.isSaving = false;
         budget.saveFailed();
         shutOff(false);
+        const lost = unsure && kit.unanswered(failure);
+        // Off until the list has been read, which shows whether it was saved after all.
+        form.toggleAttribute('data-unsure', !!lost);
         p.changed();
         focused?.focus({ preventScroll: true });
         // The question about leaving would have the message lie over its answers.
         if (p.asked?.isConnected) budget.shut();
-        refuse(failure, form);
-        // What the page was drawn from is no longer so.
-        if (failure.code === 'changed') {
-          budget.reread();
-          // Unread, the page keeps its ticks, and saving again is refused and reads again.
-          await readHouse().then(
-            () => fill(p),
-            () => {},
-          );
+        if (!lost) {
+          refuse(failure, form);
+          // What the page was drawn from is no longer so.
+          if (failure.code === 'changed') {
+            budget.reread();
+            // Unread, the page keeps its ticks, and saving again is refused and reads again.
+            await readHouse().then(
+              () => fill(p),
+              () => {},
+            );
+          }
+          return;
         }
-        return;
+        note = h('p.wrong', { role: 'alert' }, 'Not confirmed');
+        button.before(note);
+        const shown = () => budget.stack.includes(p);
+        let kept;
+        try {
+          kept = await unsure(shown);
+        } catch (refusal) {
+          // Still not known, so the button stays off.
+          return toast(shown() ? words(refusal) : `${named()}: not confirmed`);
+        }
+        if (kept === null) return toast(`${named()}: not confirmed`);
+        if (!kept) {
+          if (!shown()) return toast(`Not saved. ${words(failure)}`);
+          note.textContent = 'Not saved';
+          form.addEventListener('input', () => note.remove(), { once: true });
+          form.removeAttribute('data-unsure');
+          p.changed();
+          if (document.activeElement === document.body) button.focus({ preventScroll: true });
+          return;
+        }
+        note.remove();
       }
       p.isSaving = false;
       form.removeAttribute('data-changed');
@@ -1257,7 +1287,7 @@
           null,
           null,
           house.trackFrom ? `Tracking from ${longDay(house.trackFrom)}` : 'Tracking everything',
-          [house.trackFrom ? 'Nothing before this day is shown' : 'Choose a day to leave older purchases out'],
+          [house.trackFrom ? 'Older weeks are hidden' : 'Choose a day to leave older purchases out'],
         ),
       ),
       h('h2.sec', 'People'),
@@ -1319,7 +1349,8 @@
       const mine = ++asked;
       // What the note says is of the day before.
       note.hidden = true;
-      if (!input.value && !was) return;
+      // The day that is saved hides what it hides already.
+      if (input.value === was) return;
       try {
         const { hidden } = await api('POST', '/api/tracking/preview', { from: input.value });
         if (mine !== asked) return;

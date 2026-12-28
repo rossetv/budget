@@ -88,6 +88,26 @@ export default async function settings({
 
   // A day well inside a week, so that tracking can begin between its first day and today.
   await withState('usual', '', async (dev) => {
+    await check('settings tracking says nothing of hiding until another day is picked', async () => {
+      const page = await open(dev.address, phone);
+      const from = await dayFrom(page, -3);
+      const [status, text] = await ask(page, 'PUT', '/api/tracking', { from });
+      expect(status === 204, `tracking answered ${status} ${text}`);
+      await reload(page);
+      await inSettings(page);
+      await page.until(`!!byText_('button.row', 'Older weeks are hidden', top_())`, 'what the row says');
+      await tap(page, 'button.row', 'Tracking from');
+      await page.until(`heading_() === 'Tracking from'`, 'the tracking screen');
+      await pause(500);
+      expect(await page.run(`top_().querySelector('.note').hidden`), 'it speaks of the day that is saved');
+      await pickDay(page, 'button[name=from]', await dayFrom(page, -1));
+      await noted(page);
+      await finished(page, ['status of 404']);
+    });
+
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('settings tracking begun inside the week leaves the week’s first day where it was', async () => {
       const page = await open(dev.address, phone);
       await byHand(page);

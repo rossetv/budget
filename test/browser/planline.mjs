@@ -1,5 +1,7 @@
 // One line of the Plan: adding it, changing it, and saying what was paid. The made-up household's today is
 // 10 February 2027.
+import { loseAnswer } from './lost.mjs';
+
 export default async function planline(helpers) {
   const { withState, everyLook, check, open, finished, phone, fits, expect, tap, type, pickDay, snap, quoted, asJson, ask, toastText } =
     helpers;
@@ -507,5 +509,86 @@ export default async function planline(helpers) {
       }
       await finished(page);
     }
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    const says = (words) => `top_().querySelector('#pl-form > .wrong')?.textContent === '${words}'`;
+    async function lost(name, kept) {
+      const page = await openLine(dev);
+      await type(page, control('name'), name);
+      await type(page, control('amount'), '25');
+      await loseAnswer(page, '/api/plan/lines', kept);
+      await page.run(`${save}.click()`);
+      await page.until(says('Not confirmed'), 'what became of it');
+      await type(page, control('amount'), '26');
+      expect((await page.run(says('Not confirmed'))) && (await page.run(`${save}.disabled`)), 'it can be added again before the plan is read');
+      await page.run('letRead_()');
+      return page;
+    }
+    const named = async (page, name) => (await asJson(page, '/api/plan')).lines.filter((l) => l.name === name);
+
+    await check('planline a line whose answer is lost closes where it was kept', async () => {
+      const page = await lost('Gym', true);
+      await gone(page);
+      expect((await named(page, 'Gym')).length === 1, 'not kept once');
+      await finished(page);
+    });
+
+    await check('planline a line whose answer is lost is offered again where it was not kept', async () => {
+      const page = await lost('Swimming', false);
+      await page.until(says('Not saved'), 'that it was not saved');
+      expect(!(await page.run(`${save}.disabled`)), 'Add stays off');
+      expect((await value(page, 'name')) === 'Swimming' && (await value(page, 'amount')) === '26', 'what was typed is gone');
+      await page.run(`${save}.click()`);
+      await gone(page);
+      expect((await named(page, 'Swimming')).length === 1, 'not kept once');
+      await finished(page);
+    });
+
+    await check('planline a line left while it is not confirmed, and not kept, is still said', async () => {
+      const page = await openLine(dev);
+      await type(page, control('name'), 'Rowing');
+      await type(page, control('amount'), '25');
+      await loseAnswer(page, '/api/plan/lines', false);
+      await page.run(`${save}.click()`);
+      await page.until(says('Not confirmed'), 'what became of it');
+      await page.run('budget.leave()');
+      await page.until(`!!byText_('#sheet button', 'Discard changes')`, 'the question');
+      await page.run(`byText_('#sheet button', 'Discard changes').click()`);
+      await page.until(`heading_() !== 'Add to your plan'`, 'the page to close');
+      await page.run('letRead_()');
+      await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'that it was not saved');
+      await finished(page);
+    });
+
+    await check('planline a tick and an answer to a payment are greyed only while a slow save is out', async () => {
+      const page = await openLine(dev, 'Phone');
+      // The time asks whether a payment was it, and every save waits until it is let go.
+      await page.run(`{
+        const real = window.fetch;
+        window.fetch = async (address, options) => {
+          if (options?.method === 'PUT') {
+            await new Promise((done) => (window.letGo_ = done));
+            return new Response(null, { status: 204 });
+          }
+          const answer = await real(address, options);
+          if (address !== '/api/plan') return answer;
+          const plan = await answer.json();
+          const line = plan.lines.find((l) => l.name === 'Phone');
+          line.times[0].maybe = { id: 'y', day: line.times[0].due, name: 'Corner Shop', amount: 2100, amount_now: 2100 };
+          return new Response(JSON.stringify(plan));
+        };
+        budget.stack.at(-1).again();
+      }`);
+      await page.until(`!!byText_('.plan-answers button', 'Yes')`, 'the question');
+      for (const [selector, word] of [['.plan-answers button', 'Yes'], ['.plan-line-time .row button', 'Tick off']]) {
+        const button = `byText_('${selector}', '${word}')`;
+        expect(!(await page.run(`${button}.click(), ${button}.disabled`)), `${word} is greyed at once`);
+        await page.until(`${button}.disabled`, `${word} to be greyed`);
+        await page.run('letGo_()');
+        await page.until(`!${button}.disabled`, `${word} back once saved`);
+      }
+      await finished(page);
+    });
   });
 }
