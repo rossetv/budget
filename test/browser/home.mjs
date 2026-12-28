@@ -831,6 +831,24 @@ export default async function home(helpers) {
       await finished(page);
     });
 
+    await check('home names one last day of the period in the pace and in what is still to come', async () => {
+      for (const pace of [usePace, { ...usePace, kind: 'left' }]) {
+        const extra = pace.kind === 'use-extra' ? {} : { spent: 5000, left: 15000 };
+        for (const lastIsToday of [false, true]) {
+          const page = await changing(dev.address, `${lastIsToday ? 'period.last = body.today;' : ''} ${week({ pace, coming: 340, ...extra })}`, { from: 'true' });
+          await page.settled();
+          const line = await page.run(said);
+          const coming = (await page.run(split)).find((row) => row.startsWith('Still to come'));
+          const day = coming.match(/^Still to come (?:by )?(\S+)/)[1];
+          const wanted = pace.kind === 'left'
+            ? new RegExp(`will be left (on )?${day}$`)
+            : new RegExp(`over ${lastIsToday ? '' : 'by '}${day}$`);
+          expect(wanted.test(line) && (!lastIsToday || day === 'today'), `the sentence is ${line}, the row ${coming}`);
+          await finished(page);
+        }
+      }
+    });
+
     await check('home a week that is over with no Extra says nothing of it, and lists what goals hold', async () => {
       const page = await at({ extra: 0, saved: 5000, pace: { kind: 'spent', runsOut: '', daysBefore: 0, amount: 0 } });
       const line = await page.run(said);
