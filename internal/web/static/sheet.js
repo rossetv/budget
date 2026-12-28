@@ -455,6 +455,13 @@
     if (drafts.get(d.key) === d) drafts.delete(d.key);
     holdPage();
   }
+  // The old text is back in the field. After a lost answer the server may hold the unwanted one, so it is sent again;
+  // where it was changed elsewhere the server holds that one, and there is nothing to send.
+  function takeBack(d) {
+    if (d.sending) return;
+    if (d.unanswered?.size && !['changed', 'moved'].includes(d.problem)) send(d);
+    else forget(d);
+  }
 
   // Writes of one field go one after another, in the order they were made.
   const turns = new Map();
@@ -876,10 +883,8 @@
         const d = drafts.get(shopKey);
         if (d) {
           d.text = d.problem === 'changed' ? d.theirs : d.was;
-          if (!d.sending) {
-            state.name = nameOf(d.text);
-            forget(d);
-          }
+          if (!d.sending) state.name = nameOf(d.text);
+          takeBack(d);
           paintLine(nameLine);
         }
         stopEditing();
@@ -1203,7 +1208,7 @@
           d.text = d.problem === 'changed' ? d.theirs : d.was;
           field.value = seen = d.text;
           if (!d.sending) {
-            forget(d);
+            takeBack(d);
             paintLine(why);
           }
           return Promise.resolve(true);
@@ -1234,7 +1239,7 @@
           if (d) {
             d.text = d.problem === 'changed' ? d.theirs : d.was;
             field.value = d.text;
-            if (!d.sending) forget(d);
+            takeBack(d);
           } else field.value = stored().name;
           close();
           button().focus({ preventScroll: true });
@@ -1277,7 +1282,7 @@
       editor = { at, close, back, save };
       const d = drafts.get(key);
       if (d) {
-        if (!d.sending && d.text === stored().name) forget(d);
+        if (!d.sending && !d.unanswered?.size && d.text === stored().name) forget(d);
         else {
           if (!d.sending && d.was !== stored().name && !own(d, stored().name)) Object.assign(d, { problem: 'changed', theirs: stored().name });
           field.value = d.text;
@@ -1550,10 +1555,8 @@
         const d = drafts.get(noteKey());
         if (d) {
           d.text = d.problem === 'changed' ? d.theirs : d.was;
-          if (!d.sending) {
-            savedNote = d.text;
-            forget(d);
-          }
+          if (!d.sending) savedNote = d.text;
+          takeBack(d);
           paintLine(noteLine);
         }
         note.value = d ? d.text : savedNote;

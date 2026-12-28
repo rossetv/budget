@@ -813,31 +813,65 @@ export default async function purchase({
     await finished(page, ['409']);
   });
 
-  await alone('a note or a name taken back after a lost answer is still sent once the sheet was closed', async (dev) => {
+  // The fields that hold typed text, over a network that can lose an answer or be gone.
+  async function written(dev) {
     const page = await up(dev, 'Corner Grocer');
     await page.run(`(() => {
       const send = window.fetch;
       window.fetch = async (url, options) => {
         const write = options?.method === 'PUT' || options?.method === 'PATCH';
-        if (write && window.net_ === 'off') throw new TypeError('offline');
+        if (window.net_ === 'off') throw new TypeError('offline');
         const answer = await send(url, options);
         if (write && window.net_ === 'lost') throw new TypeError('lost');
         return answer;
       };
     })()`);
     const noteStored = async () => (await listed(page)).find((p) => p.note)?.note;
+    const categories = async () => (await asJson(page, '/api/period?ago=0')).categories.map((c) => c.name);
     const fields = [
       { field: NOTE, open: async () => {}, was: 'Milk', lost: 'Bread', stored: noteStored },
       { field: '#sheet input.titleedit', open: () => page.run(`document.querySelector('#sheet .titlebtn')?.click()`), was: 'Corner Shop', lost: 'The Corner', stored: async () => (await listed(page)).find((p) => p.merchant === 'Corner Grocer' && p.name !== p.merchant)?.name },
+      {
+        field: '#sheet input.catrename',
+        open: async () => {
+          if (await page.run(`!!document.querySelector('#sheet input.catrename')?.checkVisibility()`)) return;
+          if (await page.run(`document.querySelector('#sheet .catbox .catbtn').getAttribute('aria-expanded') !== 'true'`)) await openList(page);
+          await page.run(`document.querySelector('#sheet button.catpic[aria-label="Edit Transport"], #sheet button.catpic[aria-label="Edit Getting about"]').click()`);
+          await page.until(`!!document.querySelector('#sheet input.catrename')?.checkVisibility()`, 'the name field');
+        },
+        was: 'Transport',
+        lost: 'Getting about',
+        stored: async () => (await categories()).find((name) => name === 'Transport' || name === 'Getting about'),
+      },
     ];
+    const typing = ({ field, open }) => async (words, net) => {
+      await page.run(`window.net_ = '${net}'`);
+      await open();
+      await setField(page, field, words);
+      await pressKey(page, 'Enter');
+      await pause(800);
+    };
+    return { page, fields, typing };
+  }
+
+  await alone('Escape after a lost answer puts the old text back on the server too', async (dev) => {
+    const { page, fields, typing } = await written(dev);
     for (const { field, open, was, lost, stored } of fields) {
-      const type = async (words, net) => {
-        await page.run(`window.net_ = '${net}'`);
-        await open();
-        await setField(page, field, words);
-        await pressKey(page, 'Enter');
-        await pause(800);
-      };
+      const type = typing({ field, open });
+      await type(was, '');
+      await type(lost, 'lost');
+      await page.run(`window.net_ = ''; document.querySelector(${quoted(field)}).focus()`);
+      await pressKey(page, 'Escape');
+      await pause(800);
+      expect((await stored()) === was, `“${lost}” taken back with Escape, it is stored as “${await stored()}”`);
+    }
+    await finished(page, ['409']);
+  });
+
+  await alone('a note or a name taken back after a lost answer is still sent once the sheet was closed', async (dev) => {
+    const { page, fields, typing } = await written(dev);
+    for (const { field, open, was, lost, stored } of fields) {
+      const type = typing({ field, open });
       if (was !== 'Milk') await openPurchaseSheet(page, 'Corner');
       await type(was, '');
       await type(lost, 'lost');
