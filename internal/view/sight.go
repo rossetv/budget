@@ -43,6 +43,8 @@ type sight struct {
 	attachments map[[2]string]model.Attachment
 	// cards are the names of the cards that have one, by last four digits.
 	cards map[string]string
+	// seenAccounts is what seen gives, read once.
+	seenAccounts []seenAccount
 	// visible are the accounts the person may see, by Account.Hash: an account as they see it no longer says who else does.
 	visible map[string]bool
 	// names are the labels this person reads where one differs from what is kept, by Account.Hash.

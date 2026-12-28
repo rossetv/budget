@@ -2,6 +2,7 @@ package view
 
 import (
 	"context"
+	"slices"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -15,6 +16,9 @@ type seenAccount struct {
 // seen gives the accounts the person looking may see. Their own are whole; another's starts where their
 // look-back does, and one that counts no earlier than the tracking start, as on the budget's own pages.
 func (v *View) seen(ctx context.Context, s *sight) ([]seenAccount, error) {
+	if s.seenAccounts != nil {
+		return slices.Clone(s.seenAccounts), nil
+	}
 	accounts, err := v.store.SeenAccounts(ctx, s.me)
 	if err != nil {
 		return nil, err
@@ -32,7 +36,8 @@ func (v *View) seen(ctx context.Context, s *sight) ([]seenAccount, error) {
 		}
 		seen = append(seen, one)
 	}
-	return seen, nil
+	s.seenAccounts = seen
+	return slices.Clone(seen), nil
 }
 
 // spans asks the store for the entries of these accounts, each from its own first day.
