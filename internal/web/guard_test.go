@@ -90,7 +90,8 @@ func TestEveryKindOfAnswerCarriesTheSecurityHeaders(t *testing.T) {
 				strings.Contains(csp, "unsafe") || strings.Contains(csp, "http") || strings.Contains(csp, "*") {
 				t.Errorf("the policy is %q", csp)
 			}
-			if !strings.Contains(h.Get("Permissions-Policy"), "camera=()") {
+			// The page asks where it is for the weather; no one else may.
+			if h.Get("Permissions-Policy") != "camera=(), microphone=(), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()" {
 				t.Errorf("Permissions-Policy is %q", h.Get("Permissions-Policy"))
 			}
 			if stored := h.Get("Cache-Control") != "no-store"; stored != c.stored {

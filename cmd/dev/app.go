@@ -29,6 +29,7 @@ type parts struct {
 
 	pushKey  *push.Key
 	handover *handover.Client // nil where no other app is listed
+	weather  model.Weather
 }
 
 // pages holds the page's files. Its states folder, of made-up answers, is served from disk here and never
@@ -38,7 +39,7 @@ const pages = "internal/web/static"
 // newApp is the app as cmd/budget puts it together, with the made-up answers beside it.
 func newApp(p parts) (http.Handler, error) {
 	page, err := web.New(web.Parts{
-		Store: p.store, Reader: p.reader, View: p.view, Rates: p.rates, Prices: p.prices, Access: p.access, Site: p.site, Code: p.code, Log: p.log, PushKey: p.pushKey,
+		Store: p.store, Reader: p.reader, View: p.view, Rates: p.rates, Prices: p.prices, Access: p.access, Site: p.site, Code: p.code, Log: p.log, PushKey: p.pushKey, Weather: p.weather,
 	})
 	if err != nil {
 		return nil, err
