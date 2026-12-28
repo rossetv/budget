@@ -962,7 +962,13 @@
             check,
             aside,
             save: async (typed) => {
-              text.textContent = await send(typed);
+              const head = holder.previousElementSibling;
+              head.textContent = 'Saving…';
+              try {
+                text.textContent = await send(typed);
+              } finally {
+                head.textContent = title;
+              }
             },
             back: () => $(`[data-go="edit/${title}"]`, top()?.el),
           });
