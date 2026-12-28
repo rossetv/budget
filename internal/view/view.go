@@ -154,6 +154,9 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 		}
 		page.Period = c.figures(page.Period)
 		page.Period.StillToCome = toCome
+		if ago == 0 && !both {
+			page.Coach = v.coach(ctx, goalSight{sight: s, own: s.money.rules.Currency(), conv: c}, sum)
+		}
 	}
 	return page, nil
 }

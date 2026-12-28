@@ -194,7 +194,7 @@
         this.each?.(dt);
         // A tick takes at most 0.034 seconds, so the longer wait after a rest is caught up in several.
         for (let left = Math.min(dt, 0.1); left > 0.001 && this.running; left -= 0.034) this.tick(Math.min(left, 0.034));
-      }
+      } else if (calm()) this.tick(0);
       this.schedule();
     };
 
@@ -369,6 +369,7 @@
         },
       };
       const flight = {
+        flies: true,
         d: air,
         on: () => {
           this.S.x = 0.1;
@@ -401,9 +402,10 @@
     }
 
     // Its feet and the rock of its body, by the way it has made. A hoof that is down stays where it is on the ground
-    // until it is lifted, rolled over its toe and swung forward. much: 0 standing to 1 in full stride.
-    stride(made, gait, dir, much) {
-      const { at, down, way, lift } = GAITS[gait];
+    // until it is lifted, rolled over its toe and swung forward. much: 0 standing to 1 in full stride. measures:
+    // those of the gait, where it walks by its own.
+    stride(made, gait, dir, much, measures = GAITS[gait]) {
+      const { at, down, way, lift } = measures;
       const cycle = made / way;
       const reach = way * down;
       const legs = at.map((from) => {
@@ -751,7 +753,9 @@
       if (this.bits.length >= MOST || calm()) return;
       this.wake();
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      el.innerHTML = art;
+      // A drawing already in the page is copied as nodes: as text its styles would be written anew, and refused.
+      if (typeof art === 'string') el.innerHTML = art;
+      else el.append(...art.map((node) => node.cloneNode(true)));
       this.parts.fx[0].append(el);
       const bit = {
         el, age: 0, vx: 0, vy: 0, g: 0, life: 1, r: 0, vr: 0, s0: 1, s1: 1,
@@ -1366,7 +1370,12 @@
       if (about <= 0.15) return;
       const x = (19.5 * this.girth + Math.abs(turn) * 1.5) * plump * side * (0.55 + 0.45 * about);
       set(tailbox[0], 'transform', `translate(${num(x)} ${num(-17 - this.up - this.stilts + lying * 5)}) scale(${side} 1)`);
-      set(tail[0], 'transform', `rotate(${num(-14 + wag - this.W.x * side - lying * -28)})`);
+      set(tail[0], 'transform', `rotate(${num(this.tailAt(-14 + wag - this.W.x * side - lying * -28))})`);
+    }
+
+    // The angle its tail is at, of the one it wags to.
+    tailAt(angle) {
+      return angle;
     }
 
     // What it wears and holds.
@@ -1471,6 +1480,6 @@
 
   // The coin alone, for one that flies across the page to or from it.
   Piggy.COIN = BITS.COIN;
-  Object.assign(Piggy, { GRAVITY, GAITS, SLOT, clamp, smooth, easeOut });
+  Object.assign(Piggy, { GRAVITY, GAITS, SLOT, clamp, smooth, easeOut, set, show });
   window.Piggy = Piggy;
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
 	"github.com/rossetv/budget/internal/view"
+	"github.com/rossetv/budget/internal/weather"
 	"github.com/rossetv/budget/internal/web"
 )
 
@@ -50,11 +51,12 @@ const (
 	shutdownWait = 8 * time.Second
 )
 
-// ratesBase and pricesBase are where exchange rates and share prices are asked for; tests put a local source
-// in their place.
+// ratesBase, pricesBase and weatherBase are where exchange rates, share prices and the weather are asked for;
+// tests put a local source in their place.
 var (
-	ratesBase  = fx.DefaultBase
-	pricesBase = prices.DefaultBase
+	ratesBase   = fx.DefaultBase
+	pricesBase  = prices.DefaultBase
+	weatherBase = weather.DefaultBase
 )
 
 func main() {
@@ -183,7 +185,8 @@ func serve(ctx context.Context, c config.Config, dir string, site, well, public,
 		code = web.SetupCode()
 		log.Info("setup is not done: claim the site with this code", "code", code)
 	}
-	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Rates: rates, Prices: quotes, Access: check, Site: c.Site, Code: code, Log: log, PushKey: pushKey})
+	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Rates: rates, Prices: quotes, Access: check, Site: c.Site, Code: code, Log: log, PushKey: pushKey,
+		Weather: weather.New(weatherBase, time.Now)})
 	if err != nil {
 		return err
 	}

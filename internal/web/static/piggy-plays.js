@@ -100,8 +100,9 @@
     // A jump that turns about its height.
     twirl(high = 30) {
       const acts = this.leap(0, high);
-      const { f } = acts[1];
-      acts[1].f = (u) => {
+      const flight = acts.find((act) => act.flies);
+      const { f } = flight;
+      flight.f = (u) => {
         f(u);
         this.pose.yaw = u >= 1 ? 0 : TAU * smooth(u);
       };
@@ -569,11 +570,13 @@
 
     // Up under something with its head, which hit() is told of, and down again.
     bump(high, hit) {
-      const acts = this.leap(0, high);
-      const { f } = acts[1];
-      const top = Math.sqrt((2 * high) / GRAVITY) / acts[1].d;
+      // At every size it reaches what it is up to.
+      const acts = this.leap(0, high, 0, 0, true);
+      const flight = acts.find((act) => act.flies);
+      const { f } = flight;
+      const top = Math.sqrt((2 * high) / GRAVITY) / flight.d;
       let done = false;
-      acts[1].f = (u) => {
+      flight.f = (u) => {
         f(u);
         if (done || u < top) return;
         done = true;
@@ -849,8 +852,9 @@
       const c = this.charged;
       const high = Math.min(room, 14 + c * 90);
       const jump = this.leap(0, high, 0, high < 30 ? 0 : c === 1 ? 2 : 1);
-      const { on } = jump[1];
-      jump[1].on = () => {
+      const flight = jump.find((act) => act.flies);
+      const { on } = flight;
+      flight.on = () => {
         on();
         this.puff(1 + Math.round(c * 2), 0);
         this.bit(BITS.wave, { y: 0, ground: true, life: 0.45, s0: 0.8, s1: 1.4 + c * 2 });
@@ -1071,6 +1075,10 @@
     pursue(target, [near, far], { reach = 100, got } = {}) {
       let [vx, vy, h, paces, pause, before, stood, asleep] = [0, 0, 0, 0, 0, 0, 0, 0];
       let gait = 'walk';
+      let trod = 0;
+      // Fat, it is as slow and heavy after a thing as anywhere else.
+      let fat = 0;
+      let slowed = 1;
       let act;
       const f = (u) => {
         const t = u * 600;
@@ -1087,7 +1095,7 @@
         const to = clamp(gx, near, far);
         const off = to - this.x;
         // Quick to start, and it skids when it has to turn round.
-        const wish = clamp(off * 9, -330, 330);
+        const wish = clamp(off * 9, -330, 330) * slowed;
         const grip = h > 0 ? 3 : 13;
         const was = vx;
         vx += (wish - vx) * Math.min(1, dt * grip);
@@ -1108,7 +1116,9 @@
           vy -= GRAVITY * dt;
           h += vy * dt;
           if (h <= 0) {
-            this.land(Math.min(20, (vy * vy) / (2 * GRAVITY)));
+            const fell = (vy * vy) / (2 * GRAVITY);
+            this.land(Math.min(20, fell));
+            this.thuds?.(Math.min(20, fell));
             [h, vy] = [0, 0];
             pause = 0.24;
           }
@@ -1143,21 +1153,30 @@
           return;
         }
         const dir = Math.sign(vx);
-        const faster = speed > 190 ? 'run' : speed > 80 ? 'trot' : 'walk';
+        const usual = speed > 190 * slowed ? 'run' : speed > 80 * slowed ? 'trot' : 'walk';
+        const [faster, size] = (fat && this.gaitAt?.(usual, fat, 0)) || [usual];
         if (faster !== gait) {
           // Into the new gait where the old one was in its cycle.
           paces = (paces / Piggy.GAITS[gait].way) * Piggy.GAITS[faster].way;
           gait = faster;
         }
-        const before_ = Math.floor(paces / Piggy.GAITS[gait].way);
+        const before_ = Math.floor(paces / (size?.measures.way || Piggy.GAITS[gait].way));
         paces += speed * dt;
-        const step = Math.floor(this.stride(paces, gait, dir, clamp(speed / 60, 0, 1)));
-        if (step !== before_ && gait === 'run') this.dust(-dir);
+        const cycle = this.stride(paces, gait, dir, clamp(speed / 60, 0, 1), size);
+        const step = Math.floor(cycle);
+        if (step !== before_ && usual === 'run') this.dust(-dir);
+        const beat = Math.floor(cycle * (gait === 'run' ? 1 : 2));
+        if (beat !== trod) {
+          trod = beat;
+          this.treads?.(usual === 'run');
+        }
       };
       act = {
         d: 600,
         on: () => {
           [vx, vy, h, pause, before] = [0, 0, this.h, 0.1, 0];
+          fat = this.fat || 0;
+          slowed = 1 - 0.52 * fat;
         },
         f,
       };

@@ -101,7 +101,7 @@ func TestStrangersAndWrongProofsGetAnEmptyForbidden(t *testing.T) {
 	s.setUp(t)
 	paths := []struct{ method, path string }{
 		{"GET", "/"}, {"GET", "/setup"}, {"GET", "/static/base.css"}, {"GET", "/api/period?ago=0"},
-		{"GET", "/api/setup"}, {"POST", "/api/setup/claim"}, {"GET", "/api/nothing-here"},
+		{"GET", "/api/setup"}, {"POST", "/api/setup/claim"}, {"POST", "/api/weather"}, {"GET", "/api/nothing-here"},
 		{"POST", "/api/refresh"}, {"PUT", "/api/tracking"}, {"POST", "/api/tracking/preview"},
 		{"POST", "/api/budgets"}, {"PUT", "/api/budgets/beginning"}, {"DELETE", "/api/budgets/beginning"},
 		{"POST", "/api/budgets/preview"}, {"POST", "/api/budgets/beginning/preview"}, {"PATCH", "/api/people/1"},

@@ -1,7 +1,7 @@
 # Contract between the parts
 
 For whoever changes one part of the app without reading the others. The types are in
-[internal/model](../internal/model): `page.go` is the JSON, `ports.go` the interfaces, `bank.go` and
+[internal/model](../internal/model): `page.go`, `coach.go` and `weather.go` are the JSON, `ports.go` the interfaces, `bank.go` and
 `people.go`, `budget.go`, `goals.go` and `own.go` what is stored and how accounts are told apart, `sight.go`, `assets.go`,
 `prices.go` and `plans.go` what is private and the `view_*.go` files their pages. This page holds only what
 types cannot say.
@@ -19,7 +19,7 @@ types cannot say.
 | Before an update | the copy as it was goes into `backups/budget-version-N.db` (N the version it was), made with SQLite. Once there are 14 daily copies, one older (by file time) than the oldest of them is removed, never the newest such copy. If it cannot be made the update does not start. Nothing is copied for a new or current database |
 | Putting a copy back | stop the app, delete a leftover `budget.db-journal` (left by a crash; SQLite would replay it over the copy), put the copy in the place of `budget.db`, owned by user 65532; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
-| Outgoing | `api.enablebanking.com`, the Access team's host, `nationalbank.kz`, once the admin sets a price key `www.alphavantage.co` and, once someone switches alerts on, the push service of their device (`*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`), all over HTTPS, through `HTTPS_PROXY` when set. A copy to an app in `BUDGET_HANDOVER` goes to its inside address over plain HTTP and never through the proxy. `nationalbank.kz` is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request; the price source is under [Share prices](#share-prices) |
+| Outgoing | `api.enablebanking.com`, the Access team's host, `nationalbank.kz`, once the admin sets a price key `www.alphavantage.co`, once someone switches weather on `api.open-meteo.com` (a rounded place and nothing else; see [Weather](#weather)) and, once someone switches alerts on, the push service of their device (`*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`), all over HTTPS, through `HTTPS_PROXY` when set. A copy to an app in `BUDGET_HANDOVER` goes to its inside address over plain HTTP and never through the proxy. `nationalbank.kz` is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request; the price source is under [Share prices](#share-prices) |
 | Lost admin account | `budget admin <new address>`, run in the container. It uses a method of `internal/store` that is not in the `Store` interface, as nothing else may change that address |
 
 Every setting not marked optional is required. One that is missing or malformed is named in the log and the app exits.
@@ -59,6 +59,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/insights/purchases?range=week&category=3` | site | person | | `InsightsPurchases` of a category, 0 being uncategorised; or `place=<key>` for a place. Exactly one of the two, else 400 `bad-request` with field `category`; 404 for a category that does not exist or a place with no purchases in the range. A category can be asked for by the days of a bar of the trends, `first=` and `last=` in place of `range`: 400 with field `first` or `last` for what is no day, a `first` after today, a `last` before `first` or more than a month or so after it, and refused as `/api/insights/day` is before what the reader may see |
 | `GET /api/insights/day?date=2027-03-03` | site | person | | `InsightsDay`; 400 `bad-request` with field `date` for anything but a real day; 404 for a day after the current week or before tracking begins |
 | `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
+| `POST /api/weather` | site | person | `{"latitude", "longitude"}`, rounded | `WeatherNow`; 400 `bad-request`, 429 `weather-often`, 502 `weather-source`; see [Weather](#weather) |
 | `GET /api/profile` | site | person | | `Profile`, and `pushKey`: the public half of the alert key, which the browser subscribes with |
 | `PATCH /api/people/{id}` | site | admin; a person for their own `name`, `currency` and `timeZone` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own, and with field `timeZone` for a name that is not a known time zone (empty is allowed). Choosing a currency other than the account's calls `Rates.Wake`. 409 `card-taken` for a way of paying another member holds, without `move` |
 | `GET /api/people/{id}/picture` | site | person | | JPEG |
@@ -392,8 +393,10 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - An unset category is `{id, name, icon, income, spent, since?, usual, own?}`, `spent` being this calendar
   month's and `own` being `{spent}`.
 - `usual` is `{week, month}`: the average of up to the last three whole windows of that length that the person
-  may see and that begin no earlier than the first purchase, each null with no such window or an average of
-  nothing or less. It only offers a figure to type.
+  knows of from their beginning, each null with no such window or an average of nothing or less. Knowledge begins
+  at the oldest purchase the person may see: a window counts when it starts on that day or later. With no
+  such month, the last one still counts when that purchase falls on its 1st to 7th. With no purchase in sight both
+  are null. It offers a figure to type, and its `month` is what the coach holds a category without a limit against.
 - `RulesPage` is `{rules, categories, currency, rate, limited}`. A rule's `amount` is in `currency`, with `own`
   beside it while translated. Every person sees every rule.
 - `RuleDraft` is `{contains, band, amount, currency?, category, past}`, and `id` in a preview.
@@ -406,7 +409,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   for a cent worth more than ten), that is within half a cent of them, unless that would make them nothing. The
   other amounts are not rounded.
 - A translated `spent` is added up as Trends adds it up, each purchase at its period's rate, or at today's where
-  a day of the window has no rate. `left` is `limit` less `spent` as both are told, and `state`, `forecast` and
+  a day with a purchase in sight has no rate. `left` is `limit` less `spent` as both are told, and `state`, `forecast` and
   `over` follow from those two. Where the account's spending is within its limit and the rounding alone would
   tell it as past, `spent` is told as `limit`.
 - A rule is refused when another has the same words, as matching compares them, and the same amount band, or
@@ -660,6 +663,18 @@ No tool changes who sees anything or whose an account is, or reads or sets the p
 `amountNow`, `overNow` and a time's `part` and `maybe` (its id as `payment`), as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `done_before`, `amount_now` and `over_now` above.
 `list_repeating_payments_for_plan` gives `own` and `like` too, and leaves those out of the number it says.
 
+## Weather
+
+- The place is rounded on the device and refused, not rounded, by the server: latitude in tenths of a degree,
+  longitude in steps of `max(1, ceil(0.9 / cos(latitude)))` tenths, so a step is never under 10 km. It goes in the
+  body, as addresses end up in the logs of proxies.
+- The server asks `api.open-meteo.com` for the current weather and the last 24 hours, with no name, cookie or header
+  of the person's, through `HTTPS_PROXY`, with no redirect followed. It keeps no place: a salted hash of each
+  person's last one, in memory until they send another or a restart, and the answer for it for 15 minutes.
+- A person may ask about 12 new places in 24 hours, then 429 `weather-often` and the page keeps what it has. 502
+  `weather-source` when the service cannot be asked or its answer is not whole.
+- The page sends `Permissions-Policy: geolocation=(self)`, so only the app's own pages may ask for a location.
+
 ## Time zones
 
 - Instants are stored as UTC microseconds since 1970 and sent to the page as UTC (`Z`). Entries' dates, budgets,
@@ -809,6 +824,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 | `internal/view` | what each person sees: hides what the tracking start, the look-back and ownership hide, translates, and fills `Settings` and the previews |
 | `internal/planner` | when a plan's lines fall due, which payments tick them off and the month's sums; no store and no clock |
 | `internal/prices` | asks the price source, keeps the day's prices and holds the key |
+| `internal/weather` | asks the weather service about a rounded place, only when `internal/web` asks it; keeps each person's last answer for 15 minutes, in memory alone |
 | `internal/web` | checks each field of input, who may ask, and turns errors into `Problem`s |
 
 ## Tracking start
@@ -889,6 +905,14 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 
 ## The page
 
+- `coach` (`Coach`) comes with the current period only, from `GET /api/period` and `POST /api/refresh`, never for
+  Claude, and is left out when it cannot be worked out. It holds only what this person may see, in their currency:
+  a category whose limit state they cannot be told has no line, `before` is null where the tracking start or look-back
+  cuts that period, and a fourth visit is marked only when the five weeks up to its day are within what they know of,
+  from the oldest purchase they may see. A category with no limit has a line against 1.5
+  times its usual month (none for Health & beauty, Bills, cash or fees), over only when also past it by a day's share
+  of the budget. `quiet` counts from that oldest purchase at the earliest, is 0 with none in sight, and is 0 until the
+  bank has been read today.
 - `ago` counts periods back. Asking past the look-back gives 403 `out-of-reach`, and past the oldest period
   stored 404 `not-found`.
 - Every amount is in `currency`, with `decimals` digits after the point; an amount said "without cents" is in
@@ -965,6 +989,10 @@ Sam and Jamie: private and shared accounts, an account that is Sam's, things kep
 plan), `several-no-key`, `several-no-plan` (ten payments repeat, one a move between own accounts) and `several-stale`. `-as sam` or `-as jamie`
 shows a member's view; the day is 10 February 2027 unless `-day` says otherwise. The price source is pretend,
 and `cmd/dev/prices.go` has the one key it takes.
+
+The weather service is pretend too. At latitude 50.0 the longitude picks a sky: -31.0 is the first of the list in
+`cmd/dev/weather.go`, -32.0 the second, and any other place is under cloud. `-weather rain` (or `rain,night`) sets it
+for every place.
 
 It has states of its own, among them `every-kind` (one row of each kind), `budget-due`, `budget-late` and `budget-here`: `go run ./cmd/dev -state budget-due -day 2027-05-10`.
 

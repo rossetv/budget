@@ -1,0 +1,107 @@
+'use strict';
+// The one place kept on this device and the weather there (budget.whereabouts). A place is rounded as soon as the
+// device gives it, so that nothing else ever holds a finer one.
+{
+  const { api } = kit;
+  const KEPT = 'weather';
+  const AWAY = 30 * 60000; // hidden this long, what stands may be out of date
+
+  // About 10 km each way, the longitude's step widening towards the poles. The server refuses anything finer.
+  function rounded(latitude, longitude) {
+    const lat = Math.round(latitude * 10);
+    const step = Math.min(3600, Math.max(1, Math.ceil(0.9 / Math.cos((lat / 10) * (Math.PI / 180)))));
+    let lon = Math.round((longitude * 10) / step) * step;
+    if (Math.abs(lon) > 1800) lon = Math.sign(lon) * Math.floor(1800 / step) * step;
+    return { latitude: lat / 10, longitude: lon / 10 };
+  }
+
+  function kept() {
+    try {
+      const { latitude, longitude } = JSON.parse(localStorage.getItem(KEPT));
+      return Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : null;
+    } catch {
+      return null;
+    }
+  }
+  function keep(place) {
+    try {
+      if (place) localStorage.setItem(KEPT, JSON.stringify(place));
+      else localStorage.removeItem(KEPT);
+    } catch {}
+  }
+
+  // Asks the device, which asks the person unless they have answered before.
+  const find = () =>
+    new Promise((done, failed) =>
+      navigator.geolocation.getCurrentPosition(({ coords }) => done(rounded(coords.latitude, coords.longitude)), failed, {
+        maximumAge: 36e5,
+        timeout: 15000,
+      }),
+    );
+
+  // The words of a scene are cut to the figures, so it waits for them; a page that never has any keeps none.
+  const figures = () =>
+    new Promise((done) => {
+      let tries = 600;
+      const look = () => {
+        if (budget.view?.page && !document.querySelector('.week.blank')) done();
+        else if (tries--) setTimeout(look, 100);
+      };
+      look();
+    });
+
+  let shown = ''; // the scene on show, as text
+  let turn = 0; // what was asked before the latest look no longer counts
+
+  function show(scene) {
+    const text = scene ? JSON.stringify(scene) : '';
+    if (text === shown) return;
+    shown = text;
+    budget.sky.set(scene, budget.piggy?.skyDue?.());
+    if (scene) budget.piggy?.weathered?.();
+  }
+
+  // The weather for the kept place, or none where there is no place.
+  async function look() {
+    const mine = ++turn;
+    const place = kept();
+    if (!place) return show(null);
+    let scene = null;
+    try {
+      scene = budget.sceneOf(await api('POST', '/api/weather', place), place.latitude);
+    } catch (failure) {
+      // Too many new places today: what is on show stays.
+      if (failure.code === 'weather-often') return;
+    }
+    await figures();
+    if (mine === turn) show(scene);
+  }
+
+  // As the app opens the kept place is renewed, but only where that raises no question.
+  async function open() {
+    if (!kept()) return;
+    const mine = turn;
+    let said;
+    try {
+      said = (await navigator.permissions.query({ name: 'geolocation' })).state;
+    } catch {}
+    if (mine !== turn) return;
+    if (said === 'denied') return keep(null);
+    if (said === 'granted') {
+      const place = await find().catch(() => null);
+      if (mine !== turn) return;
+      // Another tab may have switched it off while the device was asked.
+      if (place && kept()) keep(place);
+    }
+    look();
+  }
+
+  let hidden = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hidden = Date.now();
+    else if (hidden && Date.now() - hidden >= AWAY) look();
+  });
+
+  budget.whereabouts = { kept, keep, find, look };
+  open();
+}

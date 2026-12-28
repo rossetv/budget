@@ -1433,10 +1433,9 @@
       JSON.stringify(before.currency) === JSON.stringify(page.currency);
     if (!comparable) return null;
     const added = arrived(old, fresh);
-    const keysWhere = (test) => added.filter(test).map((p) => keys.get(p));
     return {
-      purchases: keysWhere((p) => p.as === 'spending' && !p.excluded),
-      refunds: keysWhere((p) => p.as === 'refund' && !p.excluded),
+      purchases: added.filter((p) => p.as === 'spending' && !p.excluded),
+      refunds: added.filter((p) => p.as === 'refund' && !p.excluded),
       topUp: added.some((p) => p.topUp === true),
     };
   }
@@ -1470,6 +1469,7 @@
     const news = !covered && !view.ago && newRows(before, page);
     take(page);
     budget.forgetHouse();
+    budget.piggy?.figures?.(before, page, covered);
     const isSame =
       kindOf(page) === kindOf(before) &&
       page.period?.first === before.period?.first &&
@@ -1543,6 +1543,7 @@
     // Opening the address's pages can wait on the server too, with the shape of this one to look at meanwhile.
     await budget.arrive();
     clearTimeout(slow);
+    budget.piggy?.figures?.(null, view.page, isCovered());
     show();
     sayReturn();
     askBank();
@@ -1897,6 +1898,9 @@
     dropSlide,
     unslide,
     stillAgain,
+    arrived,
+    // The key of a purchase's row in the list.
+    keyOf: (p) => keys.get(p),
     canPull,
     pullTo,
     letGo,

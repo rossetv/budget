@@ -5,7 +5,7 @@ Report security problems [privately](SECURITY.md).
 
 ## Where things are
 
-![The packages: web and mcp ask view, which uses rules and planner and reads store; reader, fx, prices and alerts work in the background; store keeps everything in SQLite](docs/code-map.svg)
+![The packages: web and mcp ask view, which uses rules and planner and reads store; web asks weather, for a rounded place and only once someone turned it on; reader, fx, prices and alerts work in the background; store keeps everything in SQLite](docs/code-map.svg)
 
 These are folders in `internal/`. The types they share are in `internal/model`, and every path and rule between them is
 in the [contract](docs/contract.md), a reference to look things up in.

@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 	"github.com/rossetv/budget/internal/prices"
 	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
+	"github.com/rossetv/budget/internal/weather"
 )
 
 const (
@@ -627,6 +629,55 @@ func TestTheAppHoldsNothingOfTheDevelopmentProgram(t *testing.T) {
 	for _, p := range packages {
 		if strings.HasPrefix(p, module+"cmd/dev") || strings.HasPrefix(p, module+"internal/dev") {
 			t.Errorf("the app depends on %s", p)
+		}
+	}
+}
+
+func TestTheWeatherIsAskedOfTheServiceAndThePlaceIsNotLogged(t *testing.T) {
+	if weatherBase != "https://api.open-meteo.com" {
+		t.Fatalf("the weather is asked of %s", weatherBase)
+	}
+	sign := signIn(t)
+	var asked atomic.Value
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Store(r.URL.Query().Get("latitude") + " " + r.URL.Query().Get("longitude"))
+		if r.URL.Query().Get("longitude") != "-31.4" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, `{"current":{"weather_code":95},"hourly":{"weather_code":[95],"rain":[1],"showers":[0],"snowfall":[0],"snow_depth":[0],"wind_speed_10m":[4]}}`)
+	}))
+	t.Cleanup(source.Close)
+	weatherBase = source.URL
+	t.Cleanup(func() { weatherBase = weather.DefaultBase })
+
+	dir := t.TempDir()
+	withStore(t, dir, func(ctx context.Context, s *store.Store) error {
+		_, err := s.Claim(ctx, alex)
+		return err
+	})
+	a := startApp(t, dir)
+	proof, err := sign.Proof(alex, access.Site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, body := send(t, "POST", a.site+"/api/weather", proof, `{"latitude":50.7,"longitude":-31.4}`)
+	if status != http.StatusOK || !strings.Contains(body, `"weather_code":95`) || asked.Load() != "50.7 -31.4" {
+		t.Errorf("got %d %s, the source was asked %v", status, body, asked.Load())
+	}
+	if status, body = send(t, "POST", a.site+"/api/weather", proof, `{"latitude":50.7,"longitude":-33.4}`); status != http.StatusBadGateway {
+		t.Errorf("a failing source gave %d %s", status, body)
+	}
+	if err := a.stop(); err != nil {
+		t.Fatal(err)
+	}
+	lines := a.log.String()
+	if !strings.Contains(lines, "the weather could not be asked") {
+		t.Error("the failure was not logged")
+	}
+	for _, part := range []string{"50.7", "31.4", "33.4"} {
+		if strings.Contains(lines, part) {
+			t.Errorf("the log holds %q", part)
 		}
 	}
 }

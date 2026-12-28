@@ -32,6 +32,7 @@ type Parts struct {
 	Log  *slog.Logger
 	// PushKey signs the alerts; its public half goes to the page. Without one the page is given none.
 	PushKey *push.Key
+	Weather model.Weather
 }
 
 type server struct {
@@ -41,6 +42,7 @@ type server struct {
 	goals  model.GoalView
 	rates  model.Rates
 	prices model.Prices
+	sky    model.Weather
 	access *access.Checker
 	claim  *claim
 	log    *slog.Logger
@@ -51,7 +53,7 @@ type server struct {
 // New gives the handler for every path but /mcp, /drop and /health.
 func New(p Parts) (http.Handler, error) {
 	s := &server{
-		store: p.Store, reader: p.Reader, view: p.View, rates: p.Rates, prices: p.Prices, access: p.Access,
+		store: p.Store, reader: p.Reader, view: p.View, rates: p.Rates, prices: p.Prices, sky: p.Weather, access: p.Access,
 		claim: &claim{code: plainCode(p.Code)}, log: p.Log,
 	}
 	// The app's view does goals too; a narrower one serves every other path.
@@ -102,6 +104,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.Handle("GET /api/insights/purchases", s.person(s.insightsPurchases))
 	mux.Handle("GET /api/insights/day", s.person(s.insightsDay))
 	mux.Handle("POST /api/refresh", s.person(s.refresh))
+	mux.Handle("POST /api/weather", s.person(s.weather))
 	mux.Handle("GET /api/profile", s.person(s.profileWithKey))
 	mux.Handle("PATCH /api/people/{id}", s.person(s.changePerson))
 	mux.Handle("GET /api/people/{id}/picture", s.person(s.picture))
@@ -193,7 +196,7 @@ func secured(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")

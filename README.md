@@ -9,7 +9,8 @@ The household can also save up in it for bigger things.
 ![Three pages on a phone: Home with what is left this week, Trends with each day and where the money went, and Plan with what comes in and goes out this month](docs/screens.svg)
 
 The piggy stands at the end of what is left, hands a coin to each new purchase and catches the money that
-comes back.
+comes back. It grows fat or thin with the budget, turns skeleton when it is gone, cheers and scolds, and, if you
+turn weather on, dresses for the weather where you are.
 
 ## Try it
 

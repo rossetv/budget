@@ -63,12 +63,23 @@
     [22, -20, 22.500, -33, 13, -41, 21.600, -8.500, 13, -4],
     [31.500, -17.500, 32.500, -34.500, 18, -45, 31, -2.500, 20, -1],
   ];
-  // build: -1 starved, 0 well fed, 1 as fat as it gets.
-  function hull(build) {
+  // build: -1 starved, 0 well fed, 1 as fat as it gets. x, down: where its belly has swung to, which takes the lower
+  // half of the outline with it. curves: the same outline as four cubic curves.
+  function hull(build, x = 0, down = 0) {
     const [from, to, u] = build < 0 ? [BUILDS[1], BUILDS[0], -build] : [BUILDS[1], BUILDS[2], build];
     const [w, y, uw, uy, tw, top, lw, ly, bw, low] = from.map((a, i) => Math.round((a + (to[i] - a) * u) * 100) / 100);
-    const d = `M${-w} ${y}C${-uw} ${uy} ${-tw} ${top} 0 ${top}S${uw} ${uy} ${w} ${y}C${lw} ${ly} ${bw} ${low} 0 ${low}S${-lw} ${ly} ${-w} ${y}Z`;
-    return { d, wide: w, top, low };
+    const cents = (v) => Math.round(v * 100) / 100;
+    const [left, right, mid] = [cents(-w + x * 0.3), cents(w + x * 0.3), cents(y + down * 0.4)];
+    const [wide, bottom, under] = [lw + down * 0.7, cents(ly + down * 0.5), cents(x * 0.6)];
+    const curves = [
+      [[left, mid], [-uw, uy], [-tw, top], [0, top]],
+      [[0, top], [tw, top], [uw, uy], [right, mid]],
+      [[right, mid], [cents(wide + x), bottom], [cents(bw + x), low], [under, low]],
+      [[under, low], [cents(x * 0.2 - bw), low], [cents(x - wide), bottom], [left, mid]],
+    ];
+    const at = (curve, point) => curves[curve][point].join(' ');
+    const d = `M${at(0, 0)}C${at(0, 1)} ${at(0, 2)} ${at(0, 3)}S${at(1, 2)} ${at(1, 3)}C${at(2, 1)} ${at(2, 2)} ${at(2, 3)}S${at(3, 2)} ${at(3, 3)}Z`;
+    return { d, curves, wide: w, top, low };
   }
   const BODY = hull(0).d;
   const HOOF = 'V-2.500Q5 0 2.400 0H-2.400Q-5 0-5-2.500Z';

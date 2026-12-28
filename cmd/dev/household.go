@@ -23,6 +23,7 @@ import (
 	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
 	"github.com/rossetv/budget/internal/view"
+	"github.com/rossetv/budget/internal/weather"
 )
 
 const (
@@ -45,6 +46,9 @@ type household struct {
 	view   *view.View
 	rates  *fx.Service
 	prices *prices.Service
+	// weather is asked of a pretend service, which says what sky names, wherever it is asked about.
+	weather *weather.Service
+	sky     string
 
 	noBalances atomic.Bool // the banks answer every balance with none
 	noRates    atomic.Bool // the rate source answers every day without rates
@@ -97,6 +101,7 @@ func newHousehold(ctx context.Context, dir, site string, start time.Time, key *r
 	h.rates = fx.New(h.store, h.bankAddress, func() model.Date { return model.DateOf(h.clock.now().In(devbank.Zone)) }, log)
 	h.prices = prices.New(h.store, h.bankAddress, h.clock.now, log)
 	h.view = view.New(h.store, h.clock.now, view.WithFX(h.rates))
+	h.weather = weather.New(h.bankAddress, h.clock.now)
 	return h, nil
 }
 
@@ -109,6 +114,10 @@ func (h *household) bankHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/query" {
 			h.quotes(w, r)
+			return
+		}
+		if r.URL.Path == weatherPath {
+			h.forecast(w, r)
 			return
 		}
 		if r.URL.Path == devbank.RatesPath {

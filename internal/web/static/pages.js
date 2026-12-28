@@ -1058,12 +1058,14 @@
         'Can look back',
       );
     // Kept over a redraw, as it asks the browser how things stand.
+    if (self) p.weather ??= budget.weather?.();
     if (self) p.alerts ??= budget.alerts?.();
     return page(self ? 'Your profile' : who.name, [
       h('.pic', faceParts(p, who)),
       h('div', rows),
       lookBack && h('.field.plain', h('h2.sec', 'Can look back'), lookBack),
       currencyField(who, (code, show) => pickCurrency(who, code, show)),
+      self && p.weather,
       self && p.alerts,
       canMove && h('button.quiet.leave', { onclick: () => remove(who) }, `Remove ${who.name}`),
     ]);
