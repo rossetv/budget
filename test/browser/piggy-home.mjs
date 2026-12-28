@@ -1059,12 +1059,14 @@ export default async function piggyHome(helpers) {
       await touch(page, `top_().querySelector('.backto')`, 'the way back');
       await page.until('!budget.stack.length', 'the home');
     };
-    // In its own time, with nothing here stepping it: a drawing that fails stops its clock for good. Under a page
-    // that hides it, it rests once it has done what it was at, and only its clock goes on.
-    const lives = async (page, bones, where) => {
+    // In its own time, with nothing here stepping it: a drawing that fails stops its clock for good. Hidden
+    // by a page, it rests once it has done what it was at, and only its clock goes on.
+    const lives = async (page, bones, where, hidden = false) => {
       const [from, last] = await page.run('[budget.piggy.pet.t, performance.now()]');
       await page.until(
-        `(({ t, covered, last, frame, timer }) => t > ${from} + 0.5 || (covered && last > ${last} && !!(frame || timer)))(budget.piggy.pet)`,
+        hidden
+          ? `(({ covered, last, frame, timer }) => covered && last > ${last} && !!(frame || timer))(budget.piggy.pet)`
+          : `budget.piggy.pet.t > ${from} + 0.5`,
         `it to move ${where}`,
       );
       const outfit = bones ? 'bare' : 'pyjamas';
@@ -1085,7 +1087,7 @@ export default async function piggyHome(helpers) {
         await turn(page, id);
         await lives(page, false, `on ${id}`);
         await fromMenu(page, 'Settings');
-        await lives(page, false, `under Settings over ${id}`);
+        await lives(page, false, `under Settings over ${id}`, true);
         await goBack(page);
         await lives(page, false, `back on ${id}`);
       }
