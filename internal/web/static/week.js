@@ -800,7 +800,7 @@
             'missing',
             lean(
               `${both(missing)} ${missing.length > 1 ? 'aren’t' : 'isn’t'} in these figures${isAdmin ? ' yet' : ''}`,
-              isAdmin && 'Settings, under Banks, shows each account',
+              null,
               isAdmin &&
                 h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'Open Banks')),
             ),

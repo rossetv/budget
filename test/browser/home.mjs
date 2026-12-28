@@ -840,4 +840,13 @@ export default async function home(helpers) {
     });
   });
 
+  await withState('several-accounts', '', async (dev) => {
+    await check('home says which accounts are missing by its button, with no sentence about it', async () => {
+      const page = await changing(dev.address, `Object.assign(body, { access: [], unusable: [], missing: ['Side money'] })`, { from: 'true' });
+      await page.until(`!!document.querySelector('.notice .warn button')`, 'the line');
+      const [said, button] = await page.run(`[document.querySelector('.notice .warn div').textContent, document.querySelector('.notice .warn button').textContent]`);
+      expect(said === 'Side money isn’t in these figures yet' && button === 'Open Banks', `it says ${said}, ${button}`);
+      await finished(page);
+    });
+  });
 }
