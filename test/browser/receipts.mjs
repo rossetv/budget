@@ -582,7 +582,8 @@ export default async function receipts(helpers) {
       const { page, before } = await wired('offline');
       await pick(page, 'a.pdf', 'application/pdf', pdf('no network'));
       await lineSays(page, 'Not added');
-      expect(await page.run(`!(${held}) && ${addRow}.getAttribute('aria-busy') !== 'true'`), 'the page is held over a saved file, or still says it is adding');
+      await page.until(`!(${held})`, 'the page to be let go once the file is stored');
+      expect(await page.run(`${addRow}.getAttribute('aria-busy') !== 'true'`), 'it still says it is adding');
       await waitsOnDevice(page, 1);
       await snap(page, 'not-added');
       await fits(page);
@@ -669,6 +670,7 @@ export default async function receipts(helpers) {
       const { page, before } = await wired('offline');
       await pick(page, `${words}.pdf`, 'application/pdf', pdf(words));
       await lineSays(page, 'Not added');
+      await waitsOnDevice(page, 1);
       if (patch) await page.run(onDevice(patch));
       await finished(page);
       return before;
@@ -992,6 +994,34 @@ export default async function receipts(helpers) {
       expect((await page.run(`window.posts_`)) === 1 && (await page.run(held)), 'the page was loaded again, or holds nothing');
       await waitsOnDevice(page, 0);
       await inLine(page, 'Discard');
+      await finished(page);
+    });
+
+    await check('receipts an upload that hangs ends in “Not added”, with the file kept and Try again', async () => {
+      const { page, before } = await wired('held');
+      // The limit on an upload, gone by at once.
+      await page.run(`{ const wait = window.setTimeout; window.setTimeout = (act, ms, ...rest) => wait(act, ms === 180000 ? 300 : ms, ...rest); }`);
+      await pick(page, 'n.pdf', 'application/pdf', pdf('hangs'));
+      await lineSays(page, 'Not added');
+      expect(await page.run(`${addRow}.getAttribute('aria-busy') !== 'true' && ${line}.textContent.includes('Discard')`), 'it still says it is adding');
+      await waitsOnDevice(page, 1);
+      await page.run(`net_ = ''`);
+      await inLine(page, 'Try again');
+      await stored(page, before + 1);
+      await finished(page);
+    });
+
+    await check('receipts a device that never answers holds up neither the upload nor what is said of it', async () => {
+      const silent = `IDBFactory.prototype.open = () => ({})`;
+      const { page, before } = await wired('');
+      await page.run(silent);
+      await pick(page, 'o.pdf', 'application/pdf', pdf('silent store'));
+      await stored(page, before + 1);
+      await page.run(`net_ = 'offline'`);
+      await pick(page, 'p.pdf', 'application/pdf', pdf('silent and offline'));
+      await lineSays(page, 'Not added');
+      await inLine(page, 'Discard');
+      await page.until(`!${line} && !(${held})`, 'the file to be let go');
       await finished(page);
     });
   });

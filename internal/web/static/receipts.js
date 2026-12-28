@@ -54,6 +54,14 @@
   })();
   const tooOld = (u) => Date.now() - u.at > 14 * 24 * 60 * 60 * 1000;
 
+  // Long enough for the largest receipt, 3 MB, to get through a poor phone connection.
+  const LIMIT = 3 * 60 * 1000;
+  function inTime(answer) {
+    let timer;
+    const late = new Promise((_, fail) => (timer = setTimeout(() => fail({ code: 'offline' }), LIMIT)));
+    return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+  }
+
   // ---- the files picked and not stored
 
   // Each is {key, at, person, p, body, name, merchant, failure, saved}: on its way while failure is null, else not
@@ -74,7 +82,8 @@
   function drop(u) {
     uploads.delete(u);
     holdPage();
-    if (u.saved) store.drop(u.key).catch(() => {});
+    // Asked for even where the file is still being stored: the store takes the two in turn.
+    store.drop(u.key).catch(() => {});
   }
 
   // Says whether the device took it: private browsing or a full disk may not.
@@ -194,7 +203,7 @@
     partFor(u)?.draw();
     try {
       const headers = { 'X-Receipt-Name': u.name, 'X-Receipt-Person': String(u.person) };
-      const { receipt, already } = await kit.api('POST', addressOf(u.p), u.body, headers);
+      const { receipt, already } = await inTime(kit.api('POST', addressOf(u.p), u.body, headers));
       drop(u);
       u.p.receipts = [...(u.p.receipts || []).filter((r) => r.id !== receipt.id), receipt];
       const shown = partFor(u);
@@ -219,28 +228,29 @@
         if (failure.code === 'receipts-full') await partFor(u)?.refill();
         return;
       }
-      u.saved ||= await save(u);
       // Out of reach is gone from sight, or a pending purchase booked before the server restarted and forgot its old id.
       const answered = !['offline', 'signed-out'].includes(failure.code);
-      if (refused || ['not-found', 'out-of-reach'].includes(failure.code) || (answered && tooOld(u))) {
-        Object.assign(u, { failure, lost: true });
-        holdPage();
-        partFor(u)?.draw();
-        budget.reread();
-        if (budget.sheet.hidden) offer();
-        else if (!theirs(u)) tell(`The receipt for ${u.merchant} is not added`);
-        if (failure.code === 'receipts-full') await partFor(u)?.refill();
-        return;
-      }
-      if (auto && failure.code !== 'offline') u.retried = true;
+      const lost = !!refused || ['not-found', 'out-of-reach'].includes(failure.code) || (answered && tooOld(u));
       u.failure = failure;
-      u.tried = true;
+      if (lost) u.lost = true;
+      else {
+        if (auto && failure.code !== 'offline') u.retried = true;
+        u.tried = true;
+      }
       holdPage();
       const shown = partFor(u);
-      if (shown) shown.draw(u);
-      else if (!theirs(u)) tell(`The receipt for ${u.merchant} is not added`);
-      // With the file safe, a read may now load the page again to sign in.
-      if (failure.code === 'signed-out' && u.saved) budget.reread();
+      shown?.draw(lost ? undefined : u);
+      if (lost) budget.reread();
+      if (lost && budget.sheet.hidden) offer();
+      else if ((lost || !shown) && !theirs(u)) tell(`The receipt for ${u.merchant} is not added`);
+      if (lost && failure.code === 'receipts-full') await partFor(u)?.refill();
+      // Waited for only now, as a device may never answer. With the file safe, a read may load the page again to sign in.
+      if (!u.saved && (await u.saving)) {
+        u.saved = true;
+        holdPage();
+        partFor(u)?.draw();
+      }
+      if (!lost && failure.code === 'signed-out' && u.saved) budget.reread();
     }
   }
 
@@ -462,7 +472,7 @@
         return turnedAway(u, failure);
       }
       // Before it goes, as an app put away while it sends may never come back to hear the answer.
-      u.saved = await save(u);
+      u.saving = save(u).then((ok) => (u.saved = ok));
       send(u);
     });
 
