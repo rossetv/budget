@@ -1,0 +1,281 @@
+// The weather on the home screen.
+
+const KINDS = ['snow', 'rain', 'sun', 'cloud', 'leaves', 'fog', 'thunder'];
+// Seconds that each plays as the page opens.
+const PLAYS = { snow: 9, rain: 7, sun: 6, cloud: 8, leaves: 8, fog: 9, thunder: 12 };
+const scene = (weather, more = {}) => JSON.stringify({ weather, night: '', level: 0.6, ...more });
+
+// In the page: each line of words, with the brightest of what lies behind it, as the contrast of white against it.
+const CONTRAST = `async (shot) => {
+  const bytes = Uint8Array.from(atob(shot), (c) => c.charCodeAt(0));
+  const picture = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+  const canvas = new OffscreenCanvas(picture.width, picture.height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(picture, 0, 0);
+  const light = (c) => (c <= 10.31 ? c / 3294.6 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  // The letters themselves, line by line, and not the room around them; a line is taller than its letters.
+  return [...document.querySelectorAll('.cap h1, .sync, .big .num, .say')].map((el) => {
+    const all = [];
+    // Of its text alone: the range of a whole element has its box in it too, and all that is about the words.
+    const range = document.createRange();
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const lines = [];
+    while (walk.nextNode()) {
+      if (walk.currentNode.parentElement.closest('.sr, .was, [hidden]')) continue;
+      range.selectNodeContents(walk.currentNode);
+      lines.push(...range.getClientRects());
+    }
+    // A figure's digits stand on reels, which hold every digit: only the slot counts.
+    const rects = el.matches('.num') ? [...el.querySelectorAll('s')].map((s) => s.getBoundingClientRect()) : lines;
+    const data = rects.filter((r) => r.width >= 2 && r.height >= 6).flatMap((r) => {
+      const inset = r.height * (r.height > 40 ? 0.2 : 0.12);
+      return [...ctx.getImageData(r.left, r.top + inset, r.width, r.height - 2 * inset).data];
+    });
+    if (!data.length) return null;
+    for (let i = 0; i < data.length; i += 4) all.push(0.2126 * light(data[i]) + 0.7152 * light(data[i + 1]) + 0.0722 * light(data[i + 2]));
+    all.sort((a, b) => a - b);
+    return 1.05 / (all[Math.floor(all.length * 0.99)] + 0.05);
+  });
+}`;
+
+export default async function weather(helpers) {
+  const { withState, check, open, finished, expect, pause, phone } = helpers;
+
+  // A page with its figures in place, and no weather yet.
+  async function home(dev, { size = phone, dark = false, calm = false } = {}) {
+    const page = await open(dev.address, size, dark, calm && ((p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })));
+    await page.until(`!!budget.view.page && document.querySelector('.bar').clientWidth > 0 && !document.querySelector('.week.blank')`, 'the figures');
+    // The figures roll in.
+    await pause(1500);
+    // Nothing of the piggy's own accord: its steps stir what lies on the bar.
+    await page.run('budget.piggy.pet.fidget = 1e9');
+    await page.until('!budget.piggy.entering && !budget.piggy.pet.act && !budget.piggy.pet.queue.length', 'the piggy to stand');
+    return page;
+  }
+  const state = (page) => page.run('budget.sky.state');
+  const frames = (page) => page.run('budget.sky.stats.total');
+  const atRest = (page) => page.until('!budget.sky.state.moving', 'the weather to come to rest');
+  // Nothing drawn for longer than any change waits to be looked at.
+  async function drawsNothing(page, when) {
+    await atRest(page);
+    await pause(1600);
+    const before = await frames(page);
+    await pause(1400);
+    expect((await frames(page)) === before, `the weather is drawn ${when}`);
+  }
+  const inked = (page) =>
+    page.run(`(() => {
+      const { data } = document.querySelector('.wx-ground').getContext('2d').getImageData(0, 0, document.querySelector('.wx-ground').width, document.querySelector('.wx-ground').height);
+      let n = 0;
+      for (let i = 3; i < data.length; i += 4) n += data[i] > 100;
+      return n;
+    })()`);
+  async function drag(page, from, to) {
+    const at = (x) => [{ x, y: from.y }];
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from.x) });
+    for (let i = 1; i <= 12; i++) await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(from.x + ((to - from.x) * i) / 12) });
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
+  await withState('pace', '', async (dev) => {
+    await check('weather it plays as long as each was drawn, and stands still until then', async () => {
+      const page = await home(dev);
+      for (const kind of KINDS) {
+        // At once, since the piggy's own visit may play the weather between two calls.
+        const [before, left] = await page.run(`(() => {
+          budget.sky.set(${scene(kind)});
+          const before = budget.sky.state.left;
+          budget.sky.plays();
+          return [before, budget.sky.state.left];
+        })()`);
+        expect(!before, `${kind} plays without being asked`);
+        expect(left > PLAYS[kind] - 0.5 && left <= PLAYS[kind], `${kind} plays ${left} seconds`);
+      }
+      await finished(page);
+    });
+
+    await check('weather nothing is drawn once it has played, and the picture stays', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await page.run('budget.sky.plays(0.2)');
+      await drawsNothing(page, 'after playing');
+      expect((await inked(page)) > 500, 'no snow is left on the bar');
+      await finished(page);
+    });
+
+    await check('weather a tap on the blue plays it again, and a light is never close upon another', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('thunder')})`);
+      await page.run('budget.piggy.blue()');
+      const { left, flash } = await state(page);
+      expect(left > 4 && left <= 4.5, `a tap plays ${left} seconds`);
+      expect(flash !== null, 'a tap in a storm brings no light');
+      const lights = await page.run(`new Promise((done) => {
+        const lights = [];
+        const ask = setInterval(() => {
+          const before = budget.sky.state.flash;
+          budget.piggy.blue();
+          if (before === null && budget.sky.state.flash !== null) lights.push(performance.now());
+          if (budget.sky.flicker()) lights.push(performance.now());
+        }, 50);
+        setTimeout(() => (clearInterval(ask), done(lights)), 7000);
+      })`);
+      expect(lights.length >= 1 && lights.every((at, i) => !i || at - lights[i - 1] >= 3150), `lights at ${lights.map(Math.round)}`);
+      await finished(page);
+    });
+
+    await check('weather no weather leaves the screen as it was', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('leaves')})`);
+      await page.run('budget.sky.set(null)');
+      expect((await page.run(`document.querySelectorAll('.wx').length`)) === 0, 'a drawing is left');
+      expect(!(await page.run('budget.sky.has || budget.sky.kind')), 'there is still weather');
+      await page.run('budget.piggy.blue()');
+      expect(!(await state(page)).moving, 'a tap on the blue plays something');
+      await finished(page);
+    });
+
+    await check('weather it is cut anew to other words and another width, and not otherwise', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await drawsNothing(page, 'at rest');
+      let before = await frames(page);
+      await page.run(`document.querySelector('.say').append(' and a few words more than there were before, on a line of their own')`);
+      await page.until(`budget.sky.stats.total > ${before}`, 'it to be cut to the new words');
+      await atRest(page);
+      before = await frames(page);
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true });
+      await page.until(`document.querySelector('.wx-still').clientWidth === document.querySelector('.hero').clientWidth && budget.sky.stats.total > ${before}`, 'it to take the new width');
+      await finished(page);
+    });
+
+    await check('weather an earlier week has none', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      const seen = `[...document.querySelectorAll('.wx')].filter((c) => getComputedStyle(c).visibility === 'visible').length`;
+      expect((await page.run(seen)) === 5, 'not all of it shows this week');
+      await page.run(`document.querySelector('.week').dataset.tone = 'past'`);
+      expect((await page.run(seen)) === 0, 'it shows in an earlier week');
+      await page.run('budget.piggy.blue()');
+      expect(!(await state(page)).left, 'it plays in an earlier week');
+      await finished(page);
+    });
+
+    await check('weather snow is swept by a finger, and the page stays where it is', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await atRest(page);
+      const bar = await page.run(`(({ left, top, width }) => ({ x: left + 8, y: top - 4, width }))(document.querySelector('.bar').getBoundingClientRect())`);
+      const before = await inked(page);
+      await drag(page, bar, bar.x + bar.width - 16);
+      await atRest(page);
+      expect((await inked(page)) < before * 0.7, 'the snow is not swept');
+      expect(!(await page.run(`budget.view.ago || budget.home.scrollTop`)), 'the sweep turned the week or moved the page');
+      await finished(page);
+    });
+
+    await check('weather that changes or goes while a finger holds the ball or the cloud is let go of', async () => {
+      const page = await home(dev);
+      const touch = (type, points) => page.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+      for (const next of [scene('fog'), 'null']) for (const kind of ['sun', 'cloud']) {
+        await page.run(`budget.sky.set(${scene(kind)})`);
+        await atRest(page);
+        const at = await page.run(`(() => {
+          const outer = document.querySelector('.hero').getBoundingClientRect();
+          const bar = document.querySelector('.bar').getBoundingClientRect();
+          const [x, y] = ${kind === 'sun'} ? [budget.sky.ball(), bar.top - outer.top - 11] : budget.sky.cloud();
+          return { x: bar.left + x, y: outer.top + y };
+        })()`);
+        await touch('touchStart', [at]);
+        await touch('touchMove', [{ x: at.x + 12, y: at.y }]);
+        const held = await page.run(kind === 'sun' ? 'budget.sky.ball()' : 'budget.sky.cloud()[0]');
+        await touch('touchMove', [{ x: at.x + 24, y: at.y }]);
+        expect((await page.run(kind === 'sun' ? 'budget.sky.ball()' : 'budget.sky.cloud()[0]')) > held, `the finger does not hold it in ${kind}`);
+        await page.run(`budget.sky.set(${next})`);
+        await touch('touchMove', [{ x: at.x + 36, y: at.y }]);
+        await touch('touchEnd', []);
+      }
+      await finished(page);
+    });
+
+    await check('weather a second finger on the blue, or a cancelled one, leaves nothing in the air', async () => {
+      const page = await home(dev);
+      const touch = (type, points) => page.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+      // Standing over the ball it would take the finger itself. And the app's own word on the weather, which may come
+      // late, would put a new ball in the place of the held one.
+      await page.run(`document.querySelector('.pet').style.visibility = 'hidden';
+        window.set_ = budget.sky.set; budget.sky.set = budget.sky.plays = () => {};`);
+      for (const end of ['second finger', 'cancel']) {
+        await page.run(`set_(${scene('sun')})`);
+        await atRest(page);
+        const at = await page.run(`(() => {
+          const bar = document.querySelector('.bar').getBoundingClientRect();
+          return { x: bar.left + budget.sky.ball(), y: bar.top - 11 };
+        })()`);
+        const lifted = { x: at.x - 24, y: at.y - 40, id: 1 };
+        const before = await page.run('budget.sky.ball()');
+        await touch('touchStart', [{ ...at, id: 1 }]);
+        await touch('touchMove', [lifted]);
+        expect((await page.run('budget.sky.ball()')) < before, 'the finger does not hold the ball');
+        if (end === 'cancel') await touch('touchCancel', []);
+        else {
+          await touch('touchStart', [lifted, { x: 30, y: 60, id: 2 }]);
+          await touch('touchEnd', []);
+        }
+        await drawsNothing(page, `after a ${end}`);
+      }
+      await finished(page);
+    });
+
+    await check('weather with less motion it does its work in one step', async () => {
+      const page = await home(dev, { calm: true });
+      await page.run(`budget.sky.set(${scene('thunder')})`);
+      await page.run('budget.sky.plays()');
+      await page.run('budget.piggy.blue()');
+      expect(!(await page.run('budget.sky.flicker()')), 'there is lightning');
+      expect(!(await state(page)).moving, 'it moves');
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      const bar = await page.run(`(({ left, top, width }) => ({ x: left + 8, y: top - 4, width }))(document.querySelector('.bar').getBoundingClientRect())`);
+      const before = await inked(page);
+      await drag(page, bar, bar.x + bar.width - 16);
+      expect((await inked(page)) < before * 0.7, 'the snow is not swept');
+      await drawsNothing(page, 'with less motion');
+      await finished(page);
+    });
+  });
+
+  for (const [state_, colour] of [['pace', 'blue'], ['fast', 'orange']]) {
+    await withState(state_, '', async (dev) => {
+      for (const dark of [false, true]) {
+        await check(`weather words read as well as with none, ${colour} and ${dark ? 'dark' : 'light'}`, async () => {
+          const page = await home(dev, { dark });
+          // The words and the piggy out of sight, so that only what lies behind them is measured.
+          await page.run(`(() => {
+            const hide = new CSSStyleSheet();
+            hide.replaceSync('* { animation: none !important; transition: none !important } .cap h1, .sync, .big, .say { color: transparent !important; text-shadow: none !important } .cap h1 *, .sync *, .big *, .say * { color: inherit !important; -webkit-text-fill-color: transparent } .pet, .wx-caps, .acct { visibility: hidden !important }');
+            document.adoptedStyleSheets = [...document.adoptedStyleSheets, hide];
+          })()`);
+          const measure = async () => {
+            await pause(700);
+            const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+            return page.run(`(${CONTRAST})(${JSON.stringify(data)})`);
+          };
+          const usual = await measure();
+          for (const kind of KINDS) {
+            for (const night of ['', '1']) {
+              await page.run(`budget.sky.set(${scene(kind, { night, level: 0.95 })})`);
+              const now = await measure();
+              now.forEach((ratio, i) => {
+                if (ratio === null) return;
+                // Where there is contrast to spare a little may go, the glow of the sun; on the orange its sentence has least.
+                const least = colour === 'orange' && kind === 'sun' && !night && i === now.length - 1 ? 4.85 : Math.min(usual[i] * 0.97, 6.5);
+                expect(ratio >= least, `line ${i} in ${kind}${night ? ' at night' : ''} has ${ratio.toFixed(2)} where it had ${usual[i].toFixed(2)}`);
+              });
+            }
+          }
+          await finished(page);
+        });
+      }
+    });
+  }
+}

@@ -43,6 +43,8 @@ type PeriodPage struct {
 	// InAccount holds the same figures in the account's currency. It is set by View.PeriodBoth, for Claude, and
 	// only when the amounts above are translated; it is null in the page's own answer.
 	InAccount *PeriodFigures `json:"inAccount"`
+	// Coach is there for the current period only, and never for Claude.
+	Coach *Coach `json:"coach,omitempty"`
 }
 
 // RateWhy is why amounts stay in the account's currency although another was chosen.

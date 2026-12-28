@@ -1134,10 +1134,10 @@ export default async function limits({
     return page;
   }
   const sectionText = (page) => page.run(`top_().querySelector('.alerts').innerText`);
-  const switches = (page) => page.run(`[...top_().querySelectorAll('.alerts-row input')].map((i) => i.checked)`);
+  const switches = (page) => page.run(`[...top_().querySelectorAll('.alerts .alerts-row input')].map((i) => i.checked)`);
   const kindsOnServer = (page) =>
     ask(page, 'POST', '/api/push/check', { endpoint: SAMPLE_ENDPOINT }).then(([, text]) => JSON.parse(text).kinds.join());
-  const flip = (page, n) => page.run(`top_().querySelectorAll('.alerts-row input')[${n}].click()`);
+  const flip = (page, n) => page.run(`top_().querySelectorAll('.alerts .alerts-row input')[${n}].click()`);
   const idle = (page) => page.until(`top_().querySelector('.alerts').getAttribute('aria-busy') === 'false'`, 'the choice to be saved');
   async function sectionFits(page) {
     await fits(page);
@@ -1239,7 +1239,7 @@ export default async function limits({
       await page.until(`!!byText_('button', 'Stop alerts on this', top_())`, 'the switches back');
       expect((await switches(page)).join() === 'true,true,true,true,false,false', `the switches read ${await switches(page)}`);
       expect((await kindsOnServer(page)) === '1,2,3,4', `the server holds ${await kindsOnServer(page)}`);
-      expect(await page.run(`document.activeElement === top_().querySelector('.alerts-row input')`), 'the focus was lost with the button');
+      expect(await page.run(`document.activeElement === top_().querySelector('.alerts .alerts-row input')`), 'the focus was lost with the button');
       await finished(page);
     });
   });
@@ -1269,7 +1269,7 @@ export default async function limits({
 
   await everyLook('limits alerts are switched on from the browser with the evening summary off', 'usual', '', async (dev, size, dark) => {
     const page = await inAlerts(dev, size, dark, { permission: 'default' });
-    expect(!(await page.run(`!!top_().querySelector('.alerts-guide')`)), 'a guide shows where alerts can be switched on');
+    expect(!(await page.run(`!!top_().querySelector('.alerts .alerts-guide')`)), 'a guide shows where alerts can be switched on');
     expect((await switches(page)).join() === 'false,false,false,false,false,false', `the switches read ${await switches(page)} before alerts are on`);
     await sectionFits(page);
     await snap(page, 'alerts-off');
@@ -1312,7 +1312,7 @@ export default async function limits({
           const text = await sectionText(page);
           for (const word of words) expect(text.includes(word), `the alerts lack “${word}”: ${text.slice(0, 300)}`);
           expect(!(await page.run(`!!byText_('button', 'Switch alerts on', top_())`)), 'a button to switch alerts on shows');
-          expect(await page.run(`!top_().querySelector('.alerts-row')`), 'switches that do nothing are drawn');
+          expect(await page.run(`!top_().querySelector('.alerts .alerts-row')`), 'switches that do nothing are drawn');
           await sectionFits(page);
           await snap(page, `alerts-${shot}`);
           await finished(page);
@@ -1331,7 +1331,7 @@ export default async function limits({
         const text = await sectionText(page);
         expect(!/Add to Home Screen|Add budget to your Home Screen/.test(text), `an iPhone on its Home Screen is told to add the page: ${text.slice(0, 200)}`);
         expect(text.includes('Alerts on this phone'), `an iPhone is not called a phone: ${text.slice(0, 200)}`);
-        expect(await page.run(`!top_().querySelector('.alerts-rows').inert && !!byText_('button', 'Switch alerts on', top_())`), 'the way to switch alerts on is not offered');
+        expect(await page.run(`!top_().querySelector('.alerts .alerts-rows').inert && !!byText_('button', 'Switch alerts on', top_())`), 'the way to switch alerts on is not offered');
         await sectionFits(page);
         await snap(page, 'alerts-iphone-home-screen');
         await tap(page, 'button', 'Switch alerts on');

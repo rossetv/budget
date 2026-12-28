@@ -21,6 +21,17 @@ import insightsSheets from './insights-sheets.mjs';
 import limits from './limits.mjs';
 import plan from './plan.mjs';
 import piggy from './piggy.mjs';
+import piggyActs from './piggy-acts.mjs';
+import piggyBones from './piggy-bones.mjs';
+import piggyChange from './piggy-change.mjs';
+import piggyPileHands from './piggy-pile-hands.mjs';
+import piggyPiles from './piggy-piles.mjs';
+import piggySize from './piggy-size.mjs';
+import piggyVisit from './piggy-visit.mjs';
+import piggyWeather from './piggy-weather.mjs';
+import piggyWhole from './piggy-whole.mjs';
+import weather from './weather.mjs';
+import weatherPlace from './weather-place.mjs';
 import piggyGoal from './piggy-goal.mjs';
 import piggyHome from './piggy-home.mjs';
 import piggyMoney from './piggy-money.mjs';
@@ -48,6 +59,9 @@ const parts = {
   receipts, calendar, piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch,
   planline, quick, smooth, goals, home, regular, back, people, accounts, assets, holding, prices, plan, insights, 'insights-sheets': insightsSheets,
   purchase, limits, rules, settings, setup,
+  'piggy-bones': piggyBones, 'piggy-size': piggySize, 'piggy-change': piggyChange, 'piggy-acts': piggyActs, 'piggy-piles': piggyPiles,
+  'piggy-pile-hands': piggyPileHands, 'piggy-weather': piggyWeather, 'piggy-visit': piggyVisit, weather, 'weather-place': weatherPlace,
+  'piggy-whole': piggyWhole,
 };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {

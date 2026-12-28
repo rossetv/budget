@@ -76,6 +76,86 @@
   display: block;
 }
 /* While the header's menu is open, what is loose over the app passes behind the header, and so behind the menu. */
-#app:has(.cap .menu:not([hidden])) > :is(.pet[data-at='loose'], .petcoin) {
+#app:has(.cap .menu:not([hidden])) > :is(.pet[data-at='loose'], .petcoin, .petheap.loose) {
   z-index: 2;
+}
+
+/* The piggy's one line, beside it and above the bar, where nothing else stands. */
+.petline {
+  position: absolute;
+  top: var(--y);
+  width: max-content;
+  max-width: 172px;
+  margin: 0;
+  padding: 6px 12px 7px;
+  border-radius: 14px;
+  background: #fff;
+  color: #14161c;
+  font: 500 14px/18px var(--text);
+  text-wrap: balance;
+  translate: 0 -100%;
+  z-index: 8;
+  pointer-events: none;
+  /* it can stand before snow, which is as white */
+  filter: drop-shadow(0 1px 3px rgb(8 12 30 / 0.3));
+}
+.petline.left {
+  right: var(--x);
+  transform-origin: 100% 70%;
+}
+.petline.right {
+  left: var(--x);
+  transform-origin: 0 70%;
+}
+.petline:after {
+  content: '';
+  position: absolute;
+  bottom: 12px;
+  width: 11px;
+  height: 11px;
+  background: inherit;
+  border-radius: 2px;
+  rotate: 45deg;
+}
+.petline.left:after {
+  right: -4px;
+}
+.petline.right:after {
+  left: -4px;
+}
+/* What a category went on, about the piggy: behind it, and before it. Nothing of it takes the pointer. */
+.petheap {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 5;
+}
+.petheap.before {
+  z-index: 7;
+}
+/* The heap as things that can be taken hold of. */
+.petheap.loose {
+  z-index: 8;
+}
+.thing {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+.thing[data-held] {
+  cursor: grabbing;
+}
+/* What lies at its hooves leaves the piggy to be touched. */
+.petheap.before .thing {
+  pointer-events: none;
+}
+/* Its skin, once that has slipped off: over the whole of the coloured part, and never in the way of a finger. */
+.petskin {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 9;
 }

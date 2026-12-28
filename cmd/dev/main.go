@@ -51,6 +51,7 @@ type options struct {
 	as    string
 	start time.Time
 	port  int
+	sky   string
 }
 
 func parse(args []string, errs io.Writer) (options, error) {
@@ -60,6 +61,7 @@ func parse(args []string, errs io.Writer) (options, error) {
 	as := flags.String("as", "", "who is signed in: alex, sam or jamie (default: whoever the state is about)")
 	day := flags.String("day", "", "the day it is, such as 2027-05-04, at 12:30 (default: now, and 10 February 2027 for the several- states)")
 	port := flags.Int("port", 8080, "the port on 127.0.0.1; 0 takes a free one")
+	sky := flags.String("weather", "", "the weather everywhere, such as rain or rain,night (default: by the place asked about); a wrong name lists them")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}
@@ -67,7 +69,10 @@ func parse(args []string, errs io.Writer) (options, error) {
 		return options{}, fmt.Errorf("%q means nothing here", flags.Arg(0))
 	}
 
-	o := options{start: time.Now(), port: *port}
+	o := options{start: time.Now(), port: *port, sky: *sky}
+	if err := checkSky(o.sky); err != nil {
+		return o, err
+	}
 	var ok bool
 	if o.state, ok = find(*name); !ok {
 		var names []string
@@ -141,6 +146,7 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, h.close()) }()
+	h.sky = o.sky
 	level.Set(slog.LevelError + 1) // a refusal on the way to a state is no news
 	if err := o.state.seed(ctx, h); err != nil {
 		return fmt.Errorf("cannot reach the state %s: %w", o.state.name, err)
@@ -158,7 +164,7 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 	}
 	app, err := newApp(parts{
 		store: h.store, reader: h.reader, view: h.view, rates: h.rates, prices: h.prices, access: access.New(team, audiences),
-		site: site, code: code, log: log, pushKey: pushKey,
+		site: site, code: code, log: log, pushKey: pushKey, weather: h.weather,
 	})
 	if err != nil {
 		return err

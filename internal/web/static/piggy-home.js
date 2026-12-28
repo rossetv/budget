@@ -42,6 +42,7 @@
   let watched = null; // the coin it follows with its eyes
   let free = null; // out of its place and loose on the whole app: what it stands on there
   let costume = null; // what it is dressed up as, and until when
+  let lasting = null; // an outfit it keeps for as long as something lasts
   let pulled = false; // whether the page is being pulled down over its head
 
   // Puts another scene, or none, in the place of the one that waits, and tells that one it will not be played.
@@ -72,20 +73,31 @@
 
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
-  // How it is built, by what may be spent: -1 when next to nothing is left for the days still to come, and 1 with a
-  // season's budget to spare. Always against the household's own budget, never by an amount.
+  let had = 0; // the size the figures last gave it
+
+  // How it is built: -1 when next to nothing of the budget is left for the days still to come, and 1 with a season's
+  // budget of Extra to spare. Always against the household's own budget, never by an amount.
   function fed() {
     const { budget: planned, first, last, now } = view.page.period;
+    // Money that is late leaves no budget to judge by, so it stays as it was.
+    if (now?.expected) return had;
+    return (had = size(planned, first, last, now));
+  }
+
+  function size(planned, first, last, now) {
     const days = kit.daysBetween(first, last) + 1;
     if (!now || !(planned > 0) || !(days > 0)) return 0;
     const day = planned / days;
-    const extra = now.extra || 0;
     const left = Math.max(1, kit.daysBetween(view.page.today, last) + 1);
-    const enough = (now.budgetLeft + extra) / (day * left);
-    // It starves only where the page itself says that the money runs out; while it is too soon to say, it is slim.
-    const worst = { spent: 1, 'runs-out': 1 }[now.pace?.kind] || (now.pace ? 0 : 0.35);
-    if (enough < 0.9) return -Math.min(worst, clamp((0.9 - enough) / 0.6, 0, 1));
-    return clamp(Math.log2(1 + Math.max(0, extra) / day / 7) / Math.log2(1 + 90 / 7), 0, 1);
+    const enough = now.budgetLeft / (day * left);
+    // With nothing left it is a skeleton, which is drawn thin, whatever is said to come.
+    if (now.budgetLeft <= 0) return -1;
+    // Where the pace says that some will be left, it does not slim. With no pace (a daily budget, or a bank no longer
+    // connected) there is no forecast to go by, so only a little.
+    const worst = now.pace ? (now.pace.kind === 'left' ? 0 : 1) : 0.35;
+    const slim = Math.min(worst, clamp((0.9 - enough) / 0.6, 0, 1));
+    if (slim > 0) return -slim;
+    return clamp(Math.log2(1 + Math.max(0, now.extra || 0) / day / 7) / Math.log2(1 + 90 / 7), 0, 1);
   }
   const textRight = (el) => {
     const range = document.createRange();
@@ -275,15 +287,63 @@
     return true;
   }
 
+  // ---- its weight
+
+  // The ground gives under a heavy one, and swings back: the bar, and all that stands or lies on it. Steps in quick
+  // succession add up.
+  pet.trod = (deep, time) => {
+    // Out of its place, only one that stands on the bar is heavy on it.
+    if (calm() || here?.name !== 'bar' || (free && !free.on?.matches('.foot .bar'))) return;
+    const frames = [0, 1, -0.38, 0.14, 0].map((u) => ({ translate: `0 ${(u * deep).toFixed(2)}px` }));
+    [0, 0.22, 0.52, 0.78, 1].forEach((at, i) => (frames[i].offset = at));
+    for (const el of $$('.foot .bar, .foot .pet, .foot .petheap, .foot .wx-ground')) {
+      el.animate(frames, { duration: time, easing: 'ease-out', composite: 'add' });
+    }
+  };
+  // Dropped hard when it is very fat, the balance hops.
+  pet.quake = (fell) => {
+    const much = pet.fat * Math.min(1, fell / 90);
+    if (calm() || much <= 0.35) return;
+    const frames = [{ translate: '0 0' }];
+    for (let i = 0; i < 4; i++) frames.push({ translate: `0 ${(-4 * much * (i % 2 ? -0.62 : 1) * (1 - i / 4)).toFixed(2)}px` });
+    $('.big', cap).animate([...frames, { translate: '0 0' }], { duration: 440, easing: 'ease-out' });
+  };
+  pet.onBalance = () => {
+    const [own, figure] = [box.getBoundingClientRect(), $('.big', cap).getBoundingClientRect()];
+    return own.bottom < figure.bottom && own.bottom > figure.top - 30 && own.left < figure.right;
+  };
+
   // ---- clothes
 
-  // What it should have on: what it is dressed up as for a while, or what goes with the time and the place.
-  function dressed() {
+  // The hat or glasses of one outfit over all the rest of another, as an outfit of its own.
+  function over(under, top) {
+    const { OUTFITS } = PiggyClothes;
+    const { hat, specs } = OUTFITS[top];
+    const name = `${under} ${top}`;
+    OUTFITS[name] = { ...OUTFITS[under], ...(hat && { hat }), ...(specs && { specs }) };
+    return name;
+  }
+  // What it should have on. First come what it was dressed up as, a feast, bed, then what something that lasts puts on
+  // it at home, and last the weather and the day. last: what would be the one that lasts.
+  function dressed(last = lasting) {
     if (costume && performance.now() > costume.until) costume = null;
-    return costume?.name || PiggyClothes.outfitFor(new Date(), here?.name);
+    const now = new Date();
+    const kept = last && atHome() && !PiggyClothes.isLate(now) && !PiggyClothes.feastOn(now) && last;
+    const usual = PiggyClothes.outfitFor(now, here?.name);
+    // Bones wear nothing but what the snow asks for, whatever else is meant for it; dressed in that, they would
+    // change over and over.
+    if (pet.bony) return usual === 'w-bones' ? usual : 'bare';
+    if (costume) return costume.name;
+    // In the weather it stays dressed for it, under the hat or glasses of what lasts.
+    return kept && usual.startsWith('w-') ? over(usual, kept) : kept || usual;
   }
   function dressUp(name, seconds) {
     costume = { name, until: performance.now() + seconds * 1000 };
+  }
+  // An outfit it keeps until told otherwise, or none with null.
+  function wears(name) {
+    lasting = name;
+    redress();
   }
   // Night falls, or the fun is over: it changes, unseen if it is asleep.
   function redress() {
@@ -425,6 +485,7 @@
   function follow() {
     if (!ready) return false;
     const time = performance.now();
+    const looked = [pet.full, pet.build].join();
     if (view.page?.period && !view.ago) {
       pet.full = filled();
       // Anywhere but on the bar there is little room beside it.
@@ -465,8 +526,10 @@
       }
       here = at;
       if (calm()) {
-        if (pet.x !== at.x) pet.x = at.x;
-        pet.wake();
+        if (moved || pet.x !== at.x || [pet.full, pet.build].join() !== looked) {
+          pet.x = at.x;
+          pet.wake();
+        }
       } else if (!playing && !entering && !pet.busy && Math.abs(pet.x - at.x) > 1.5) {
         // The bar says where it will end up, so one walk does; elsewhere it is waited for.
         if (at.name !== 'bar' && time - still <= 100) chase();
@@ -720,11 +783,21 @@
       return here?.x;
     },
     coins: { toss, spit },
+    // While a thing is in the hand, nothing begins to lead the piggy about.
+    carrying: false,
+    // Told of new figures before they are drawn, of one tap on the blue, and of weather that has come to stand there.
+    figures() {},
+    blue() {},
+    weathered() {},
     // For the hands: the piggy's own element, what may be done with it now, and the ways out of its place and back.
     hands: {
       holder,
       get place() {
-        return here && holder.isConnected && !playing && !entering && !calm() ? here.name : undefined;
+        return budget.piggy.carrying ? undefined : this.under;
+      },
+      // The place it is in, also while a thing is in the hand.
+      get under() {
+        return here && holder.isConnected && !playing && !entering ? here.name : undefined;
       },
       get free() {
         return !!free;
@@ -740,6 +813,8 @@
       arrive,
       leave,
       dressUp,
+      wears,
+      dressed,
       get ground() {
         return free ? free.ground : holder.getBoundingClientRect().top - app.getBoundingClientRect().top;
       },

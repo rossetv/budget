@@ -1,6 +1,6 @@
 # Install
 
-![You and Claude reach budget through Cloudflare Access and your proxy, a receipt over a one-time link with no sign-in; budget reads the banks through Enable Banking, exchange rates from the National Bank of Kazakhstan and, if you want them, share prices from Alpha Vantage; it sends alerts through push services and, when you ask Claude, a receipt straight to one of your other apps over a one-time link, if you set that up; it keeps everything in /data](how-it-fits.svg)
+![You and Claude reach budget through Cloudflare Access and your proxy, a receipt over a one-time link with no sign-in; budget reads the banks through Enable Banking, exchange rates from the National Bank of Kazakhstan and, if you want them, share prices from Alpha Vantage; it asks Open-Meteo for the weather at a rounded place, only if you turn weather on; it sends alerts through push services and, when you ask Claude, a receipt straight to one of your other apps over a one-time link, if you set that up; it keeps everything in /data](how-it-fits.svg)
 
 You need a server with Docker, a domain on Cloudflare and an [Enable Banking](https://enablebanking.com) account.
 
@@ -109,6 +109,10 @@ Point your proxy or tunnel at `127.0.0.1:8080`. The log has your setup code.
 Open the site and enter the code. Whoever does becomes the admin. Five wrong codes lock it until a restart.
 
 Everyone sees the accounts you tick. The others stay private to you.
+
+Weather needs no key; each person switches it on in Your profile. Open-Meteo's free service is for non-commercial use,
+up to 10,000 calls a day. If your server's outgoing traffic goes through an allow list, add `api.open-meteo.com`
+([what it gets](privacy.md#what-leaves-the-server)).
 
 For share prices, paste a free [Alpha Vantage](https://www.alphavantage.co/support/#api-key) key in Settings. For
 Claude, see [Claude](claude.md).

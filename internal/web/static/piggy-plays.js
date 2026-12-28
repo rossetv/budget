@@ -100,8 +100,9 @@
     // A jump that turns about its height.
     twirl(high = 30) {
       const acts = this.leap(0, high);
-      const { f } = acts[1];
-      acts[1].f = (u) => {
+      const flight = acts.find((act) => act.flies);
+      const { f } = flight;
+      flight.f = (u) => {
         f(u);
         this.pose.yaw = u >= 1 ? 0 : TAU * smooth(u);
       };
@@ -569,11 +570,13 @@
 
     // Up under something with its head, which hit() is told of, and down again.
     bump(high, hit) {
-      const acts = this.leap(0, high);
-      const { f } = acts[1];
-      const top = Math.sqrt((2 * high) / GRAVITY) / acts[1].d;
+      // At every size it reaches what it is up to.
+      const acts = this.leap(0, high, 0, 0, true);
+      const flight = acts.find((act) => act.flies);
+      const { f } = flight;
+      const top = Math.sqrt((2 * high) / GRAVITY) / flight.d;
       let done = false;
-      acts[1].f = (u) => {
+      flight.f = (u) => {
         f(u);
         if (done || u < top) return;
         done = true;
@@ -849,8 +852,9 @@
       const c = this.charged;
       const high = Math.min(room, 14 + c * 90);
       const jump = this.leap(0, high, 0, high < 30 ? 0 : c === 1 ? 2 : 1);
-      const { on } = jump[1];
-      jump[1].on = () => {
+      const flight = jump.find((act) => act.flies);
+      const { on } = flight;
+      flight.on = () => {
         on();
         this.puff(1 + Math.round(c * 2), 0);
         this.bit(BITS.wave, { y: 0, ground: true, life: 0.45, s0: 0.8, s1: 1.4 + c * 2 });
@@ -1065,12 +1069,22 @@
       }
     },
 
+    // Too weak to be glad with all of itself: starving, or nothing but bones.
+    weary() {
+      return !!this.bony || this.thin > 0.34;
+    },
+
     // After something that keeps moving, on the ground between near and far. target gives where that is now: x and
     // height, or null once there is nothing left to go after. It jumps for what is above it, and got() is called as
     // it reaches it.
     pursue(target, [near, far], { reach = 100, got } = {}) {
       let [vx, vy, h, paces, pause, before, stood, asleep] = [0, 0, 0, 0, 0, 0, 0, 0];
       let gait = 'walk';
+      let trod = 0;
+      // Fat or starving, it is as slow after a thing as anywhere else, and a starving one has no smile for it. Bones
+      // are as weak as the most starving, but walk as they do.
+      let [fat, thin, weak] = [0, 0, 0];
+      let slowed = 1;
       let act;
       const f = (u) => {
         const t = u * 600;
@@ -1087,7 +1101,7 @@
         const to = clamp(gx, near, far);
         const off = to - this.x;
         // Quick to start, and it skids when it has to turn round.
-        const wish = clamp(off * 9, -330, 330);
+        const wish = clamp(off * 9, -330, 330) * slowed;
         const grip = h > 0 ? 3 : 13;
         const was = vx;
         vx += (wish - vx) * Math.min(1, dt * grip);
@@ -1099,7 +1113,7 @@
         pause -= dt;
         const above = gh - 24;
         if (h === 0 && pause <= 0 && Math.abs(gx - this.x) < 26 && above > 12) {
-          const high = clamp(above + 6, 14, reach);
+          const high = clamp(above + 6, 14, reach) * (1 - 0.55 * weak);
           vy = Math.sqrt(2 * GRAVITY * high);
           this.S.x = 0.12;
           this.puff(1);
@@ -1108,9 +1122,11 @@
           vy -= GRAVITY * dt;
           h += vy * dt;
           if (h <= 0) {
-            this.land(Math.min(20, (vy * vy) / (2 * GRAVITY)));
+            const fell = (vy * vy) / (2 * GRAVITY);
+            this.land(Math.min(20, fell));
+            this.thuds?.(Math.min(20, fell));
             [h, vy] = [0, 0];
-            pause = 0.24;
+            pause = 0.24 + 0.6 * weak;
           }
         }
         this.h = h;
@@ -1127,7 +1143,7 @@
         const dy = -(gh - h - 24);
         const away = Math.hypot(dx, dy) || 1;
         this.lookAt = [(dx / away) * 3.5, (dy / away) * 4];
-        this.face = asleep > 0.1 ? 'love' : h > 0 ? 'star' : 'happy';
+        this.face = this.weary() ? (this.bony ? 'worry' : null) : asleep > 0.1 ? 'love' : h > 0 ? 'star' : 'happy';
 
         if (h > 0) {
           this.pose.legs = [[-3, 1, 16], [3, 1, -16], [-3, -1.5, 8], [3, -1.5, -8]];
@@ -1139,25 +1155,37 @@
           // Waiting under it, it bobs.
           this.rest();
           this.up = 0;
-          this.pose.sq = Math.sin(t * 13) * 0.045;
+          this.pose.sq = Math.sin(t * 13) * 0.045 * (1 - 0.7 * weak);
           return;
         }
         const dir = Math.sign(vx);
-        const faster = speed > 190 ? 'run' : speed > 80 ? 'trot' : 'walk';
+        const pace = this.bony ? 1 : slowed;
+        const usual = speed > 190 * pace ? 'run' : speed > 80 * pace ? 'trot' : 'walk';
+        const [faster, size] = (fat + thin && this.gaitAt?.(usual, fat, thin)) || [usual];
         if (faster !== gait) {
           // Into the new gait where the old one was in its cycle.
           paces = (paces / Piggy.GAITS[gait].way) * Piggy.GAITS[faster].way;
           gait = faster;
         }
-        const before_ = Math.floor(paces / Piggy.GAITS[gait].way);
+        const before_ = Math.floor(paces / (size?.measures.way || Piggy.GAITS[gait].way));
         paces += speed * dt;
-        const step = Math.floor(this.stride(paces, gait, dir, clamp(speed / 60, 0, 1)));
-        if (step !== before_ && gait === 'run') this.dust(-dir);
+        const cycle = this.stride(paces, gait, dir, clamp(speed / 60, 0, 1), size);
+        const step = Math.floor(cycle);
+        if (step !== before_ && usual === 'run') this.dust(-dir);
+        const beat = Math.floor(cycle * (gait === 'run' ? 1 : 2));
+        if (beat !== trod) {
+          trod = beat;
+          this.treads?.(usual === 'run');
+        }
       };
       act = {
         d: 600,
         on: () => {
           [vx, vy, h, pause, before] = [0, 0, this.h, 0.1, 0];
+          [fat, thin] = [this.fat || 0, this.thin || 0];
+          weak = this.bony ? 1 : thin;
+          // A starving one also takes longer over all it does, and bones do not.
+          slowed = (1 - 0.52 * fat - 0.5 * weak) * (this.bony ? 0.72 : 1);
         },
         f,
       };

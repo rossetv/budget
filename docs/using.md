@@ -3,27 +3,70 @@
 ![Six pages on a phone: the menu, Accounts, Limits, Regular payments, Search and Category rules](tour.svg)
 
 Home, Trends and Plan are pictured in the [README](../README.md). Pull down on Home, or on a computer click the
-line under Balance, to ask the bank for fresh figures. The piggy stands at the end of what is left and shows money
-come and go. It has no setting.
+line under Balance, to ask the bank for fresh figures.
+
+## The piggy
+
+It stands at the end of what is left, shows money come and go, and follows this period's budget:
+
+| The budget left | It is |
+|---|---|
+| under 90% of its daily share for the days left | thinner, down to starving at 60% and thinnest at 30% |
+| on track, with money beside it | fatter, the more there is; fattest at 90 days' budget |
+| nothing, or overspent | a skeleton, until new money puts the budget back above nothing |
+
+It does not slim while the app says the budget will last, and slims only a little with a daily budget.
+
+It reacts to what you do with your money, at most one big reaction each visit:
+
+| When | It |
+|---|---|
+| a purchase brings a category to 80% of its limit, or over it | shows a yellow card, or a red one |
+| a refund takes that purchase back | tears up the red card |
+| one purchase takes half of what was left, or more | shows what is left |
+| it is the fourth time in seven days at the same shop, more than usual | counts the visits |
+| a regular bill is paid | ticks it off |
+| three whole days, and again seven, pass with nothing spent but bills | flexes |
+| a week or month ends with budget left, and you open the app in the first three days of the next | lifts a trophy |
+
+Beyond that tick, a bill never brings a card or a pile by itself. Once a purchase in its category follows it, it counts
+towards the limit along with all the purchases there, where only the two together reach 80% of the limit or pass it. The
+piggy never comments on health or savings goals. A category over its limit (with no limit, more than half as much again
+as your usual month, and by at least a day's share of the budget) leaves a pile of its things by the piggy, sorted by
+the category's icon: eating out, shopping, coffee, entertainment, travel, transport and pets. Health & beauty has one
+only over a limit you set. One pile lies there at a time, and the piggy sweeps it away in the new week. At the big
+moments it also says a line.
 
 It can be played with, and nothing you do to it changes a figure:
 
 | Do this | and it |
 |---|---|
-| tap it | answers by where: snout, ears, tail, feet, slot, hat. Many taps in a row wear it out |
+| tap it | answers by where: snout, ears, tail, feet, slot, hat. Fat, most belly taps make it laugh; many taps in a row wear it out |
 | stroke it | melts |
-| hold it down, then let go | stores up a jump |
-| drag it, or throw it | hangs from your finger, or bounces off the walls, lands on whatever is there and climbs home |
+| hold it still, then let go | stores up a jump |
+| drag it, or throw it | hangs from your finger, or bounces off the walls, lands on whatever is there and climbs home. A fat one lands on its back and you help it up; a thrown skeleton breaks into bones and puts itself together |
+| tap a skeleton's ribs, ears or slot, or flick its skull | plays notes you see, or spins its skull |
+| drag a skeleton by a hoof | leaves that leg in your hand, hops after it and takes it back |
 | hold a finger on the coloured part | runs after it; with a mouse, coming near is enough |
 | tap the coloured part twice | gets something to eat |
 | tap the balance | knocks it with its head |
+| tap what it holds | it argues its case |
+| drag a thing from a pile to its face, or flick it away | eats, drinks, wears or uses it. Flicked away it is gone, but a ball, biscuit, toy mouse or yarn is brought back |
 
 It dresses for the hour, the day and the page, and keeps the feasts of Ireland, each for a week or longer: New Year,
-St Brigid's Day, St Valentine's, St Patrick's, Easter, Bealtaine, Bloomsday, Lughnasa, Halloween and Christmas. It is
-thin when the app says the money runs out before new money comes, and the fatter the more there is beside the budget.
-With reduced motion set on the device, it stands still.
+St Brigid's Day, St Valentine's, St Patrick's, Easter, Bealtaine, Bloomsday, Lughnasa, Halloween and Christmas. With
+reduced motion set on the device, everything looks the same but stands still.
 
-![The piggy thin and fat, dressed for each feast of Ireland and for other days, and held, thrown, climbing, eating and lying on its back](piggy.webp)
+![The piggy from a skeleton to its fattest by the budget left, reacting to a limit, a refund, a fourth visit, a bill, days with nothing spent and a week won, dressed for each feast of Ireland and for other days, and held, thrown, climbing, eating, on its back and in bones; its piles for eating out, shopping, coffee, entertainment, travel, transport and pets; and it in snow, rain, sun, wind with leaves, fog and thunder, and as a skeleton in snow](piggy.webp)
+
+## Weather
+
+Switch it on in Your profile, above Alerts, on each phone or computer, and allow the location. Home then shows the
+weather where you are and the piggy dresses for it: it plays on your first visit each day and when you tap the
+coloured part once, and then stays as a still picture. Sweep the snow, splash in the puddle, flick the ball, drag
+the cloud over the piggy or push the leaves about. What is sent is in [Privacy](privacy.md).
+
+## Doing things
 
 | To | Do this |
 |---|---|

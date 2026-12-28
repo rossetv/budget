@@ -1,0 +1,49 @@
+/* The weather on the coloured part. None of it takes a touch: what is by hand is told by where the touch is. */
+.wx {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+}
+.wx-still,
+.wx-moving {
+  top: 0;
+}
+/* before the piggy, which stands in it: under what flies over the page, and never as high as the words */
+.wx-ground {
+  left: -24px;
+  z-index: 7;
+}
+.wx-edge {
+  top: -24px;
+}
+/* over the figures' upper edge and the picture's; the small header and the menu have none of it */
+.wx.wx-caps {
+  top: 0;
+  opacity: calc(1 - 8 * var(--p));
+  transform: translateY(var(--y));
+}
+.cap:has(.menu:not([hidden])) .wx.wx-caps,
+.week.rolls .wx.wx-caps {
+  opacity: 0;
+}
+/* the weather is today's: an earlier week or month has none */
+.week[data-tone='past'] .wx {
+  visibility: hidden;
+}
+/* in a computer's window the list stands beside the colour, not under it, and stays as it is */
+@container app (min-width:760px) and (min-height:560px) {
+  .wx-edge {
+    display: none;
+  }
+}
+/* pulled down for fresh figures, the words are no longer where the sky was cut for them */
+.pulled :is(.wx-still, .wx-moving) {
+  opacity: 0.25;
+}
+/* the switch in Your profile: its notice as bold as the one of the alerts, the source's name in the note's own colour */
+.weather .alerts-guide b {
+  font-weight: bolder;
+}
+.weather .hint a {
+  color: inherit;
+}

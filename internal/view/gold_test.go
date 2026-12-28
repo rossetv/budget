@@ -30,6 +30,7 @@ func unchanged(t *testing.T, h *home) map[string]string {
 	for _, p := range []model.Person{h.alex, h.sam} {
 		for ago := -1; ago < 20; ago++ {
 			page, err := h.Period(t.Context(), p, ago)
+			page.Coach = nil // the current period gains it
 			keep(fmt.Sprintf("period %s %d", p.Name, ago), page, err)
 		}
 		list, err := h.Purchases(t.Context(), p, "", "")

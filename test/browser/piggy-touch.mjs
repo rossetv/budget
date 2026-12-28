@@ -38,6 +38,17 @@ const HELPERS = `
     el.dispatchEvent(new PointerEvent('pointerup', at));
     el.dispatchEvent(new MouseEvent('click', at));
   };
+  // A finger that comes down now, that far from the middle of its feet, and what it does so many milliseconds later: in
+  // its own time, whatever the machine takes for it.
+  window.finger_ = () => {
+    const { x, y } = pig_();
+    const start = performance.now();
+    return (type, across, up, ms = 0) => {
+      const e = new PointerEvent(type, { bubbles: true, composed: true, isPrimary: true, pointerId: 7, button: 0, clientX: x + across, clientY: y - up });
+      Object.defineProperty(e, 'timeStamp', { value: start + ms });
+      document.querySelector('.pet').dispatchEvent(e);
+    };
+  };
 `;
 
 const BAR_END = `Math.max(...[...document.querySelectorAll('.foot .bar i')].filter((i) => i.offsetWidth > 0).map((i) => i.getBoundingClientRect().right)) - 11`;
@@ -59,6 +70,13 @@ export default async function piggyTouch(helpers) {
   }
   const touch = (page, type, x, y) =>
     page.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+  // A finger that comes and goes at once, so many times, sent in one go and by its own time: with a busy machine between
+  // the two, it would be a finger held there.
+  const tapAt = (page, x, y, times = 1) => {
+    const start = Date.now() / 1000;
+    return Promise.all(Array.from({ length: times * 2 }, (_, i) =>
+      page.send('Input.dispatchTouchEvent', { type: i % 2 ? 'touchEnd' : 'touchStart', timestamp: start + i * 0.04, touchPoints: i % 2 ? [] : [{ x, y, id: 1 }] })));
+  };
   // Taken by the middle and carried that far, and still in the hand.
   async function carry(page, dx, dy, steps = 8) {
     const { x, y } = await page.run('pig_()');
@@ -77,6 +95,9 @@ export default async function piggyTouch(helpers) {
   }
   const figures = (page, change) =>
     page.run(`(() => { const next = JSON.parse(JSON.stringify(budget.view.page)); const n = next.period.now; ${change}; budget.apply(next); })()`);
+  // New figures that change its size are played: until then it keeps the look it had.
+  const changed = (page) =>
+    page.until(`(pass_(1), (({ pet }) => !pet.keeps && pet.asked === undefined && !pet.busy)(budget.piggy))`, 'it to take its new size');
 
   await withState('goals-usual', '', async (dev) => {
     await check('piggy-touch picked up it hangs from the finger, falls onto what is under it, and climbs home on its own feet', async () => {
@@ -229,6 +250,183 @@ export default async function piggyTouch(helpers) {
       await finished(page);
     });
 
+    await check('piggy-touch rubbed by a finger it is stroked, and stores up no jump', async () => {
+      const page = await standing(dev);
+      await page.run(`(() => { const { pet } = budget.piggy; const real = pet.love.bind(pet); pet.love = () => (told_.push('love'), real()); })()`);
+      const { x, y } = await page.run('pig_()');
+      const start = Date.now();
+      await touch(page, 'touchStart', x, y - 20);
+      for (let side = 1; Date.now() - start < 640; side = -side) {
+        await touch(page, 'touchMove', x + 18 * side, y - 20);
+        await pause(120);
+      }
+      await touch(page, 'touchEnd');
+      const told = await page.run('told_');
+      expect(told.includes('love') && !told.includes('charge') && !told.includes('release'), `rubbed, it is ${quoted(told)}`);
+      await finished(page);
+    });
+
+    await check('piggy-touch stroked slowly, the jump it began to store up gives way to the stroke', async () => {
+      const page = await standing(dev);
+      await page.run(`(() => { const { pet } = budget.piggy; const real = pet.love.bind(pet); pet.love = () => (told_.push('love'), real()); })()`);
+      const { x, y } = await page.run('pig_()');
+      await touch(page, 'touchStart', x, y - 20);
+      await page.until(`told_.includes('charge')`, 'it to store up a jump');
+      for (let i = 1; i <= 14; i++) {
+        await touch(page, 'touchMove', x + 12 * Math.sin(i), y - 20);
+        await pause(30);
+      }
+      const told = await page.run('told_');
+      await touch(page, 'touchEnd');
+      expect(told.includes('love') && !(await page.run('told_')).includes('release'), `stroked slowly, it is ${quoted(told)}`);
+      await finished(page);
+    });
+
+    await check('piggy-touch held by a hand that trembles it still stores up its jump, for as long as it is held', async () => {
+      const page = await standing(dev);
+      await page.run(`(() => {
+        const { pet } = budget.piggy;
+        const real = pet.love.bind(pet);
+        pet.love = () => (told_.push('love'), real());
+        window.hand_ = finger_();
+        hand_('pointerdown', 0, 20);
+      })()`);
+      await page.until(`told_.includes('charge')`, 'it to store up a jump');
+      const told = await page.run(`(() => {
+        for (let i = 1; i <= 240; i++) hand_('pointermove', i % 2, 20, 300 + i * 16);
+        hand_('pointerup', 0, 20, 4200);
+        return told_;
+      })()`);
+      expect(told.includes('release') && !told.includes('love'), `held, it is ${quoted(told)}`);
+      await finished(page);
+    });
+
+    await check('piggy-touch let go with its body across the bar it comes down on the bar, and below it, it falls', async () => {
+      const page = await standing(dev);
+      const lowest = async (dy) => {
+        await carry(page, -90, dy);
+        await page.run('pass_(0.6)');
+        // Held still before it is let go, so that it is dropped and not thrown.
+        await pause(120);
+        await touch(page, 'touchEnd');
+        const low = await page.run(`(() => {
+          const bar = document.querySelector('.foot .bar').getBoundingClientRect().top;
+          const held = pig_().y - bar;
+          let low = -1e9;
+          for (let i = 0; i < 60; i++) (budget.piggy.pet.each(1 / 60), budget.piggy.pet.tick(1 / 60), (low = Math.max(low, pig_().y - bar)));
+          return { held, low, ends: pig_().y - bar };
+        })()`);
+        await page.until(`(pass_(), budget.piggy.at === 'bar' && !budget.piggy.pet.busy)`, 'it on the bar');
+        return low;
+      };
+      const aside = await lowest(0);
+      expect(aside.held > 10 && aside.low < aside.held + 1 && Math.abs(aside.ends) < 2, `let go at the height of the bar it is ${quoted(aside)}`);
+      const below = await lowest(90);
+      expect(below.low > below.held + 5, `let go below the bar it is ${quoted(below)}`);
+      await finished(page);
+    });
+
+    await check('piggy-touch a tap on what it holds up is answered, and a touch anywhere else makes it drop it', async () => {
+      const page = await standing(dev);
+      await page.run(`budget.piggy.play((pet) => pet.nears('cup', 0.9))`);
+      await page.until(`(pass_(0.2), budget.piggy.pet.coaching?.ready)`, 'it to hold up its card');
+      const [px, py] = await page.run(`(() => {
+        budget.piggy.pet.running = false;
+        const root = document.querySelector('.pet').shadowRoot;
+        // Well inside it, since a touch on an edge may be given to what is beside it.
+        const found = [];
+        for (const el of root.querySelectorAll('[data-hit=prop]')) {
+          const own = el.getBoundingClientRect();
+          for (let y = own.top; y < own.bottom; y += 2) for (let x = own.left; x < own.right; x += 2) {
+            if (root.elementFromPoint(x, y)?.closest('[data-hit]')?.dataset.hit === 'prop') found.push([x, y]);
+          }
+        }
+        return found[found.length >> 1];
+      })()`);
+      const tap = async (x, y) => {
+        await touch(page, 'touchStart', x, y);
+        await touch(page, 'touchEnd');
+      };
+      await tap(px, py);
+      await page.until('budget.piggy.pet.coaching?.asked === 1', 'it to argue its case');
+      const { x, y } = await page.run('pig_()');
+      // Low on its side, where it holds nothing.
+      await tap(x + 14, y - 8);
+      await page.until('!budget.piggy.pet.coaching', 'it to let go of everything');
+      await finished(page);
+    });
+
+    await check('piggy-touch very fat and dropped on the bar, it lies on the bar, which sinks under it', async () => {
+      const page = await standing(dev);
+      await figures(page, `next.period.budget = 13500; n.budgetLeft = 13500; n.extra = 13500 * 14; n.pace = { ...n.pace, kind: 'left' }`);
+      await changed(page);
+      await carry(page, -100, -110);
+      // Held still before it is let go, so that it is dropped and not thrown.
+      await pause(120);
+      await page.run(`(() => {
+        const { pet } = budget.piggy;
+        const real = pet.trod;
+        window.sunk_ = [];
+        pet.trod = (deep, time) => (real(deep, time), sunk_.push(document.querySelector('.foot .bar').getAnimations().length));
+      })()`);
+      await touch(page, 'touchEnd');
+      await page.until(`sunk_.length && pig_().loose && pig_().face === 'happy' && pig_().h === 0`, 'it to come to rest');
+      const off = await page.run(`(async () => {
+        const { pet } = budget.piggy;
+        const bar = document.querySelector('.foot .bar');
+        pet.running = false;
+        await Promise.all(bar.getAnimations().map((a) => a.finished));
+        for (let i = 0; i < 90 && pig_().face !== 'wow'; i++) pet.tick(1 / 60);
+        pet.each(1 / 60);
+        pet.tick(1 / 60);
+        return { off: pig_().y - bar.getBoundingClientRect().top, loose: pig_().loose, moved: sunk_[0] };
+      })()`);
+      expect(off.loose && off.moved > 0 && Math.abs(off.off) < 0.5, `at rest it is ${quoted(off)}`);
+      await finished(page);
+    });
+
+    await check('piggy-touch a leg pulled off a skeleton comes back', async () => {
+      const page = await standing(dev);
+      await figures(page, `next.period.budget = 13500; n.budgetLeft = 0; n.pace = { ...n.pace, kind: 'spent' }`);
+      await changed(page);
+      const { x, y } = await page.run('pig_()');
+      await touch(page, 'touchStart', x - 9, y - 4);
+      for (let i = 1; i <= 6; i++) await touch(page, 'touchMove', x - 9 - i * 12, y - 4 - i * 6);
+      expect(await page.run('Object.values(budget.piggy.pet.pieces).some((piece) => piece.off)'), 'no leg came off in the hand');
+      await page.run('pass_(0.5)');
+      await touch(page, 'touchEnd');
+      await page.until(`(pass_(1), !Object.values(budget.piggy.pet.pieces).some((piece) => piece.off))`, 'it to have its leg back');
+      await finished(page);
+    });
+
+    await check('piggy-touch one tap on the blue is told as one, and two of them as none', async () => {
+      const page = await standing(dev);
+      await page.run('(window.blues_ = 0, budget.piggy.blue = () => blues_++)');
+      const { y } = await page.run('pig_()');
+      await tapAt(page, 200, y - 40);
+      await page.until('blues_ === 1', 'the one tap to be told');
+      await pause(400);
+      await tapAt(page, 200, y - 40, 2);
+      await pause(450);
+      expect((await page.run('blues_')) === 1, `after two taps it was told ${await page.run('blues_')} times`);
+      await finished(page);
+    });
+
+    await check('piggy-touch with motion turned down two taps still feed it, and nothing falls', async () => {
+      const calm = (page) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const page = await open(dev.address, phone, false, calm);
+      await page.settled();
+      await page.run(HELPERS);
+      await page.until(`budget.piggy.at === 'bar'`, 'the piggy on the bar');
+      const before = await page.run('budget.piggy.pet.B.x');
+      const { y } = await page.run('pig_()');
+      await tapAt(page, 200, y - 40, 2);
+      await page.until(`budget.piggy.pet.face === 'happy' && budget.piggy.pet.B.x > ${before} + 0.1`, 'it to look fed');
+      const left = await page.run('({ food: budget.piggy.pet.bits.length, busy: budget.piggy.pet.busy })');
+      expect(!left.food && !left.busy, `fed, it is ${quoted(left)}`);
+      await finished(page);
+    });
+
     await check('piggy-touch it runs after a finger held on the blue, which moves nothing else, and a swipe is still a swipe', async () => {
       const page = await standing(dev);
       const { y } = await page.run('pig_()');
@@ -256,17 +454,12 @@ export default async function piggyTouch(helpers) {
     await check('piggy-touch it eats what a double tap drops, and knocks something out of the balance', async () => {
       const page = await standing(dev);
       const { y } = await page.run('pig_()');
-      const tapAt = async (x, at) => {
-        await touch(page, 'touchStart', x, at);
-        await touch(page, 'touchEnd');
-      };
-      await tapAt(200, y - 40);
-      await tapAt(200, y - 40);
+      await tapAt(page, 200, y - 40, 2);
       await page.until(`(pass_(3), told_.includes('munch'))`, 'it to eat');
       await home(page, 'after its meal');
       const [bx, by] = await page.run(`(() => { told_.length = 0; const b = document.querySelector('.cap .big .num').getBoundingClientRect(); return [b.left + 50, b.top + b.height / 2]; })()`);
-      await pause(400);
-      await tapAt(bx, by);
+      await page.until(`(pass_(), budget.piggy.hands.place === 'bar' && !budget.piggy.pet.busy && budget.piggy.pet.mood === 'fine')`, 'it at rest');
+      await tapAt(page, bx, by);
       await page.until(`(pass_(3), told_.includes('bump') && told_.includes('munch'))`, 'it to knock at the balance and eat');
       expect(!(await page.run('document.querySelector("#sheet:not([hidden])") || budget.stack.length')), 'the tap opened something');
       await home(page, 'after the balance');
@@ -422,10 +615,7 @@ export default async function piggyTouch(helpers) {
       await page.until(`!!document.elementFromPoint(200, ${y - 40})?.closest('.hero')`, 'home on top');
       await page.run('told_.length = 0');
       await pause(400);
-      for (let i = 0; i < 2; i++) {
-        await touch(page, 'touchStart', 200, y - 40);
-        await touch(page, 'touchEnd');
-      }
+      await tapAt(page, 200, y - 40, 2);
       await page.until(`(pass_(3), told_.includes('munch'))`, 'it to eat');
       await home(page, 'after its meal');
       expect((await page.run(`told_.filter((name) => name === 'munch').length`)) === 1, `one acorn makes it ${quoted(await page.run('told_'))}`);
@@ -466,17 +656,184 @@ export default async function piggyTouch(helpers) {
       await finished(page);
     });
 
+    // Touches that say when they were, so that a slow machine swipes as quickly as a quick one.
+    const swipe = async (page, points, every = 0.03) => {
+      const start = Date.now() / 1000;
+      for (const [i, [x, y]] of [...points, null].map((point, i) => [i, point || [0, 0]])) {
+        const type = i === 0 ? 'touchStart' : i === points.length ? 'touchEnd' : 'touchMove';
+        await page.send('Input.dispatchTouchEvent', { type, timestamp: start + i * every, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+      }
+    };
+    // Home wherever along the bar it came to stand.
+    const onBar = (page, what) => page.until(`(pass_(), budget.piggy.at === 'bar' && !budget.piggy.pet.busy && !pig_().loose)`, `it on the bar ${what}`);
+    // Its size by the figures, and the plays of these names noted.
+    async function built(dev, left, extra, kind, names) {
+      const page = await standing(dev);
+      await figures(page, `next.period.budget = 13500; n.budgetLeft = ${left}; n.extra = ${extra}; n.pace = { ...n.pace, kind: ${quoted(kind)}, runsOut: next.period.last, daysBefore: 1 }`);
+      await changed(page);
+      await page.run('pass_(3)');
+      await page.run(`${quoted(names)}.forEach((name) => { const real = budget.piggy.pet[name].bind(budget.piggy.pet); budget.piggy.pet[name] = (...given) => (told_.push(name), real(...given)); }), told_.length = 0`);
+      return page;
+    }
+
+    await check('piggy-touch fed while starving, a tap is a hug, however far the meal has filled it out', async () => {
+      const page = await standing(dev);
+      const hugged = await page.run(`(() => {
+        const { pet } = budget.piggy;
+        pet.build = pet.B.x = -0.35;
+        pet.thanks = pet.t + 4;
+        let hugs = 0;
+        const real = pet.hugs.bind(pet);
+        pet.hugs = (at) => (hugs++, real(at));
+        tap_(0, 17);
+        return hugs;
+      })()`);
+      expect(hugged === 1, `a tap after its meal brings ${hugged} hugs`);
+      await finished(page);
+    });
+
+    await check('piggy-touch the fattest, tapped on its back, gets up where it lies', async () => {
+      const page = await built(dev, 13500, 13500 * 14, 'left', []);
+      const { x, y } = await page.run('pig_()');
+      await swipe(page, [0, 1, 2, 3, 4, 5].map((i) => [x - i * 40, y - 20 - i * 30]), 0.016);
+      await page.until(`(pass_(0.2), Math.abs(budget.piggy.pet.h - budget.piggy.pet.under - 2.6) < 0.01)`, 'it on its back');
+      await page.run('pass_(1)');
+      const lay = await page.run('pig_()');
+      await swipe(page, [[lay.x, lay.y - 20]]);
+      const low = await page.run(`(() => {
+        const { pet } = budget.piggy;
+        let low = -1e9;
+        for (let i = 0; i < 60; i++) (pet.each(1 / 60), pet.tick(1 / 60), (low = Math.max(low, pig_().y)));
+        return low;
+      })()`);
+      expect(low < lay.y + 10, `lying at ${lay.y}, tapped it falls to ${low}`);
+      await onBar(page, 'after it was helped up');
+      await finished(page);
+    });
+
+    await check('piggy-touch rubbed to and fro over its whole body it is stroked where it stands, until it is carried off', async () => {
+      for (const [left, extra, kind] of [[13500, 0, 'left'], [900, 27000, 'use-extra'], [0, 0, 'spent']]) {
+        const page = await built(dev, left, extra, kind, ['love', 'strikes']);
+        for (const [way, far, pass] of [['across', 30, 350], ['across', 45, 700], ['up and down', 30, 700]]) {
+          await page.run('(pass_(), told_.length = 0)');
+          const rubbed = await page.run(`(() => {
+            const hand = finger_();
+            const to = (ms) => ${far} * Math.sin((Math.PI * ms) / ${pass});
+            const at = (ms) => (${quoted(way)} === 'across' ? [to(ms), 20] : [0, 20 + to(ms)]);
+            hand('pointerdown', ...at(0));
+            for (let ms = 16; ms < ${pass * 4}; ms += 16) hand('pointermove', ...at(ms), ms);
+            const stands = !pig_().loose;
+            // Away with it.
+            for (let i = 1; i <= 8; i++) hand('pointermove', -i * 15, 20 + i * 10, ${pass * 4} + i * 40);
+            const taken = pig_().loose;
+            hand('pointerup', -120, 100, ${pass * 4} + 700);
+            return { stands, taken, told: told_ };
+          })()`);
+          const { stands, taken, told } = rubbed;
+          expect(stands && told.includes('love') && !told.includes('release'), `${kind}: rubbed ${far} ${way} it is ${quoted(rubbed)}`);
+          if (kind === 'spent' && way === 'across') expect(told.includes('strikes'), `its ribs do not play: ${quoted(told)}`);
+          expect(taken, `${kind}: rubbed ${far} ${way} and carried off, it stays`);
+          await onBar(page, 'after it was carried off');
+        }
+        await finished(page);
+      }
+    });
+
+    await check('piggy-touch led by a finger, a starving one and a skeleton are slower, jump lower and never smile, from the first step to the last', async () => {
+      const led = {};
+      for (const [left, extra, kind] of [[13500, 0, 'left'], [900, 27000, 'use-extra'], [0, 0, 'spent']]) {
+        const page = await built(dev, left, extra, kind, ['heart']);
+        await page.run(`(() => {
+          const { pet } = budget.piggy;
+          // No two of its plays are quite alike, but these are to be compared.
+          pet.vary = () => {};
+          pet.tempo = 1;
+          const drawn = pet.bony ? pet.bones.own : pet;
+          const shown = (els, key) => els.filter((el) => el.style.display !== 'none').map((el) => el.dataset[key]);
+          window.led_ = { looks: new Set(), fastest: 0, highest: 0 };
+          const tick = pet.tick.bind(pet);
+          pet.tick = (dt) => {
+            const { x, h } = pet;
+            tick(dt);
+            for (const look of [...shown(drawn.faces, 'f'), ...shown(drawn.lips, 'm')]) led_.looks.add(look);
+            if (!h && !pet.h) led_.fastest = Math.max(led_.fastest, Math.abs(pet.x - x) / dt);
+            led_.highest = Math.max(led_.highest, pet.h);
+          };
+          const { y } = pig_();
+          window.point_ = (type, x) => document.querySelector('.hero').dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 7, button: 0, clientX: x, clientY: y - 52 }));
+          point_('pointerdown', 60);
+        })()`);
+        await page.until('budget.piggy.led === true', 'it to be led');
+        // To one end and the other, some time under the finger at each, and let go.
+        led[kind] = await page.run(`(pass_(6), point_('pointermove', 320), pass_(6), point_('pointerup', 320), pass_(),
+          { ...led_, looks: [...led_.looks], hearts: told_.filter((name) => name === 'heart').length })`);
+        await finished(page);
+      }
+      const { left: usual, 'use-extra': starving, spent: skeleton } = led;
+      expect(['happy', 'star', 'love'].every((look) => usual.looks.includes(look)), `at its usual size it looks ${quoted(usual.looks)}`);
+      for (const [name, one] of Object.entries({ starving, skeleton })) {
+        const glad = one.looks.filter((look) => ['happy', 'star', 'love', 'open'].includes(look));
+        expect(!glad.length, `the ${name} one looks ${quoted(one.looks)}`);
+        expect(one.hearts > 1, `the ${name} one has the finger ${one.hearts} times`);
+        expect(one.fastest < usual.fastest * 0.6 && one.highest > 4 && one.highest < usual.highest * 0.7, `the ${name} one moves as ${quoted(one)}, and the usual as ${quoted(usual)}`);
+      }
+      expect(skeleton.fastest < starving.fastest * 1.1 && skeleton.highest < starving.highest * 1.1, `the skeleton moves as ${quoted(skeleton)}, and the starving one as ${quoted(starving)}`);
+    });
+
+    await check('piggy-touch a quick swipe across the skull spins it, and a slow or a long one picks it up', async () => {
+      const page = await built(dev, 0, 0, 'spent', ['skullSpins']);
+      const across = async (far, every) => {
+        await page.run('(pass_(), told_.length = 0)');
+        const { x, y } = await page.run('pig_()');
+        await swipe(page, [0, 1, 2].map((i) => [x - 6 + (far * i) / 2, y - 28]), every);
+        return page.run(`[told_.filter((name) => name === 'skullSpins').length, pig_().loose]`);
+      };
+      for (const far of [12, 18, 56]) {
+        const got = await across(far, 0.03);
+        expect(quoted(got) === quoted([1, false]), `a swipe of ${far} spins it and leaves it loose: ${quoted(got)}`);
+      }
+      await pause(760);
+      const tapped = await page.run('(pass_(), told_.length = 0, tap_(12, 14), told_.length)');
+      expect(!tapped, `a tap after a swipe spins it ${tapped} times`);
+      for (const [far, every, what] of [[40, 0.2, 'slow'], [90, 0.03, 'long']]) {
+        const got = await across(far, every);
+        expect(quoted(got) === quoted([0, true]), `a ${what} one spins it, and leaves it loose: ${quoted(got)}`);
+        await onBar(page, `after a ${what} swipe`);
+      }
+      await finished(page);
+    });
+
+    await check('piggy-touch quick taps tickle it by its size, and a party comes round among its tricks', async () => {
+      for (const [left, extra, kind, tickled, party] of [[900, 27000, 'use-extra', 1, 1], [13500, 189000, 'left', 1, 1], [0, 0, 'spent', 0, 0]]) {
+        const page = await built(dev, left, extra, kind, ['tickled', 'party']);
+        const told = await page.run('(tap_(9, 4), tap_(9, 4), tap_(9, 4), told_.splice(0))');
+        expect(told.filter((name) => name === 'tickled').length === tickled, `${kind}: three quick taps make it ${quoted(told)}`);
+        // Taps with no place on it, far enough apart that none is one of a series: each brings its next trick.
+        const tricks = await page.run(`(() => {
+          for (let i = 1; i <= 22; i++) {
+            const e = new MouseEvent('click', { bubbles: true });
+            Object.defineProperty(e, 'timeStamp', { value: performance.now() + i * 1000 });
+            document.querySelector('.pet').dispatchEvent(e);
+          }
+          return told_;
+        })()`);
+        expect(tricks.filter((name) => name === 'party').length === party, `${kind}: in 22 tricks it throws ${quoted(tricks)}`);
+        await finished(page);
+      }
+    });
+
     // ---- how it is built and dressed
 
-    await check('piggy-touch it is starved when the money runs out and fat when there is plenty, by the budget and not by the amount', async () => {
+    await check('piggy-touch it is bones when the money runs out and fat when there is plenty, by the budget and not by the amount', async () => {
       const page = await standing(dev);
       const build = async (change) => {
         await figures(page, change);
+        await changed(page);
         await page.run('pass_(3)');
         return page.run(`(() => {
           const { pet } = budget.piggy;
           const shown = (part) => pet.parts[part][0].style.display !== 'none' && pet.parts[part][0].getAttribute('display') !== 'none';
-          return { build: pet.build, wide: pet.wide, ribs: shown('ribs'), chins: shown('chins') };
+          return { build: pet.build, wide: pet.wide, ribs: shown('ribs'), chins: shown('chins'), bones: pet.bony };
         })()`);
       };
       const money = (left, extra, kind, times = 1) =>
@@ -485,13 +842,15 @@ export default async function piggyTouch(helpers) {
       const gone = await build(money(0, 0, 'spent'));
       const rich = await build(money(13500, 13500 * 14, 'left'));
       expect(Math.abs(usual.build) < 0.01 && !usual.ribs && !usual.chins, `with its budget whole it is ${quoted(usual)}`);
-      expect(gone.build === -1 && gone.ribs && gone.wide < 19, `with nothing left it is ${quoted(gone)}`);
+      expect(gone.bones && !usual.bones, `with nothing left it is ${quoted(gone)}`);
       expect(rich.build === 1 && rich.chins && rich.wide > 30, `with 14 budgets to spare it is ${quoted(rich)}`);
       const more = await build(money(13500, 13500 * 2, 'left'));
       const same = await build(money(13500, 13500 * 2, 'left', 430));
       expect(more.build > 0.4 && more.build < 0.8 && more.build === same.build, `the same in another currency it is ${same.build}, not ${more.build}`);
       const saver = await build(money(900, 0, 'left'));
       expect(saver.build === 0, `with little left that will do, it is ${quoted(saver)}`);
+      const thin = await build(money(900, 13500 * 2, 'use-extra'));
+      expect(thin.build < -0.3 && thin.ribs && !thin.bones, `with as little left, and Extra to use, it is ${quoted(thin)}`);
       const none = await build('next.period.budget = null; n.budgetLeft = 0');
       expect(none.build === 0, `with no budget it is ${quoted(none)}`);
       await finished(page);
