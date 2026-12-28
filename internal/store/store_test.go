@@ -423,7 +423,7 @@ func TestASecondReadOfTheDatabaseIsFromMemory(t *testing.T) {
 	must(t, s.Close())
 	s = open(t, dir)
 	conn := get[*sql.Conn](t)(s.db.Conn(t.Context()))
-	defer conn.Close()
+	defer func() { must(t, conn.Close()) }()
 	pagesFromTheFile := func() (n int) {
 		t.Helper()
 		var rows int
