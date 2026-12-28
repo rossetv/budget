@@ -402,6 +402,30 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
 
+    await check('piggy-visit while what waits cannot be seen, no timer runs for it', async () => {
+      const page = await standing(dev);
+      await page.run('budget.home.scrollTo(0, 500)');
+      await played(page);
+      await answer(page, huge);
+      await played(page);
+      const timers = await page.run(`(async () => {
+        budget.piggy.pet.stop();
+        await new Promise((done) => setTimeout(done, 400));
+        const own = setTimeout;
+        let timers = 0;
+        window.setTimeout = (...args) => (timers++, own(...args));
+        await new Promise((done) => own(done, 700));
+        window.setTimeout = own;
+        budget.piggy.pet.start(budget.piggy.pet.each);
+        return timers;
+      })()`);
+      expect(!timers, `it looked again ${timers} times`);
+      await page.run('budget.home.scrollTo(0, 0)');
+      // By its own clock alone.
+      await page.until(`noted_.includes('huge')`, 'what waited');
+      await finished(page);
+    });
+
     await check('piggy-visit a record with a part missing is started afresh', async () => {
       const page = await standing(dev);
       await page.run(`localStorage.setItem('piggy-visit', JSON.stringify({ ...kept_(), cards: undefined }))`);

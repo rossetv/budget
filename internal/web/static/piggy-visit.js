@@ -38,6 +38,8 @@
   let laid = false; // whether the pile remembered has been put on this page
   let standing = 0; // with less motion, the timer that ends the pose it holds
   let timer = 0;
+  let waits = false; // whether something is due that cannot be seen now
+  let waited = 0;
 
   function load() {
     try {
@@ -614,15 +616,21 @@
 
   // Plays what is due as soon as it can be seen; until then the look stays as it was.
   function pump() {
+    clearTimeout(timer);
     timer = 0;
+    waits = false;
     if (running()) return schedule();
     tidy();
     lay();
     if (!todo || standing) return look();
-    if (money.waiting() || walk || (pet.busy && !pet.idling) || !seen()) {
-      if (!seen()) nod = false;
+    const hidden = !seen();
+    if (hidden || money.waiting() || walk || (pet.busy && !pet.idling)) {
+      if (hidden) nod = false;
       look();
-      return schedule();
+      if (!hidden) return schedule();
+      waits = true;
+      waited = 0;
+      return;
     }
     const items = compose();
     save();
@@ -654,6 +662,14 @@
         console.error(error);
       }
     };
+
+  // Until it can be seen there is nothing to wake for, so the piggy's own clock, slow at rest, does the looking.
+  const each = pet.each;
+  const again = safely(pump);
+  pet.each = (dt) => {
+    each(dt);
+    if (waits && (waited += dt) >= 0.25) again();
+  };
 
   // What has no money of its own gives way to news of it.
   function giveWay() {
