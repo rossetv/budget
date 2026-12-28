@@ -31,8 +31,8 @@
         return g;
       };
       // Held as an acorn is, about its own middle.
-      const holds = (name) => this.parts.held.push(add(root, `<g transform="translate(0 7)">${THINGS[name]}</g>`, name));
-      ['burger', 'pizza', 'chips'].forEach(holds);
+      this.meals = ['burger', 'pizza', 'chips', 'takeaway', 'popcorn', 'biscuit', 'beans'].map((name) => add(root, `<g transform="translate(0 7)">${THINGS[name]}</g>`, name));
+      this.parts.held.push(...this.meals);
       this.own_ = {
         lipstick: add(root, THINGS.lipstick), perfume: add(root, THINGS.perfume), mirror: add(root, THINGS.mirror), crate: add(root, CRATE),
         kiss: add(this.parts.mouth[0], KISS),
@@ -57,14 +57,28 @@
       this.spots = {};
       this.item_ = '';
       this.seen_ = 0;
-      ['takeaway', 'popcorn', 'biscuit', 'beans'].forEach(holds);
       Object.assign(this, { heap: '', kissed: false, loll: 0, side: 1, mine: null, buzzing: 0 });
       this.paint();
     }
 
+    // Drawn once as well, and on whichever figure is on show, before it and behind it as they were made.
+    rehomes() {
+      super.rehomes();
+      if (!this.there) return;
+      const root = (this.flesh > 0 ? this.parts : this.bones.own.parts).root[0];
+      const { kiss, sack, ...tools } = this.own_;
+      if (sack.parentNode.contains(root)) return;
+      const { beanbag, case: trunk, seat, ...before } = this.big;
+      const around = root.parentNode;
+      root.append(...this.meals, ...Object.values(tools));
+      root.before(beanbag, trunk, seat);
+      around.append(...Object.values(before));
+      around.parentNode.append(sack);
+    }
+
     // The smaller things it uses, about it and on it.
     paintTools(turn) {
-      if (!this.own_ || this.svg !== this.own_.crate.ownerSVGElement) return;
+      if (!this.own_) return;
       const { pose, own_: own, hand } = this;
       const place = (el, shown, at) => {
         el.style.display = shown ? '' : 'none';
@@ -782,8 +796,9 @@
 
     // ---- pets: somebody has to play
 
-    // Off its snout, and off it again. balances: and at the end it stays there.
-    heads(times = 4, what = 'ball') {
+    // Off its snout, and off it again, and at the end it stays there. given: it is out of the heap already.
+    heads(times = 4, given = false) {
+      const what = 'ball';
       const beat = 0.44;
       let struck = 0;
       const plays = this.act_(times * beat, 'happy', (u) => {
@@ -813,7 +828,7 @@
       });
       const drops = this.do(() => {
         this.S.x = -0.1;
-        heap().toss(what, this.x, 46, this.hand * 95, 60);
+        heap().toss(what, this.x, 46, this.hand * 95, 60, given ? null : undefined);
       });
       return [plays, holds, drops, this.wait(0.6, 'happy', [this.hand * 3, 2]), this.plain()];
     }
@@ -852,7 +867,7 @@
           heap().take(thing);
           this.next(...this.carries(home, thing.name), this.do(() => {
             this.S.x = -0.12;
-            const put = heap().toss(thing.name, this.x + this.hand * 16, 16, this.hand * 70, 70);
+            const put = heap().toss(thing.name, this.x + this.hand * 16, 16, this.hand * 70, 70, null);
             this.lookAt = [this.hand * 3, 3];
             put.shy = true;
           }), this.wait(0.35, 'happy'), ...this.wiggle(0.6), this.do(() => this.heart(0)), this.plain());
@@ -962,7 +977,7 @@
         car: () => this.motors([this.x > (near + far) / 2 ? near + 18 : far - 18, at()]),
         bus: () => this.motors([this.x > (near + far) / 2 ? near + 18 : far - 18, at()], { speed: 120 }),
         signal: () => this.waits(),
-        ball: () => this.heads(3),
+        ball: () => this.heads(3, true),
         yarn: () => this.tangles(),
         mouse: () => [this.wait(0.12, 'wow'), ...this.leap(0, 34), this.wait(0.4, 'worry', [this.hand * 3, 3]), this.wait(0.5, 'blep', [0, 0]), this.plain()],
       }[what]();

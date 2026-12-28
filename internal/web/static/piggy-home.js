@@ -320,6 +320,14 @@
 
   // ---- clothes
 
+  // The hat or glasses of one outfit over all the rest of another, as an outfit of its own.
+  function over(under, top) {
+    const { OUTFITS } = PiggyClothes;
+    const { hat, specs } = OUTFITS[top];
+    const name = `${under} ${top}`;
+    OUTFITS[name] = { ...OUTFITS[under], ...(hat && { hat }), ...(specs && { specs }) };
+    return name;
+  }
   // What it should have on. First come what it was dressed up as, a feast, bed, then what something that lasts puts on
   // it at home, and last the weather and the day.
   function dressed() {
@@ -330,7 +338,9 @@
     // Bones wear nothing but what the snow asks for, whatever else is meant for it; dressed in that, they would
     // change over and over.
     if (pet.bony) return usual === 'w-bones' ? usual : 'bare';
-    return costume?.name || kept || usual;
+    if (costume) return costume.name;
+    // In the weather it stays dressed for it, under the hat or glasses of what lasts.
+    return kept && usual.startsWith('w-') ? over(usual, kept) : kept || usual;
   }
   function dressUp(name, seconds) {
     costume = { name, until: performance.now() + seconds * 1000 };
@@ -815,6 +825,7 @@
       dressUp,
       wears,
       dress,
+      dressed,
       get ground() {
         return free ? free.ground : holder.getBoundingClientRect().top - app.getBoundingClientRect().top;
       },

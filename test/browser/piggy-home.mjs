@@ -917,7 +917,7 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
-    await check('piggy-home what a pile puts on it gives way to a tap, a feast and bed, and to nothing else', async () => {
+    await check('piggy-home what a pile puts on it gives way to a tap, a feast and bed, and goes over the weather\'s clothes', async () => {
       const page = await standing(dev);
       const worn = await page.run(`(() => {
         const { hands, pet } = budget.piggy;
@@ -936,7 +936,7 @@ export default async function piggyHome(helpers) {
         Object.assign(PiggyClothes, { outfitFor, feastOn, isLate });
         return out;
       })()`);
-      expect(quoted(worn) === quoted(['bag', 'bag', 'bag', 'christmas', 'pyjamas', 'pirate']), `it wore ${quoted(worn)}`);
+      expect(quoted(worn) === quoted(['bag', 'w-rain bag', 'bag', 'christmas', 'pyjamas', 'pirate']), `it wore ${quoted(worn)}`);
       await finished(page);
     });
   });
