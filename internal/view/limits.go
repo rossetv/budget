@@ -196,12 +196,13 @@ func (s goalSight) asTrends(ctx context.Context, every model.LimitEvery, window 
 // usualWindows is how many whole windows a usual figure is averaged over, at most.
 const usualWindows = 3
 
-// monthGrace is how many days into a month the first purchase in sight may lie for the month to count as whole:
-// often nothing is bought on the 1st.
+// monthGrace is how many days into a month the first purchase in sight may lie for the month to count when there
+// is no whole one: often nothing is bought on the 1st. Beside whole ones it would lower the average by what was
+// paid before that purchase.
 const monthGrace = 6
 
 // usualSpending reads the purchases once and gives each category's Usual: the windows before the current one
-// that the person knows of from their beginning, a month but for its grace.
+// that the person knows of from their beginning, or else the last month within its grace.
 func (s goalSight) usualSpending(counted []model.Spending, today model.Date, period model.Period) func(category int64) model.Usual {
 	from := s.knownFrom()
 	// The windows, newest first: each ends where the one before it began.
@@ -215,7 +216,7 @@ func (s goalSight) usualSpending(counted []model.Spending, today model.Date, per
 				first, _ = rules.LimitWindow(every, last, period)
 			}
 			begins := first
-			if every == model.LimitMonth {
+			if every == model.LimitMonth && len(out) == 0 {
 				begins = first.AddDays(monthGrace)
 			}
 			if from == "" || begins < from {

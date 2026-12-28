@@ -394,9 +394,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   month's and `own` being `{spent}`.
 - `usual` is `{week, month}`: the average of up to the last three whole windows of that length that the person
   knows of from their beginning, each null with no such window or an average of nothing or less. Knowledge begins
-  at the oldest purchase the person may see: a week counts when it starts on that day or later, and a month also
-  when that purchase falls on its 1st to 7th. With no purchase in sight both are null. It offers a figure to type,
-  and its `month` is what the coach holds a category without a limit against.
+  at the oldest purchase the person may see: a window counts when it starts on that day or later. With no
+  such month, the last one still counts when that purchase falls on its 1st to 7th. With no purchase in sight both
+  are null. It offers a figure to type, and its `month` is what the coach holds a category without a limit against.
 - `RulesPage` is `{rules, categories, currency, rate, limited}`. A rule's `amount` is in `currency`, with `own`
   beside it while translated. Every person sees every rule.
 - `RuleDraft` is `{contains, band, amount, currency?, category, past}`, and `id` in a preview.

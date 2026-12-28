@@ -419,6 +419,37 @@ func TestTheUsualMonthMayBeginUpToAWeekBeforeTheFirstPurchase(t *testing.T) {
 	}
 }
 
+func TestAMonthCutByTheFirstPurchaseIsNotAveragedWithWholeOnes(t *testing.T) {
+	t.Parallel()
+	// March begins with the purchase of the 3rd, so a payment on its 1st would be missing.
+	h := coachHome(t, "2027-05-26T11:30:00Z", purchaseAt("2027-03-03", "Fern Books", "5942", 500),
+		cafe("2027-04-01", 90000), cafe("2027-05-01", 90000))
+	if line := lineFor(h.coachFor(h.alex), model.CategoryEatingOut); line == nil || line.Step != 0 {
+		t.Errorf("the same payment as last month is graded %+v", line)
+	}
+	h.setLimit(model.CategoryEatingOut, 100000, model.LimitMonth)
+	if got := eatingOut(t, h.limits(h.alex)).Usual.Month; deref(got) != 90000 {
+		t.Errorf("month %d, want 90000", deref(got))
+	}
+}
+
+func TestAMonthCutByTheLookBackIsNotAveragedWithWholeOnes(t *testing.T) {
+	t.Parallel()
+	seen := []model.Entry{purchaseAt("2027-05-07", "Fern Books", "5942", 500),
+		cafe("2027-06-01", 90000), cafe("2027-07-01", 90000), cafe("2027-08-01", 90000)}
+	older := []model.Entry{cafe("2027-05-01", 90000), cafe("2027-04-01", 90000), cafe("2026-08-01", 90000)}
+	for _, now := range []string{"2027-08-05T11:30:00Z", "2027-08-09T11:30:00Z"} {
+		for name, entries := range map[string][]model.Entry{"nothing older": seen, "older ones stored": slices.Concat(seen, older)} {
+			h := coachHome(t, now, entries...)
+			h.limit(h.sam, model.LookBackQuarter)
+			h.setLimit(model.CategoryEatingOut, 100000, model.LimitMonth)
+			if got := eatingOut(t, h.limits(h.sam)).Usual.Month; deref(got) != 90000 {
+				t.Errorf("%s, %s: month %d, want 90000", now, name, deref(got))
+			}
+		}
+	}
+}
+
 // ratesByDay has 1.10 dollars to the euro up to 16 May 2027 and 1.20 after it, but none for 9 May.
 type ratesByDay struct{}
 
