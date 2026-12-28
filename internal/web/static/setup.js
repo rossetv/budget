@@ -612,16 +612,20 @@
     function losses(now, goals) {
       const held = cards(person).length;
       const theirs = accounts().filter((account) => account.owner === person.id);
+      // Only one that does not count comes back without what was written on it.
+      const stripped = () => {
+        const n = theirs.filter((account) => !account.counts).length;
+        if (!n) return '';
+        const some = n < theirs.length ? `${n} ` : '';
+        return `, ${some}without ${n > 1 ? 'their' : 'its'} notes, receipts and categories`;
+      };
       return [
         now.keeps && ' Their plan and what they keep by hand are deleted.',
         held > 0 && ` Their ${held > 1 ? 'cards become' : 'card becomes'} yours.`,
         goals.some((goal) => goal.owners.length === 1 && goal.owners[0] === person.id) &&
           ' Goals that are only theirs become yours.',
-        ...[true, false].map((counts) => {
-          const n = theirs.filter((account) => account.counts === counts).length;
-          const without = counts ? '' : `, without ${n > 1 ? 'their' : 'its'} notes, receipts and categories`;
-          return n > 0 && ` ${n > 1 ? `${n} accounts come` : 'An account comes'} back to you${without}.`;
-        }),
+        theirs.length > 0 &&
+          ` ${theirs.length > 1 ? `${theirs.length} accounts come` : 'An account comes'} back to you${stripped()}.`,
       ].filter(Boolean);
     }
     // They may have signed in and added something since the page was drawn, so it is read again first.

@@ -463,6 +463,11 @@ export default async function setup({ withState, check, open, finished, reload, 
     expect(text === 'Remove Kim? KeepRemove' || text === 'Remove Kim?KeepRemove', text);
   });
 
+  await inState('setup-people', 'removing speaks of their accounts in one sentence', async (dev) => {
+    const text = await removing(dev, '[]', '[true, true, false, false]');
+    expect(text === 'Remove Kim? 4 accounts come back to you, 2 without their notes, receipts and categories.KeepRemove', text);
+  });
+
   await inState('setup-tracking', 'another bank given up on leads back to the accounts and their ticks', async (dev) => {
     const page = await open(dev.address, phone);
     const first = `top_().querySelector('input[type=checkbox]')`;
