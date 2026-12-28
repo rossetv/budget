@@ -258,13 +258,12 @@
         asking = false;
       }
       if (kept === null) return toast(`${named()}: not confirmed`);
-      const lost = doubt;
       doubt = null;
       if (kept) return done(null, shown());
       say('Not saved');
       button.disabled = false;
       refocus(button);
-      if (!shown()) toast(`Not saved. ${words(lost)}`);
+      if (!shown()) toast(`${named()} was not added.`);
     }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -327,6 +326,10 @@
   const lines = (texts) => texts.map((text) => h('span', text));
 
   // ---- one purchase or sale, new or changed
+
+  // Those a save from this page is known to have made: another, still not confirmed, is not to take one for its own.
+  const claimed = new Set();
+  const claim = (ids) => ids?.forEach((id) => claimed.add(id));
 
   // What the dating form says above its fields.
   const undatedLine = ({ undated }) => `${unitsOf(undated)} with no date`;
@@ -416,6 +419,14 @@
       return [h('b', head), ...lines([...texts, totalLine(change, id), ...changedLines(change, money)])];
     }
 
+    // Those the box has been told of, which the holding the page was opened from may be too old to have.
+    const seen = new Set();
+    const tried = async (value) => {
+      const change = await request(value, true);
+      for (const one of change.own.moves) seen.add(one.id);
+      return change;
+    };
+
     const summed = preview(() => {
       const { value } = read();
       if (!value) {
@@ -426,7 +437,7 @@
             : [h('b', buy ? 'What you paid shows here' : 'What you got shows here'), h('span', date.value ? 'Units times price, and the fee.' : 'Choose the day first.')],
         };
       }
-      return { key: JSON.stringify(value), ask: () => request(value, true), show: (change) => sum(change, value) };
+      return { key: JSON.stringify(value), ask: () => tried(value), show: (change) => sum(change, value) };
     });
 
     const button = h('button.btn.main.wide', { type: 'submit' }, h('span', move ? 'Save' : 'Add it'), icons.tick());
@@ -465,13 +476,16 @@
             const same = (m) => m.kind === sent.kind && m.day === sent.day && m.units === sent.units;
             // The box may have failed to work it out while the server was silent.
             if (now) summed.again();
-            return now && now.own.moves.some((m) => !had.has(m.id) && same(m));
+            if (!now) return null;
+            const made = now.own.moves.find((m) => !had.has(m.id) && !claimed.has(m.id) && same(m));
+            if (made) claim([made.id]);
+            return !!made;
           },
       named: () => holding.asset.name,
       send() {
         const { value, bad, said } = read();
         if (bad) return wrong(bad, said);
-        had = new Set(holding.own.moves.map((m) => m.id));
+        had = new Set([...seen, ...holding.own.moves.map((m) => m.id)]);
         sent = value;
         return () => request(value, false);
       },
@@ -481,7 +495,8 @@
         const field = failure.field?.split('.').at(-1);
         return failure.code === 'bad-request' && inputs[field] ? [inputs[field], FIELDS[field]] : null;
       },
-      done(_, stillOpen) {
+      done(answer, stillOpen) {
+        claim(answer?.added);
         // Started again while this one was not known, there is another draft by now.
         if (!move && drafts.get(key)?.form === form) drafts.delete(key);
         return saved(stillOpen, move ? 'Saved' : 'Added');
@@ -920,6 +935,7 @@
       },
       async done(change, stillOpen) {
         drafts.delete(key);
+        claim(change.added);
         const n = change.added.length;
         if (!change.known.length) return saved(stillOpen, `${purchases(n)} added`);
         if (stillOpen) added(change);

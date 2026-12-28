@@ -425,17 +425,19 @@
   // Intl writes a hyphen where the page has the minus sign.
   const minus = (text) => text.replace('-', '−');
   function cash(amount, { code, decimals }, whole = false) {
-    const value = amount / 10 ** decimals;
+    const exact = amount / 10 ** decimals;
+    // Or zero: a figure that is nothing once rounded has no minus sign.
+    const value = (whole ? Math.round(exact) : exact) || 0;
     // With no currency to name, the figure stands alone: Intl refuses an empty code.
     if (!code) {
       const digits = whole ? 0 : decimals;
       return minus(value.toLocaleString('en-IE', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
     }
-    return minus(format(code, whole ? 0 : decimals, 'narrowSymbol').format(whole ? Math.round(value) : value));
+    return minus(format(code, whole ? 0 : decimals, 'narrowSymbol').format(value));
   }
   // An amount without the digits after the point when they are all zero, as in "€450 every Monday".
   function wholeCash(amount, currency) {
-    if (!currency.code) return minus((amount / 10 ** currency.decimals).toLocaleString('en-IE'));
+    if (!currency.code) return minus((amount / 10 ** currency.decimals || 0).toLocaleString('en-IE'));
     return cash(amount, currency, amount % 10 ** currency.decimals === 0);
   }
   // An amount typed in the person's currency is kept in the bank's cents. Where a cent is worth more than the

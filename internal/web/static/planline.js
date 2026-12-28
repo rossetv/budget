@@ -589,7 +589,7 @@
             : ['Tick off', true];
       const button = h(
         'button.btn',
-        { type: 'button', 'data-k': `tick ${t.due}`, 'aria-label': `${label}: ${dueName(t)}`, onclick: (e) => tick(t, { paid }, e.currentTarget) },
+        { type: 'button', 'data-k': `tick ${t.due}`, 'data-key': `tick ${t.due}`, 'aria-label': `${label}: ${dueName(t)}`, onclick: (e) => tick(t, { paid }, e.currentTarget) },
         h('span', label),
       );
       const which =
@@ -600,6 +600,7 @@
           {
             type: 'button',
             'data-k': `pick ${t.due}`,
+            'data-key': `pick ${t.due}`,
             'aria-expanded': String(picking?.due === t.due),
             onclick: () => pick(t),
           },
@@ -615,7 +616,9 @@
     }
 
     // The page glides open and shut around the picker.
-    const glide = () => kit.swap(() => [...box.parentElement.children, ...box.querySelectorAll('.plan-line-time, .plan-line-picks > *')], draw);
+    // Where a row loses its question, its button and the link under it move within the time, so they glide too.
+    const gliding = '.plan-line-time, .plan-line-time > .row > .btn, .plan-line-time > .plan-line-which, .plan-line-picks > *';
+    const glide = () => kit.swap(() => [...box.parentElement.children, ...box.querySelectorAll(gliding)], draw);
 
     function draw() {
       const focused = box.contains(document.activeElement) && document.activeElement.dataset.k;

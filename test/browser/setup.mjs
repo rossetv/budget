@@ -1,5 +1,5 @@
 // First setup, step by step, at a phone's size.
-export default async function setup({ withState, check, open, finished, reload, phone, expect, quoted, tap, type, pressKey, failRequests, fits, backWord, inSettings }) {
+export default async function setup({ withState, check, open, finished, reload, phone, expect, quoted, tap, type, pickDay, pressKey, failRequests, fits, backWord, inSettings }) {
   const heading = (page, text) => page.until(`heading_() === ${quoted(text)}`, text);
   const has = (page, expression, what) => page.until(expression, what);
 
@@ -516,12 +516,15 @@ export default async function setup({ withState, check, open, finished, reload, 
     const picked = `top_().querySelector('[name=tracking]:checked').value`;
     await heading(page, 'Track from when?');
     expect((await page.run(picked)) === 'month', 'another start than this month is picked before any answer');
-    await page.run(`top_().querySelector('[name=tracking][value=all]').click()`);
+    // Not everything the bank gives, which is what shows picked where nothing was saved.
+    await page.run(`top_().querySelector('[name=tracking][value=day]').click()`);
+    await pickDay(page, 'button[name=from]', '2026-11-05');
     await page.run(`top_().querySelector('button[type=submit]').click()`);
     await has(page, `heading_() !== 'Track from when?'`, 'the budget');
     await page.run(`top_().querySelector('button.backto').click()`);
     await heading(page, 'Track from when?');
-    expect((await page.run(picked)) === 'all', 'the answer saved is not the one picked');
+    expect((await page.run(picked)) === 'day', 'the answer saved is not the one picked');
+    expect((await page.run(`top_().querySelector('[name=from]').value`)) === '2026-11-05', 'the day saved is not the one shown');
     await finished(page);
   });
 

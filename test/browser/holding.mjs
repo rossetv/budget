@@ -202,7 +202,90 @@ export default async function holding(helpers) {
     await page.until(saysBeside('Not confirmed'), 'what became of it');
     await close(page);
     await page.run('letRead_()');
-    await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'that it was not saved');
+    await page.until(`document.getElementById('toast').textContent === ${quoted(`${FUND} was not added.`)}`, 'that it was not added');
+    await finished(page);
+  });
+
+  // Reads of the holding wait for answer_(), as over a slow line, while writes and the box's questions pass.
+  const holdReads = (page, id) =>
+    page.run(`{
+      const real = window.fetch;
+      const held = new Promise((done) => (window.answer_ = done));
+      window.fetch = async (address, options) => {
+        if (address === '/api/assets/${id}' && (options?.method ?? 'GET') === 'GET') await held;
+        return real(address, options);
+      };
+    }`);
+
+  await run('shares-history', 'a second equal purchase, lost while the page still reads after the first, is not taken for it', async (dev) => {
+    const { page, id } = await on(dev);
+    const before = (await holdingOf(page, id)).own.moves.length;
+    await holdReads(page, id);
+    await onPage(page, 'holding-buy/');
+    await put(page, 'input[name=units]', '1');
+    await press(page, 'Add it');
+    await gone(page);
+    await onPage(page, 'holding-buy/');
+    await put(page, 'input[name=units]', '1');
+    // Sent before the box has answered, so that only the first save's own answer can tell of it.
+    await loseAnswer(page, `/api/assets/${id}/moves`, false);
+    await press(page, 'Add it');
+    await page.until(saysBeside('Not confirmed'), 'what became of it');
+    await page.run('letRead_(); answer_()');
+    await page.until(saysBeside('Not saved'), 'that it was not saved');
+    expect((await holdingOf(page, id)).own.moves.length === before + 1, 'not the first alone');
+    await finished(page);
+  });
+
+  await run('shares-history', 'an equal purchase the page has not read is not taken for the one just lost', async (dev) => {
+    const { page, id } = await on(dev);
+    // Made elsewhere: the page stands as it was, and only the box's answer counts it.
+    const move = { kind: 'buy', day: TODAY, units: UNIT, price: 100_000_000, fee: 0 };
+    const [status] = await ask(page, 'POST', `/api/assets/${id}/moves`, { moves: [move], skip_known: false, dry: false });
+    expect(status === 200, `the purchase answered ${status}`);
+    await onPage(page, 'holding-buy/');
+    await put(page, 'input[name=units]', '1');
+    await summed(page, 'You paid');
+    await loseAnswer(page, `/api/assets/${id}/moves`, false);
+    await press(page, 'Add it');
+    await page.until(saysBeside('Not confirmed'), 'what became of it');
+    await page.run('letRead_()');
+    await page.until(saysBeside('Not saved'), 'that it was not saved');
+    await finished(page);
+  });
+
+  await run('shares-history', 'a lost purchase is not said to be added for an equal one made after Start again', async (dev) => {
+    const { page, id } = await on(dev);
+    const before = (await holdingOf(page, id)).own.moves.length;
+    // The first save is lost before it arrives, and the reads that would say so wait.
+    await holdReads(page, id);
+    await page.run(`{
+      const real = window.fetch;
+      let lost = false;
+      window.fetch = async (address, options) => {
+        if (!lost && options?.method === 'POST' && !String(options.body).includes('"dry":true')) {
+          lost = true;
+          throw new TypeError('lost');
+        }
+        return real(address, options);
+      };
+      window.told_ = [];
+      const toast = document.getElementById('toast');
+      new MutationObserver(() => told_.push(toast.textContent)).observe(toast, { childList: true });
+    }`);
+    await onPage(page, 'holding-buy/');
+    await put(page, 'input[name=units]', '1');
+    await press(page, 'Add it');
+    await page.until(saysBeside('Not confirmed'), 'what became of it');
+    await close(page);
+    await onPage(page, 'holding-buy/');
+    await press(page, 'Start again');
+    await put(page, 'input[name=units]', '1');
+    await press(page, 'Add it');
+    await gone(page);
+    await page.run('answer_()');
+    await page.until(`told_.includes('Added') && told_.includes(${quoted(`${FUND} was not added.`)})`, 'one added and one not');
+    expect((await holdingOf(page, id)).own.moves.length === before + 1, 'not the second alone');
     await finished(page);
   });
 

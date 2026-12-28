@@ -55,6 +55,34 @@ export default async function assets({ withState, check, open, phone, finished, 
       return page;
     }
 
+    await check('assets a share whose long name is cut after a space, and its answer lost, is found as kept', async () => {
+      const page = await open(dev.address, phone);
+      await on(page, 'add-asset');
+      // The sixtieth character is the space, which the server trims off.
+      const long = `${'Example '.repeat(7)}Fnd Accumulating`;
+      await page.run(`{
+        const real = window.fetch;
+        window.fetch = async (address, options) => {
+          const answer = await real(address, options);
+          if (!String(address).startsWith('/api/tickers?')) return answer;
+          return new Response(JSON.stringify((await answer.json()).map((one) => ({ ...one, name: ${JSON.stringify(long)} }))));
+        };
+      }`);
+      await type(page, 'input[name=symbol]', 'EXB');
+      await page.run(`top_().querySelector('input[name=symbol]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+      await shows(page, 'Amsterdam');
+      await tap(page, 'button.row', 'Amsterdam');
+      await shows(page, 'a unit at the close of');
+      await type(page, 'input[name=units]', '2');
+      await loseAnswer(page, '/api/assets', true);
+      await tap(page, 'button', 'Add it');
+      await page.until(says('Not confirmed'), 'what became of it');
+      await page.run('letRead_()');
+      await page.until(`heading_() === 'Accounts' || ${says('Not saved')}`, 'what was found');
+      expect((await page.run('heading_()')) === 'Accounts', 'it is said not to be saved, though it was kept');
+      await finished(page);
+    });
+
     await check('assets an add whose answer is lost closes where it was kept', async () => {
       const page = await lost('Bicycle', true);
       await page.until(`heading_() === 'Accounts'`, 'back on Accounts');
