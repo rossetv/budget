@@ -85,6 +85,9 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
+.receipts .unsaved p {
+  padding-left: 48px;
+}
 .rx-full {
   margin: 6px 0 4px 48px;
   font-size: 14px;

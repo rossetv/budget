@@ -84,7 +84,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/purchases/{id}/note` | site | person | `PurchaseNote` | 204; 400 with field `note` when missing or over 200 characters; 403 and 404 as above; 409 `changed` with `note`, the note as it now is, when it is neither `was` nor the new one |
 | `GET /api/purchases/{id}` | site | person | | `PurchaseList` of that one purchase; 403 and 404 as above |
 | `GET /api/purchases/{id}/receipts/{receipt}` | site | person | | the JPEG, or the PDF as a download, with `Cache-Control: private, no-cache` and an `ETag`; `?download` makes a photo a download too, the file named after the receipt, a later one of the same name numbered; 304 on a matching `If-None-Match`; 403 and 404 as above, 404 too for a receipt that is not this purchase's |
-| `POST /api/purchases/{id}/receipts` | site | person | a JPEG, PNG or PDF with its `Content-Type`, and optionally its name, percent-encoded, in `X-Receipt-Name` | 200 `PurchaseReceipt`: `{receipt, already}`, `already` true when the purchase held this file and nothing was added; 409 `receipts-full`; 413 `too-large`, or `too-costly` for a picture that takes too much memory to open; 415 `not-a-picture`; 400; 403 and 404 as above |
+| `POST /api/purchases/{id}/receipts` | site | person | a JPEG, PNG or PDF with its `Content-Type`, and optionally its name, percent-encoded, in `X-Receipt-Name`; from the page, the person it was picked under in `X-Receipt-Person` | 200 `PurchaseReceipt`: `{receipt, already}`, `already` true when the purchase held this file and nothing was added; 409 `receipts-full`, or `another-person` where `X-Receipt-Person` is not who is signed in, before anything else about the purchase; 413 `too-large`, or `too-costly` for a picture that takes too much memory to open; 415 `not-a-picture`; 400; 403 and 404 as above |
 | `DELETE /api/purchases/{id}/receipts/{receipt}` | site | person | | 204, that receipt only; 403 and 404 as above, 404 too for a receipt that is not this purchase's |
 | `POST /api/budgets/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of adding it, `changes` counting what it would change |
 | `POST /api/budgets/{first}/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of putting it in place of that budget |
@@ -198,9 +198,9 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - A request under `/api/purchases/{id}` with the id a purchase had while pending reaches the booked purchase, with the rights checked on that one, for 14 days. It does only where the bank's reference or an exact twin (content, direction, amount and currency, within seven days) tells for certain which it became; a booking with another amount or text is not followed by its likeness. Otherwise, and after a restart since it booked (the ids are kept in memory only), it is answered as an unknown id. A pending purchase's id holds its creditor, debtor, card and text too, so it never passes to another purchase that takes its place.
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. A read
-  then reloads the page, once, unless that would lose what is typed or a write still unanswered, and not for a
-  few seconds after a write was refused, while the page says it was not saved. A write never reloads it. Pulling
-  Home to refresh reads at once.
+  then reloads the page, once, unless that would lose what is typed, a write still unanswered, or a file that is on
+  its way or could not be kept on the device, and not for a few seconds after a write was refused, while the page says
+  it was not saved. A write never reloads it. Pulling Home to refresh reads at once, as does Try again on a receipt or a note.
 
 ### A refresh
 

@@ -18,7 +18,8 @@ import (
 	"github.com/rossetv/budget/internal/view"
 )
 
-const problemTooCostly model.ProblemCode = "too-costly" // 413
+const problemTooCostly model.ProblemCode = "too-costly"         // 413
+const problemAnotherPerson model.ProblemCode = "another-person" // 409
 
 // seen is the purchase the request names, refused when the person may not see it or it does not exist, as the
 // category change does.
@@ -166,6 +167,11 @@ func downloadName(all []model.StoredReceipt, number int64) string {
 }
 
 func (s *server) addReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {
+	// A file waits on a device, where someone else may have signed in since it was picked. Asked first, as the answer
+	// for a purchase out of their sight would have the file offered to them.
+	if by := r.Header.Get("X-Receipt-Person"); by != "" && by != strconv.FormatInt(me.ID, 10) {
+		return problemOf(http.StatusConflict, problemAnotherPerson, "")
+	}
 	if _, err := s.reach(r, me); err != nil {
 		return err
 	}

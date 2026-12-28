@@ -2455,11 +2455,16 @@ try {
     await page.open(dev.address);
     await page.run(PAGE_HELPERS);
     await page.settled();
+    // An ordinary purchase has the way to leave it out, so its absence on the top-up means something.
+    const offered = () => page.run(`!!document.querySelector('#sheet #exclude-switch') || document.getElementById('sheet').textContent.includes('Exclude from analytics')`);
+    const ordinary = (await daysOf(page)).flatMap((d) => d.purchases).find((p) => !p.topUp && !p.locked);
+    await openPurchaseSheet(page, ordinary.name);
+    expect(await offered(), `the sheet of ${ordinary.name} has no way to leave it out`);
+    await page.run(`document.querySelector('#sheet button.shut').click()`);
+    await page.until(`document.getElementById('sheet').hidden`, 'the details to close');
     await openPurchaseSheet(page, 'Budget allowance');
-    const locked = await page.run(`document.getElementById('exclude-switch').disabled && !document.getElementById('exclude-switch').checked`);
-    expect(locked, 'the switch of the top-up is not locked off');
-    const sheet = await page.run(`document.getElementById('sheet').textContent`);
-    expect(sheet.includes('This sets the budget'), `the sheet does not say the top-up sets the budget: ${sheet.slice(0, 200)}`);
+    expect(await page.run(`!!document.querySelector('#sheet .kindline') && !!document.querySelector('#sheet textarea')`), 'the top-up sheet does not show its details');
+    expect(!(await offered()), 'the top-up can be left out');
     await fits(page);
     await snap(page, 'budget-here');
     await finished(page);

@@ -3,7 +3,7 @@ import { canExpire, expire, toldThenSignsIn } from './expired.mjs';
 
 export default async function purchase({
   withState, check, open, finished, phone, expect, quoted, asJson, ask,
-  openPurchaseSheet, setField, pressKey, pause, sheetOpen,
+  openPurchaseSheet, setField, pressKey, pause, sheetOpen, computer,
 }) {
   const NOTE = '#sheet textarea.notefield';
   const value = (page, selector) => page.run(`document.querySelector(${quoted(selector)})?.value`);
@@ -143,17 +143,19 @@ export default async function purchase({
       await finished(page);
     });
 
-    await check('purchase a new category’s name survives the sheet closing before Add', async () => {
+    await check('purchase a new category’s name is kept, and nothing said of it, when the sheet closes before Add', async () => {
       const page = await up(dev, 'Corner Grocer');
       await openList(page);
       await setField(page, '#sheet .catpick .search', 'Garden');
       await press(page, '#sheet .catadd');
       await setField(page, '#sheet input.catname', 'Gardening');
       await close(page);
-      await toasts(page, 'Your new category is not saved');
+      await pause(500);
+      const toast = await page.run(`document.getElementById('toast').textContent`);
+      expect(!toast, `it says ${toast}`);
       await openPurchaseSheet(page, 'Corner Grocer');
       await page.until(`document.querySelector('#sheet input.catname')?.value === 'Gardening'`, 'the kept name');
-      await says(page, '#sheet .unsaved', 'Not saved');
+      expect(!(await text(page, '#sheet .catpick .unsaved')), `it says ${await text(page, '#sheet .catpick .unsaved')}`);
       await press(page, '#sheet .catcancel');
       await close(page);
       await openPurchaseSheet(page, 'Corner Grocer');
@@ -439,13 +441,87 @@ export default async function purchase({
     await finished(page);
   });
 
-  await alone('a note kept after the sign-in ran out says so, and stays to be copied', async (dev) => {
+  await alone('a note kept after the sign-in ran out asks for a copy only where Try again cannot carry it', async (dev) => {
+    const copy = 'Not saved. Your sign-in has run out. Copy what you typed, then reload.';
+    // What is in the way of a press: nothing, a tab that stores nothing, or something else typed and unsaved.
+    for (const [inTheWay, told] of [
+      ['', 'Not saved. Your sign-in has run out.'],
+      [`Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }`, copy],
+      [`document.getElementById('app').appendChild(document.createElement('form')).setAttribute('data-changed', '')`, copy],
+    ]) {
+      const page = await up(dev, 'Corner Grocer');
+      await answer(page, 'PUT', '/note$', 403, '');
+      await page.run(`void (${inTheWay || 0})`);
+      await setField(page, NOTE, 'Milk');
+      await pressKey(page, 'Enter');
+      await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out.');
+      const line = await text(page, '#sheet .edits > .unsaved p span');
+      expect(line === told, `with ${inTheWay || 'nothing'} in the way it says “${line}”`);
+      expect((await value(page, NOTE)) === 'Milk', 'the text is not there to copy');
+      await finished(page);
+    }
+  });
+
+  await alone('Try again on a note after the sign-in ran out leads to the sign-in, and the note is still there', async (dev) => {
     const page = await up(dev, 'Corner Grocer');
-    await answer(page, 'PUT', '/note$', 403, '');
+    // Signed out until the page is loaded again, which loses this.
+    await page.run(`(() => {
+      window.fetch = (url, options) => Promise.resolve(new Response('', { status: 403 }));
+    })()`);
     await setField(page, NOTE, 'Milk');
     await pressKey(page, 'Enter');
-    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out. Copy what you typed, then reload.');
-    expect((await value(page, NOTE)) === 'Milk', 'the text is not there to copy');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out');
+    const loads = page.loads;
+    await press(page, '#sheet .edits > .unsaved button', 'Try again');
+    await page.until(() => page.loads > loads, 'the page to load again, to sign in');
+    await page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === 'Milk')))`,
+      'the note to be saved after signing in',
+    );
+    await finished(page);
+  });
+
+  await alone('a note carried over the sign-in is not lost where the page is slow to load', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    // Signed out until the page is loaded again, which loses this.
+    await page.run(`void (window.fetch = () => Promise.resolve(new Response('', { status: 403 })))`);
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out');
+    page.browser.listeners.add(({ sessionId, method, params }) => {
+      if (sessionId !== page.sessionId || method !== 'Fetch.requestPaused') return;
+      setTimeout(() => page.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {}), 4000);
+    });
+    await page.send('Fetch.enable', { patterns: [{ resourceType: 'Document' }] });
+    const loads = page.loads;
+    await press(page, '#sheet .edits > .unsaved button', 'Try again');
+    await page.until(() => page.loads > loads, 'the page to load again, to sign in');
+    await page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === 'Milk')))`,
+      'the note to be saved after signing in',
+    );
+    await finished(page);
+  });
+
+  await alone('a sign-in that keeps failing loads the page once a press, and the note waits', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await canExpire(page);
+    await expire(page, 'all');
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out');
+    const loads = page.loads;
+    await press(page, '#sheet .edits > .unsaved button', 'Try again');
+    await page.until(() => page.loads > loads, 'the page to load again, to sign in');
+    await pause(2000);
+    expect(page.loads === loads + 1, `the page loaded ${page.loads - loads} times`);
+    // Signed in at last, the next load sends it.
+    await page.run(`sessionStorage.removeItem('dead_')`);
+    await page.send('Page.reload');
+    await page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === 'Milk')))`,
+      'the note to be saved once signed in',
+    );
     await finished(page);
   });
 
@@ -559,5 +635,260 @@ export default async function purchase({
       // The made-up purchase is one the server does not have.
       await finished(page, ['404']);
     });
+  });
+
+  await alone('a sheet whose height changed closes onto its row', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await setField(page, NOTE, 'Milk\nBread\nEggs\nTea');
+    await pressKey(page, 'Enter');
+    await pause(800);
+    const [top, bottom] = await page.run(`(() => {
+      const row = document.querySelector('button.buy.lifted');
+      document.querySelector('#sheet button.shut').click();
+      // Each motion is held at its last frame.
+      for (const motion of document.getAnimations()) {
+        const end = motion.effect.getComputedTiming().endTime;
+        if (Number.isFinite(end)) motion.pause(), (motion.currentTime = end);
+      }
+      const slab = document.querySelector('#sheet .slab').getBoundingClientRect();
+      const at = row.getBoundingClientRect();
+      return [slab.top - at.top, slab.bottom - at.bottom];
+    })()`);
+    expect(Math.abs(top) < 1 && Math.abs(bottom) < 1, `it ends ${top} px and ${bottom} px off its row`);
+    await finished(page);
+  });
+
+  await alone('on a computer a step to a taller sheet draws nothing below its box', async (dev) => {
+    const page = await open(dev.address, computer);
+    await page.settled();
+    const below = await page.run(`(async () => {
+      const list = (lines) => [kit.h('h2', { id: 'sheet-title' }, 'A list'), ...Array.from({ length: lines }, () => kit.h('p', 'A line'))];
+      budget.raise(list(2));
+      await new Promise((done) => setTimeout(done, 800));
+      budget.raise(list(14), { step: -1 });
+      for (const motion of document.querySelector('#sheet .panel').getAnimations({ subtree: true })) motion.pause(), (motion.currentTime = 0);
+      const body = document.querySelector('#sheet .sheet-body');
+      const cut = Number(getComputedStyle(body).clipPath.match(/^inset\\(0px 0px ([\\d.]+)px/)?.[1] || 0);
+      return body.getBoundingClientRect().bottom - cut - document.querySelector('#sheet .slab').getBoundingClientRect().bottom;
+    })()`);
+    expect(below < 1, `the list reaches ${below} px below the box`);
+    await finished(page);
+  });
+
+  await alone('the categories of a purchase with none open at their top', async (dev) => {
+    const page = await open(dev.address, { width: 360, height: 640 });
+    await page.settled();
+    await page.run(`for (const d of budget.view.page.period.days) for (const p of d.purchases) Object.assign(p, { category: '', categoryId: 0 })`);
+    await openPurchaseSheet(page, 'Corner Grocer');
+    await openList(page);
+    const [at, more] = await page.run(`(() => {
+      const list = document.querySelector('#sheet .catlist');
+      return [list.scrollTop, list.scrollHeight - list.clientHeight];
+    })()`);
+    expect(more > 0, 'the list is too short to show anything');
+    expect(at === 0, `the list opens ${at} px down`);
+    await finished(page);
+  });
+
+  await alone('Enter in the search picks the exact or the only match, and adds only where none matches', async (dev) => {
+    const first = await up(dev);
+    expect((await ask(first, 'POST', '/api/categories', { name: 'Travel abroad', icon: 'tag' }))[0] < 300, 'the category was not made');
+    await finished(first);
+    const page = await up(dev, 'Corner Grocer');
+    const enter = async (words) => {
+      await setField(page, '#sheet .catpick .search', words);
+      await pause(400);
+      await pressKey(page, 'Enter');
+      await pause(900);
+    };
+    const folded = () => page.run(`document.querySelector('#sheet .catpick').hidden`);
+    const stored = async () => (await named(page, 'Corner Grocer')).category;
+    const before = await stored();
+    await openList(page);
+    await enter('tra');
+    expect(!(await folded()) && (await stored()) === before, 'one of several matches was picked');
+    expect((await value(page, '#sheet input.catname')) === undefined, 'a new category is offered over matches');
+    await enter('travel');
+    await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold on the exact match');
+    expect((await stored()) === 'Travel', `the exact match was not picked: ${await stored()}`);
+    await openList(page);
+    await enter('groc');
+    await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold on the only match');
+    expect((await stored()) === 'Groceries', `the only match was not picked: ${await stored()}`);
+    await openList(page);
+    await enter('Gardening');
+    expect((await value(page, '#sheet input.catname')) === 'Gardening', 'no category is offered where none matches');
+    await finished(page);
+  });
+
+  await alone('a switch that cannot be used is not shown, and the other says nothing under its name', async (dev) => {
+    const page = await up(dev);
+    await page.run(`for (const d of budget.view.page.period.days) for (const p of d.purchases) if (p.name === 'City Trams') p.locked = 'top-up'`);
+    await openPurchaseSheet(page, 'City Trams');
+    expect((await page.run(`!!document.querySelector('#sheet #exclude-switch')`)) === false, 'a switch that cannot be used is shown');
+    await close(page);
+    await openPurchaseSheet(page, 'Corner Grocer');
+    expect((await text(page, '#sheet .excluderow')) === 'Exclude from analytics', `the row says ${await text(page, '#sheet .excluderow')}`);
+    await finished(page);
+  });
+
+  await alone('a category deleted elsewhere leaves the list as it is picked, and says so', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    const { id } = await categoryCalled(page, 'Travel');
+    await openList(page);
+    expect((await ask(page, 'DELETE', `/api/categories/${id}`))[0] < 300, 'the category was not deleted');
+    await press(page, '#sheet .catpick label.way', 'Travel');
+    await toasts(page, 'That category is gone');
+    await page.until(`![...document.querySelectorAll('#sheet .catpick label.way')].some((l) => l.textContent.includes('Travel'))`, 'the list without it');
+    await finished(page, ['400']);
+  });
+
+  const addGardening = async (page) => {
+    await openList(page);
+    await setField(page, '#sheet .catpick .search', 'Gardening');
+    await press(page, '#sheet .catadd');
+    await page.until(`!!document.querySelector('#sheet input.catname')`, 'the form');
+  };
+  const said = (page) => page.run(`document.getElementById('toast').textContent`);
+
+  await alone('closing just after Add says nothing of the new category', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await addGardening(page);
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = (url, options) =>
+        options?.method === 'POST' && String(url).endsWith('/api/categories')
+          ? new Promise((answer) => (window.go_ = () => answer(send(url, options))))
+          : send(url, options);
+    })()`);
+    await press(page, '#sheet .catsave');
+    await close(page);
+    await pause(300);
+    expect(!(await said(page)), `while it is added it says ${await said(page)}`);
+    await page.run(`go_()`);
+    await pause(1000);
+    expect(!!(await categoryCalled(page, 'Gardening')), 'the category was not added');
+    expect(!(await said(page)), `once added it says ${await said(page)}`);
+    await finished(page);
+  });
+
+  await alone('an added category is not called unsaved where the list cannot be read after it', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await addGardening(page);
+    await answer(page, 'GET', '/api/period', 500);
+    await press(page, '#sheet .catsave');
+    await pause(1000);
+    expect(!(await said(page)).includes('Not saved'), `it says ${await said(page)}`);
+    await letThrough(page);
+    expect(!!(await categoryCalled(page, 'Gardening')), 'the category was not added');
+    await finished(page);
+  });
+
+  await alone('a note stored whose answer was lost is typed over without a question', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = async (url, options) => {
+        const answer = await send(url, options);
+        if (window.lose_ && options?.method === 'PUT' && String(url).endsWith('/note')) throw new TypeError('lost');
+        return answer;
+      };
+    })()`);
+    const type = async (words, lost) => {
+      await page.run(`window.lose_ = ${lost}`);
+      await setField(page, NOTE, words);
+      await pressKey(page, 'Enter');
+      await pause(800);
+    };
+    const stored = async () => (await named(page, 'Corner Grocer')).note || '';
+    await type('Milk', true);
+    await says(page, '#sheet .unsaved', 'Not saved');
+    await type('Milk and eggs', false);
+    expect(!(await text(page, '#sheet .unsaved')), `it asks: ${await text(page, '#sheet .unsaved')}`);
+    expect((await stored()) === 'Milk and eggs', `stored: ${await stored()}`);
+    // Typed back to what it was before the lost one, it is still sent.
+    await type('Bread', true);
+    await type('Milk and eggs', false);
+    expect((await stored()) === 'Milk and eggs', `the note taken back is stored as ${await stored()}`);
+    await finished(page, ['409']);
+  });
+
+  await alone('a note or a name taken back after a lost answer is still sent once the sheet was closed', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = async (url, options) => {
+        const write = options?.method === 'PUT' || options?.method === 'PATCH';
+        if (write && window.net_ === 'off') throw new TypeError('offline');
+        const answer = await send(url, options);
+        if (write && window.net_ === 'lost') throw new TypeError('lost');
+        return answer;
+      };
+    })()`);
+    const noteStored = async () => (await listed(page)).find((p) => p.note)?.note;
+    const fields = [
+      { field: NOTE, open: async () => {}, was: 'Milk', lost: 'Bread', stored: noteStored },
+      { field: '#sheet input.titleedit', open: () => page.run(`document.querySelector('#sheet .titlebtn')?.click()`), was: 'Corner Shop', lost: 'The Corner', stored: async () => (await listed(page)).find((p) => p.merchant === 'Corner Grocer' && p.name !== p.merchant)?.name },
+    ];
+    for (const { field, open, was, lost, stored } of fields) {
+      const type = async (words, net) => {
+        await page.run(`window.net_ = '${net}'`);
+        await open();
+        await setField(page, field, words);
+        await pressKey(page, 'Enter');
+        await pause(800);
+      };
+      if (was !== 'Milk') await openPurchaseSheet(page, 'Corner');
+      await type(was, '');
+      await type(lost, 'lost');
+      await type(was, 'off');
+      await close(page);
+      await page.run(`window.net_ = ''`);
+      await openPurchaseSheet(page, 'Corner');
+      await close(page);
+      await pause(800);
+      expect((await stored()) === was, `taken back to “${was}”, it is stored as “${await stored()}”`);
+    }
+    await finished(page, ['409']);
+  });
+
+  await alone('a rule of an amount says what a pick means only for the purchases it takes', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    const { id } = await categoryCalled(page, 'Home');
+    const rule = async (band) => (await ask(page, 'POST', '/api/rules', { contains: 'corner', band, amount: 100000, category: id, past: false }))[0];
+    const pick = async (name) => {
+      await openList(page);
+      await press(page, '#sheet .catpick label.way', name);
+      await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
+      await pause(800);
+      return text(page, '#sheet .catbox small');
+    };
+    expect((await rule('over')) === 200, 'the rule was not made');
+    const above = await pick('Travel');
+    expect(above === 'Travel Next time too', `under the rule’s amount it says ${above}`);
+    expect((await rule('under')) === 200, 'the second rule was not made');
+    const below = await pick('Transport');
+    expect(below === 'Transport', `taken by the rule it says ${below}`);
+    await finished(page);
+  });
+
+  await alone('a note or a name being typed is held from its first letter', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    // What the app looks for before it reloads itself to sign in again.
+    const held = () => page.run(`!!document.querySelector('form[data-changed]')`);
+    expect(!(await held()), 'held with nothing typed');
+    await setField(page, NOTE, 'M');
+    expect(await held(), 'a note being typed is not held');
+    await pressKey(page, 'Escape');
+    expect(!(await held()), 'a note taken back is still held');
+    await press(page, '#sheet .titlebtn');
+    await setField(page, '#sheet input.titleedit', 'The');
+    expect(await held(), 'a shop name being typed is not held');
+    await pressKey(page, 'Escape');
+    expect(!(await held()), 'a name taken back is still held');
+    await editCategory(page, 'Home');
+    await setField(page, '#sheet input.catrename', 'Hom');
+    expect(await held(), 'a category name being typed is not held');
+    await finished(page);
   });
 }

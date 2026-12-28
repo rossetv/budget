@@ -207,6 +207,32 @@ func TestAReceiptSentAgainIsKeptOnceAndAnEleventhIsRefused(t *testing.T) {
 	}
 }
 
+func TestAReceiptPickedUnderAnotherPersonIsNotAdded(t *testing.T) {
+	t.Parallel()
+	s, ids := withPurchase(t, "one")
+	send := func(who, person, id string) *httptest.ResponseRecorder {
+		r := request(t, "POST", "/api/purchases/"+id+"/receipts", who, "")
+		r.Body, r.ContentLength = readCloser(pdfNumbered(1)), int64(len(pdfNumbered(1)))
+		r.Header.Set("Content-Type", "application/pdf")
+		r.Header.Set("X-Receipt-Person", person)
+		return s.serve(r)
+	}
+	me := func(who string) string {
+		var page model.PeriodPage
+		if err := json.Unmarshal(s.serve(request(t, "GET", "/api/period?ago=0", who, "")).Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		return strconv.FormatInt(page.Me, 10)
+	}
+	// Told from a purchase that is not there, which would offer the file to whoever is asking.
+	wantProblem(t, send(sam, me(sam)+"0", "nothing"), http.StatusConflict, "another-person")
+	wantProblem(t, send(sam, me(sam)+"0", ids[0]), http.StatusConflict, "another-person")
+	if got := noteOnPage(t, s, sam, ids[0]).Receipts; len(got) != 0 {
+		t.Errorf("another person's file was added: %+v", got)
+	}
+	addedReceipt(t, send(sam, me(sam), ids[0]))
+}
+
 func TestADownloadIsNamedAfterItsReceiptAndToldApart(t *testing.T) {
 	t.Parallel()
 	s, ids := withPurchase(t, "one")

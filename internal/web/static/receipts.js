@@ -25,21 +25,312 @@
     return '';
   }
 
+  // ---- the files not yet stored by the app, kept on this device over a closed app
+
+  const store = (() => {
+    const run = (mode, act) =>
+      new Promise((done, fail) => {
+        const opening = indexedDB.open('budget-receipts', 1);
+        opening.onupgradeneeded = () => opening.result.createObjectStore('files', { keyPath: 'key' });
+        opening.onerror = () => fail(opening.error);
+        opening.onsuccess = () => {
+          const db = opening.result;
+          try {
+            const change = db.transaction('files', mode);
+            const asked = act(change.objectStore('files'));
+            change.oncomplete = () => (db.close(), done(asked.result));
+            change.onabort = () => (db.close(), fail(change.error));
+          } catch (failure) {
+            db.close();
+            fail(failure);
+          }
+        };
+      });
+    return {
+      all: () => run('readonly', (files) => files.getAll()),
+      put: (record) => run('readwrite', (files) => files.put(record)),
+      drop: (key) => run('readwrite', (files) => files.delete(key)),
+    };
+  })();
+  const tooOld = (u) => Date.now() - u.at > 14 * 24 * 60 * 60 * 1000;
+
+  // ---- the files picked and not stored
+
+  // Each is {key, at, person, p, body, name, merchant, failure, saved}: on its way while failure is null, else not
+  // added. tried once it has waited, lost once only the person can say what becomes of it, away while another is in.
+  const uploads = new Set();
+  // Passes for a form with changes, so that a sign-in run out does not reload the page over a file held nowhere else,
+  // nor over one on its way: a refusal of the upload alone would load the page again and again.
+  const holding = $('#app').appendChild(h('form', { hidden: true }));
+  const holdPage = () => holding.toggleAttribute('data-changed', [...uploads].some((u) => !u.saved || !u.failure));
+  // The page's own idea of who is signed in may be old.
+  const signedIn = async () => (await kit.api('GET', '/api/period?ago=0')).me;
+  // As the page last read it. A file shows, and is sent, offered or discarded, for the person it was picked under alone.
+  const theirs = (u) => u.person !== budget.view.page?.me;
+  const addressOf = (p) => `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
+  let part = null; // the receipts of the latest purchase sheet
+  const partFor = (u) => (part?.isOpen() && part.has(u) ? part : null);
+
+  function drop(u) {
+    uploads.delete(u);
+    holdPage();
+    if (u.saved) store.drop(u.key).catch(() => {});
+  }
+
+  // Says whether the device took it: private browsing or a full disk may not.
+  async function save(u) {
+    const record = { key: u.key, at: u.at, person: u.person, purchase: u.p.id, pending: u.p.pending };
+    try {
+      await store.put({ ...record, merchant: u.merchant, name: u.name, file: u.body });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Only the signed-in person's own come back. Another's wait unseen until they are too old.
+  async function restore() {
+    const held = (r) => [...uploads].some((u) => u.key === r.key);
+    try {
+      const records = (await store.all()).filter((r) => !held(r));
+      if (!records.length) return;
+      const me = await signedIn();
+      for (const r of records) {
+        if (r.person !== me) {
+          if (tooOld(r)) await store.drop(r.key);
+          continue;
+        }
+        // Another look may have taken it up meanwhile.
+        if (held(r)) continue;
+        const { key, at, person, name, merchant } = r;
+        const p = { id: r.purchase, name: merchant, pending: r.pending };
+        const u = { key, at, person, p, body: r.file, name, merchant, saved: true, tried: true };
+        uploads.add(u);
+        send(u);
+      }
+    } catch {
+      // No store here, or no answer yet: they are looked for again when the app is next back.
+    }
+  }
+
+  // Never over a field being typed in.
+  function tell(words) {
+    const at = document.activeElement;
+    if (at?.matches('#sheet :is(input[type=text], textarea)')) at.addEventListener('blur', () => tell(words), { once: true });
+    else kit.toast(words);
+  }
+
+  // The share sheet where there is one, else a download. Says whether the file is known to have gone: what becomes of
+  // a download is not told.
+  async function give(u) {
+    const ending = u.body.type === 'application/pdf' ? 'pdf' : 'jpg';
+    const copy = new File([u.body], `${decodeURIComponent(u.name)}.${ending}`, { type: u.body.type });
+    if (navigator.canShare?.({ files: [copy] })) {
+      await navigator.share({ files: [copy] });
+      return true;
+    }
+    const link = h('a', { href: URL.createObjectURL(copy), download: copy.name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    return false;
+  }
+
+  // A file that cannot be added may be the only copy, so it is handed to the person. Never over a sheet that is up: it
+  // comes once that has closed. And never to another than whose it is.
+  let asking = false;
+  async function offer() {
+    const next = () => [...uploads].find((u) => u.lost && !u.offered && !u.away && !theirs(u));
+    const u = next();
+    if (!u || asking || !budget.sheet.hidden) return;
+    asking = true;
+    let me;
+    try {
+      me = await signedIn();
+    } catch {
+      return; // asked again when the app is next back
+    } finally {
+      asking = false;
+    }
+    if (u.person !== me) {
+      u.away = true;
+      return offer();
+    }
+    if (next() !== u || !budget.sheet.hidden) return;
+    u.offered = true;
+    const done = () => {
+      // The page may have been read for someone else while this was up: the file then waits for its own person.
+      if (theirs(u)) u.offered = false;
+      else drop(u);
+      // Another sheet may be up by the time the share sheet is done with.
+      if (save.isConnected && !save.closest('[data-leaving]')) budget.shut();
+    };
+    const save = h(
+      'button.btn.wide.main',
+      { onclick: () => (theirs(u) ? done() : give(u).then((gone) => gone && done(), () => {})) },
+      h('span', u.body.type === 'application/pdf' ? 'Save the PDF' : 'Save the photo'),
+    );
+    budget.raise(
+      [
+        h('h2', { id: 'sheet-title' }, 'Not added'),
+        h('p.ask', `The receipt for ${u.merchant}.`),
+        save,
+        h('button.btn.wide.keep', { onclick: done }, h('span', 'Discard')),
+      ],
+      { role: 'alertdialog' },
+    );
+  }
+
+  // What another try would not change, so the file is let go.
+  function turnedAway(u, failure) {
+    drop(u);
+    partFor(u)?.draw();
+    kit.toast(`Not added. ${why(failure) || kit.words(failure)}`);
+  }
+
+  // auto is the one try made without being asked, which a send that got no answer does not use up.
+  async function send(u, auto) {
+    u.failure = null;
+    holdPage();
+    partFor(u)?.draw();
+    try {
+      const headers = { 'X-Receipt-Name': u.name, 'X-Receipt-Person': String(u.person) };
+      const { receipt, already } = await kit.api('POST', addressOf(u.p), u.body, headers);
+      drop(u);
+      u.p.receipts = [...(u.p.receipts || []).filter((r) => r.id !== receipt.id), receipt];
+      const shown = partFor(u);
+      shown?.landed(receipt, already);
+      // An earlier try may have stored it and lost the answer, so finding it there is no news after one.
+      if (shown && already && !u.tried) kit.toast('That receipt is already here.');
+      budget.reread();
+    } catch (failure) {
+      // Someone else has signed in: the file stays for its own person, out of this one's sight.
+      if (failure.code === 'another-person') {
+        Object.assign(u, { failure, away: true });
+        holdPage();
+        partFor(u)?.draw();
+        if (!u.tried) kit.toast('Not added.');
+        budget.reread();
+        return;
+      }
+      const refused = why(failure);
+      // Refused as soon as it was picked, it is still where the person took it from. One that has waited may not be.
+      if (refused && !u.tried) {
+        turnedAway(u, failure);
+        if (failure.code === 'receipts-full') await partFor(u)?.refill();
+        return;
+      }
+      u.saved ||= await save(u);
+      // Out of reach is gone from sight, or a pending purchase booked before the server restarted and forgot its old id.
+      const answered = !['offline', 'signed-out'].includes(failure.code);
+      if (refused || ['not-found', 'out-of-reach'].includes(failure.code) || (answered && tooOld(u))) {
+        Object.assign(u, { failure, lost: true });
+        holdPage();
+        partFor(u)?.draw();
+        budget.reread();
+        if (budget.sheet.hidden) offer();
+        else if (!theirs(u)) tell(`The receipt for ${u.merchant} is not added`);
+        if (failure.code === 'receipts-full') await partFor(u)?.refill();
+        return;
+      }
+      if (auto && failure.code !== 'offline') u.retried = true;
+      u.failure = failure;
+      u.tried = true;
+      holdPage();
+      const shown = partFor(u);
+      if (shown) shown.draw(u);
+      else if (!theirs(u)) tell(`The receipt for ${u.merchant} is not added`);
+      // With the file safe, a read may now load the page again to sign in.
+      if (failure.code === 'signed-out' && u.saved) budget.reread();
+    }
+  }
+
+  // One set aside because another was in comes back once the server says its own person is.
+  async function comeBack() {
+    if (![...uploads].some((u) => u.away)) return;
+    try {
+      const me = await signedIn();
+      for (const u of uploads) {
+        if (!u.away || u.person !== me) continue;
+        u.away = false;
+        partFor(u)?.draw();
+      }
+    } catch {
+      // No answer yet: asked again when the app is next back.
+    }
+  }
+
+  // A press answers the message: with the file safe, a read may load the page at once, to sign in.
+  async function tryAgain(u) {
+    await send(u);
+    if (u.failure?.code !== 'signed-out' || !u.saved) return;
+    kit.readNow();
+    budget.reread();
+  }
+
+  // Once by itself, when the app is next online or back in view.
+  async function catchUp() {
+    if (document.visibilityState !== 'visible') return;
+    await comeBack();
+    for (const u of uploads) if (u.failure && !u.retried && !u.lost && !u.away && !theirs(u)) send(u, true);
+    restore();
+    offer();
+  }
+  addEventListener('online', catchUp);
+  document.addEventListener('visibilitychange', catchUp);
+  // The sheet is made by a script that runs after this one.
+  addEventListener('DOMContentLoaded', () => {
+    new MutationObserver(offer).observe(budget.sheet, { attributeFilter: ['hidden'] });
+    restore();
+  });
+
   // refused says why a change did not happen, as the rest of the sheet does.
   // followed takes the id an answer carries, which a purchase booked since it was opened has changed.
   budget.receiptsPart = (p, refused, followed) => {
     // Asked each time, as the id can change under an open sheet.
-    const address = () => `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
+    const address = () => addressOf(p);
     let list = [...(p.receipts || [])];
-    let unfolded = false;
-    let adding = false;
+    // A pending purchase can book under an open sheet, which changes the id of this one object.
+    const has = (u) => u.p === p || u.p.id === p.id;
+    const waiting = () => [...uploads].filter((u) => has(u) && !u.lost && !u.away && !theirs(u));
+    const isAdding = () => waiting().some((u) => !u.failure);
+    // With several receipts "Adding…" is inside the list.
+    let unfolded = isAdding();
     let redraw = null; // brings the open viewer up to date with the list
     const file = h('input', { type: 'file', accept: 'image/*,application/pdf', hidden: true });
     const box = h('.receipts');
     const row = (id) => $(`[data-receipt="${id}"]`, box);
     const addRow = () => $('.rx-add', box);
 
-    function paint(fresh) {
+    function notAdded(u) {
+      const act = (words, onclick) => h('button.quiet', { type: 'button', onclick }, words);
+      // As a note's line does, it says why only where trying again will not be enough. One safe on the device needs no
+      // reload by hand: the next request signs in again.
+      const { code } = u.failure;
+      const reason = code === 'bad-request' || (code === 'signed-out' && !u.saved) ? `. ${kit.words(u.failure)}` : '';
+      // A sheet left open while the page is read for someone else still has the line.
+      const own = (act) => () => {
+        if (!theirs(u)) act();
+        repaint(() => addRow() || $('button', box));
+      };
+      const discard = own(() => drop(u));
+      return h(
+        '.unsaved',
+        { role: 'status' },
+        h('p', h('span', `Not added${reason}`), act('Try again', own(() => tryAgain(u))), act('Discard', discard)),
+      );
+    }
+
+    function paint(fresh, failed) {
+      const adding = isAdding();
+      const lines = waiting()
+        .filter((u) => u.failure)
+        .map((u) => {
+          const line = notAdded(u);
+          // It opens by degrees, once it is on the page.
+          if (u === failed) line.hidden = true;
+          if (u === failed) queueMicrotask(() => fold(line, true));
+          return line;
+        });
       const pick = () => !adding && file.click();
       const busy = { type: 'button', 'aria-busy': adding && 'true', onclick: pick };
       const add =
@@ -56,13 +347,9 @@
                 'button.catbtn.rx-add',
                 busy,
                 h('span.caticon', icons.camera()),
-                h(
-                  'span.t',
-                  h('b', adding ? 'Adding…' : 'Add a receipt'),
-                  h('small', 'Take a photo, or choose a photo or PDF'),
-                ),
+                h('span.t', h('b', adding ? 'Adding…' : 'Add a receipt')),
               );
-      if (!list.length) return box.replaceChildren(add, file);
+      if (!list.length) return box.replaceChildren(add, ...lines, file);
       const rows = h(
         '.rx-slips',
         list.map((r) =>
@@ -80,7 +367,7 @@
         ),
         add,
       );
-      if (list.length === 1) return box.replaceChildren(rows, file);
+      if (list.length === 1) return box.replaceChildren(rows, ...lines, file);
       rows.hidden = !unfolded;
       // A name dropped as a repeat would make the row read as fewer receipts than it counts, so photos are counted.
       const photo = (r) => r.name === 'Photo' && r.kind !== 'pdf';
@@ -103,13 +390,13 @@
         h('span.t', h('b', `${list.length} receipts`), h('small.rx-names', names.join(', '))),
         icons.down(),
       );
-      box.replaceChildren(head, rows, file);
+      box.replaceChildren(head, rows, ...lines, file);
     }
 
     // Draws the part again. Focus that was in it, or lost, goes to what target names.
-    function repaint(target, fresh) {
+    function repaint(target, fresh, failed) {
       const ours = box.contains(document.activeElement) || document.activeElement === document.body;
-      paint(fresh);
+      paint(fresh, failed);
       if (ours) target()?.focus();
     }
 
@@ -128,35 +415,55 @@
       budget.reread();
     }
 
-    file.addEventListener('change', async () => {
-      const picked = file.files[0];
-      file.value = '';
-      if (!picked || adding) return;
-      adding = true;
-      repaint(addRow);
-      try {
-        // A PDF goes as it is. The server refuses what a phone photo is straight from the camera, so a photo is shrunk first.
-        // Some devices give a PDF an empty or generic type, so its name decides then.
-        const isPDF = picked.type === 'application/pdf' || (/^(|application\/octet-stream)$/.test(picked.type) && /\.pdf$/i.test(picked.name));
-        const body = isPDF ? new Blob([picked], { type: 'application/pdf' }) : await kit.shrink(picked, 'long');
-        // In a header, as an address is written to logs.
-        const name = encodeURIComponent(isPDF ? picked.name.replace(/\.pdf$/i, '') : 'Photo');
-        const { receipt, already } = await kit.api('POST', address(), body, { 'X-Receipt-Name': name });
+    part = {
+      has,
+      isOpen: () => box.isConnected && !box.closest('[data-leaving]'),
+      draw: (failed) => repaint(addRow, undefined, failed),
+      landed(receipt, already) {
         if (!list.some((r) => r.id === receipt.id)) list.push(receipt);
-        adding = false;
         unfolded = true;
         repaint(() => row(receipt.id), already ? undefined : receipt.id);
         redraw?.();
-        if (already) kit.toast('That receipt is already here.');
-        budget.reread();
+      },
+      refill,
+    };
+
+    // A pending purchase booked while a file waited has a new id, which the server still gives for the old one.
+    for (const u of uploads) {
+      if (!u.p.pending || u.lost || theirs(u) || has(u)) continue;
+      kit.api('GET', `/api/purchases/${encodeURIComponent(u.p.id)}`).then(
+        ({ purchases }) => {
+          if (purchases[0].id !== p.id || !uploads.has(u)) return;
+          u.p = p;
+          if (u.saved) save(u);
+          partFor(u)?.draw();
+        },
+        () => {},
+      );
+    }
+
+    file.addEventListener('change', async () => {
+      const picked = file.files[0];
+      file.value = '';
+      if (!picked || isAdding()) return;
+      // A PDF goes as it is. The server refuses what a phone photo is straight from the camera, so a photo is shrunk first.
+      // Some devices give a PDF an empty or generic type, so its name decides then.
+      const isPDF = picked.type === 'application/pdf' || (/^(|application\/octet-stream)$/.test(picked.type) && /\.pdf$/i.test(picked.name));
+      // The name goes in a header, as an address is written to logs.
+      const name = encodeURIComponent(isPDF ? picked.name.replace(/\.pdf$/i, '') : 'Photo');
+      const person = budget.view.page.me;
+      const u = { key: `${Date.now()}.${Math.random()}`, at: Date.now(), person, p, name, merchant: p.name || p.merchant, failure: null };
+      uploads.add(u);
+      holdPage();
+      repaint(addRow);
+      try {
+        u.body = isPDF ? new Blob([picked], { type: 'application/pdf' }) : await kit.shrink(picked, 'long');
       } catch (failure) {
-        adding = false;
-        repaint(addRow);
-        const words = why(failure);
-        if (words) kit.toast(`Not added. ${words}`);
-        else refused(failure, 'Not added.');
-        if (failure.code === 'receipts-full') await refill();
+        return turnedAway(u, failure);
       }
+      // Before it goes, as an app put away while it sends may never come back to hear the answer.
+      u.saved = await save(u);
+      send(u);
     });
 
     function see(opened) {

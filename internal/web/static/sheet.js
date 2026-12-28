@@ -33,6 +33,32 @@
     if (!budget.stack.length) pill.inert = on;
   }
 
+  // Where a sheet that grows out of a row starts: its slab over the row, and its picture, name and amount where
+  // the row has them.
+  function overRow(row, panel) {
+    const start = row.getBoundingClientRect();
+    const end = panel.getBoundingClientRect();
+    const frames = new Map();
+    frames.set($('.slab', panel), {
+      inset: `${start.top - end.top}px ${end.right - start.right}px ${end.bottom - start.bottom}px ${start.left - end.left}px`,
+      borderRadius: '16px',
+      boxShadow: '0 0 0 rgb(5 8 25/0)',
+    });
+    const size = (e) => parseFloat(getComputedStyle(e).fontSize);
+    for (const [selector, source, sized] of [['.who .av', '.av'], ['h2', 'b', true], ['.paid', 'em', true]]) {
+      const el = $(selector, panel);
+      const mark = $(source, row);
+      if (!el || !mark) continue;
+      const to = el.getBoundingClientRect();
+      const at = mark.getBoundingClientRect();
+      const x = at.left - to.left;
+      const y = at.top + at.height / 2 - to.top - to.height / 2;
+      const scale = sized ? size(mark) / size(el) : 1;
+      frames.set(el, { transformOrigin: '0 50%', transform: `translate(${x}px,${y}px) scale(${scale})` });
+    }
+    return frames;
+  }
+
   // Opens the sheet with these parts. Parts after the first two slide in one by one. With a row, the sheet
   // grows out of it, and its picture, name and amount fly to their new places. cls holds classes for the panel.
   // step says that it takes over the sheet that is up: 1 leads on, -1 leads back. The sheet then stays where it is
@@ -68,8 +94,6 @@
       body,
     );
     if (cls) panel.classList.add(...cls.split(' '));
-    const spots = row && ['.av', 'b', 'em'].map((s) => $(s, row)?.getBoundingClientRect());
-    const start = row?.getBoundingClientRect();
     if (swap) {
       $('.viewer', sheet)?.remove();
       $('.panel', sheet).replaceWith(panel);
@@ -122,6 +146,7 @@
     const base = { fill: 'both', easing: EASE, duration: 520 };
     const end = panel.getBoundingClientRect();
     const low = parseFloat(getComputedStyle(slab).bottom); // how far below the panel its slab reaches
+    const origin = row && overRow(row, panel);
     const open = (motion) => {
       motions.push(motion);
       return motion;
@@ -131,15 +156,8 @@
     open(
       move(
         slab,
-        start
-          ? [
-              {
-                inset: `${start.top - end.top}px ${end.right - start.right}px ${end.bottom - start.bottom}px ${start.left - end.left}px`,
-                borderRadius: '16px',
-                boxShadow: '0 0 0 rgb(5 8 25/0)',
-              },
-              {},
-            ]
+        origin
+          ? [origin.get(slab), {}]
           : still
             ? isWide
               ? [{ top: `${was.top - end.top}px`, bottom: `${low + end.bottom - was.bottom}px` }, { top: '0px', bottom: `${low}px` }]
@@ -160,30 +178,9 @@
     }
     if (row) {
       row.classList.add('lifted');
-      [
-        ['.who .av', null],
-        ['h2', 'b'],
-        ['.paid', 'em'],
-      ].forEach(([selector, source], i) => {
-        const el = $(selector, panel);
-        if (!el || !spots[i]) return;
-        const to = el.getBoundingClientRect();
-        const at = spots[i];
-        const size = (e) => parseFloat(getComputedStyle(e).fontSize);
-        const scale = source ? size($(source, row)) / size(el) : 1;
-        const x = at.left - to.left;
-        const y = at.top + at.height / 2 - to.top - to.height / 2;
-        motions.push(
-          move(
-            el,
-            [
-              { transformOrigin: '0 50%', transform: `translate(${x}px,${y}px) scale(${scale})` },
-              { transformOrigin: '0 50%', transform: 'none' },
-            ],
-            base,
-          ),
-        );
-      });
+      for (const [el, first] of origin) {
+        if (el !== slab) motions.push(move(el, [first, { transformOrigin: '0 50%', transform: 'none' }], base));
+      }
       motions.push(
         move(
           $('.who', panel),
@@ -202,6 +199,12 @@
       for (const el of [$('.sheet-head', panel), body]) {
         const from = { opacity: 0, transform: `translate(${step * 22}px, ${by}px)` };
         motions.push(move(el, [from, { opacity: 1, transform: 'none' }], { ...base, duration: 420 }));
+      }
+      // On a computer the slab grows by degrees, and the body, drawn whole at once, must not show below it.
+      const below = by + end.bottom - was.bottom;
+      if (isWide && below > 0) {
+        const cut = [{ clipPath: `inset(0 0 ${below}px)` }, { clipPath: 'inset(0)' }];
+        motions.push(move(body, cut, { ...base, duration: 420, fill: 'backwards' }));
       }
     }
     const follows = still ? [] : row
@@ -247,9 +250,12 @@
       returning.push([motion, el, Object.fromEntries(Object.keys(first).map((name) => [name, style[name]])), first]);
     }
     panel.style.transform = '';
-    const leaving = returning.map(([motion, el, now, first]) => {
-      // Cancelled only now that all are read: two motions of one property are drawn by the page's own thread.
-      motion.cancel();
+    // Cancelled only now that all are read: two motions of one property are drawn by the page's own thread.
+    for (const [motion] of returning) motion.cancel();
+    // Measured again, with nothing moved: a change of the sheet's height has moved it off the row.
+    const anew = grown && onScreen(from) ? overRow(from, panel) : null;
+    const leaving = returning.map(([, el, now, opened]) => {
+      const first = anew?.get(el) || opened;
       // What fades out inside the sheet goes sooner, or it shows over the list while the sheet shrinks.
       return move(el, [now, first], panel.contains(el) && first.opacity === '0' ? { ...base, duration: 140 } : base);
     });
@@ -303,6 +309,7 @@
       unwatch();
       sheet.hidden = true;
       sheet.replaceChildren();
+      holdPage();
       motions.forEach((motion) => motion.cancel());
       motions = [];
       $$('.sunk').forEach((el) => el.classList.remove('sunk'));
@@ -350,6 +357,11 @@
 
   // What is hidden takes no focus.
   const shows = (el) => !!el?.getClientRects().length;
+  function onScreen(el) {
+    if (!shows(el)) return false;
+    const { top, bottom } = el.getBoundingClientRect();
+    return bottom > 0 && top < innerHeight;
+  }
   function nearby() {
     for (const el of around) {
       // A part that did not load names what stands in for it.
@@ -416,7 +428,19 @@
   const drafts = new Map();
   // Passes for a form with changes, so that a sign-in run out does not reload the page over what is kept.
   const holding = app.appendChild(h('form', { hidden: true }));
-  const holdPage = () => holding.toggleAttribute('data-changed', drafts.size > 0);
+  // A note or a name counts from its first letter, before leaving its field makes a draft of it.
+  let typing = null;
+  const holdPage = () => holding.toggleAttribute('data-changed', drafts.size > 0 || !!typing?.isConnected);
+  sheet.addEventListener('input', (e) => {
+    if (!e.target.matches('.notefield, .titleedit, .catrename')) return;
+    typing = e.target;
+    holdPage();
+  });
+  sheet.addEventListener('focusout', (e) => {
+    if (e.target !== typing) return;
+    typing = null;
+    holdPage();
+  });
   const isOpen = (el) => el.isConnected && !el.closest('[data-leaving]');
 
   function draft(key, about) {
@@ -438,24 +462,34 @@
     return next;
   }
 
+  // A text sent whose answer never came may be what is stored: it is the person's own, to be typed over.
+  function own(d, stored) {
+    if (!d.unanswered?.delete(stored)) return false;
+    d.was = stored;
+    return true;
+  }
+
   // Stores a draft, with whatever is typed while it goes. Says whether it is stored.
   function send(d) {
     d.problem = '';
     d.sending ||= (async () => {
       // Started a turn late, so that what shows the draft sees it on its way.
       await null;
+      let text;
       try {
-        while (d.text !== d.was) {
-          const text = d.text;
+        // After a lost answer even the text there was is sent: what is stored is not known.
+        while (d.text !== d.was || d.unanswered?.size) {
+          text = d.text;
           await inTurn(d.key, () => d.put(text, d.was));
+          d.unanswered = null;
           d.was = text;
           d.wrote = true;
           d.stored(text);
         }
       } catch (failure) {
         d.sending = null;
-        await unstored(d, failure);
-        return false;
+        if (failure.code !== 'changed') (d.unanswered ||= new Set()).add(text);
+        return (await unstored(d, failure)) === true;
       }
       d.sending = null;
       forget(d);
@@ -477,6 +511,7 @@
     }
     // Taken back meanwhile.
     if (drafts.get(d.key) !== d) return;
+    if (d.problem === 'changed' && own(d, d.theirs)) return send(d);
     // A category since deleted has no field left to show its name in.
     if (failure.code === 'not-found' && d.key.startsWith('category:')) {
       forget(d);
@@ -549,6 +584,69 @@
   addEventListener('online', catchUp);
   document.addEventListener('visibilitychange', catchUp);
 
+  // ---- notes carried over a sign-in, which loads the page again
+
+  const CARRIED = 'notes-to-send';
+  const noteWrites = (d) => ({
+    put: (text, was) => kit.api('PUT', `/api/purchases/${encodeURIComponent(d.id)}/note`, { note: text, was }),
+    other: (failure) => failure.answer.note,
+  });
+  let leaving = false; // a press has let the page go, to sign in
+
+  // Whether a press can take what was typed over the sign-in: only where notes are all that holds the page, as
+  // whatever else is typed would be lost, and where the tab takes them. A note's field still open is a note too.
+  function canCarry() {
+    if (typing?.isConnected && !typing.matches('.notefield')) return false;
+    if (![...drafts.values()].every((d) => d.key.startsWith('note:') && d.problem === 'failed')) return false;
+    if ($$('form[data-changed], .titleedit[data-unsaved]').some((el) => el !== holding)) return false;
+    try {
+      sessionStorage.setItem(`${CARRIED}-probe`, '');
+      sessionStorage.removeItem(`${CARRIED}-probe`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function signIn() {
+    if (typing?.isConnected || !canCarry()) return;
+    // Stays so: the old page runs on for as long as the new one takes to come, and may not let go of a note meanwhile.
+    leaving = true;
+    holding.removeAttribute('data-changed');
+    kit.readNow();
+    // Never answered where it loads the page, however long that takes; where the page stays it holds again.
+    kit.api('GET', '/api/period?ago=0').then(holdPage, holdPage);
+  }
+  // Written only as the page goes, so that nothing old is left behind where it stays.
+  addEventListener('pagehide', () => {
+    const notes = [...drafts.values()]
+      .filter((d) => d.key.startsWith('note:'))
+      .map(({ id, was, text, about, pending }) => ({ id, was, text, about, pending }));
+    if (!leaving || !notes.length) return;
+    try {
+      sessionStorage.setItem(CARRIED, JSON.stringify({ person: view.page.me, notes }));
+    } catch {}
+  });
+
+  // Sent once the page is back, for the person who typed them alone.
+  async function sendCarried() {
+    const left = JSON.parse(sessionStorage.getItem(CARRIED));
+    if (!left) return;
+    const { me } = await kit.api('GET', '/api/period?ago=0');
+    sessionStorage.removeItem(CARRIED);
+    if (me !== left.person) return;
+    for (const { id, ...note } of left.notes) {
+      const d = draft(`note:${id}`, { ...note, id, on: id, what: 'Your note', stored: () => budget.reread() });
+      send(Object.assign(d, noteWrites(d)));
+    }
+  }
+
+  // A press answers the message, so a note refused for the sign-in leads to it.
+  async function tryAgain(d) {
+    if (!d.put) return d.again();
+    if (!(await send(d)) && d.failure?.code === 'signed-out' && d.key.startsWith('note:')) signIn();
+  }
+
   // The line under a field whose text is not stored, which folds away when there is nothing to say.
   const unsavedLine = () => h('.unsaved', { hidden: true, role: 'status' });
   function paintLine(el, d, theirs) {
@@ -558,16 +656,16 @@
       return;
     }
     const act = (words, onclick) => h('button.quiet', { type: 'button', onclick }, words);
-    // Reloading, which signs in again, would lose what is kept.
+    // Reloading, which signs in again, would lose what is kept, but for a note a press can carry.
     const why =
       d.failure?.code === 'signed-out'
-        ? '. Your sign-in has run out. Copy what you typed, then reload.'
+        ? `. Your sign-in has run out.${d.key.startsWith('note:') && canCarry() ? '' : ' Copy what you typed, then reload.'}`
         : ['name-taken', 'bad-request'].includes(d.failure?.code)
           ? `. ${kit.words(d.failure)}`
           : '';
     const parts = {
       moved: () => [`Not saved · ${d.about}`],
-      failed: () => [h('span', `Not saved${why}`), act('Try again', () => (d.put ? send(d) : d.again()))],
+      failed: () => [h('span', `Not saved${why}`), act('Try again', () => tryAgain(d))],
       changed: () => [
         h('span', theirs(d.theirs)),
         act('Keep mine', () => {
@@ -709,6 +807,7 @@
     function stopEditing() {
       editing = false;
       paintName();
+      holdPage();
     }
     function watchName(d) {
       return Object.assign(d, {
@@ -818,12 +917,22 @@
         if (!search.value.trim()) dropNew();
         glide(draw);
       },
+      // Picks the exact match or the only one, and adds only where nothing matches.
       onkeydown: (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
-        if (!editor) $('.catadd', list)?.click();
+        const wanted = search.value.trim().toLowerCase();
+        const found = wanted ? matching(wanted) : [];
+        const pick = found.find((c) => c.name.toLowerCase() === wanted) || (found.length === 1 && found[0]);
+        if (pick) choose(pick.id);
+        else if (!found.length && !editor) $('.catadd', list)?.click();
       },
     });
+    // The categories this purchase may be given whose names hold the words searched for.
+    const matching = (wanted) =>
+      [...categoriesOf().filter((c) => !!c.income === income), { id: 0, name: 'Uncategorised' }].filter((c) =>
+        c.name.toLowerCase().includes(wanted),
+      );
     const list = h('.ways.catlist', {
       role: 'radiogroup',
       'aria-label': 'Category',
@@ -968,14 +1077,14 @@
         refused: (failure) => {
           const d = drafts.get(newKey());
           if (!d) return refused(failure);
-          Object.assign(d, { problem: 'failed', failure, tried: true });
+          Object.assign(d, { problem: 'failed', failure, tried: true, adding: false });
           if (!paint()) tell(d);
         },
         changed: note,
         // Tried from here on, so folding the list while it is saved keeps the name.
         pressed: () => {
           const d = drafts.get(newKey());
-          if (d) d.tried = true;
+          if (d) d.tried = d.adding = true;
         },
         cancelled: () => {
           drop();
@@ -985,7 +1094,8 @@
         saved: async (now) => {
           drop();
           const known = new Set(categoriesOf().map((c) => c.id));
-          await readCategories();
+          // It is added: a list that can't be read now says nothing against that.
+          await readCategories().catch(() => {});
           const added = categoriesOf().find((c) => !known.has(c.id) && c.name === now.name);
           if (!added) return draw();
           showPicker(false);
@@ -1167,7 +1277,7 @@
       if (d) {
         if (!d.sending && d.text === stored().name) forget(d);
         else {
-          if (!d.sending && d.was !== stored().name) Object.assign(d, { problem: 'changed', theirs: stored().name });
+          if (!d.sending && d.was !== stored().name && !own(d, stored().name)) Object.assign(d, { problem: 'changed', theirs: stored().name });
           field.value = d.text;
           watch(d).show();
         }
@@ -1198,12 +1308,10 @@
       opened = [];
       const typed = search.value.trim();
       const wanted = typed.toLowerCase();
-      const mine = categoriesOf().filter((c) => !!c.income === income);
-      const rows = mine.filter((c) => c.name.toLowerCase().includes(wanted)).map((c) => categoryRow(c, wanted));
+      const rows = matching(wanted).map((c) =>
+        c.id ? categoryRow(c, wanted) : h('.catrow', option(0, icons.uncat(), c.name, !state.categoryId, wanted)),
+      );
       const adding = drafts.get(newKey());
-      if ('uncategorised'.includes(wanted)) {
-        rows.push(h('.catrow', option(0, icons.uncat(), 'Uncategorised', !state.categoryId, wanted)));
-      }
       const same = categoriesOf().find((c) => c.name.toLowerCase() === wanted);
       if (same && !!same.income !== income) {
         rows.push(h('p.catempty', `“${same.name}” is ${income ? 'a spending' : 'an income'} category.`));
@@ -1242,13 +1350,18 @@
       if (income) return false;
       const { rules } = await kit.api('GET', '/api/rules');
       const shop = state.name.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
-      return rules.some((rule) => shop.includes(rule.key));
+      // As the server compares them: in the account's currency, "over" taking the amount itself too.
+      const size = p.paid ?? p.amount;
+      return rules.some(
+        (rule) => shop.includes(rule.key) && (rule.band === 'any' || (size < (rule.own ?? rule.amount)) === (rule.band === 'under')),
+      );
     }
 
     async function choose(categoryId) {
       if (busy) return;
       dropNew();
-      const inList = list.contains(document.activeElement);
+      // The search is folded away with the list, so focus there goes back to the button too.
+      const inList = picker.contains(document.activeElement);
       busy = true;
       list.setAttribute('aria-busy', 'true');
       $$('input', list).forEach((i) => (i.disabled = true));
@@ -1276,6 +1389,11 @@
         clearTimeout(settle);
         settle = setTimeout(() => showPicker(false), 380);
       } catch (failure) {
+        // Deleted since the list was read: reading it again takes it off.
+        if (failure.code === 'bad-request' && failure.field === 'categoryId') {
+          const gone = await readCategories().then(() => !categoryOf(categoryId), () => false);
+          if (gone) return kit.toast('Not saved. That category is gone.');
+        }
         if (failure.code !== 'changed') return refused(failure);
         const now = failure.answer.categoryId || 0;
         if (now && !categoryOf(now)) await readCategories().catch(() => {});
@@ -1309,7 +1427,8 @@
 
     // Shows the chosen option in the list alone: scrollIntoView would also move the outer sheet body.
     function reveal() {
-      const on = $('label:has(:checked)', list);
+      // With nothing chosen the list opens at its top, though Uncategorised, at its end, is ticked.
+      const on = state.categoryId && $('label:has(:checked)', list);
       list.scrollTop = 0;
       if (!on) return;
       const box = list.getBoundingClientRect();
@@ -1324,27 +1443,16 @@
     const CHART = kit.drawing(
       '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V9m6 7V4m6 12v-5"></path></svg>',
     );
-    const locked = p.locked === 'top-up' || p.locked === 'currency';
-    const lockedLine = {
-      'top-up': 'This sets the budget. Set the budget by hand to exclude it.',
-      currency: 'In another currency, so it can’t be added to the totals.',
-    }[p.locked];
     const excludeBox = h('input.switch', {
       type: 'checkbox',
       role: 'switch',
       id: 'exclude-switch',
-      checked: p.locked ? p.locked === 'currency' : !!p.excluded,
-      disabled: locked,
+      checked: !!p.excluded,
     });
     const excludeRow = h(
       '.excluderow',
       h('span.caticon', CHART()),
-      h(
-        'label.t',
-        { for: 'exclude-switch' },
-        h('b', 'Exclude from analytics'),
-        h('span.hint', lockedLine || 'Not counted in any total, the budget or Claude’s figures'),
-      ),
+      h('label.t', { for: 'exclude-switch' }, h('b', 'Exclude from analytics')),
       excludeBox,
     );
     excludeBox.addEventListener('change', async () => {
@@ -1388,10 +1496,8 @@
     const noteLine = unsavedLine();
     const noteKey = () => `note:${p.id}`;
     function watchNote(d) {
-      return Object.assign(d, {
+      return Object.assign(d, noteWrites(d), {
         on: p.id,
-        put: (text, was) => kit.api('PUT', `/api/purchases/${encodeURIComponent(d.id)}/note`, { note: text, was }),
-        other: (failure) => failure.answer.note,
         stored: (text) => {
           p.note = text;
           budget.reread();
@@ -1425,8 +1531,8 @@
     function showKept() {
       const d = drafts.get(noteKey());
       if (!d) return;
-      if (!d.sending && d.text === savedNote) return forget(d);
-      if (!d.sending && d.problem !== 'moved' && d.was !== savedNote) {
+      if (!d.sending && !d.unanswered?.size && d.text === savedNote) return forget(d);
+      if (!d.sending && d.problem !== 'moved' && d.was !== savedNote && !own(d, savedNote)) {
         Object.assign(d, { problem: 'changed', theirs: savedNote });
       }
       note.value = d.text;
@@ -1478,7 +1584,7 @@
           ),
           h('span.how', paidWith(p)),
         ),
-        h('.edits', h('.catbox', catBtn, picker), !p.private && excludeRow, noteRow, noteLine, receiptBox),
+        h('.edits', h('.catbox', catBtn, picker), !p.private && !p.locked && excludeRow, noteRow, noteLine, receiptBox),
         idBlock,
       ],
       { row, ...at },
@@ -1495,8 +1601,11 @@
       for (const d of drafts.values()) {
         if (d.on !== p.id) continue;
         if (!d.put) {
-          d.problem = 'failed';
-          tell(d);
+          // A new category never sent has not failed, and one on its way has not yet.
+          if (d.tried && !d.adding) {
+            d.problem = 'failed';
+            tell(d);
+          }
         } else if (d.problem === 'failed' && !goneCodes.includes(d.failure?.code)) send(d);
         else if (d.problem === 'moved') handOverOnClose(d);
         else if (d.problem) tell(d);
@@ -1506,9 +1615,9 @@
     showKept();
     const shop = drafts.get(shopKey);
     if (shop && !p.private) {
-      if (!shop.sending && shop.text === customName()) forget(shop);
+      if (!shop.sending && !shop.unanswered?.size && shop.text === customName()) forget(shop);
       else {
-        if (!shop.sending && shop.was !== customName()) Object.assign(shop, { problem: 'changed', theirs: customName() });
+        if (!shop.sending && shop.was !== customName() && !own(shop, customName())) Object.assign(shop, { problem: 'changed', theirs: customName() });
         editing = true;
         nameInput.value = fieldOf(shop.text);
         watchName(shop);
@@ -1656,4 +1765,6 @@
   }
 
   Object.assign(budget, { sheet, raise, details, openPurchase, latestTap, ask, shut, drag, drop });
+  // Without an answer they stay where they are, for the next load.
+  sendCarried().catch(() => {});
 }
