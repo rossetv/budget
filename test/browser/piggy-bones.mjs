@@ -92,6 +92,26 @@ export default async function piggyBones({ withState, check, open, phone, finish
       await finished(page);
     });
 
+    await check('piggy-bones a skeleton and the thinnest piggy hop high enough to reach a finger 75 above the bar', async () => {
+      const page = await standing(dev);
+      const caught = await page.run(`(() => {
+        ${BONES}
+        const thin = new Piggy(box);
+        thin.build = thin.B.x = -1;
+        thin.paint();
+        thin.fidget = 1e9;
+        return [skeleton(), thin].map((p) => {
+          let got = 0;
+          p.h = 0;
+          p.now(...p.pursue(() => [p.x, 75], [-100, 100], { reach: 66, got: () => got++ }));
+          run(p, 4);
+          return got;
+        });
+      })()`);
+      expect(caught.every((got) => got > 0), `of a skeleton and a thin one it was reached ${caught} times`);
+      await finished(page);
+    });
+
     await check('piggy-bones it is whole again from any moment of its fall apart, whatever cuts it short', async () => {
       const page = await standing(dev);
       const wrong = await page.run(`(() => {
