@@ -1361,7 +1361,7 @@
         withAccount: true,
       });
     }
-    const chosen = view.page.banks[0];
+    const chosen = bankInUse();
     // Connected, and no account ticked yet: what is missing is the choice, not the bank.
     if (view.page.unticked) {
       return screen({
@@ -1388,13 +1388,18 @@
     });
   }
 
+  // The first bank whose access has not ended: the one that can be said to be connected.
+  const bankInUse = () =>
+    view.page.banks.find((name) => !view.page.access.some((bank) => bank.ended && bank.bank === name)) ??
+    view.page.banks[0];
+
   // Setup is over, so the bank chosen there is approved again from here. When it is connected and only
   // waits for its accounts to be ticked, or when there is none, Settings has the rest.
   async function firstBank(button) {
     button.disabled = true;
     try {
       const { banks } = await budget.askHouse();
-      const chosen = banks.find((bank) => bank.name === view.page.banks[0]);
+      const chosen = banks.find((bank) => bank.name === bankInUse());
       if (chosen && !(chosen.connected && chosen.accounts.length)) {
         return await connect(button, { connection: chosen.id, country: chosen.country, name: chosen.name });
       }

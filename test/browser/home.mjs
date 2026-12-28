@@ -829,4 +829,15 @@ export default async function home(helpers) {
     }
   });
 
+  await withState('new-admin', '', async (dev) => {
+    await check('home does not call a bank connected whose access has ended', async () => {
+      const page = await changing(dev.address, `body.unticked = true; body.banks = ['Sample Savings', 'Example Bank'];
+        body.access = [{ bank: 'Sample Savings', connection: 2, ended: true, daysLeft: 0 }]`, { from: 'true' });
+      await page.until(`document.querySelector('.first h2')?.textContent === 'Choose the accounts you spend from'`, 'the choice');
+      const text = await page.run(`document.querySelector('.first').innerText`);
+      expect(text.includes('Example Bank is connected.'), `it reads ${text}`);
+      await finished(page);
+    });
+  });
+
 }
