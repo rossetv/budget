@@ -142,6 +142,117 @@ func TestCoachTakesARefundOffTheLine(t *testing.T) {
 	}
 }
 
+func TestCoachJudgesPurchasesAndNotBills(t *testing.T) {
+	t.Parallel()
+	bill := func(day model.Date, amount model.Cents) model.Entry {
+		e := purchaseAt(day, "Harbour Insurance", "6300", amount)
+		e.Kind = model.EntryDebit
+		return e
+	}
+	back := func(e model.Entry) model.Entry {
+		e.Credit, e.Reference, e.Kind = true, "back-"+e.Reference, model.EntryCard
+		e.Creditor, e.Debtor = model.Party{}, e.Creditor
+		return e
+	}
+	// Without a time in its reference an entry is listed within its day by that reference.
+	untimed := func(reference string, e model.Entry) model.Entry {
+		e.Reference = reference
+		return e
+	}
+	// A monthly payment by card, which only its rhythm tells for a bill.
+	gym := func(day model.Date, amount model.Cents) model.Entry {
+		return purchaseAt(day, "Harbour Gym", "7997", amount)
+	}
+	const ok, near, over = model.LimitOK, model.LimitCaution, model.LimitOver
+	for _, c := range []struct {
+		name    string
+		limit   model.Cents // 0 for none: the usual month is then 100.00 and the line 150.00
+		entries []model.Entry
+		state   model.LimitState
+		step    int
+		spent   bool
+	}{
+		{"a bill alone", 10000, []model.Entry{bill("2027-05-18", 15000)}, ok, 0, false},
+		{"a regular payment alone", 10000, []model.Entry{gym("2027-02-18", 15000), gym("2027-03-18", 15000), gym("2027-04-18", 15000), gym("2027-05-18", 15000)}, ok, 0, false},
+		{"a bill over the limit, then a purchase", 10000, []model.Entry{bill("2027-05-17", 15000), cafe("2027-05-18", 500)}, ok, 0, true},
+		{"a bill near the limit, then a purchase", 10000, []model.Entry{bill("2027-05-17", 8500), cafe("2027-05-18", 500)}, ok, 0, true},
+		{"a purchase over the limit on top of a bill", 10000, []model.Entry{bill("2027-05-17", 9600), cafe("2027-05-18", 500)}, over, 1, true},
+		{"a purchase, then a bill over the limit", 10000, []model.Entry{cafe("2027-05-17", 8500), bill("2027-05-18", 9000)}, near, 0, true},
+		{"a purchase over the limit, then a bill", 10000, []model.Entry{cafe("2027-05-17", 11000), bill("2027-05-18", 15000)}, over, 1, true},
+		{"a timed purchase and an untimed bill in one day", 10000, []model.Entry{cafe("2027-05-18", 7500), untimed("reference-a", bill("2027-05-18", 3000))}, ok, 0, true},
+		{"both untimed in one day, the bill's key first", 10000, []model.Entry{untimed("reference-b", cafe("2027-05-18", 7500)), untimed("reference-a", bill("2027-05-18", 3000))}, ok, 0, true},
+		{"both untimed in one day, the purchase's key first", 10000, []model.Entry{untimed("reference-a", cafe("2027-05-18", 7500)), untimed("reference-b", bill("2027-05-18", 3000))}, ok, 0, true},
+		{"an untimed bill, then a purchase the next day", 10000, []model.Entry{untimed("reference-a", bill("2027-05-17", 3000)), cafe("2027-05-18", 7500)}, over, 1, true},
+		{"a refund after the bill", 10000, []model.Entry{cafe("2027-05-17", 11000), bill("2027-05-18", 3000), back(cafe("2027-05-19", 4000))}, ok, 0, true},
+		{"a later bill paid back", 10000, []model.Entry{cafe("2027-05-17", 11000), bill("2027-05-18", 9000), back(bill("2027-05-19", 9000))}, over, 1, true},
+		{"an earlier bill paid back", 10000, []model.Entry{bill("2027-05-17", 9000), back(bill("2027-05-18", 9000)), cafe("2027-05-19", 8500)}, near, 0, true},
+		{"over before the week, then a bill in it", 10000, []model.Entry{cafe("2027-05-10", 11000), bill("2027-05-18", 500)}, over, 1, false},
+		{"no limit, a bill alone", 0, []model.Entry{cafe("2027-04-01", 10000), bill("2027-05-18", 25000)}, "", 0, false},
+		{"no limit, a bill past the line, then a purchase", 0, []model.Entry{cafe("2027-04-01", 10000), bill("2027-05-17", 16000), cafe("2027-05-18", 500)}, "", 0, true},
+		{"no limit, a purchase past the line on top of a bill", 0, []model.Entry{cafe("2027-04-01", 10000), bill("2027-05-17", 9000), cafe("2027-05-18", 7000)}, "", 1, true},
+		{"no limit, a purchase, then a bill past the line", 0, []model.Entry{cafe("2027-04-01", 10000), cafe("2027-05-17", 5000), bill("2027-05-18", 20000)}, "", 0, true},
+	} {
+		h := coachHome(t, friday, c.entries...)
+		h.spendIn("Harbour Insurance", model.CategoryEatingOut)
+		h.spendIn("Harbour Gym", model.CategoryEatingOut)
+		if c.limit > 0 {
+			h.setLimit(model.CategoryEatingOut, c.limit, model.LimitMonth)
+		}
+		got := lineFor(h.coachFor(h.alex), model.CategoryEatingOut)
+		if got == nil || got.State != c.state || got.Step != c.step || got.Spent != c.spent {
+			t.Errorf("%s: %+v, want state %q, step %d, spent %v", c.name, got, c.state, c.step, c.spent)
+		}
+		if c.limit == 0 {
+			continue
+		}
+		h.spendIn("Tidewater Cafe", model.CategoryHealth)
+		h.spendIn("Harbour Insurance", model.CategoryHealth)
+		h.spendIn("Harbour Gym", model.CategoryHealth)
+		h.setLimit(model.CategoryHealth, c.limit, model.LimitMonth)
+		got = lineFor(h.coachFor(h.alex), model.CategoryHealth)
+		if got == nil || got.State != c.state || got.Step != c.step || got.Spent != c.spent {
+			t.Errorf("%s, in health: %+v, want state %q, step %d, spent %v", c.name, got, c.state, c.step, c.spent)
+		}
+	}
+}
+
+func TestCoachJudgesATranslatedLimitAsItStoodBeforeALaterBill(t *testing.T) {
+	t.Parallel()
+	// At 500/450 these amounts round so that a share of the whole comes out a cent above the limit.
+	debit := purchaseAt("2027-05-19", "Harbour Insurance", "6300", 9001)
+	debit.Kind = model.EntryDebit
+	for _, c := range []struct {
+		spent model.Cents
+		state model.LimitState
+	}{{10003, model.LimitCaution}, {10103, model.LimitOver}} {
+		h := coachHome(t, friday, cafe("2027-05-18", c.spent), debit)
+		h.spendIn("Harbour Insurance", model.CategoryEatingOut)
+		h.setLimit(model.CategoryEatingOut, 10003, model.LimitWeek)
+		h.View = New(h.store, func() time.Time { return h.now }, WithFX(dayRates{day: "2027-05-21"}))
+		usd := "USD"
+		h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{Currency: &usd}))
+		if got := lineFor(h.coachFor(h.sam), model.CategoryEatingOut); got == nil || got.State != c.state {
+			t.Errorf("%d spent: %+v, want %s", c.spent, got, c.state)
+		}
+	}
+}
+
+func TestCoachLeavesOutALimitALookBackCutsWhenOnlyBillsPassIt(t *testing.T) {
+	t.Parallel()
+	debit := purchaseAt("2027-05-18", "Harbour Insurance", "6300", 15000)
+	debit.Kind = model.EntryDebit
+	seen := []model.Entry{debit, cafe("2027-05-19", 500)}
+	for _, hidden := range [][]model.Entry{nil, {cafe("2027-05-03", 9000)}} {
+		h := coachHome(t, friday, slices.Concat(seen, hidden)...)
+		h.spendIn("Harbour Insurance", model.CategoryEatingOut)
+		h.setLimit(model.CategoryEatingOut, 10000, model.LimitMonth)
+		h.limit(h.sam, model.LookBackPeriod)
+		if got := h.coachFor(h.sam).Lines; len(got) != 0 {
+			t.Errorf("%d hidden: %+v", len(hidden), got)
+		}
+	}
+}
+
 func TestCoachSaysWhetherAMonthLimitWasSpentOnSinceTheWeekBegan(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

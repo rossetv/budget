@@ -105,6 +105,7 @@
       el.append(sleeve);
       sleeve.style.display = 'none';
     }
+    $('[data-p=paws]').innerHTML = [-13, 13].map((x) => `<g transform="translate(${x} 4)">${leg(false)}</g>`).join('');
     $('[data-p=tail]').innerHTML = beads('M-2 1C3 3.500 9.500 2 9.500-3.200 9.500-7.600 3.600-7.600 3.600-3.400 3.600.4 9.500 1.200 13-2.200');
     $('[data-p=curl]').innerHTML = beads('M0 0C4 1.500 6.500-1.500 5-5 3.500-8-1.500-7-1-3.300-.6-.6 3.500-.6 6.500-3.500');
     for (const el of all('[data-p=eye]')) {

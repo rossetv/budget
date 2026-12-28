@@ -18,7 +18,7 @@ type CoachLine struct {
 	State    LimitState `json:"state"` // "" with no limit
 	Share    float64    `json:"share"` // spent over the line, two decimals
 	Step     int        `json:"step"`  // 0 not over, 1 just over, 2 well over, 3 far over
-	Spent    bool       `json:"spent"` // something was spent there since Week
+	Spent    bool       `json:"spent"` // a purchase that is no bill was made there since Week; in Bills & utilities, any
 }
 
 // CoachMarkKind says why a purchase is more than ordinary.

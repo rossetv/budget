@@ -1415,7 +1415,7 @@
     let tries = 0;
     waits = setInterval(() => {
       if (tries++ > 250) clearInterval(waits);
-      const dressed = pet.outfit === PiggyClothes.outfitFor(new Date(), 'bar');
+      const dressed = pet.outfit === hands.dressed();
       if (!free() || (pet.busy && !pet.idling) || !dressed) return;
       clearInterval(waits);
       // Its scene goes with the weather, however long it took to come in.
@@ -1728,7 +1728,10 @@
     if (kind === 'thunder') flicker() && free() && play(() => pet.shelter(true));
   };
   app.addEventListener('pointerdown', (e) => {
-    hand = null;
+    // A second finger takes nothing from the first.
+    if (!e.isPrimary) return;
+    // Where the end of the last one never came, what it held is let go of.
+    if (hand) drop({ pointerId: hand.id, type: 'pointercancel', timeStamp: e.timeStamp });
     take(e);
   }, true);
   addEventListener('pointermove', drag);

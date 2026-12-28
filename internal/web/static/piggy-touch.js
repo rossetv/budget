@@ -39,11 +39,11 @@
   // ---- tapped
 
   const TRICKS = [
-    'love', 'flip', 'peekaboo', 'dance', 'costume', 'scratch', 'twirl', 'sneeze', 'football', 'wave', 'juggle', 'oink', 'tap',
+    'love', 'flip', 'peekaboo', 'dance', 'costume', 'scratch', 'twirl', 'sneeze', 'football', 'wave', 'party', 'juggle', 'oink', 'tap',
     'cool', 'gum', 'pirouette', 'sit', 'wiggle', 'sing', 'stroll', 'butterfly',
   ];
   // Those that need the room above the bar.
-  const TALL = ['flip', 'twirl', 'juggle', 'cool', 'butterfly', 'sing', 'football', 'stroll', 'costume'];
+  const TALL = ['flip', 'twirl', 'juggle', 'cool', 'butterfly', 'sing', 'football', 'stroll', 'costume', 'party'];
   let trick = 0;
   let streak = 0; // taps in quick succession
   let tapped = 0; // when the last one was
@@ -51,12 +51,13 @@
   let eared = 0;
   let peeks = 0;
   let hatted = 0;
-  let flicked = 0; // which way its skull has just been flicked
 
   function nextTrick() {
     for (;;) {
       const name = TRICKS[trick++ % TRICKS.length];
       if (name === 'costume' && pet.roomy) return costume();
+      // No party for bones, nor while it shows something of the coach's.
+      if (name === 'party' && (pet.bony || pet.coaching)) continue;
       if (pet.roomy || !TALL.includes(name)) return pet[name]();
     }
   }
@@ -110,8 +111,7 @@
     // A click from a key or a script has no place on it.
     const at = e.detail ? from(e) : null;
     // at some sizes it has an answer of its own to that same tap.
-    const own = at && pet.answersTo(partAt(at), at, streak, flicked);
-    flicked = 0;
+    const own = at && pet.answersTo(partAt(at), at, streak);
     if (own) pet.now(...own, settled);
     else if (streak === 11) {
       streak = 0;
@@ -119,7 +119,11 @@
     } else if (streak === 6) pet.now(...pet.huff(), settled);
     // It has turned its back: only a poke is felt until it has got over it.
     else if (streak > 6) return;
-    else if (streak > 2) pet.now(...pet.giggle(streak - 2), settled);
+    else if (streak > 2) {
+      // A run begins with a tickle, and far from its usual size every tap of it is one.
+      const tickle = !pet.bony && !pet.coaching && (streak === 3 || Math.max(pet.thin, pet.fat) > 0.45);
+      pet.now(...(tickle ? pet.tickled() : pet.giggle(streak - 2)), settled);
+    }
     else pet.now(...(at ? answer(partAt(at)) : nextTrick()), pet.wait(0.15), settled);
   }
 
@@ -160,6 +164,8 @@
     hand = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: e.timeStamp, does: 'touch', seen: [], grip: [x, y] };
     note(e);
     hands.stir();
+    // On its back it stays where it lies until it is dragged.
+    if (hands.free && pet.act?.act.back) return void (hand.does = 'lies');
     pet.touch = [x, y];
     hand.leg = !hands.free && pet.bony && partAt([x, y]) === 'feet' ? (x < 0 ? 'fl' : 'fr') : null;
     // Taken out of the air, it is in the hand at once.
@@ -173,11 +179,22 @@
     while (e.timeStamp - hand.seen[0].t > RUBS) hand.seen.shift();
   }
 
+  // How far it is from where it was pressed.
+  const far = () => Math.hypot(hand.x - hand.x0, hand.y - hand.y0);
+  // Which way a short, quick stroke across the skull goes, or 0 where it is none: let go now, it spins it.
+  function swipes(now) {
+    if (hand.does !== 'touch' || !pet.bony || hand.grip[1] >= -14 || now - hand.at >= 220 || far() > 60) return 0;
+    const [dx, dy] = [hand.x - hand.x0, hand.y - hand.y0];
+    return Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 0;
+  }
+
   // How far it has gone to and fro of late. All the way since the press would make a stroke of a hand that trembles.
   const path = () => hand.seen.reduce((sum, { x, y }, i, all) => (i ? sum + Math.hypot(x - all[i - 1].x, y - all[i - 1].y) : 0), 0);
 
   // Held down where it is, it stores up a jump.
   function store() {
+    // A swipe that was not let go is taking it away after all.
+    if (hand?.does === 'touch' && under() && far() > STRAY) return lift();
     if (hand?.does !== 'touch' || !under() || pet.mood === 'sleep') return;
     // A finger already rubbing is on its way to a stroke, which 260 ms leave it no time for.
     if (path() > 16) return;
@@ -221,12 +238,14 @@
     Object.assign(hand, { x: e.clientX, y: e.clientY });
     note(e);
     if (hand.does === 'hold' || hand.does === 'leg') return;
+    if (hand.does === 'lies') return void (far() > STRAY && lift());
     // a stroke is leaned into, and played on its ribs.
     pet.touch = from(e);
     if (pet.bony && !hand.leg) pet.strums(...pet.touch);
     if (!under()) return release(e);
-    const far = Math.hypot(hand.x - hand.x0, hand.y - hand.y0);
-    if (far > (hand.does === 'stroke' ? STRAY * 1.6 : STRAY)) hand.leg ? unleg() : lift(); // unleg
+    if (far() > (hand.does === 'stroke' ? STRAY * 1.6 : STRAY)) {
+      if (!swipes(e.timeStamp)) hand.leg ? unleg() : lift();
+    }
     // A slow stroke is one too, though it has begun to store up a jump by then.
     else if (path() > 90 && pet.mood !== 'sleep') stroke();
   }
@@ -255,9 +274,14 @@
       pet.unhand(vx, -vy);
       return;
     }
-    const [dx, dy] = [hand.x - hand.x0, hand.y - hand.y0];
-    const quick = e.timeStamp - hand.at < 220 && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy);
-    flicked = does === 'touch' && pet.bony && quick && hand.grip[1] < -14 ? Math.sign(dx) : 0;
+    if (does === 'lies') {
+      hand = null;
+      spent = true;
+      // It rolls over now. One that got round by itself under the finger goes on home.
+      if (pet.act?.act.back) pet.act.t = pet.act.act.d;
+      else if (!pet.busy) homeward();
+      return;
+    }
     if (does === 'hold') {
       last = grasp();
       const [vx, vy] = speed(e.timeStamp);
@@ -268,8 +292,12 @@
       if (hands.free) toss(vx, -vy);
       return;
     }
-    spent = does !== 'touch';
+    // Seen here, as a browser sends no click after a stroke of any length. What it holds up is the coach's.
+    const held = aimed?.coach && aimed.hit;
+    const flick = e.type !== 'pointercancel' && !held && under() && pet.mood !== 'sleep' ? swipes(e.timeStamp) : 0;
+    spent = does !== 'touch' || !!flick;
     hand = null;
+    if (flick) pet.now(...pet.skullSpins(flick, 3.5), pet.do(hands.settle));
     if (does === 'store' && under()) pet.now(...pet.release(pet.roomy ? 84 : 16), pet.do(hands.settle));
   }
 

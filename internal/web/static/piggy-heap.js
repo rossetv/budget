@@ -346,9 +346,8 @@
         this.stir(thing, clamp(vx * 0.55, -520, 520) + Math.sign(dx || 1) * 50, clamp(Math.abs(vy) * 0.3 + Math.abs(vx) * 0.25 + 90, 120, 480), clamp(vx, -900, 900));
       }
     },
-    // One like it, thrown in from there.
-    toss(name, x, y, vx, vy) {
-      const own = this.things.find((thing) => thing.name === name && !thing.awake && !thing.held);
+    // One like it, thrown in from there: one that lies there, or with null for that a new one.
+    toss(name, x, y, vx, vy, own = this.things.find((thing) => thing.name === name && !thing.awake && !thing.held)) {
       const thing = own || this.add(name, 'loose');
       if (own) this.stir(own);
       Object.assign(thing, { x, y: y + thing.h / 2, vx: 0, vy: 0, va: 0, front: 0, size: 1 });

@@ -33,7 +33,8 @@ func (v *View) coach(ctx context.Context, s goalSight, sum model.PeriodSum) *mod
 
 func (v *View) coachOf(ctx context.Context, s goalSight, sum model.PeriodSum) (*model.Coach, error) {
 	week, _ := rules.LimitWindow(model.LimitWeek, s.money.rules.Today(), sum.Period)
-	lines, err := v.coachLines(ctx, s, sum, week)
+	bills := s.bills()
+	lines, err := v.coachLines(ctx, s, sum, week, bills)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +43,6 @@ func (v *View) coachOf(ctx context.Context, s goalSight, sum model.PeriodSum) (*
 		return nil, err
 	}
 	out := &model.Coach{Week: week, Lines: lines, Before: before}
-	bills := s.bills()
 	out.Marks = s.coachMarks(sum, bills)
 	out.Quiet, out.Since = s.quiet(bills)
 	return out, nil
@@ -184,9 +184,93 @@ func (l coachLine) graded(over bool) coachLine {
 	return l
 }
 
+// judged gives what a category had taken right after its last purchase that is no bill, bills included, and how
+// much of that the bills were. Money back counts even later, but where a shop had a bill it is that bill's first.
+func (s *sight) judged(bills map[string]bool, category int64, first, last model.Date) (spent, billed model.Cents) {
+	var rows []model.Spending // oldest first
+	for _, b := range slices.Backward(s.money.spending()) {
+		if b.Day() >= first && b.Day() <= last && inSpending(b) && s.categoryID(b) == category {
+			rows = append(rows, b)
+		}
+	}
+	// A bill with no time may have come after that day's purchases, so in doubt it does not count with them.
+	untimed := func(b model.Spending) int {
+		if bills[b.ID()] && b.At.IsZero() {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(rows, func(a, b model.Spending) int {
+		return cmp.Or(cmp.Compare(a.Day(), b.Day()), cmp.Compare(untimed(a), untimed(b)))
+	})
+	counted, waiting := map[string]model.Cents{}, map[string]model.Cents{} // the bills by shop
+	for _, b := range rows {
+		shop := s.shopKey(b)
+		switch {
+		case bills[b.ID()]:
+			waiting[shop] += b.Cost
+		case paidFor(b):
+			for k, cost := range waiting {
+				counted[k] += cost
+				spent += cost
+			}
+			clear(waiting)
+			spent += b.Cost
+		default:
+			back := -b.Cost
+			later := min(back, waiting[shop])
+			waiting[shop] -= later
+			back -= later
+			spent -= back
+			counted[shop] -= min(back, counted[shop])
+		}
+	}
+	for _, cost := range counted {
+		billed += cost
+	}
+	return spent, billed
+}
+
+// toldPart is part of an own sum, in the currency and at the rates that the whole was told in.
+func toldPart(part, own, told model.Cents) model.Cents {
+	if part == own || own <= 0 {
+		return told
+	}
+	return model.Cents(math.Round(float64(part) * float64(told) / float64(own)))
+}
+
+// limitLine judges a limit's row by its purchases, or by everything where all are bills, and says whether its state can be told.
+func (s goalSight) limitLine(r model.LimitRow, bills map[string]bool) (coachLine, bool) {
+	l := coachLine{CoachLine: model.CoachLine{Category: r.Category, Set: true, First: r.First, State: r.State}, spent: 2 * r.Spent, line: 2 * r.Limit}
+	if r.Category == model.CategoryBills {
+		return l.graded(r.State == model.LimitOver), r.State != ""
+	}
+	own, limit := r.Spent, r.Limit
+	if r.Own != nil {
+		own, limit = r.Own.Spent, r.Own.Limit
+	}
+	state := func(part model.Cents) (model.Cents, model.LimitState) {
+		told := toldPart(part, own, r.Spent)
+		// As in limitsOf: the two are rounded apart, so a limit that holds the spending can be told as passed by it.
+		if part <= limit && told > r.Limit && told-r.Limit <= s.conv.cents(1)+1 {
+			told = r.Limit
+		}
+		return told, rules.LimitFigures(r.Limit, told, r.First, r.Last, s.money.rules.Today()).State
+	}
+	spent, billed := s.judged(bills, r.Category, max(r.First, s.money.from()), r.Last)
+	told, stood := state(spent)
+	_, alone := state(billed)
+	if alone == model.LimitOver || alone == stood {
+		stood = model.LimitOK
+	}
+	l.spent, l.State = 2*told, stood
+	// Without the amount left, a look-back cuts the window, and only over can be told.
+	return l.graded(stood == model.LimitOver), r.Left != nil || stood == model.LimitOver
+}
+
 // coachLines gives a line for each category with a limit whose state can be told, and for each without one
 // whose usual month is in sight.
-func (v *View) coachLines(ctx context.Context, s goalSight, sum model.PeriodSum, week model.Date) ([]model.CoachLine, error) {
+func (v *View) coachLines(ctx context.Context, s goalSight, sum model.PeriodSum, week model.Date, bills map[string]bool) ([]model.CoachLine, error) {
 	limits, err := v.limitsOf(ctx, s)
 	if err != nil {
 		return nil, err
@@ -194,17 +278,20 @@ func (v *View) coachLines(ctx context.Context, s goalSight, sum model.PeriodSum,
 	spentSince := map[int64]bool{}
 	for _, b := range s.money.spending() {
 		if paidFor(b) && b.Day() >= week {
-			spentSince[s.categoryID(b)] = true
+			if id := s.categoryID(b); !bills[b.ID()] || id == model.CategoryBills {
+				spentSince[id] = true
+			}
 		}
 	}
 
 	var lines []coachLine
 	for _, r := range limits.Rows {
-		if r.State == "" || r.Limit <= 0 {
+		if r.Limit <= 0 {
 			continue
 		}
-		l := coachLine{CoachLine: model.CoachLine{Category: r.Category, Set: true, First: r.First, State: r.State}, spent: 2 * r.Spent, line: 2 * r.Limit}
-		lines = append(lines, l.graded(r.State == model.LimitOver))
+		if l, ok := s.limitLine(r, bills); ok {
+			lines = append(lines, l)
+		}
 	}
 
 	// Without a limit a category is over only when it is past the line by a day's share of the budget too.
@@ -212,7 +299,7 @@ func (v *View) coachLines(ctx context.Context, s goalSight, sum model.PeriodSum,
 	if sum.Budget != nil {
 		day = s.conv.cents(*sum.Budget) / model.Cents(max(sum.First.DaysTo(sum.Last)+1, 1))
 	}
-	month, _ := rules.LimitWindow(model.LimitMonth, s.money.rules.Today(), sum.Period)
+	month, end := rules.LimitWindow(model.LimitMonth, s.money.rules.Today(), sum.Period)
 	for _, u := range limits.Unset {
 		switch u.ID {
 		case model.CategoryHealth, model.CategoryBills, model.CategoryCash, model.CategoryFees:
@@ -221,8 +308,14 @@ func (v *View) coachLines(ctx context.Context, s goalSight, sum model.PeriodSum,
 		if u.Usual.Month == nil {
 			continue
 		}
-		l := coachLine{CoachLine: model.CoachLine{Category: u.ID, First: month}, spent: 2 * u.Spent, line: 3 * *u.Usual.Month}
-		lines = append(lines, l.graded(l.spent > l.line && l.spent-l.line >= 2*day))
+		own := u.Spent
+		if u.Own != nil {
+			own = u.Own.Spent
+		}
+		spent, billed := s.judged(bills, u.ID, max(month, s.money.from()), end)
+		l := coachLine{CoachLine: model.CoachLine{Category: u.ID, First: month}, spent: 2 * toldPart(spent, own, u.Spent), line: 3 * *u.Usual.Month}
+		byBills := 2*toldPart(billed, own, u.Spent) > l.line
+		lines = append(lines, l.graded(!byBills && l.spent > l.line && l.spent-l.line >= 2*day))
 	}
 
 	slices.SortStableFunc(lines, func(a, b coachLine) int { return cmp.Compare(b.spent-b.line, a.spent-a.line) })
