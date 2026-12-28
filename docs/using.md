@@ -5,9 +5,35 @@
 Home, Trends and Plan are pictured in the [README](../README.md). Pull down on Home, or on a computer click the
 line under Balance, to ask the bank for fresh figures.
 
+## Home
+
+Swipe the blue sideways, or press a name along its top, to go from view to view.
+
+| View | Shows |
+|---|---|
+| Budget | what is left, and the purchases under it |
+| Net worth | what you have less what you owe on loans and cards, with every account and thing |
+| Savings | your savings accounts, and the latest money in and out of them |
+| Investments | your holdings, the day of their prices, and what they have grown since you bought them |
+
+You get a view only for what you have: with just the budget's account there is only Budget. On Budget, a sideways
+swipe on the list, or its arrows, shows another week (or day, or month). On a computer the arrow keys, or two fingers
+sideways on a trackpad, also change the view. Press a row to open it; the button at the top left brings you back.
+
+What can't be counted, such as a thing with no price or a card where the bank gives only the credit left, is left out
+of the net worth and named.
+
+Your picture opens the menu: your profile, Plan, Goals, Limits, Trends, **Accounts**, Regular payments, Category
+rules and, for the admin, **Settings**. Accounts lists what you have by the same groups as Net worth. An account's
+page has money in and out by month (press a month for its sums), who sees it, whose it is and its transactions.
+
 ## The piggy
 
-It stands at the end of what is left, shows money come and go, and follows this period's budget:
+It stands at the end of what is left, shows money come and go, and follows this period's budget. It comes with you to
+the other views and to the pages of accounts, investments and other things, where it keeps its ordinary size and
+judges nothing.
+
+On Budget:
 
 | The budget left | It is |
 |---|---|
@@ -59,7 +85,7 @@ reduced motion set on the device, everything looks the same but stands still.
 
 ## Weather
 
-Switch it on in Your profile, above Alerts, on each phone or computer, and allow the location. Home then shows the
+Switch it on in Your profile, above Alerts, on each phone or computer, and allow the location. Budget then shows the
 weather where you are and the piggy dresses for it: it plays on your first visit each day and when you tap the
 coloured part once, and then stays as a still picture. Sweep the snow, splash in the puddle, flick the ball, drag
 the cloud over the piggy or push the leaves about. What is sent is in [Privacy](privacy.md).
@@ -73,21 +99,52 @@ the cloud over the piggy or push the leaves about. What is sent is in [Privacy](
 | add a note or a receipt | open the purchase; it holds up to 10 receipts |
 | see, download or remove a receipt | open the purchase and tap the receipt |
 | see euros, dollars, pounds or tenge | Your profile, **Show amounts in** |
-| name an account or give it an icon | open it in Accounts and tap its name or icon; its owner only |
-| rename something kept by hand | open it in Accounts and tap its name; its owner only |
-| see your cards, or name one | Accounts, **Your cards** at the end; the pencil is for the admin only |
-| choose whose card is whose | Settings, the person, **Cards**: a tick is saved at once, and a card another member holds is asked about first |
+| name an account or give it an icon | open the account and tap its name or icon; its owner only |
+| add something you own | **+** on Net worth or Investments, or **Add something you own** in Accounts |
+| rename something kept by hand | open it and tap its name; its owner only |
+| see your cards | **Cards** in Your profile, or **Your cards** at the end of Accounts |
 | connect Claude | Your profile, **Address for Claude**: copy it, then [add it in Claude](claude.md#connect-it) |
 | change your name, picture or time zone | Your profile; each change is saved as you make it |
-| share an account, or something kept by hand | open it in Accounts, **Who sees** |
-| hand an account over, or back | open it in Accounts, **Whose account it is**; the admin gives, only the new owner gives back. Its name, icon, categories, notes and receipts go with it |
+| share an account, or something kept by hand | open it, **Who sees** |
+| hand an account over, or back | open the account, **Whose account it is**; the admin gives, only the new owner gives back. Its name, icon, categories, notes and receipts go with it |
 | save up for something | Goals, **New goal**: a name and a price are enough |
 | buy what you saved for | **Bought it?** under an all-saved goal, or **Bought** on the goal; then pick the purchase |
-| change the budget, the people or the banks | Settings, for the admin only |
+
+A limit passed several times over shows how much went beyond it, and says so, such as **4× the limit**.
+
+## Settings
+
+For the admin. The budget, the people and the banks are on its first page.
+
+| To | Go to |
+|---|---|
+| change the amount, the rhythm or the first day | the budget at the top |
+| put an account in the budget or take it out | the budget's page, or the bank's: a switch, saved at once |
+| set the day purchases are shown from | the budget's page, **Purchases since** |
+| add a budget for another time | the budget's page, **+** |
+| add a person | **+** by People |
+| set how far back someone sees | the person, the slider |
+| share what you keep with someone | the person, **What … sees**: a tick is saved at once |
+| choose whose card is whose, or name one | the person, **Cards**: a tick is saved at once, and a card another member holds is asked about first |
+| change someone's name, email, time zone or currency, or remove them | the person |
+| renew or disconnect a bank, or connect another | the bank, or **+** by Banks |
+| change categories, limits, category rules or regular payments | their rows under Spending |
+| set the price key for shares | **Alpha Vantage** |
+
+Taking an account out of the budget asks first, and leaves only its owner seeing it. So does putting in one that not
+everyone sees, as everyone will then see it. The last account can't be taken out.
+
+Once you change the budget, a bar at the foot offers **This week**, **Next week** or **Earlier too** (the words follow
+the rhythm), and says from when it holds. Nothing changes until you press **Save**.
+
+A member has no Settings. They see the budget and what is shared with them, so only the views for that; of a holding
+shared with them, its worth and price and never purchases or gains.
 
 ## Shares
 
-Open a holding in Accounts for its price over time and, if it is yours, how much it and each purchase grew.
+Open a holding in Investments or Accounts for its price over time and, if it is yours, how much it and each purchase
+grew. Where the price moved more than 40% in a day, probably a split, the line breaks, the page says the price
+**changed scale** on that day, and no percentage or gain is worked out across it.
 
 | To | Do this |
 |---|---|

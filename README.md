@@ -3,7 +3,7 @@
 ![Sam pays €22.35 at Corner Grocer; the bank lists it and budget reads the list, read-only; budget takes it off the week, €182.53 left of €365; every phone shows what is left, an alert comes if you are overspending, and Claude answers when you ask](docs/how-it-works.svg)
 
 A private page, on your own server, that shows a household what is left of its budget for the day, week or
-month. It reads your bank accounts through [Enable Banking](https://enablebanking.com) and can never move money.
+month, and a swipe away its net worth, savings and investments. It reads your bank accounts through [Enable Banking](https://enablebanking.com) and can never move money.
 The household can also save up in it for bigger things.
 
 ![Three pages on a phone: Home with what is left this week, Trends with each day and where the money went, and Plan with what comes in and goes out this month](docs/screens.svg)
@@ -20,8 +20,8 @@ With Go installed, this opens the whole app with a pretend bank and a made-up ho
 go run ./cmd/dev
 ```
 
-Then open http://127.0.0.1:8080. Add `-state several-accounts` to see Accounts and a plan, or
-`-state goals-usual` for Goals.
+Then open http://127.0.0.1:8080. Add `-state swipe` for net worth, savings and investments,
+`-state several-accounts` for a plan, or `-state goals-usual` for Goals.
 
 ## Read on
 
