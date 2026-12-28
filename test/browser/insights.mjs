@@ -839,6 +839,30 @@ export default async function insights({ everyLook, withState, check, open, fini
     await finished(page);
   });
 
+  // Jamie sees the current budget week only, so the month began before the first day Jamie may see.
+  await withState('usual', 'jamie', async (dev) => {
+    await check('insights say since when to someone who does not see the whole month, and leave the empty chart out', async () => {
+      const page = await open(dev.address, phone);
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the figures');
+      await tap(page, '.segment button', 'Month');
+      await page.until(`top_().querySelector('.ip-each h3').textContent === 'Each week'`, 'the month');
+      await page.settled();
+      const since = await page.run(`(async () => kit.day((await kit.api('GET', '/api/insights?range=month')).hero.since, { day: 'numeric', month: 'short' }))()`);
+      expect((await textOf(page, '.ip-card h2')) === `Spent since ${since}`, `the card reads ${await textOf(page, '.ip-card h2')}`);
+      expect(!/Average week/.test(await textOf(page, '.ip-lines')), `six days are averaged as a week: ${await textOf(page, '.ip-lines')}`);
+      await page.until(`top_().querySelector('.tr-over').hidden`, 'no chart over time with no whole month');
+      await tap(page, 'button.ip-all', 'All categories');
+      await sheetOpen(page, 'the categories');
+      const sub = await page.run(`document.querySelector('#sheet .sx-sub').textContent`);
+      expect(sub === `Since ${since}`, `the sheet says ${sub}`);
+      await sheetShut(page);
+      await tap(page, '.segment button', 'Week');
+      await page.until(`!top_().querySelector('.tr-over').hidden && !!top_().querySelector('.tr-bar')`, 'the week seen');
+      await finished(page);
+    });
+  });
+
   // The line under the chart leads to the purchases behind it.
   await withState('trends', 'alex', async (dev) => {
     await check('insights the line of a category under the chart opens that bar’s purchases by day', async () => {

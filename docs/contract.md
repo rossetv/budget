@@ -53,7 +53,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /sw.js` | site | anyone until claimed, then a person | | the service worker, from `static/sw.js` |
 | `GET /manifest.webmanifest` | site | anyone until claimed, then a person | | the web app manifest, from `static/manifest.webmanifest` |
 | `GET /api/period?ago=0` | site | person | | `PeriodPage` |
-| `GET /api/insights?range=week` | site | person | | `Insights`: the overview, the total and the four biggest categories and places; `range` is `week` (the default) or `month`, anything else is 400 `bad-request` with field `range` |
+| `GET /api/insights?range=week` | site | person | | `Insights`: the overview, the total and the four biggest categories and places; `range` is `week` (the default) or `month`, anything else is 400 `bad-request` with field `range`. Where part of the range is older than the reader may see, `hero.since` is the first day they may |
 | `GET /api/insights/categories?range=week` | site | person | | `InsightsCategories`; `range` as above |
 | `GET /api/insights/places?range=week` | site | person | | `InsightsPlaces`; `range` as above |
 | `GET /api/insights/purchases?range=week&category=3` | site | person | | `InsightsPurchases` of a category, 0 being uncategorised; or `place=<key>` for a place. Exactly one of the two, else 400 `bad-request` with field `category`; 404 for a category that does not exist or a place with no purchases in the range. A category can be asked for by the days of a bar of the trends, `first=` and `last=` in place of `range`: 400 with field `first` or `last` for what is no day or more than a month or so, and refused as `/api/insights/day` is before what the reader may see |

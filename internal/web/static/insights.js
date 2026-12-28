@@ -210,7 +210,10 @@
       norate.hidden = !d.rate?.why;
       if (d.rate?.why) norate.textContent = `No ${d.rate.to.code} rate for this ${month ? 'month' : 'week'}`;
       const own = !month && period?.every === 'week' && period.budget !== null && !period.now.expected && !hero.hidden;
-      title.textContent = month ? `Spent in ${month}` : 'Spent this week';
+      // Someone who sees back to a day only is told which, and the sheets the card opens say it too.
+      budget.seenFrom = hero.since || '';
+      const since = hero.since && day(hero.since, { day: 'numeric', month: 'short' });
+      title.textContent = since ? `Spent since ${since}` : month ? `Spent in ${month}` : 'Spent this week';
       sub.textContent = '';
       big.replaceChildren(...(own ? bigFigure(cents(period.spent, true), page.currency) : bigFigure(hero.spent, currency)));
       big.setAttribute('role', 'img');
@@ -230,14 +233,16 @@
         );
       } else if (hero.over) rows.push(row('Over budget', [figure(hero.over, currency), of(hero.budget)]));
       else if (hero.budget && !hero.hidden) rows.push(row(month ? `Budget for ${month}` : 'Budget this week', figure(hero.budget, currency)));
-      rows.push(row(month ? 'Average week' : 'Average day', hero.average ? [figure(hero.average, currency), of(d.line)] : '–'));
+      // Fewer than seven days seen make no week to average.
+      if (!(month && hero.since && kit.daysBetween(hero.since, d.today) < 6))
+        rows.push(row(month ? 'Average week' : 'Average day', hero.average ? [figure(hero.average, currency), of(d.line)] : '–'));
       if (!month && d.streak) rows.push(row('In a row under budget', `${d.streak.weeks}${d.streak.edge ? '+' : ''} week${d.streak.weeks === 1 ? '' : 's'}`));
       lines.replaceChildren(...rows);
       // Longer figures, as in yen or past a thousand, still leave the label its line on a phone.
       lines.classList.toggle('tight', rows.some((r) => r.lastChild.textContent.length > 16));
       // The lines keep their room while the next figures are on their way, so that nothing below them moves.
       vars(lines, { '--keep': '0px' });
-      if (lines.offsetHeight) vars(lines, { '--keep': lines.offsetHeight + 'px' });
+      if (lines.offsetHeight || !rows.length) vars(lines, { '--keep': lines.offsetHeight + 'px' });
       else vars(lines, { '--keep': '' });
       if (recap) arm();
       // The main page waits with its figures while anything is open over it, such as the purchase just changed.

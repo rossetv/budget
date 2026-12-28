@@ -364,6 +364,9 @@ func (g *glance) lookBackHides(sp model.InsightsSpan) bool {
 func (g *glance) hero(rng model.InsightsSpan, unit model.Length) model.InsightsHero {
 	spent, budget := g.tally(rng.First, rng.Last)
 	h := model.InsightsHero{Spent: *g.amount(spent), Hidden: !g.visible(rng.First), LookBackHides: g.lookBackHides(rng)}
+	if h.Hidden {
+		h.Since = g.from
+	}
 	// The budget of days hidden from the person would tell whether anything is stored there.
 	if budget != nil && !h.Hidden {
 		h.Budget, h.LeftOver, h.Over = g.amount(budget), g.amount(budget.minus(spent)), g.excess(spent, budget)

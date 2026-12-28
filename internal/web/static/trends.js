@@ -88,6 +88,8 @@
         const answer = await api('GET', `/api/trends?by=${by}${category ? `&category=${category}` : ''}`);
         if (mine !== asked) return;
         data = answer;
+        // No whole week or month to show, as for someone who sees back to a day only: the part is left out.
+        over.hidden = !data.bars.length;
         // The answer names only categories with spending, and the chosen one may have none.
         for (const one of [...(budget.view.page.categories || []), ...data.categories]) names.set(one.id, one.name);
         const last = data.bars.length - 1;
@@ -99,6 +101,7 @@
         // The chosen category has been deleted.
         if (category && failure.code === 'not-found') return change({ category: 0 });
         data = null;
+        over.hidden = false;
         compare.removeAttribute('aria-live');
         compare.replaceChildren();
         redraw(() =>
@@ -227,10 +230,7 @@
 
     function drawCompare() {
       const bar = data.bars[picked];
-      if (!bar) {
-        compare.replaceChildren(h('p', 'No spending to show yet.'));
-        return;
-      }
+      if (!bar) return compare.replaceChildren();
       const { compare: found } = bar;
       const sub = unit();
       const versus = found.against == null ? null : versusRow(bar, found);
