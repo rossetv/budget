@@ -109,6 +109,73 @@ export default async function home(helpers) {
       await finished(page);
     });
 
+    // A real press, which counts as the person's own and moves the focus as theirs would.
+    const press = async (page) => {
+      await page.until(`!!${toast}?.querySelector('button')`, 'the button');
+      await pause(600);
+      const at = await page.run(`(() => { const r = ${toast}.querySelector('button').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+    };
+    const saved = (page, note) => page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === ${quoted(note)})))`,
+      'the note to be saved after signing in',
+    );
+    // A purchase's sheet, signed out until the page is loaded again, with a note being typed.
+    // answer is what a request then gets.
+    const typing = async (answer = `Promise.resolve(new Response('', { status: 403 }))`, note = 'Milk') => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openNewestPurchaseSheet(page, 'Corner Grocer');
+      await page.run(`void (window.fetch = () => ${answer})`);
+      await told(page);
+      await page.run(`document.querySelector('#sheet textarea.notefield').select()`);
+      await page.send('Input.insertText', { text: note });
+      return page;
+    };
+
+    for (const [how, answer, note] of [
+      ['still being typed', undefined, 'Bread'],
+      ['left and not answered yet', `new Promise((done) => setTimeout(done, 1500, new Response('', { status: 403 })))`, 'Eggs'],
+    ]) {
+      await check(`home one press on Sign in takes a note ${how}`, async () => {
+        const page = await typing(answer, note);
+        if (answer) await page.run(`document.activeElement.blur()`);
+        const loads = page.loads;
+        await press(page);
+        await loadsOnce(page, loads);
+        await saved(page, note);
+        await finished(page);
+      });
+    }
+
+    await check('home Sign in warns where a note’s save is never answered', async () => {
+      const page = await typing(`new Promise(() => {})`);
+      const loads = page.loads;
+      await press(page);
+      await says(page, 'will lose what is not saved');
+      expect(page.loads === loads, 'the page was loaded over the note');
+      await finished(page);
+    });
+
+    await check('home Sign in pressed again after its warning asks nothing more', async () => {
+      const page = await typing();
+      let asked = false;
+      page.browser.listeners.add(({ sessionId, method }) => {
+        if (sessionId !== page.sessionId || method !== 'Page.javascriptDialogOpening') return;
+        asked = true;
+        page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+      });
+      // Something else typed, which no press can carry.
+      await page.run(`void document.getElementById('app').appendChild(document.createElement('form')).setAttribute('data-changed', '')`);
+      const loads = page.loads;
+      await press(page);
+      await says(page, 'will lose what is not saved');
+      await press(page);
+      await loadsOnce(page, loads);
+      expect(!asked, 'the browser asked whether to leave');
+      await finished(page);
+    });
+
     await check('home a name still being typed is not loaded over, and Sign in says it would be lost', async () => {
       const page = await open(dev.address, phone);
       await page.settled();

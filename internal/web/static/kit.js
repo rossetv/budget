@@ -719,14 +719,15 @@
 
   // The button of a message that says the sign-in has run out. An app on the Home Screen has no other way to
   // load the page again. The browser's own question before leaving does not show there.
-  function signIn() {
+  async function signIn() {
     // Where notes are all that holds the page, they are taken along. A name being typed is not one.
     const naming = $(':is(.titleedit, .catrename):focus');
-    if (!held() || (!naming && window.kit.carryNotes?.())) return location.reload();
+    if (!held() || (!naming && (await window.kit.carryNotes?.()))) return location.reload();
     const anyway = () => {
-      // Asked already, so the browser does not ask again.
-      for (const form of $$('form[data-changed]')) form.removeAttribute('data-changed');
+      // Asked already, so the browser does not ask again. Leaving a field can mark a form as changed, so that
+      // comes first.
       document.activeElement?.blur();
+      for (const form of $$('form[data-changed]')) form.removeAttribute('data-changed');
       location.reload();
     };
     toast('Signing in will lose what is not saved.', false, { label: 'Sign in', act: anyway });

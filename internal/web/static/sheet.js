@@ -626,26 +626,27 @@
     }
   }
 
-  // Says whether it goes. A note still being typed in, or on its way, is waited for, so that one press is enough.
-  async function signIn() {
+  // Lets the page go, for a press that loads it: false where that would lose something. A note still being typed
+  // in, or on its way, is waited for, so that one press is enough, but not for ever.
+  async function carry() {
     if (typing?.matches('.notefield')) typing.blur();
-    await Promise.all([...drafts.values()].map((d) => d.sending));
+    await Promise.race([Promise.all([...drafts.values()].map((d) => d.sending)), kit.wait(5000)]);
     if (typing?.isConnected || !canCarry()) return false;
     // Stays so: the old page runs on for as long as the new one takes to come, and may not let go of a note meanwhile.
     leaving = true;
     holding.removeAttribute('data-changed');
+    return true;
+  }
+  kit.carryNotes = carry;
+
+  // Says whether it goes.
+  async function signIn() {
+    if (!(await carry())) return false;
     kit.readNow();
     // Never answered where it loads the page, however long that takes; where the page stays it holds again.
     kit.api('GET', '/api/period?ago=0').then(holdPage, holdPage);
     return true;
   }
-  // For a press that loads the page itself: false where that would lose something.
-  kit.carryNotes = () => {
-    if (typing?.isConnected || !canCarry()) return false;
-    leaving = true;
-    holding.removeAttribute('data-changed');
-    return true;
-  };
   // Written only as the page goes, so that nothing old is left behind where it stays.
   addEventListener('pagehide', () => {
     const notes = [...drafts.values()]
