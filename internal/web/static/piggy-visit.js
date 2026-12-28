@@ -662,9 +662,10 @@
         const period = view.page?.period;
         if (rec && period?.now && !late(period)) Object.assign(rec, { bones: broke(period), size: undefined });
         look();
-        // A record it cannot read would fail at every opening: the next figures start another.
-        if (work === figures) {
+        // A record it cannot read would fail at every opening: the next figures start another, with its pile.
+        if (work === figures || work === pump) {
           rec = null;
+          laid = false;
           localStorage.removeItem(KEPT);
         }
         console.error(error);

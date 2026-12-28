@@ -448,6 +448,18 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
 
+    await check('piggy-visit a record of a pile with no such name is started afresh', async () => {
+      const page = await standing(dev);
+      await page.run(`localStorage.setItem('piggy-visit', JSON.stringify({ ...kept_(), pile: { what: 'nonesuch', step: 1, week: budget.view.page.coach.week } }))`);
+      await again(page);
+      await page.until(`kept_()?.pile?.what !== 'nonesuch'`, 'the broken record to go');
+      await answer(page, '');
+      await played(page);
+      await answer(page, huge);
+      same(await played(page), ['huge'], 'after a broken record');
+      await page.close();
+    });
+
     await check('piggy-visit the morning after it is the weather of that day that plays, once, whichever answers first', async () => {
       const page = await standing(dev);
       // Each morning is a day on. The answer about the weather is let in by the check.
