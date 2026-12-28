@@ -1,8 +1,17 @@
 // Your profile, a person's page, the cards and the adding of a person: what is saved as it is changed, what is
 // asked first, and what each person is shown.
-export default async function people(helpers) {
-  const { withState, check, open, finished, reload, phone, expect, pause, quoted, backWord, inProfile, inSettings, fromMenu, ask, asJson, tap, type } = helpers;
+import { canExpire, expire, later, toldThenSignsIn } from './expired.mjs';
 
+export default async function people(helpers) {
+  await pagesAndCards(helpers);
+  await profile(helpers);
+  await signedOutOrUnsaved(helpers);
+  await removing(helpers);
+}
+
+async function pagesAndCards({
+  withState, check, open, finished, reload, phone, expect, tap, type, pause, quoted, backWord, inProfile, inSettings, fromMenu, ask, asJson,
+}) {
   const ways = async (page) => Object.fromEntries((await asJson(page, '/api/settings')).ways.map((w) => [w.last4 || w.kind, w.person]));
   const idOf = async (page, name) => (await asJson(page, '/api/settings')).people.find((p) => p.name === name).id;
   const server = async (page, what, found) => {
@@ -586,6 +595,171 @@ export default async function people(helpers) {
       await inProfile(page);
       await page.until(`/No rate for .+ yet, so amounts stay in euros/.test(top_().innerText)`, 'the note');
       await finished(page);
+    });
+  });
+}
+
+// Your profile and the time zone.
+async function profile({
+  withState, check, open, finished, phone, fits, expect, tap, snap, inProfile, asJson,
+}) {
+  await withState('usual', '', async (dev) => {
+    await check('the profile opens from the menu', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
+      await page.run(`byText_('[role=menuitem]', 'Your profile').click()`);
+      await page.until(`heading_() === 'Your profile' && !!byText_('.row.edit', 'Alex', top_())`, 'the profile');
+      await page.until(`!!byText_('button.row', 'Time zone', top_())`, 'the time zone row');
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', 'sam', async (dev) => {
+    await check('the profile of a member does not hold the categories', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`heading_() === 'Your profile'`, 'the profile');
+      await snap(page, 'member-profile');
+      expect(!(await page.run(`!!byText_('button.row', 'Categories')`)), 'the profile still leads to the categories');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('a person chooses their time zone from their profile', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
+      await page.run(`byText_('[role=menuitem]', 'Your profile').click()`);
+      await page.until(`heading_() === 'Your profile'`, 'the profile');
+      await tap(page, 'button.row', 'Time zone');
+      await page.until(`heading_() === 'Time zone'`, 'the time zone picker');
+      expect(/Automatic/.test(await page.run(`top_().innerText`)), 'the picker does not offer automatic');
+      await tap(page, 'label.way', 'Asia/Tokyo');
+      await fits(page);
+      await tap(page, 'button.backto', 'Your profile');
+      await page.until(`heading_() === 'Your profile' && /Asia\\/Tokyo/.test(top_().innerText)`, 'the chosen zone on the profile');
+      const profile = await asJson(page, '/api/profile');
+      expect(profile.person.timeZone === 'Asia/Tokyo', `the profile saved ${profile.person.timeZone}`);
+      await tap(page, 'button.row', 'Time zone');
+      await page.until(`heading_() === 'Time zone'`, 'the time zone picker');
+      await tap(page, 'label.way', 'Automatic');
+      await tap(page, 'button.backto', 'Your profile');
+      await page.until(`heading_() === 'Your profile' && /Automatic/.test(top_().innerText)`, 'automatic again');
+      const cleared = await asJson(page, '/api/profile');
+      expect(cleared.person.timeZone === '', `the profile kept ${cleared.person.timeZone}`);
+      await fits(page);
+      await finished(page);
+    });
+  });
+}
+
+// A choice or a name that the server never got.
+async function signedOutOrUnsaved({
+  withState, check, open, finished, phone, expect, tap, type, pause, inProfile, inSettings, asJson,
+}) {
+  await withState('usual', '', async (dev) => {
+    await check('settings a choice about a person after the sign-in ran out is told, not lost', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      const who = (await asJson(page, '/api/settings')).people.find((one) => !one.admin);
+      await page.run(`budget.push('person', ${who.id})`);
+      await page.until(`!!top_().querySelector('input[name=lookBack]')`, 'the person');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await page.run(`top_().querySelector('input[name=lookBack]:not(:checked)').click()`);
+      await toldThenSignsIn(page, { expect, pause, said: '#toast.on' });
+      await finished(page, ['403']);
+    });
+
+    await check('settings a choice in the profile after the sign-in ran out is told, not lost', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`heading_() === 'Your profile' && !!top_().querySelector('input[value=KZT]')`, 'the profile');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await tap(page, 'label', 'KZT');
+      await toldThenSignsIn(page, { expect, pause, said: '#toast.on' });
+      await finished(page, ['403']);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('settings a name that could not be saved is still there on coming back', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`heading_() === 'Your profile' && !!top_().querySelector('.row.edit button')`, 'the profile');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await page.run(`top_().querySelector('.row.edit button').click()`);
+      await type(page, 'input.titleedit', 'Robin');
+      await page.run(`top_().querySelector('input.titleedit').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+      await page.until(`!!top_().querySelector('input.titleedit[data-unsaved]')`, 'the name kept in its field');
+      const loads = page.loads;
+      // The message has been read and has faded.
+      await page.run(`document.getElementById('toast').classList.remove('on')`);
+      await later(page);
+      await expire(page, 'all');
+      await page.run('void budget.reread()');
+      await pause(1000);
+      // Over a name in its field the browser asks before it loads the page, where one that asks nothing just does.
+      const asked = await page.send('Page.handleJavaScriptDialog', { accept: false }).then(() => true, () => false);
+      expect(!asked && page.loads === loads, 'coming back loaded the page over the typed name');
+      expect((await page.run(`top_().querySelector('input.titleedit')?.value`)) === 'Robin', 'the typed name is gone');
+      await finished(page, ['403']);
+    });
+  });
+}
+
+// Removing a person, and what goes with them.
+async function removing({
+  withState, check, open, finished, phone, expect, tap, quoted, inSettings, asJson,
+}) {
+  await withState('several-accounts', '', async (dev) => {
+    await check('prices removing a person takes what was theirs alone and gives their accounts back', async () => {
+      const sam = async (path, method = 'GET', body) => {
+        const answer = await fetch(dev.site + path, {
+          method,
+          headers: { Cookie: 'dev-as=sam@example.com', 'Content-Type': 'application/json' },
+          body: body && JSON.stringify(body),
+        });
+        const said = await answer.text();
+        expect(answer.ok, `${method} ${path} answered ${answer.status}: ${said}`);
+        return said && JSON.parse(said);
+      };
+      const page = await open(dev.address, phone);
+      const before = await asJson(page, '/api/accounts');
+      const dollars = before.accounts.find((a) => a.name === 'Dollar savings').id;
+      const { people } = await asJson(page, `/api/accounts/${encodeURIComponent(dollars)}`);
+      const alexID = people.find((one) => one.name === 'Alex').id;
+      const own = (await sam('/api/accounts')).accounts.find((a) => a.name === 'Pocket money').id;
+      const entries = `/api/accounts/${encodeURIComponent(own)}/entries`;
+      const noted = (await sam(entries)).entries[0].id;
+      await sam(`/api/purchases/${encodeURIComponent(noted)}/note`, 'PUT', { note: 'Only for me' });
+      const thing = await sam('/api/assets', 'POST', { kind: 'cash', name: 'Coin jar', currency: 'EUR', amount: 1500 });
+      await sam(`/api/assets/${encodeURIComponent(thing.id)}/viewers`, 'PUT', { people: [alexID], was: [] });
+      await sam('/api/plan/viewers', 'PUT', { people: [alexID], was: [] });
+      expect((await asJson(page, '/api/accounts')).assets.some((a) => a.name === 'Coin jar'), 'the thing is not shared');
+
+      await inSettings(page);
+      await tap(page, 'button[data-go^="person/"]', 'Sam');
+      await tap(page, 'button.quiet', 'Remove Sam');
+      await page.until(`/back to you, without (its|their) notes, receipts and categories/.test(document.querySelector('#sheet:not([hidden]) .losses')?.innerText)`, 'what is told');
+      await tap(page, 'button', 'Remove Sam', 'document');
+      await page.until(`heading_() === 'Settings' && !byText_('button[data-go^="person/"]', 'Sam', top_())`, 'Sam to be gone');
+
+      const after = await asJson(page, '/api/accounts');
+      expect(!after.assets.some((a) => a.name === 'Coin jar'), 'the thing they kept by hand is left');
+      const back = after.accounts.find((a) => a.id === own);
+      expect(back?.mine && !back.counts && !back.viewers?.length, `their account came back as ${quoted(back)}`);
+      const left = (await asJson(page, entries)).entries.find((e) => e.id === noted);
+      expect(left && !left.note, `its transaction holds ${quoted(left)}`);
+      expect(!after.accounts.find((a) => a.id === dollars).viewers?.length, 'they are still ticked on an account');
+      await finished(page, ['404']);
     });
   });
 }
