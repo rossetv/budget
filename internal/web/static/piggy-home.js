@@ -352,7 +352,7 @@
   }
   // At once, with no changing of clothes to be seen.
   function dress() {
-    if (here && !free) pet.wear(dressed());
+    pet.wear(dressed());
   }
   // Night falls, or the fun is over: it changes, unseen if it is asleep.
   function redress() {

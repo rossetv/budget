@@ -15,9 +15,9 @@
   let nap = 0;
   let lastCoin = -COIN;
 
-  // The pages it goes along to; on any other page it is as it was.
+  // The pages it goes along to. Any other page leaves it as it is on the view underneath.
   const PAGES = ['account', 'asset', 'accounts'];
-  const visiting = () => (budget.stack.length ? budget.stack.some((p) => PAGES.includes(p.name)) : deck.away);
+  const visiting = () => deck.away || budget.stack.some((p) => PAGES.includes(p.name));
   Object.defineProperty(budget.piggy, 'visiting', { get: visiting });
 
   // Away from the budget it has its ordinary size and nothing of the budget's about it. What the figures made of it
@@ -36,14 +36,30 @@
     });
   }
 
-  // Leaving the budget, what it was in the middle of there ends. Either way it is dressed for where it now is.
+  // Pages and views come and go in many ways, so it is before a drawing that it is looked at whether it is still dressed
+  // for where it is: bones drawn in the clothes of the other place would fail.
+  let fitted = visiting();
+  const { wear, paint } = pet;
+  pet.wear = (name) => {
+    wear.call(pet, name);
+    fitted = visiting();
+  };
+  pet.paint = () => {
+    if (fitted !== visiting()) {
+      // The money may have come or gone meanwhile.
+      pet.look_();
+      hands.dress();
+    }
+    paint.call(pet);
+  };
+
+  // Leaving the budget, what it was in the middle of there ends.
   deck.onTurn = (id) => {
     if (id !== 'budget') {
       pet.now();
       pet.rest();
       pet.up = 0;
     }
-    hands.dress();
   };
 
   // The wind of the swipe in its ears, and in what it wears.
