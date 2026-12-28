@@ -38,6 +38,7 @@ import piggyWeather from './piggy-weather.mjs';
 import piggyWhole from './piggy-whole.mjs';
 import weather from './weather.mjs';
 import weatherPlace from './weather-place.mjs';
+import whole from './whole.mjs';
 import piggyGoal from './piggy-goal.mjs';
 import piggyHome from './piggy-home.mjs';
 import piggyMoney from './piggy-money.mjs';
@@ -68,7 +69,7 @@ const parts = {
   purchase, limits, alerts, rules, settings, banks, cards, trends, deck, menu, setup,
   'piggy-bones': piggyBones, 'piggy-size': piggySize, 'piggy-change': piggyChange, 'piggy-acts': piggyActs, 'piggy-piles': piggyPiles,
   'piggy-pile-hands': piggyPileHands, 'piggy-weather': piggyWeather, 'piggy-visit': piggyVisit, weather, 'weather-place': weatherPlace,
-  'piggy-whole': piggyWhole,
+  'piggy-whole': piggyWhole, whole,
 };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {

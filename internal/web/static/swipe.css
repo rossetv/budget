@@ -18,9 +18,9 @@
 .sw-names {
   position: absolute;
   left: 0;
-  top: 10px;
+  top: 0;
   width: calc(100% - 78px - var(--safe-right));
-  height: 48px;
+  height: 46px;
   padding-left: calc(24px + var(--safe-left));
   overflow: hidden;
   opacity: calc(1 - 2.6 * var(--p));
@@ -36,8 +36,8 @@
 .sw-list button {
   --on: 0;
   flex: none;
-  height: 48px;
-  padding: 0;
+  height: 46px;
+  padding: 22px 0 0;
   border: 0;
   background: none;
   color: rgb(255 255 255 / calc(0.66 + 0.34 * var(--on)));
@@ -56,6 +56,8 @@
    stands where the age line is, and that beside it. */
 .decked .cap h1.plain {
   opacity: calc(4 * var(--p) - 3);
+  /* Unseen under a name, it would take the finger meant for it. */
+  pointer-events: none;
 }
 .decked .cap h1:not(.plain) {
   top: 46px;
@@ -66,6 +68,15 @@
 }
 .decked .cap:not(.bare):has(h1:not(.plain)) .sync {
   opacity: 0;
+}
+/* The names end where the refresh begins, so it reaches down and not up into them. The figure below it does not
+   lie over its last line. */
+.decked .sync {
+  z-index: 1;
+}
+.decked .sync:before {
+  top: 0;
+  bottom: -18px;
 }
 
 /* ---- the other views' title, age and figure, laid as the budget's are */
@@ -89,6 +100,7 @@
   top: 12px;
   font: 500 13.3px/19px var(--text);
   opacity: calc(4 * var(--p) - 3);
+  pointer-events: none;
 }
 .sw-age {
   top: 46px;
@@ -503,7 +515,7 @@
 /* a computer's window: the colour stands beside the list */
 @container app (min-width: 760px) and (min-height: 560px) {
   .sw-names {
-    top: 14px;
+    top: 4px;
     width: calc(100% - 82px);
     padding-left: 28px;
   }
