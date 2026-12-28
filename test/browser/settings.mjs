@@ -656,7 +656,7 @@ export default async function settings({
         window.asked_ = 0;
         window.send_ = window.fetch;
         window.fetch = (url, options) => (String(url).endsWith('/preview') ? (asked_++, new Promise(() => {})) : send_(url, options));
-        const later = window.setTimeout;
+        const later = (window.later_ = window.setTimeout);
         window.setTimeout = (run, ms, ...rest) => later(run, ms === 8000 ? 500 : ms, ...rest);
       })()`);
       await pickDay(page, 'button[name=first]', '2026-09-21');
@@ -664,7 +664,8 @@ export default async function settings({
       await page.until(`/Couldn’t check what this changes/.test(top_().innerText)`, 'the words that it cannot be checked');
       // Past both waits, the next press asks again and, answered, saves.
       await pause(800);
-      await page.run(`void (window.fetch = send_)`);
+      // The wait is whole again, or a busy machine's real answer would be past it.
+      await page.run(`void ((window.fetch = send_), (window.setTimeout = later_))`);
       await save(page);
       await saved(page);
       expect((await stored(page)).some((entry) => entry.first === '2026-09-21'), `stored ${quoted(await stored(page))}`);
