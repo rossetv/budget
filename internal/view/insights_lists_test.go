@@ -175,6 +175,45 @@ func TestInsightsListsACategoryOfAnyStretchOfDaysAddsUpToItsBarInTheTrends(t *te
 	}
 }
 
+func TestInsightsListsEveryBarInACurrencyWithNoDecimalsEqualsItsSheet(t *testing.T) {
+	t.Parallel()
+	// Amounts that fall between two units of the other currency, so that rounding leaves a remainder to hand out.
+	h := listsHome(t, purchaseAt("2027-04-26", "Harbour Grill", "", 137), purchaseAt("2027-04-26", "Bus Co", "", 211),
+		purchaseAt("2027-04-26", "Gift Shop", "", 313), purchaseAt("2027-04-26", "Clinic", "", 419))
+	h.currency(h.alex, "KZT")
+	h.with(fakeRates{"2027-04-01": 505.61})
+	checked := 0
+	for _, by := range []model.TrendBy{model.TrendWeek, model.TrendMonth} {
+		for _, c := range h.trends(h.alex, by, 0).Categories {
+			for _, bar := range h.trends(h.alex, by, c.ID).Bars {
+				got, err := h.InsightsCategoryBetween(t.Context(), h.alex, model.InsightsSpan{First: bar.First, Last: bar.Last}, c.ID)
+				h.must(err)
+				if got.Total != bar.Total || got.Currency.Code != "KZT" {
+					t.Errorf("%s of %s from %s: the sheet says %d %s, the bar %d", c.Name, by, bar.First, got.Total, got.Currency.Code, bar.Total)
+				}
+				checked++
+			}
+		}
+	}
+	if checked == 0 {
+		t.Error("there is no bar to compare")
+	}
+}
+
+func TestInsightsListsAStretchThatStartsAfterTodayIsRefused(t *testing.T) {
+	t.Parallel()
+	h := listsHome(t)
+	h.currency(h.alex, "KZT")
+	h.with(fakeRates{"2027-04-01": 505.61})
+	// The last day of the calendar has none after it, so a walk over the days would never end.
+	for _, days := range []model.InsightsSpan{{First: "9999-12-01", Last: "9999-12-31"}, {First: "2027-05-05", Last: "2027-05-09"}} {
+		var field *model.FieldError
+		if _, err := h.InsightsCategoryBetween(t.Context(), h.alex, days, model.CategoryGroceries); !errors.As(err, &field) || field.Field != "first" {
+			t.Errorf("%v: %v", days, err)
+		}
+	}
+}
+
 func TestInsightsListsPurchasesByDayCarryNoPayer(t *testing.T) {
 	t.Parallel()
 	h := listsHome(t)

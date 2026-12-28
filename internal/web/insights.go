@@ -75,7 +75,7 @@ func (s *server) insightsCategoryBetween(w http.ResponseWriter, r *http.Request,
 	}
 	page, err := s.view.InsightsCategoryBetween(r.Context(), me, model.InsightsSpan{First: first, Last: last}, id)
 	if err != nil {
-		return err
+		return asProblem(err)
 	}
 	return writeJSON(w, page)
 }

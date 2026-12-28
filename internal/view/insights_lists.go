@@ -3,6 +3,7 @@ package view
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -494,6 +495,10 @@ func (v *View) InsightsCategoryBetween(ctx context.Context, p model.Person, days
 	if id != 0 && !ok {
 		return model.InsightsPurchases{}, model.ErrNotFound
 	}
+	// No bar starts after today, and the last days of the calendar cannot be walked.
+	if days.First > s.money.rules.Today() {
+		return model.InsightsPurchases{}, &model.FieldError{Field: "first", Message: "Choose a day up to today."}
+	}
 	if err := s.reaches(days.First); err != nil {
 		return model.InsightsPurchases{}, err
 	}
@@ -502,16 +507,13 @@ func (v *View) InsightsCategoryBetween(ctx context.Context, p model.Person, days
 	if err != nil {
 		return model.InsightsPurchases{}, err
 	}
-	var mine []model.Purchase
-	visits := 0
+	all := []model.Purchase{}
+	byID := map[int64][]model.Purchase{}
 	for _, b := range s.money.spending() {
 		if !inSpan(days, b.Day()) || !inSpending(b) {
 			continue
 		}
 		p := s.purchase(b)
-		if p.CategoryID != id {
-			continue
-		}
 		if g.shown {
 			c, err := g.rateOf(ctx, p.Date)
 			if err != nil {
@@ -520,13 +522,34 @@ func (v *View) InsightsCategoryBetween(ctx context.Context, p model.Person, days
 			p = c.purchase(p)
 			p.Rate = c.line
 		}
+		all = append(all, p)
+		byID[p.CategoryID] = append(byID[p.CategoryID], p)
+	}
+	// Each category is rounded, and the remainder handed out among them all, as for the bar in the trends.
+	ids := slices.SortedFunc(maps.Keys(byID), func(a, b int64) int {
+		return cmp.Or(cmp.Compare(categoryName(byID[a][0]), categoryName(byID[b][0])), cmp.Compare(a, b))
+	})
+	totals := make([]model.Cents, len(ids))
+	into := make([]*model.Cents, len(ids))
+	var lone []*model.Cents
+	for i, n := range ids {
+		totals[i], into[i] = s.once(byID[n]), &totals[i]
+		if len(byID[n]) == 1 {
+			lone = append(lone, &totals[i])
+		}
+	}
+	addUp(s.once(all), into, lone...)
+	mine, visits := byID[id], 0
+	for _, p := range mine {
 		if p.Amount > 0 {
 			visits++
 		}
-		mine = append(mine, p)
 	}
 	out := model.InsightsPurchases{Period: days, Kind: "category", Key: strconv.FormatInt(id, 10), Name: uncategorised, Icon: uncategorisedIcon,
-		Total: s.once(mine), Visits: visits, Currency: g.currency(rate), Exact: !g.shown, Rate: rate, Weeks: []model.InsightsBar{}, Days: group(mine)}
+		Visits: visits, Currency: g.currency(rate), Exact: !g.shown, Rate: rate, Weeks: []model.InsightsBar{}, Days: group(mine)}
+	if i := slices.Index(ids, id); i >= 0 {
+		out.Total = totals[i]
+	}
 	if id != 0 {
 		out.Name, out.Icon = c.Name, c.Icon
 	}
