@@ -82,7 +82,7 @@
   };
 
   // What its bones have no drawing for, and what they make instead.
-  const BARE = { smug: 'happy', grin: 'open' };
+  const BARE = { grin: 'open' };
 
   // What never changes faster than so much a second, however it is cut.
   const SOFT = { blow: 14, doff: 9, flexL: 9, flexR: 9, pumpL: 14, pumpR: 14, big: 9, flip: 12, pen: 9 };
