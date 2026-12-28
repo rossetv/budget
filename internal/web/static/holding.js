@@ -508,6 +508,8 @@
             h('span', periodName(period)),
             period.money != null && h('em', signed(period.money)),
             period.change != null && h(`b.${tone(period.change)}`, pct(period.change)),
+            // Across a jump in the price there is neither.
+            period.money == null && period.change == null && h('small', 'No figure'),
           ),
         ),
       );

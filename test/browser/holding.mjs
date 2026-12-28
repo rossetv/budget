@@ -1289,6 +1289,10 @@ export default async function holding(helpers) {
     }
     const foot = await page.run(`top_().querySelector('.deck-foot').innerText`);
     expect(foot.includes('You paid') && !/Grown|%/.test(foot), foot);
+    for (const name of ['Last 12 months', '2026']) {
+      const row = await page.run(`byText_('.tr-top li', ${quoted(name)}, top_()).innerText`);
+      expect(row.includes('No figure') && !/[%€]/.test(row), `the row of ${name} reads ${row}`);
+    }
     // Before the split the gain still holds.
     await pressKey(page, 'Tab');
     await page.run(`top_().querySelector('.sh-chart').focus()`);

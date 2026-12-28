@@ -225,6 +225,10 @@
 .sh .tr-top em {
   font-variant-numeric: tabular-nums;
 }
+.sh .tr-top small {
+  font-size: 13px;
+  color: var(--mute);
+}
 .sh-cols {
   display: flex;
   justify-content: flex-end;
