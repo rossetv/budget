@@ -825,7 +825,7 @@ export default async function piggyVisit(helpers) {
         await answer(page, change);
       };
       for (const [what, due, name, comes, news, want] of [
-        ['a red card and a purchase', card, 'over', answer, bought, ['over', 'line', 'coin', 'comes']],
+        ['a red card and a purchase', card, 'over', answer, bought, ['over', 'line', 'coin', 'nod', 'comes']],
         ['the trophy and a late top-up', week, 'trophy', answer, topUp, ['trophy', 'line', 'top-up']],
         ['the trophy and a pull', week, 'trophy', pulled, topUp, ['trophy', 'line', 'top-up']],
       ]) {
