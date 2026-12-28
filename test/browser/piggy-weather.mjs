@@ -76,10 +76,11 @@ export default async function piggyWeather({ withState, check, open, finished, p
         Object.defineProperty(pet, 'bony', { get: () => true });
         const feast = new Date(2027, 11, 25, 12);
         const snow = PiggyClothes.outfitFor(feast, 'bar');
+        const elsewhere = PiggyClothes.outfitFor(feast, 'trends');
         budget.sky.set({ weather: 'rain', night: '', level: 0.6 });
-        return [snow, PiggyClothes.outfitFor(feast, 'bar')];
+        return [snow, elsewhere, PiggyClothes.outfitFor(feast, 'bar')];
       })()`);
-      expect(worn.join() === 'w-bones,bare', `it wears ${worn.join(' then ')}`);
+      expect(worn.join() === 'w-bones,bare,bare', `it wears ${worn.join(' then ')}`);
       await finished(page);
     });
 
