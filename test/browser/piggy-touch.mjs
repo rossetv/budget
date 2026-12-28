@@ -739,27 +739,45 @@ export default async function piggyTouch(helpers) {
       }
     });
 
-    await check('piggy-touch starving, it runs after a finger more slowly than at its usual size, and with no smile', async () => {
-      const page = await standing(dev);
-      const [usual, starving] = await page.run(`[0, -1].map((build) => {
-        const p = new Piggy(document.body.appendChild(document.createElement('div')));
-        p.fidget = p.blink = 1e9;
-        p.build = p.B.x = build;
-        p.tick(1 / 60);
-        p.now(...p.pursue(() => [250, 0], [-300, 300]));
-        let fastest = 0;
-        const faces = new Set();
-        for (let i = 0; i < 40; i++) {
-          const { x } = p;
-          p.tick(1 / 60);
-          fastest = Math.max(fastest, (p.x - x) * 60);
-          faces.add(p.face);
-        }
-        return { fastest, faces: [...faces] };
-      })`);
-      expect(starving.fastest > 60 && starving.fastest < usual.fastest * 0.5, `it runs at ${starving.fastest}, and usually at ${usual.fastest}`);
-      expect(usual.faces.includes('happy') && !starving.faces.some((face) => ['happy', 'star', 'love'].includes(face)), `on the way it looks ${quoted(starving.faces)}`);
-      await finished(page);
+    await check('piggy-touch led by a finger, a starving one and a skeleton are slower, jump lower and never smile, from the first step to the last', async () => {
+      const led = {};
+      for (const [left, extra, kind] of [[13500, 0, 'left'], [900, 27000, 'use-extra'], [0, 0, 'spent']]) {
+        const page = await built(dev, left, extra, kind, ['heart']);
+        await page.run(`(() => {
+          const { pet } = budget.piggy;
+          // No two of its plays are quite alike, but these are to be compared.
+          pet.vary = () => {};
+          pet.tempo = 1;
+          const drawn = pet.bony ? pet.bones.own : pet;
+          const shown = (els, key) => els.filter((el) => el.style.display !== 'none').map((el) => el.dataset[key]);
+          window.led_ = { looks: new Set(), fastest: 0, highest: 0 };
+          const tick = pet.tick.bind(pet);
+          pet.tick = (dt) => {
+            const { x, h } = pet;
+            tick(dt);
+            for (const look of [...shown(drawn.faces, 'f'), ...shown(drawn.lips, 'm')]) led_.looks.add(look);
+            if (!h && !pet.h) led_.fastest = Math.max(led_.fastest, Math.abs(pet.x - x) / dt);
+            led_.highest = Math.max(led_.highest, pet.h);
+          };
+          const { y } = pig_();
+          window.point_ = (type, x) => document.querySelector('.hero').dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 7, button: 0, clientX: x, clientY: y - 52 }));
+          point_('pointerdown', 60);
+        })()`);
+        await page.until('budget.piggy.led === true', 'it to be led');
+        // To one end and the other, some time under the finger at each, and let go.
+        led[kind] = await page.run(`(pass_(6), point_('pointermove', 320), pass_(6), point_('pointerup', 320), pass_(),
+          { ...led_, looks: [...led_.looks], hearts: told_.filter((name) => name === 'heart').length })`);
+        await finished(page);
+      }
+      const { left: usual, 'use-extra': starving, spent: skeleton } = led;
+      expect(['happy', 'star', 'love'].every((look) => usual.looks.includes(look)), `at its usual size it looks ${quoted(usual.looks)}`);
+      for (const [name, one] of Object.entries({ starving, skeleton })) {
+        const glad = one.looks.filter((look) => ['happy', 'star', 'love', 'open'].includes(look));
+        expect(!glad.length, `the ${name} one looks ${quoted(one.looks)}`);
+        expect(one.hearts > 1, `the ${name} one has the finger ${one.hearts} times`);
+        expect(one.fastest < usual.fastest * 0.6 && one.highest > 4 && one.highest < usual.highest * 0.7, `the ${name} one moves as ${quoted(one)}, and the usual as ${quoted(usual)}`);
+      }
+      expect(skeleton.fastest < starving.fastest * 1.1 && skeleton.highest < starving.highest * 1.1, `the skeleton moves as ${quoted(skeleton)}, and the starving one as ${quoted(starving)}`);
     });
 
     await check('piggy-touch a quick swipe across the skull spins it, and a slow or a long one picks it up', async () => {

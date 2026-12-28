@@ -1069,6 +1069,11 @@
       }
     },
 
+    // Too weak to be glad with all of itself: starving, or nothing but bones.
+    weary() {
+      return !!this.bony || this.thin > 0.34;
+    },
+
     // After something that keeps moving, on the ground between near and far. target gives where that is now: x and
     // height, or null once there is nothing left to go after. It jumps for what is above it, and got() is called as
     // it reaches it.
@@ -1076,8 +1081,9 @@
       let [vx, vy, h, paces, pause, before, stood, asleep] = [0, 0, 0, 0, 0, 0, 0, 0];
       let gait = 'walk';
       let trod = 0;
-      // Fat or starving, it is as slow after a thing as anywhere else, and a starving one has no smile for it.
-      let [fat, thin] = [0, 0];
+      // Fat or starving, it is as slow after a thing as anywhere else, and a starving one has no smile for it. Bones
+      // are as weak as the most starving, but walk as they do.
+      let [fat, thin, weak] = [0, 0, 0];
       let slowed = 1;
       let act;
       const f = (u) => {
@@ -1107,7 +1113,7 @@
         pause -= dt;
         const above = gh - 24;
         if (h === 0 && pause <= 0 && Math.abs(gx - this.x) < 26 && above > 12) {
-          const high = clamp(above + 6, 14, reach * (1 - 0.35 * thin));
+          const high = clamp(above + 6, 14, reach) * (1 - 0.55 * weak);
           vy = Math.sqrt(2 * GRAVITY * high);
           this.S.x = 0.12;
           this.puff(1);
@@ -1120,7 +1126,7 @@
             this.land(Math.min(20, fell));
             this.thuds?.(Math.min(20, fell));
             [h, vy] = [0, 0];
-            pause = 0.24;
+            pause = 0.24 + 0.6 * weak;
           }
         }
         this.h = h;
@@ -1137,8 +1143,7 @@
         const dy = -(gh - h - 24);
         const away = Math.hypot(dx, dy) || 1;
         this.lookAt = [(dx / away) * 3.5, (dy / away) * 4];
-        const weak = thin > 0.34;
-        this.face = asleep > 0.1 ? (weak ? 'happy' : 'love') : weak ? (h > 0 || speed < 12 ? 'plead' : null) : h > 0 ? 'star' : 'happy';
+        this.face = this.weary() ? (this.bony ? 'worry' : null) : asleep > 0.1 ? 'love' : h > 0 ? 'star' : 'happy';
 
         if (h > 0) {
           this.pose.legs = [[-3, 1, 16], [3, 1, -16], [-3, -1.5, 8], [3, -1.5, -8]];
@@ -1150,11 +1155,12 @@
           // Waiting under it, it bobs.
           this.rest();
           this.up = 0;
-          this.pose.sq = Math.sin(t * 13) * 0.045 * (1 - 0.7 * thin);
+          this.pose.sq = Math.sin(t * 13) * 0.045 * (1 - 0.7 * weak);
           return;
         }
         const dir = Math.sign(vx);
-        const usual = speed > 190 * slowed ? 'run' : speed > 80 * slowed ? 'trot' : 'walk';
+        const pace = this.bony ? 1 : slowed;
+        const usual = speed > 190 * pace ? 'run' : speed > 80 * pace ? 'trot' : 'walk';
         const [faster, size] = (fat + thin && this.gaitAt?.(usual, fat, thin)) || [usual];
         if (faster !== gait) {
           // Into the new gait where the old one was in its cycle.
@@ -1177,7 +1183,9 @@
         on: () => {
           [vx, vy, h, pause, before] = [0, 0, this.h, 0.1, 0];
           [fat, thin] = [this.fat || 0, this.thin || 0];
-          slowed = 1 - 0.52 * fat - 0.5 * thin;
+          weak = this.bony ? 1 : thin;
+          // A starving one also takes longer over all it does, and bones do not.
+          slowed = (1 - 0.52 * fat - 0.5 * weak) * (this.bony ? 0.72 : 1);
         },
         f,
       };
