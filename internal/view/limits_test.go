@@ -326,7 +326,7 @@ func TestAMemberWhoseWindowIsCutIsToldSinceWhenAndNoLeft(t *testing.T) {
 func TestTheUsualSpendingIsOfWholeWindowsThePersonMaySee(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, "2027-05-20T11:30:00Z", 100000, cafe("2027-05-18", 100), cafe("2027-05-12", 1200),
-		cafe("2027-04-05", 900), cafe("2027-03-10", 600), cafe("2027-02-01", 300))
+		cafe("2027-04-01", 900), cafe("2027-03-10", 600), cafe("2027-02-01", 300))
 	h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
 	h.runsBy(model.Rhythm{Every: model.Monthly, Day: 1})
 	h.limit(h.sam, model.LookBackMonth)
@@ -407,15 +407,15 @@ func TestTheUsualSpendingCountsNoWindowFromBeforeTheFirstPurchase(t *testing.T) 
 	}
 }
 
-func TestTheUsualMonthMayBeginUpToAWeekBeforeTheFirstPurchase(t *testing.T) {
+func TestAMonthBegunBeforeTheFirstPurchaseGivesNoUsualMonth(t *testing.T) {
 	t.Parallel()
-	for first, want := range map[model.Date]model.Cents{"2027-04-07": 900, "2027-04-08": -1} {
-		h, _ := oneAccount(t, "2027-05-20T11:30:00Z", 100000, cafe(first, 900))
-		h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
-		h.setLimit(model.CategoryEatingOut, 5000, model.LimitMonth)
-		if got := eatingOut(t, h.limits(h.alex)).Usual.Month; deref(got) != want {
-			t.Errorf("first on %s: month %d, want %d", first, deref(got), want)
-		}
+	h := coachHome(t, friday, cafe("2027-04-02", 900), cafe("2027-05-18", 90000))
+	if got := h.coachFor(h.alex).Lines; len(got) != 0 {
+		t.Errorf("graded by a month known in part: %+v", got)
+	}
+	h.setLimit(model.CategoryEatingOut, 5000, model.LimitMonth)
+	if got := eatingOut(t, h.limits(h.alex)).Usual.Month; got != nil {
+		t.Errorf("month %d, want none", *got)
 	}
 }
 

@@ -351,7 +351,7 @@ func TestALookBackThatHidesNothingChangesNoFigure(t *testing.T) {
 		fourth      int
 	}{
 		{"since the first of April, a year", daily("2027-04-01"), model.LookBackYear, 7000, 30000, 0, 0},
-		{"since the fifth of April, a year", daily("2027-04-05"), model.LookBackYear, 7000, 26000, 0, 0},
+		{"since the fifth of April, a year", daily("2027-04-05"), model.LookBackYear, 7000, -1, 0, 0},
 		{"since a Wednesday, a month", daily("2027-04-28"), model.LookBackMonth, 7000, -1, 0, 0},
 		{"since the tenth of May, a month", daily("2027-05-10"), model.LookBackMonth, 7000, -1, 0, 0},
 		{"four visits in the first week, a year", daily("2027-05-18"), model.LookBackYear, -1, -1, 0, 0},
