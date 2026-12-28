@@ -141,20 +141,21 @@
   function spot() {
     const sheet = sheetSpot();
     if (sheet) return sheet;
-    if (budget.stack.length) return pageSpot(budget.stack.at(-1).el);
+    if (budget.stack.length) return budget.deck?.pageSpot?.(budget.stack.at(-1)) ?? pageSpot(budget.stack.at(-1).el);
     const foot = $('.foot', budget.home);
-    if (!view.page?.period || foot.hidden) return null;
+    const away = !!budget.deck?.away; // on a view of the home other than the budget's
+    if (!view.page?.period || (foot.hidden && !away)) return null;
     // An earlier period is drawn with nothing spent until its answer is here.
-    if (view.ago && !budget.periodAt(view.ago)) return undefined;
+    if (view.ago && !away && !budget.periodAt(view.ago)) return undefined;
     if (cap.classList.contains('tight') && !wide()) {
       const outer = cap.getBoundingClientRect();
-      const words = Math.max(textRight($('h1', cap)), textRight($('.big', cap))) - outer.left;
+      const words = Math.max(...(budget.deck?.heads ?? [$('h1', cap), $('.big', cap)]).map(textRight)) - outer.left;
       const low = words + 30;
       const high = $('.acct', cap).getBoundingClientRect().left - outer.left - 36;
       if (low > high) return null;
       return { name: 'cap', host: cap, x: clamp(cap.clientWidth / 2 + 26, low, high), y: 67 };
     }
-    const card = view.page.state === 'disconnected' && !view.ago && $('.notice > div:not([inert]) > .warn:not(.lean)', budget.home);
+    const card = !away && view.page.state === 'disconnected' && !view.ago && $('.notice > div:not([inert]) > .warn:not(.lean)', budget.home);
     const wrap = card?.parentElement;
     if (wrap && !wrap.hidden) {
       // A card still opening is waited for.
@@ -165,7 +166,8 @@
     const bar = $('.bar', foot);
     const width = bar.clientWidth;
     if (!width) return null;
-    return { name: 'bar', host: foot, x: clamp(width * filled() - 11, HALF, width - HALF), y: bar.offsetTop };
+    const x = clamp(width * filled() - 11, HALF, width - HALF);
+    return { name: 'bar', host: foot, x: budget.deck?.stand(x, width) ?? x, y: bar.offsetTop };
   }
 
   function put(at) {
@@ -284,6 +286,9 @@
     return true;
   }
 
+  // The large figure of the view on show.
+  const figure = () => budget.deck?.figure ?? $('.big', cap);
+
   // ---- its weight
 
   // The ground gives under a heavy one, and swings back: the bar, and all that stands or lies on it. Steps in quick
@@ -303,11 +308,11 @@
     if (calm() || much <= 0.35) return;
     const frames = [{ translate: '0 0' }];
     for (let i = 0; i < 4; i++) frames.push({ translate: `0 ${(-4 * much * (i % 2 ? -0.62 : 1) * (1 - i / 4)).toFixed(2)}px` });
-    $('.big', cap).animate([...frames, { translate: '0 0' }], { duration: 440, easing: 'ease-out' });
+    figure().animate([...frames, { translate: '0 0' }], { duration: 440, easing: 'ease-out' });
   };
   pet.onBalance = () => {
-    const [own, figure] = [box.getBoundingClientRect(), $('.big', cap).getBoundingClientRect()];
-    return own.bottom < figure.bottom && own.bottom > figure.top - 30 && own.left < figure.right;
+    const [own, sum] = [box.getBoundingClientRect(), figure().getBoundingClientRect()];
+    return own.bottom < sum.bottom && own.bottom > sum.top - 30 && own.left < sum.right;
   };
 
   // ---- clothes
@@ -354,7 +359,7 @@
   const atHome = () => here && ['bar', 'cap', 'notice'].includes(here.name);
 
   function moodOf() {
-    if (!atHome() || view.ago) return 'fine';
+    if (!atHome() || view.ago || budget.deck?.away) return 'fine';
     if (view.page.state === 'disconnected') return 'sleep';
     return { spent: 'flat', 'runs-out': 'worry' }[view.page.period?.now?.pace?.kind] || 'fine';
   }
@@ -779,6 +784,7 @@
     // For the hands: the piggy's own element, what may be done with it now, and the ways out of its place and back.
     hands: {
       holder,
+      figure,
       get place() {
         return budget.piggy.carrying ? undefined : this.under;
       },

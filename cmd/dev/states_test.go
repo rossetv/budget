@@ -603,7 +603,15 @@ var promises = map[string]func(shown){
 	"several-no-key":   showsSeveralNoKey,
 	"several-no-plan":  showsSeveralNoPlan,
 	"several-stale":    showsSeveralStale,
-	"goals-usual":      goalsShow(usualFigures, usualGoalsShow),
+	"swipe": func(s shown) {
+		page, err := s.h.view.Accounts(s.t.Context(), s.person(alex))
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		s.is("the card and the loan come to 6,612.40", page.Owed == 6612_40)
+		s.is("what is owed is taken off", page.Net == page.Have-page.Owed && page.Have > page.Owed)
+	},
+	"goals-usual": goalsShow(usualFigures, usualGoalsShow),
 	"goals-main-next": goalsShow(usualFigures, func(s shown, r *rules.Rules, _ map[string]model.GoalRow) {
 		first, budget := r.Next()
 		var next model.Cents
@@ -773,8 +781,8 @@ func TestEachStateShowsWhatItsNameSays(t *testing.T) {
 		time.Date(2027, time.July, 6, 0, 20, 0, 0, devbank.Zone),
 	} {
 		for _, s := range states {
-			// A several- state stands on its own day, whatever the start.
-			ownDay := strings.HasPrefix(s.name, "several-")
+			// A several- state, and swipe, stands on its own day, whatever the start.
+			ownDay := strings.HasPrefix(s.name, "several-") || s.name == "swipe"
 			if ownDay && i > 0 {
 				continue
 			}

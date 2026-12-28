@@ -1,0 +1,1260 @@
+/* The menu under the picture, and every page of Settings: colour from edge to edge with the paper drawn up over it,
+   and under that plain lines, each with what it is set to. */
+
+/* ---- the menu */
+.menu {
+  width: 284px;
+  padding: 8px;
+  border-radius: 24px;
+}
+.menu .mn-you {
+  gap: 12px;
+  min-height: 60px;
+  padding: 6px 10px 6px 8px;
+  border-radius: 17px;
+}
+.mn-name {
+  flex: 1;
+  display: grid;
+  line-height: 1.3;
+}
+.mn-name b {
+  font: 600 17px/1.25 var(--head);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mn-name small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--mute);
+}
+.menu .mn-you > svg {
+  rotate: 180deg;
+  color: var(--edge);
+}
+.mn-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 6px 0;
+}
+.menu .mn-tile {
+  --of: light-dark(#1d3fd1, #93aaff);
+  position: relative;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 84px;
+  padding: 11px 12px 10px;
+  border-radius: 17px;
+  background: color-mix(in oklab, var(--of) 9%, light-dark(#fff, #1e222d));
+  font: 600 16px/1.2 var(--head);
+  transition:
+    background 0.2s,
+    scale 0.35s var(--ease);
+}
+.menu .mn-tile:is(:hover, :active) {
+  background: color-mix(in oklab, var(--of) 16%, light-dark(#fff, #1e222d));
+}
+.menu .mn-tile:active {
+  scale: 0.96;
+}
+.mn-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
+  background: var(--of);
+}
+.menu .mn-icon svg {
+  color: light-dark(#fff, #12141a);
+}
+.menu .mn-tile.goals {
+  --of: light-dark(#17774a, #7fd6a4);
+}
+.menu .mn-tile.limits {
+  --of: light-dark(#a86400, #ffd166);
+}
+.menu .mn-tile.trends {
+  --of: light-dark(#7646dd, #bda6ff);
+}
+.menu .mn-line {
+  min-height: 46px;
+  padding: 0 12px 0 14px;
+  border-radius: 14px;
+}
+.menu .mn-settings {
+  margin-top: 9px;
+}
+.menu .mn-settings::before {
+  content: '';
+  position: absolute;
+  inset: -5px 12px auto;
+  height: 1px;
+  background: var(--line);
+}
+.menu .mn-settings {
+  position: relative;
+}
+/* something to do in Goals */
+.acct.waiting .mn-tile.goals::after {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  margin: 0;
+}
+
+/* ---- a page in colour */
+.over:has(> .sw) {
+  padding: 0;
+}
+.over .sw > .lead,
+.sw .sw-form > .lead {
+  color: #fff;
+}
+.sw .deck-card {
+  touch-action: auto;
+}
+@container app ((max-width: 759.9px) or (max-height: 559.9px)) {
+  .over > .in.sw {
+    max-width: none;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .over .sw > .lead {
+    height: 60px;
+    min-height: 60px;
+    margin: 0 0 -60px;
+    padding: 6px calc(20px + var(--safe-right)) 4px calc(20px + var(--safe-left));
+    background: none;
+  }
+  .sw > .lead::before {
+    inset: 0;
+    z-index: -1;
+    background: var(--h1);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .over.tight .sw > .lead::before {
+    opacity: 1;
+  }
+  .sw > .lead .backto {
+    color: inherit;
+  }
+  .sw .deck-card {
+    flex: none;
+    margin: 0;
+    border-radius: 0;
+    overflow: clip;
+  }
+  .sw .deck-in {
+    width: 100%;
+    max-width: 560px;
+    margin: auto;
+    padding: 72px 24px 54px;
+  }
+  .sw .deck-body {
+    position: relative;
+    flex: 1;
+    margin-top: -28px;
+    padding: 20px calc(24px + var(--safe-right)) calc(40px + env(safe-area-inset-bottom)) calc(24px + var(--safe-left));
+    border-radius: 28px 28px 0 0;
+    background: var(--paper);
+  }
+  .sw .deck-body > * {
+    max-width: 512px;
+    margin-inline: auto;
+  }
+}
+@container app (min-width:760px) and (min-height:560px) {
+  .over .sw > .lead {
+    color: var(--ink);
+    background: var(--paper);
+  }
+  .sw .deck-in {
+    padding: 32px 30px;
+    justify-content: center;
+  }
+  .sw .deck-body {
+    max-width: 620px;
+  }
+}
+.sw-form {
+  display: contents;
+}
+.sw .deck-body > * + * {
+  margin-top: 0;
+}
+/* the two lines that say what a figure is */
+.sw-note {
+  margin: 0;
+  font-size: 15px;
+  color: rgb(255 255 255/0.88);
+}
+
+/* ---- headings and lines */
+.sw-sec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding-top: 22px;
+  box-sizing: content-box;
+}
+.sw .deck-body > .sw-sec:first-child {
+  padding-top: 0;
+}
+.sw-sec h2 {
+  font-size: 18px;
+}
+:is(.sw, .sw-plain) h2.sec {
+  margin: 30px 0 4px;
+  font-size: 18px;
+}
+.sw-plus {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-right: -12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--blue);
+  transition:
+    background 0.2s,
+    scale 0.35s var(--ease);
+}
+.sw-plus:active {
+  scale: 0.86;
+}
+@media (hover: hover) {
+  .sw-plus:hover {
+    background: var(--tint);
+  }
+}
+.facts {
+  margin: 0;
+}
+.facts.apart {
+  margin-top: 18px;
+}
+.over .facts .row,
+.over .sw-about .row {
+  position: relative;
+  min-height: 60px;
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 16px;
+}
+/* One line between two, and none beside the one under the finger. */
+.over .facts > .row::before,
+.over .facts > li > .row::before,
+.over .sw-fold .row::before {
+  content: '';
+  position: absolute;
+  inset: 0 10px auto;
+  left: 10px;
+  height: 1px;
+  background: var(--line);
+  transition: opacity 0.2s;
+}
+.over .facts > .row:first-child::before,
+.over .facts > li:first-child > .row::before {
+  display: none;
+}
+@media (hover: hover) {
+  .over .facts > button.row:hover::before,
+  .over .facts > button.row:hover + .row::before {
+    opacity: 0;
+  }
+}
+.over .facts > button.row:active::before,
+.over .facts > button.row:active + .row::before {
+  opacity: 0;
+}
+.row.fact {
+  gap: 10px;
+}
+.row.fact > .t {
+  flex: 1 1 auto;
+}
+.row small {
+  display: block;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--mute);
+}
+.row small.problem {
+  color: var(--over);
+}
+.row .val {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  max-width: 62%;
+  color: var(--mute);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+label.row.fact {
+  cursor: pointer;
+}
+.over button.row > svg {
+  flex: none;
+  margin-right: -4px;
+}
+.sw-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: light-dark(#1f9d55, #7fd6a4);
+}
+.sw-dot.off {
+  background: light-dark(#d9480f, #ff9c85);
+}
+.sw-words {
+  font-size: 26px !important;
+}
+:is(.sw, .sw-plain) .quiet.leave {
+  display: block;
+  margin: 30px auto 0;
+  min-height: 46px;
+}
+
+/* ---- Settings */
+.over .sw-grand {
+  margin: 6px -10px 0;
+  padding: 10px 10px 12px;
+  border-radius: 20px;
+}
+.sw-grand b {
+  font: 600 min(36px, 10cqw) / 1.15 var(--head);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.sw-grand u {
+  color: var(--blue);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sw-grand small {
+  margin-top: 4px;
+  font-size: 15px;
+}
+.sw-grand small.bankfig {
+  margin-left: 0;
+}
+.sw-folk {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 4px;
+  margin: 0 -8px;
+}
+.over .sw-folk > .row.sw-one {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 9px;
+  width: 100%;
+  margin: 0;
+  padding: 10px 4px 11px;
+  border-radius: 20px;
+  text-align: center;
+}
+.over .sw-folk > .row::before,
+.over .sw-folk > .row::after {
+  display: none;
+}
+.sw-folk .row b {
+  overflow-wrap: anywhere;
+}
+.av.large {
+  width: 72px;
+  height: 72px;
+  font-size: 30px;
+}
+.over .sw-bank {
+  gap: 14px;
+}
+.sw-runs {
+  flex: none;
+  width: 34%;
+  max-width: 180px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--well);
+  overflow: hidden;
+}
+.sw-runs i {
+  display: block;
+  width: var(--v, 0%);
+  height: 100%;
+  border-radius: 5px;
+  background: light-dark(#1d3fd1, #6f8dff);
+}
+
+/* ---- the bar at the bottom, once something is changed */
+.over:has(> .sw > .sw-form) .sw-savebar {
+  z-index: 5;
+}
+.sw-savebar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: -170px;
+  padding: 16px calc(24px + var(--safe-right)) calc(20px + env(safe-area-inset-bottom)) calc(24px + var(--safe-left));
+  border-radius: 26px 26px 0 0;
+  background: light-dark(#fff, #1e222d);
+  box-shadow: 0 -10px 34px rgb(8 12 30/0.16);
+  translate: 0 115%;
+  visibility: hidden;
+  transition:
+    translate 0.45s var(--ease),
+    visibility 0s 0.45s;
+}
+.sw-savebar.on {
+  translate: 0 0;
+  visibility: visible;
+  transition: translate 0.45s var(--ease);
+}
+.sw-savebar > .seg {
+  flex: 1 0 100%;
+}
+.sw-savebar > .note {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 15px;
+  line-height: 1.4;
+  text-wrap: pretty;
+  transition: opacity 0.2s;
+}
+.sw-savebar > .note.old {
+  opacity: 0.45;
+}
+.sw-savebar > .btn.save {
+  margin-left: auto;
+  min-width: 112px;
+  min-height: 48px;
+  border-radius: 16px;
+  box-shadow: none;
+}
+/* The end of the page can be scrolled clear of it. */
+.sw .sw-form:has(.sw-savebar.on) > .deck-body {
+  padding-bottom: 200px;
+}
+@container app (min-width:760px) and (min-height:560px) {
+  .sw-savebar {
+    grid-area: 2/2;
+    align-self: end;
+    justify-self: center;
+    width: 100%;
+    max-width: 620px;
+    margin: 0;
+    padding: 18px 28px 22px;
+    z-index: 5;
+  }
+}
+
+/* ---- the budget */
+.sw-amountfield.field {
+  padding: 0;
+  border: 0;
+  text-align: center;
+}
+.sw-amount {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 92px;
+}
+.sw-step {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255/0.16);
+  color: #fff;
+  transition:
+    scale 0.35s var(--pop),
+    background 0.2s,
+    opacity 0.3s;
+}
+.sw-step:active:enabled {
+  scale: 0.86;
+  background: rgb(255 255 255/0.3);
+}
+.sw-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.sw-typed,
+.sw-followed {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  font: 600 var(--size, 72px) / 1.1 var(--head);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.sw-typed[hidden],
+.sw-followed[hidden] {
+  display: none;
+}
+.sw-followed {
+  min-height: 60px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  color: inherit;
+  transition: scale 0.35s var(--pop);
+}
+.sw-followed:active {
+  scale: 0.97;
+}
+/* The minus and the plus are for an amount of one's own. */
+.sw-amount.follows {
+  justify-content: center;
+}
+.sw-amount.follows .sw-step {
+  display: none;
+}
+.sw-grow {
+  display: inline-grid;
+}
+.sw-grow > * {
+  grid-area: 1/1;
+}
+.sw-grow > span {
+  visibility: hidden;
+  white-space: pre;
+}
+.sw-grow input[type='text'],
+.sw-grow input[type='text']:focus {
+  width: 0;
+  height: auto;
+  min-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  caret-color: var(--extra);
+}
+.sw-typed:focus-within {
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255/0.5);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 0.14em;
+}
+.sw-grow input::placeholder {
+  color: rgb(255 255 255/0.5);
+  font-weight: inherit;
+}
+.sw .deck-card .bankfig {
+  display: block;
+  min-height: 20px;
+  margin: 0;
+  color: rgb(255 255 255/0.88);
+}
+.sw .deck-card .bankfig:empty {
+  display: none;
+}
+.sw .deck-card :is(.wrong, .unfit) {
+  color: #ffd9cf;
+  font-weight: 500;
+}
+.sw .deck-card .seg {
+  margin-top: 16px;
+  background: rgb(255 255 255/0.15);
+}
+.sw .deck-card .seg:before {
+  background: #fff;
+}
+.sw .deck-card .seg.none:before {
+  opacity: 0;
+}
+.sw .deck-card .seg label {
+  color: #fff;
+  white-space: nowrap;
+}
+.sw .deck-card .seg label:has(:checked) {
+  color: #14205a;
+}
+.sw .deck-card .seg label:has(:focus-visible) {
+  outline-color: #fff;
+}
+.sw-cells {
+  display: flex;
+  gap: 3px;
+  margin-top: 14px;
+  border-radius: 18px;
+  overflow: hidden;
+}
+.sw-cells:empty {
+  display: none;
+}
+.sw-cells button {
+  flex: 1;
+  height: 62px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: rgb(255 255 255/0.16);
+  color: #fff;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background 0.25s,
+    color 0.25s;
+}
+.sw-cells button:active {
+  background: rgb(255 255 255/0.32);
+}
+.sw-cells button[aria-pressed='true'] {
+  background: #fff;
+  color: #14205a;
+  font-weight: 600;
+}
+.sw-cells button:focus-visible {
+  outline-offset: -4px;
+}
+.sw-cells button[aria-pressed='true']:focus-visible {
+  outline-color: #1d3fd1;
+}
+.sw-cells.by-month {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+.sw-cells.by-month button {
+  height: 40px;
+  font-size: 15px;
+}
+.sw-starts {
+  min-height: 22px;
+  margin: 12px 0 0;
+  font-size: 15px;
+}
+.sw-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  position: relative;
+  transition: grid-template-rows 0.35s var(--ease);
+}
+.sw-fold > div {
+  overflow: hidden;
+  margin: 0 -10px;
+  padding: 0 10px;
+}
+.sw-fold.open {
+  grid-template-rows: 1fr;
+}
+.sw-fold .ways {
+  margin: 0;
+}
+.sw-fold .hint {
+  padding: 0 0 12px;
+}
+.sw-first .t {
+  cursor: pointer;
+}
+/* A day stands as the value of its line. */
+.sw .row .date {
+  width: auto;
+  flex: 0 1 auto;
+  min-height: 44px;
+  margin-right: -8px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: none;
+  color: var(--blue);
+  font-weight: 500;
+}
+.sw .row .date .shown.blank {
+  color: inherit;
+  font-weight: inherit;
+}
+.sw .row .date svg {
+  color: inherit;
+}
+.sw .row:has(.wrong) .wrong {
+  order: 9;
+}
+.sw .date.sw-bigdate {
+  width: auto;
+  max-width: 100%;
+  min-height: 60px;
+  margin: 2px 0 0 -10px;
+  padding: 0 10px;
+  border-color: transparent;
+  background: none;
+  color: #fff;
+  font: 600 min(38px, 9.2cqw) / 1.1 var(--head);
+}
+.sw .date.sw-bigdate:is(:focus-visible, [aria-expanded='true']) {
+  box-shadow: 0 0 0 3px rgb(255 255 255/0.55);
+}
+.sw .date.sw-bigdate .shown.blank {
+  color: #fff;
+  font-weight: inherit;
+}
+.sw .date.sw-bigdate svg {
+  width: 26px;
+  height: 26px;
+  color: #dbe3ff;
+}
+.sw-tracking .sw-amountfield {
+  text-align: left;
+}
+.sw .btn.away {
+  opacity: 0;
+}
+
+/* ---- a bank */
+.sw-figure {
+  margin: 4px 0 0;
+  font: 600 min(34px, 9cqw) / 1 var(--head);
+  letter-spacing: -0.01em;
+}
+.sw-figure b {
+  font: 600 min(80px, 21cqw) / 1 var(--head);
+}
+.sw-figure b.sw-words {
+  font-size: 36px !important;
+  line-height: 1.15;
+}
+.sw-ahead {
+  position: relative;
+  height: 64px;
+  margin-top: 22px;
+  border-radius: 18px;
+  background: rgb(255 255 255/0.16);
+  overflow: hidden;
+}
+.sw-ahead i {
+  display: block;
+  width: var(--v);
+  height: 100%;
+  border-radius: 5px;
+  background: #fff;
+  transform-origin: 0 50%;
+  animation: sw-fill 0.8s 0.12s var(--ease) backwards;
+}
+@keyframes sw-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.sw-ahead b {
+  position: absolute;
+  top: 0;
+  left: calc(var(--v) + 14px);
+  font: 600 16px/64px var(--head);
+  white-space: nowrap;
+}
+.sw-ahead b.inside {
+  left: 18px;
+  color: #14205a;
+}
+.sw-months {
+  position: relative;
+  height: 20px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: rgb(255 255 255/0.88);
+}
+.sw-months span {
+  position: absolute;
+  left: var(--at);
+  translate: -50% 0;
+}
+.sw .deck-card .btn.wide {
+  margin-top: 22px;
+}
+.sw-acc button.t {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  min-height: 46px;
+}
+.sw-acc button.t::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+}
+.sw-acc .switch {
+  z-index: 1;
+}
+.sw-acc:has(button.t:active) {
+  background: var(--tint);
+}
+@media (hover: hover) {
+  .sw-acc:has(button.t:hover) {
+    background: var(--tint);
+  }
+}
+.sw-acc small {
+  display: flex;
+  align-items: center;
+}
+.sw-acc .val {
+  flex: none;
+  max-width: none;
+  font-family: var(--head);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.sw-noswitch {
+  flex: none;
+  width: 50px;
+}
+.sw-sees {
+  margin-right: 7px;
+  display: inline-flex;
+  flex: none;
+}
+.sw-sees:empty {
+  margin-right: 0;
+}
+.av.tiny {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
+.av.tiny + .av.tiny {
+  margin-left: -4px;
+  box-shadow: 0 0 0 1.5px var(--paper);
+}
+
+/* ---- a person: the page is in their own colour */
+.sw-person {
+  --say: light-dark(var(--letter), var(--card));
+  --floor: light-dark(var(--card), color-mix(in oklab, var(--letter), #12141a 40%));
+}
+/* From the ninth on the picture is dark and its letter light. */
+.sw-person:is(.c8, .c9, .c10, .c11, .c12, .c13) {
+  --say: light-dark(var(--card), var(--letter));
+  --floor: light-dark(var(--letter), color-mix(in oklab, var(--card), #12141a 40%));
+}
+.sw-person .deck-card {
+  color: var(--say);
+  text-align: center;
+  background: linear-gradient(150deg, light-dark(rgb(255 255 255/0.68), rgb(255 255 255/0.08)), light-dark(rgb(255 255 255/0.22), transparent))
+    var(--floor);
+}
+.sw-person .deck-card .sky {
+  display: none;
+}
+.sw-person .deck-card :focus-visible {
+  outline-color: var(--say);
+}
+@container app ((max-width: 759.9px) or (max-height: 559.9px)) {
+  .over .sw-person > .lead {
+    color: var(--say);
+  }
+  .sw-person > .lead::before {
+    background: color-mix(in oklab, var(--floor), light-dark(#fff, transparent) 45%);
+  }
+}
+.sw-person .pic {
+  padding: 0;
+  gap: 8px;
+}
+.sw-person .av.huge {
+  width: 112px;
+  height: 112px;
+  background-color: light-dark(rgb(255 255 255/0.55), rgb(255 255 255/0.14));
+}
+.sw-person span.av.huge {
+  background: light-dark(rgb(255 255 255/0.55), rgb(255 255 255/0.14));
+  color: var(--say);
+}
+.sw-person .face > .cam {
+  right: -6px;
+  bottom: -4px;
+  background: var(--say);
+  color: light-dark(#fff, #12141a);
+  box-shadow: none;
+}
+.sw-person .halo {
+  border-color: var(--say);
+}
+.sw-person .pic .quiet {
+  margin: 0;
+  color: inherit;
+}
+.sw-mail {
+  margin: 12px 0 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.sw-reach-said {
+  margin: 18px 0 0;
+  font: 500 20px/1.3 var(--head);
+}
+.sw-reach-said b {
+  font-weight: 600;
+}
+.sw-reach {
+  --at: 3;
+  position: relative;
+  height: 64px;
+  margin-top: 12px;
+  border-radius: 18px;
+  background: light-dark(rgb(255 255 255/0.5), rgb(255 255 255/0.14));
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.sw-reach i {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: calc((5 - var(--at)) * 20%);
+  border-radius: 18px;
+  background: var(--say);
+  transition: width 0.4s var(--ease);
+}
+.sw-reach b {
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: calc(var(--at) * 20% + 11px);
+  width: 4px;
+  border-radius: 2px;
+  background: light-dark(rgb(255 255 255/0.8), rgb(18 20 26/0.7));
+  transition: left 0.4s var(--ease);
+}
+.sw-marks {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+}
+.sw-marks label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: 12px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sw-marks input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sw-marks label:has(:checked) {
+  font-weight: 600;
+}
+.sw-marks label:has(:focus-visible) {
+  outline: 3px solid var(--say);
+  outline-offset: -4px;
+}
+.sw-tick input[type='checkbox'] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sw-tick input:disabled {
+  cursor: default;
+}
+.sw-tick:has(:focus-visible) {
+  outline: 3px solid var(--blue);
+  outline-offset: -3px;
+}
+.sw-tick :checked ~ .tickbox {
+  background: #1d3fd1;
+  color: #fff;
+  box-shadow: none;
+}
+.sw-tick :disabled ~ .tickbox {
+  opacity: 0.45;
+}
+.sw-about {
+  margin-top: 0;
+}
+.sw .sw-sees-list + .sw-about {
+  margin-top: 22px;
+}
+.over .sw-about .row > .cards-tile {
+  margin-right: 2px;
+}
+.over .sw-about .row.edit > .pencil {
+  margin-right: -11px;
+}
+
+/* ---- categories */
+.sw-cat {
+  position: relative;
+  margin: 0 -10px;
+  padding: 0 10px;
+  border-radius: 20px;
+  transition: background 0.25s;
+}
+.sw-cat.open {
+  background: var(--tint);
+}
+.sw-cat.new:not(.open) {
+  height: 0;
+}
+.over .sw-cat > .row {
+  gap: 13px;
+}
+.over .facts > .sw-cat > .row::before {
+  left: 59px;
+}
+.over .facts > .sw-cat.open > .row::before,
+.over .facts > .sw-cat.open + .sw-cat > .row::before {
+  opacity: 0;
+}
+.over .sw-cat > .row > svg {
+  rotate: 0deg;
+  translate: 0 0;
+  transition: rotate 0.35s var(--ease);
+}
+.over .sw-cat.open > .row > svg {
+  rotate: 180deg;
+}
+.sw-caticon {
+  color: var(--blue);
+}
+.sw-cat.open .sw-caticon {
+  background: var(--lift);
+}
+.sw-cat-fold input[type='text'].catname {
+  width: 100%;
+}
+.sw-cat-name {
+  display: block;
+  padding: 2px 0 6px;
+}
+.sw-cat-fold .ico:not(:has(:checked)) {
+  background: var(--lift);
+}
+.sw-cat-fold .icongrid {
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+}
+
+/* ---- pages with no colour of their own */
+@container app ((max-width: 759.9px) or (max-height: 559.9px)) {
+  .over .sw-plain > .lead {
+    padding-left: calc(20px + var(--safe-left));
+  }
+}
+.sw-plain .searchbox input[type='text'].search,
+.sw-plain > input[type='text'].search,
+.sw-plain .field.tall input[type='text'].search {
+  height: 50px;
+  border-color: transparent;
+  border-radius: 16px;
+  background: var(--well);
+}
+.sw-plain :is(.searchbox input[type='text'].search, .field.tall input[type='text'].search):focus {
+  border-color: var(--blue);
+}
+.over .sw-plain h2.lab {
+  margin: 26px 0 0;
+  font: 600 18px/1.4 var(--head);
+  color: var(--ink);
+}
+.sw-plain .field {
+  border: 0;
+}
+
+/* ---- alerts and weather, in Your profile */
+.sw-person .alerts-row {
+  min-height: 60px;
+}
+.sw-person .alerts-push {
+  border-radius: 20px;
+}
+
+/* ---- limits: past the limit the bar is all that was spent */
+.lim-text .meter {
+  height: 12px;
+  border-radius: 6px;
+}
+.lim-text .meter i {
+  border-radius: 6px;
+}
+.lim-text .meter b {
+  height: 18px;
+}
+.lim-text .meter .within {
+  border-radius: 6px 2px 2px 6px;
+  background: var(--h2);
+}
+.lim-text .meter .past {
+  left: calc(var(--from) + 3px);
+  right: 0;
+  width: auto;
+  border-radius: 2px 6px 6px 2px;
+}
+.lim-text .meter.problem {
+  background: none;
+}
+.flag.problem {
+  background: color-mix(in srgb, var(--over) 12%, transparent);
+  color: var(--over);
+}
+.sw-limit {
+  box-sizing: border-box;
+  align-items: stretch;
+  padding: 0;
+  display: flex;
+  gap: 3px;
+  height: 26px;
+  margin: 16px 0 12px;
+  border-radius: 13px;
+  background: rgb(255 255 255/0.18);
+  overflow: hidden;
+}
+.sw-limit i {
+  width: min(100%, var(--v));
+  border-radius: 13px;
+  background: #fff;
+}
+.sw-limit i + i {
+  display: none;
+}
+.sw-limit.over {
+  background: none;
+}
+.sw-limit.over i {
+  flex: none;
+  border-radius: 4px;
+}
+.sw-limit.over i + i {
+  display: block;
+  flex: 1;
+  background: var(--extra);
+}
+
+/* ---- the key for share prices */
+.pk-card {
+  display: contents;
+}
+.sw .pk-state {
+  margin: 4px 0 0;
+}
+.sw .pk-state .t b {
+  font: 600 min(38px, 10cqw) / 1.2 var(--head);
+}
+.sw .pk-state .hint {
+  margin-top: 4px;
+  color: rgb(255 255 255/0.88);
+}
+.sw .pk-form .field {
+  border: 0;
+}
+.sw .pk-form input[type='password'] {
+  height: 52px;
+  border-color: transparent;
+  border-radius: 16px;
+  background: var(--well);
+}
+.sw .pk-form input[type='password']:focus {
+  border-color: var(--blue);
+}
+
+/* ---- a new category rule: its name first, the rest once there is one */
+.sw .deck-card .rl-field > input[type='text'] {
+  height: 56px;
+  border-radius: 17px;
+  font-size: 19px;
+}
+.rl-more > div {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.rl-more .rl-line:first-child {
+  border-top: 0;
+}
+@container app ((max-width: 759.9px) or (max-height: 559.9px)) {
+  .deck-card .rl-more {
+    display: grid;
+    grid-template-rows: 1fr;
+    margin: 0 -4px;
+    transition: grid-template-rows 0.4s var(--ease);
+  }
+  .deck-card .rl-more > div {
+    min-height: 0;
+    padding: 0 4px;
+    overflow: hidden;
+    transition: visibility 0s;
+  }
+  .deck-card .rl-form:has(.rl-field > input:placeholder-shown) .rl-more {
+    grid-template-rows: 0fr;
+  }
+  .deck-card .rl-form:has(.rl-field > input:placeholder-shown) .rl-more > div {
+    visibility: hidden;
+    transition: visibility 0s 0.4s;
+  }
+}
+@container app (min-width:760px) and (min-height:560px) {
+  .deck-card .rl-more {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+/* The piggy that comes up behind the bar when a budget is saved. It is there only for that. */
+.sw-pig {
+  position: absolute;
+  top: 1px;
+  left: 74px;
+  width: 0;
+  height: 0;
+  color: var(--mute);
+}
+
+/* every field on a page of Settings is a filled one */
+:is(.sw .deck-body, .sw-plain) :is(input[type='text'], input[type='email'], .select select):not(.titleedit, .switch):not(:focus) {
+  border-color: transparent;
+  background-color: var(--well);
+}
+:is(.sw .deck-body, .sw-plain) :is(.sw-cat.open, .lim.open, .rl-rule.open) :is(input[type='text'], .select select):not(:focus) {
+  background-color: var(--lift);
+}
+.sw .rl h2.sec,
+.sw .deck-body > .sw-sees-list > .sw-sec {
+  margin-top: 0;
+  padding-top: 0;
+}

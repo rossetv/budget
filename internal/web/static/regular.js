@@ -236,6 +236,7 @@
 
     return budget.screen({
       title: 'Regular payments',
+      look: '.sw',
       card: [h('.deck-head', heading), figure, h('.deck-foot.reg-sum', wide, legend)],
       body,
     });

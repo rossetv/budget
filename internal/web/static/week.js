@@ -635,7 +635,8 @@
     const said = named(page.period);
     const top = paper.getBoundingClientRect().top;
     const tone = toneOf(w);
-    week.dataset.tone = tone;
+    view.tone = tone;
+    week.dataset.tone = budget.deck?.away ? 'ok' : tone;
     const broke = !known && broken.has(ago);
     const has = !past && hasBudget(w);
     week.classList.toggle('wait', !known && !broke);
@@ -700,8 +701,9 @@
     if (pill.textContent !== said.back) pill.textContent = said.back;
     pill.classList.toggle('on', ago > 1);
     account();
+    budget.deck?.painted();
     fit();
-    tint(tone);
+    tint(week.dataset.tone);
     const moved = top - paper.getBoundingClientRect().top;
     if (!still && Math.abs(moved) > 1 && !wide()) {
       move(paper, [{ transform: `translateY(${moved}px)` }, { transform: 'none' }], { duration: 550 });
@@ -710,6 +712,7 @@
   }
 
   function sayAge(still) {
+    week.classList.toggle('busy', view.busy);
     const quiet = view.ago > 0 || !canAsk();
     age.hidden = quiet;
     if (quiet) return;
@@ -885,19 +888,7 @@
       h(
         '.menu',
         { role: 'menu', tabindex: '-1', hidden: true },
-        h('button', { role: 'menuitem', onclick: go('accounts') }, icons.check(), 'Accounts'),
-        h('button', { role: 'menuitem', onclick: go('plan') }, icons.calendar(), 'Plan'),
-        h('button.goals', { role: 'menuitem', onclick: go('goals') }, icons.flag(), 'Goals'),
-        !bare && [
-          h('button', { role: 'menuitem', onclick: go('limits') }, icons.limits(), 'Limits'),
-          h('hr', { role: 'separator' }),
-          h('button', { role: 'menuitem', onclick: go('trends') }, icons.trends(), 'Trends'),
-          h('button', { role: 'menuitem', onclick: go('regular') }, icons.regular(), 'Regular payments'),
-          h('button', { role: 'menuitem', onclick: go('rules') }, icons.rules(), 'Category rules'),
-        ],
-        h('hr', { role: 'separator' }),
-        h('button', { role: 'menuitem', onclick: go('profile') }, icons.face(), 'Your profile'),
-        person.admin && h('button', { role: 'menuitem', onclick: go('settings') }, icons.knobs(), 'Settings'),
+        kit.menuItems(person, go, bare),
       ),
     );
   }
@@ -1422,7 +1413,7 @@
   }
 
   // Behind a page, a sheet or another tab, new rows are simply there when the person gets back.
-  const isCovered = () => document.hidden || !budget.sheet.hidden || budget.stack.length > 0;
+  const isCovered = () => document.hidden || !budget.sheet.hidden || budget.stack.length > 0 || !!budget.deck?.away;
 
   // The rows the new figures have and the old ones had not. Both id and key must be new: a pending purchase
   // can be booked under another id, and a renamed merchant changes the key. Booked, it may change both.
@@ -1880,6 +1871,10 @@
     cap,
     pill,
     wide,
+    fit,
+    tint,
+    roll,
+    text,
     periodAt,
     me,
     admin,

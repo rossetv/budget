@@ -62,7 +62,7 @@
       ? 'That is too large.'
       : null;
   };
-  budget.assetWords = { amountOf, priceOf, unitsOf, notNumber };
+  budget.assetWords = { amountOf, priceOf, unitsOf, notNumber, about, pairOf, WHY };
 
   // How much the dated units of shares have grown, which only their owner is told.
   function grown(asset) {
@@ -785,7 +785,7 @@
         // A question still open names it too.
         if (asset) budget.shut();
         asset = controls = null;
-        holding.foot.hidden = true;
+        holding.forget();
         title.replaceChildren(word);
         word.textContent = 'Kept by hand';
         figure.textContent = line.textContent = what.textContent = ' ';
@@ -805,15 +805,17 @@
       };
       if (!first) return fill();
       // The card's figures stand empty until now: left out of the first count, they fade in.
-      const parts = () => [body.parentElement, ...body.children, ...holding.foot.children, ...(asset ? [what, figure, own, line] : [])];
+      const parts = () => [body.parentElement, ...body.children, holding.hero, ...holding.foot.children, ...(asset ? [what, figure, own, line] : [])];
       kit.swap(parts, fill, screen.querySelector('.deck-card'));
     }
+    p.chart = holding.chart;
     p.again = load;
     load();
     const screen = budget.screen({
       title,
-      card: [h('.deck-head', h('b', 'Worth'), what), h('.deck-fig', figure, own, line), holding.foot],
+      card: [h('.deck-head', h('b', 'Worth'), what), h('.deck-fig', figure, own, line), holding.hero, holding.foot],
       body,
+      look: '.sw',
     });
     // A long name is cut short in the heading, not let out of it.
     screen.classList.add('acc-page');

@@ -342,3 +342,136 @@ button.acc-pic:active {
 .acc-page .buy .what small {
   text-wrap: balance;
 }
+
+/* ---- one account's page, on the blue */
+.acc-legend i.acc-owed {
+  background: #ffab91;
+}
+.sw .deck-head small + small {
+  opacity: 0.85;
+}
+.am {
+  margin-top: 4px;
+}
+.am-said {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 0 22px;
+  align-items: end;
+  font-size: 14px;
+}
+.am-said > span:first-child {
+  grid-column: 1 / -1;
+  font-weight: 500;
+}
+.am-said small {
+  display: block;
+  font-size: 12px;
+  color: rgb(255 255 255/0.8);
+}
+.am-said b {
+  font: 600 17px/1.3 var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.am-in small::before,
+.am-out small::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: #93e6bd;
+}
+.am-out small::before {
+  background: #ffab91;
+}
+/* Room over the bars for the piggy that sits on them. */
+.am-bars {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  height: 172px;
+  margin: 0 -6px;
+  padding-top: 52px;
+}
+.am-bars button {
+  flex: 1;
+  max-width: 84px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px 5px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: rgb(255 255 255/0.78);
+  transition: background 0.2s;
+}
+.am-bars button[aria-pressed='true'] {
+  background: linear-gradient(transparent 0 20%, rgb(255 255 255/0.14));
+  color: #fff;
+}
+.am-bars small {
+  font-size: 12px;
+}
+.am-pair {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+.am-pair i {
+  width: 13px;
+  height: max(3px, var(--v));
+  border-radius: 4px 4px 2px 2px;
+  background: #93e6bd;
+}
+.am-pair i.out {
+  background: #ffab91;
+}
+.am-bars button:not([aria-pressed='true']) i {
+  opacity: 0.62;
+}
+/* With nothing drawn on the blue, the piggy stands on the paper's edge, under the words. */
+.sw.acc-all .deck-in,
+.sw.acc-page:not(:has(.am, .sh-hero:not([hidden]))) .deck-in {
+  padding-bottom: 92px;
+}
+@container app (min-width: 760px) and (min-height: 560px) {
+  .sw.acc-all .deck-in,
+  .sw.acc-page:not(:has(.am, .sh-hero:not([hidden]))) .deck-in {
+    padding-bottom: 32px;
+  }
+  .acc-all .deck-foot {
+    position: relative;
+    padding-top: 16px;
+    border-top: 1px solid rgb(255 255 255/0.3);
+  }
+}
+/* The pictures open under the title on the paper, which the blue then makes room for. */
+@container app ((max-width: 759.9px) or (max-height: 559.9px)) {
+  .over .sw.acc-page > .lead {
+    grid-template-rows: minmax(50px, auto);
+  }
+  .over .sw.acc-page > .lead:has(.accicons:not([hidden])) {
+    height: auto;
+    margin-bottom: 0;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  .over .sw.acc-page > .lead:has(.accicons:not([hidden])) + .deck-card .deck-in {
+    padding-top: 20px;
+  }
+  .over .sw.acc-page > .lead:has(.accicons:not([hidden]))::before {
+    opacity: 0;
+  }
+}
+@container app (min-width: 760px) and (min-height: 560px) {
+  .sw:is(.acc-page, .acc-all) .deck-body {
+    max-width: 760px;
+  }
+}

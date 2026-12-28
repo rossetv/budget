@@ -48,7 +48,7 @@
   // A wind that would take leaves along, where there are none to take.
   const windy = () => dry() && !!scene.windy;
   // The earlier weeks and months are not today's: nothing of the weather there.
-  const past = () => week.dataset.tone === 'past';
+  const past = () => week.dataset.tone === 'past' || !!budget.deck?.away;
   let pending = null; // there are no figures to cut it to yet: whether it is to play when there are
   let drawn = ''; // what it was cut to
   const lying = () => (dry() ? wet?.kind : rainy() ? 'rain' : kind);
@@ -90,7 +90,7 @@
     const reels = new Set();
     while (walk.nextNode()) {
       const el = walk.currentNode.parentElement;
-      if (el.closest('.sr, .was, [hidden]') || !el.closest('.cap h1, .sync, .big, .say, .split')) continue;
+      if (el.closest('.sr, .was, [hidden]') || !el.closest('.cap h1, .sw-names, .sync, .big, .say, .split')) continue;
       const reel = el.closest('s');
       if (reel) {
         if (!reels.has(reel)) add(reel.getBoundingClientRect());

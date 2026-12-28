@@ -65,7 +65,40 @@ func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage
 	}
 	page.LeftOut = append(page.LeftOut, assets.LeftOut...)
 	page.Total = page.Banks + page.Kept
+	page.Have, page.Owed = haveAndOwed(&page)
+	page.Net = page.Have - page.Owed
 	return page, nil
+}
+
+// haveAndOwed parts what can be added up in the page's currency into what there is and what is owed, both above 0,
+// and says of each account what is owed on it. Banks differ in the sign they give the balance of a card or a loan,
+// so whatever either holds is taken as owed.
+func haveAndOwed(page *model.AccountsPage) (have, owed model.Cents) {
+	for i, a := range page.Accounts {
+		worth := a.Worth
+		debt := a.Kind == string(model.AccountCard) || a.Kind == string(model.AccountLoan)
+		if debt {
+			// It is in no total, so it has a balance and no worth.
+			if worth = a.Converted; worth == nil && a.Currency == page.Currency.Code {
+				worth = a.Balance
+			}
+		}
+		switch {
+		case worth == nil:
+		case debt || *worth < 0:
+			owes := max(*worth, -*worth)
+			page.Accounts[i].Owes = &owes
+			owed += owes
+		default:
+			have += *worth
+		}
+	}
+	for _, a := range page.Assets {
+		if a.Why == nil && a.Worth != nil {
+			have += *a.Worth
+		}
+	}
+	return have, owed
 }
 
 // pricesOn says that there is a key to ask for share prices with.

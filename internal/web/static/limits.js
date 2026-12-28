@@ -71,6 +71,13 @@
     // limit than the person's, and then says nothing.
     const ownLeft = (row) => (row.own && row.own.left < 0 === row.left < 0 ? Math.abs(row.own.left) : null);
 
+    // How much of what was spent the limit allowed, and how many limits it comes to.
+    const share = (row) => Math.round((row.limit / row.spent) * 100);
+    const timesOver = (row) => {
+      const n = Math.round((row.spent / row.limit) * 10) / 10;
+      return `${n >= 10 ? Math.round(n) : n}× the limit`;
+    };
+
     // ---- the card: the limit that needs a look first
 
     function drawCard() {
@@ -84,11 +91,12 @@
       }
       const over = first.left < 0;
       card.replaceChildren(
-        h('.deck-head', h('b', first.name), h('small', over ? 'Furthest over its limit' : 'Nearest its limit')),
+        h('.deck-head', h('b', first.name)),
         h(
           '.deck-fig',
           h('.lim-fig', h('span.fig', money(Math.abs(first.left))), ownLeft(first) != null && h('small', inBank(ownLeft(first)))),
           h('.what', `${over ? 'over the' : 'left of'} ${money(first.limit)} ${during[first.every]}`),
+          vars(h(`.sw-limit${over ? '.over' : ''}`, { 'aria-hidden': 'true' }, h('i'), h('i')), { '--v': `${over ? share(first) : Math.round(used(first) * 100)}%` }),
           h('p', pace(first)),
         ),
       );
@@ -109,7 +117,7 @@
       return item(row.category, row.icon, [
         h(
           'span.lim-line',
-          h('b', row.name, row.state === 'caution' && h('span.flag.caution', `${used}% used`)),
+          h('b', row.name, row.state === 'caution' && h('span.flag.caution', `${used}% used`), row.left < 0 && used >= 150 && h('span.flag.problem', timesOver(row))),
           h(tone ? `span.left.${tone}` : 'span.left', left),
         ),
         h(
@@ -122,8 +130,10 @@
           h(
             tone ? `span.meter.${tone}` : 'span.meter',
             { 'aria-hidden': 'true' },
-            vars(h('i'), { '--v': `${used}%` }),
-            vars(h('b'), { '--at': `${Math.round(row.pace * 100)}%` }),
+            // Over it, the bar is all that was spent, and what is past the limit stands apart from what was within it.
+            row.left < 0
+              ? [vars(h('i.within'), { '--v': `${share(row)}%` }), vars(h('i.past'), { '--from': `${share(row)}%` })]
+              : [vars(h('i'), { '--v': `${used}%` }), vars(h('b'), { '--at': `${Math.round(row.pace * 100)}%` })],
           ),
       ]);
     }
@@ -157,7 +167,7 @@
       list.replaceChildren(
         h(
           'ul',
-          page.rows.length > 0 && heading('set', 'For the household', page.rows.some((row) => !cut(row)) && [h('i.lim-tick'), 'even pace today']),
+          page.rows.length > 0 && heading('set', 'For the household', page.rows.some((row) => !cut(row) && row.left >= 0) && [h('i.lim-tick'), 'even pace today']),
           page.rows.map(drawRow),
           page.unset.length > 0 && heading('unset', 'No limit', since ? `spent since ${shortDay(since)}` : 'spent this month'),
           page.unset.map(drawUnset),
@@ -468,6 +478,6 @@
     }
     load();
 
-    return budget.screen({ title: 'Limits', card, body: [list, unsaved] });
+    return budget.screen({ title: 'Limits', look: '.sw', card, body: [list, unsaved] });
   });
 }

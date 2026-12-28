@@ -11,8 +11,8 @@
   const dateWords = (date) => day(date, { day: 'numeric', month: 'long', ...yearOf(date, today()) });
 
   const WHY = {
-    card: 'It’s a card, so it isn’t in the total',
-    loan: 'It’s a loan, so it isn’t in the total',
+    card: 'What is owed on it comes off your net worth',
+    loan: 'What is owed on it comes off your net worth',
     currencies: 'It holds several currencies, so it isn’t in the total',
     // What one currency holds when there is none to add everything up in.
     'no-one-currency': 'There is no one currency to add it up in',
@@ -24,8 +24,8 @@
   };
   // The same in a row's few words.
   const MARK = {
-    card: 'Card, not in the total',
-    loan: 'Loan, not in the total',
+    card: 'Card',
+    loan: 'Loan',
     currencies: 'Not in the total',
     'no-rate': 'No exchange rate',
     'too-large': 'Too large to add up',
@@ -412,6 +412,19 @@
     );
   }
 
+  // For the home's own lists, which open the same pages.
+  budget.accountWords = {
+    place,
+    worthOf,
+    pairOf,
+    noFigure,
+    updated,
+    bankBoxes,
+    MARK,
+    warnings: (a) => [asOf(a, shortDay), a.rate_day && 'Old rate'].filter(Boolean),
+    remember: (a, currency) => known.set(a.id, { ...a, worth_in: currency }),
+  };
+
   function group(title, sum, rows) {
     return h('section', h('.reg-head', h('h2', title), h('span', sum)), rows);
   }
@@ -423,7 +436,7 @@
     // Past three, two are named and the rest counted, so that long names don't fill a phone's screen.
     const some = (names) => both(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names);
     const gone = data.left_out.filter((one) => one.why === 'gone').map((one) => one.name);
-    // A card or a loan is in no total by its nature, which its row says.
+    // A card or a loan is not left out: what is owed on it comes off.
     const without = data.left_out.filter((one) => !['gone', 'card', 'loan'].includes(one.why)).map((one) => one.name);
     // Mine that others see, mine that nobody does, then those of each other person.
     const seen = (a) => a.viewers?.length > 0 || (a.counts && people().length > 1);
@@ -442,9 +455,11 @@
     );
     // With no one currency, or nothing that could be added up, no total and no sums are shown.
     const summed = !!currency.code && (!things.length || things.some(counted));
-    const figure = amount(data.total);
+    // What is owed on cards and loans; an overdrawn account is already in what is at the banks.
+    const owed = data.total - data.net;
+    const figure = amount(data.net);
     const card = [
-      h('.deck-head', h('b', 'Everything here'), h('small', { 'data-since': data.oldest }, updated(data.oldest))),
+      h('.deck-head', h('b', owed ? 'Net worth' : 'Everything here'), h('small', { 'data-since': data.oldest }, updated(data.oldest))),
       summed
         ? h('.deck-fig', figureOf(figure))
         : h(
@@ -459,6 +474,7 @@
           '.acc-legend',
           h('div', h('i'), h('span', 'At your banks'), h('b', amount(data.banks))),
           h('div', h('i.left'), h('span', 'Kept by hand'), h('b', amount(data.kept))),
+          owed > 0 && h('div', h('i.acc-owed'), h('span', 'Owed'), h('b', `−${amount(owed)}`)),
         ),
         without.length > 0 && h('small.fine', `Without ${some(without)}.`),
         gone.length > 0 && h('small.fine', `No longer given by the bank: ${some(gone)}.`),
@@ -489,7 +505,7 @@
   }
 
   budget.register('accounts', (p) => {
-    const screen = budget.screen({ title: 'Accounts', card: [], body: [] });
+    const screen = budget.screen({ title: 'Accounts', card: [], body: [], look: '.sw.acc-all' });
     live(p, screen, { read: () => api('GET', '/api/accounts'), draw: accountsPage, label: 'Everything here' });
     // A page under another is inert, so losing that is being come back to: what may be seen can have changed.
     new MutationObserver(() => !p.el.inert && p.again()).observe(p.el, { attributeFilter: ['inert'] });
@@ -730,6 +746,65 @@
     ];
   }
 
+  // What came in and went out by the month: the months read so far, whole ones only. Money that never moved is in none.
+  function monthsOf(entries, more) {
+    const by = new Map();
+    for (const { date, kind, signed } of entries) {
+      const key = date.slice(0, 7);
+      const month = by.get(key) || { key, in: 0, out: 0 };
+      if (!NEVER.includes(kind)) month[signed > 0 ? 'in' : 'out'] += Math.abs(signed);
+      by.set(key, month);
+    }
+    const months = [];
+    const first = [...by.keys()].at(-1);
+    // A month with nothing in it still has its place between the others.
+    for (let at = first && today().slice(0, 7); at >= first && months.length < 6; ) {
+      months.unshift(by.get(at) || { key: at, in: 0, out: 0 });
+      const [year, month] = at.split('-').map(Number);
+      at = month > 1 ? `${year}-${String(month - 1).padStart(2, '0')}` : `${year - 1}-12`;
+    }
+    // The oldest page of rows may end in the middle of a month.
+    if (more && months[0]?.key === first) months.shift();
+    return months;
+  }
+  function monthBars(p, entries, more, code) {
+    const months = code ? monthsOf(entries, more) : [];
+    if (months.length < 2 || !months.some((month) => month.in || month.out)) return null;
+    const most = Math.max(...months.flatMap((month) => [month.in, month.out]));
+    const said = h('.am-said', { 'aria-live': 'polite' });
+    const named = (key, how) => day(`${key}-01`, { month: how });
+    const pick = (month) => {
+      p.month = month.key;
+      for (const button of bars.children) button.setAttribute('aria-pressed', String(button.dataset.month === month.key));
+      said.replaceChildren(
+        h('span', named(month.key, 'long')),
+        h('span.am-in', h('small', 'In'), h('b', money(month.in, code))),
+        h('span.am-out', h('small', 'Out'), h('b', money(month.out, code))),
+      );
+      budget.piggy?.moved();
+    };
+    const bars = h(
+      '.am-bars',
+      { role: 'group', 'aria-label': 'In and out by month' },
+      months.map((month) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            'data-month': month.key,
+            'data-go': `month/${month.key}`,
+            'aria-label': `${named(month.key, 'long')}: in ${money(month.in, code)}, out ${money(month.out, code)}`,
+            onclick: () => pick(month),
+          },
+          h('span.am-pair', kit.vars(h('i.in'), { '--v': `${(100 * month.in) / most}%` }), kit.vars(h('i.out'), { '--v': `${(100 * month.out) / most}%` })),
+          h('small', named(month.key, 'short')),
+        ),
+      ),
+    );
+    pick(months.find((month) => month.key === p.month) || months.at(-1));
+    return h('.am', said, bars);
+  }
+
   // The icon and the name at the top of one account's page. Its owner changes either where it stands. The
   // controls are built once and repainted, so that a read that answers late leaves an open field alone.
   function accountTitle(p, screen) {
@@ -888,7 +963,7 @@
       p.who = { name: a.name, account: a };
       heading.draw(a);
       const others = (a.people || []).filter((one) => one.id !== a.owner);
-      const card = balanceCard(a);
+      const card = [...balanceCard(a), monthBars(p, list, more, a.currency)];
       const seen = a.mine ? others.filter((one) => a.counts || a.viewers?.includes(one.id)) : [];
       const viewers = a.mine && [a.people.find((one) => one.id === a.owner), ...seen].filter(Boolean);
       const sees =
@@ -974,7 +1049,7 @@
   }
 
   budget.register('account', (p) => {
-    const screen = budget.screen({ title: 'Account', card: [], body: [] });
+    const screen = budget.screen({ title: 'Account', card: [], body: [], look: '.sw' });
     screen.classList.add('acc-page');
     accountPage(p, screen);
     return screen;

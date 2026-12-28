@@ -81,7 +81,7 @@ func parse(args []string, errs io.Writer) (options, error) {
 		}
 		return o, fmt.Errorf("there is no state %q; there are:\n  %s", *name, strings.Join(names, "\n  "))
 	}
-	if *day == "" && strings.HasPrefix(o.state.name, "several-") {
+	if *day == "" && (strings.HasPrefix(o.state.name, "several-") || o.state.name == "swipe") {
 		*day = severalDay
 	}
 	switch *as {

@@ -106,6 +106,7 @@ var states = []state{
 	{"profile-member", sam, "/", "open the profile from the menu", usual},
 
 	{"several-accounts", alex, "/", "Alex's private and shared accounts, things kept by hand and a plan; -as sam or jamie shows what a member sees", severalAccounts},
+	{"swipe", alex, "/", "swipe the blue part: the budget, net worth, savings and investments, with something of every kind; -as sam shows what a member sees", swipeHome},
 	{"several-no-key", alex, "/", "the same, with no key for share prices", severalNoKey},
 	{"several-no-plan", alex, "/", "the same accounts with no plan, and ten payments that repeat", severalNoPlan},
 	{"several-stale", alex, "/", "a week on: share prices not fetched, one bank to connect again and one that does not answer", severalStale},

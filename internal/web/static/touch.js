@@ -50,14 +50,15 @@
     } else if (top()) {
       // A chart reads its own drag, from its first pixel.
       if (e.clientX - app.getBoundingClientRect().left < 34 && !wide() && !on('.sh-chart')) kind = 'back';
-    } else if (on('.week') && !on('.acct') && !(isMouse && wide())) {
+    } else if (on('.week') && !on('.acct') && (budget.deck?.takes(e.target) || !(isMouse && wide()))) {
       kind = 'home';
-      canDrag = isMouse && on('.hero,.cap') && budget.canPull();
+      canDrag = isMouse && !wide() && on('.hero,.cap') && budget.canPull();
     }
     if (!kind) return;
     press = {
       kind,
       canDrag,
+      deck: kind === 'home' && !!budget.deck?.takes(e.target),
       x: e.clientX,
       y: e.clientY,
       id: e.pointerId,
@@ -77,6 +78,10 @@
       if (!isSideways || dx < 0) return null;
       top().stop?.();
       return 'back';
+    }
+    if (isSideways && press.deck) {
+      budget.deck.start();
+      return 'deck';
     }
     if (isSideways && view.page?.period) {
       view.settle?.();
@@ -124,6 +129,7 @@
     if (press.now === 'sheet') budget.drag(dy);
     else if (press.now === 'back') budget.place(top(), Math.max(0, dx));
     else if (press.now === 'pull') budget.pullTo(dy);
+    else if (press.now === 'deck') budget.deck.drag(dx);
     else dragPeriod(dx);
   });
 
@@ -145,6 +151,7 @@
         page.stop = spring(page.x, 0, vx, (x) => budget.place(page, x), null, 260);
       }
     } else if (was.now === 'pull') budget.letGo();
+    else if (was.now === 'deck') budget.deck.drop(isOff ? 0 : vx);
     else if (view.slide) {
       const { dir } = view.slide;
       if (!isOff && (was.dx * dir > pager.clientWidth * 0.32 || vx * dir > 420))
@@ -203,7 +210,7 @@
       const aside = Math.abs(e.touches[0].clientX - startX);
       if (!isPulling) {
         if (Math.max(Math.abs(down), aside) < 5) return;
-        if (down <= 0 || aside > down || press?.now === 'period') return (startY = null);
+        if (down <= 0 || aside > down || ['period', 'deck'].includes(press?.now)) return (startY = null);
         isPulling = view.held = true;
         budget.stopPull();
       }
@@ -298,6 +305,7 @@
       items.at((at + by) % items.length).focus();
     } else if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
       if (stack.length || up || menu || e.altKey || e.metaKey || e.ctrlKey) return;
+      if (budget.deck?.key(e)) return;
       budget.turn(view.ago + (e.key === 'ArrowLeft' ? 1 : -1));
     } else if (e.key === 'Tab' && up) {
       // The focus goes round inside the sheet, over the controls that are really there.

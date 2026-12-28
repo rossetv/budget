@@ -43,23 +43,29 @@ type AccountRow struct {
 	Worth    *Cents `json:"worth"`    // in the list's currency; null when it is in no total
 	// Converted is the balance of a card or a loan, which no total holds, in the list's currency. It is absent
 	// when that is Currency, or with no rate to it.
-	Converted *Cents     `json:"converted,omitzero"`
-	RateDay   Date       `json:"rate_day,omitempty"` // the day of the rate Worth or Converted is at, only when it is old
-	Why       *string    `json:"why"`                // why there is no worth
-	Counts    bool       `json:"counts"`
-	Mine      bool       `json:"mine"`
-	Owner     int64      `json:"owner"`            // Person.ID
-	Viewers   []int64    `json:"viewers,omitzero"` // only when Mine; empty while it counts
-	Read      *time.Time `json:"read"`             // when the balance, or else the entries, were last read; the entries' with TroubleEntries
-	Trouble   *Trouble   `json:"trouble"`
+	Converted *Cents `json:"converted,omitzero"`
+	// Owes is what is owed on it, above 0, in the list's currency: on a card, a loan or an overdrawn account.
+	Owes    *Cents     `json:"owes,omitzero"`
+	RateDay Date       `json:"rate_day,omitempty"` // the day of the rate Worth or Converted is at, only when it is old
+	Why     *string    `json:"why"`                // why there is no worth
+	Counts  bool       `json:"counts"`
+	Mine    bool       `json:"mine"`
+	Owner   int64      `json:"owner"`            // Person.ID
+	Viewers []int64    `json:"viewers,omitzero"` // only when Mine; empty while it counts
+	Read    *time.Time `json:"read"`             // when the balance, or else the entries, were last read; the entries' with TroubleEntries
+	Trouble *Trouble   `json:"trouble"`
 }
 
 // AccountsPage answers GET /api/accounts.
 type AccountsPage struct {
-	Currency Currency     `json:"currency"`
-	Total    Cents        `json:"total"` // Banks and Kept together
-	Banks    Cents        `json:"banks"`
-	Kept     Cents        `json:"kept"`
+	Currency Currency `json:"currency"`
+	Total    Cents    `json:"total"` // Banks and Kept together
+	Banks    Cents    `json:"banks"`
+	Kept     Cents    `json:"kept"`
+	// What the person has, what they owe on cards, loans and overdrawn accounts, and their net worth.
+	Have     Cents        `json:"have"`
+	Owed     Cents        `json:"owed"`
+	Net      Cents        `json:"net"`
 	Oldest   *time.Time   `json:"oldest"` // the oldest read among the bank balances in the total
 	Prices   string       `json:"prices"` // "on" when prices are looked up, else "off"
 	LeftOut  []LeftOut    `json:"left_out"`
