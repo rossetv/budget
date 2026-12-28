@@ -486,7 +486,7 @@
       }
       const ago = kit.daysBetween(asset.price_day, budget.view.page.today);
       const when = asset.typed
-        ? `${asset.mine ? 'your' : 'the'} price of ${shortDay(asset.price_day)}`
+        ? `set on ${kit.day(asset.price_day, { day: 'numeric', month: 'long', ...kit.yearOf(asset.price_day, budget.view.page.today) })}`
         : ago < 7
           ? `${kit.weekday(asset.price_day)}’s close`
           : `the close of ${shortDay(asset.price_day)}`;

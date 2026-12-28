@@ -19,6 +19,20 @@
   // In hundredths like the server's, and like it rounded once, to the tenth that is shown.
   const change = (from, to) => Math.sign(to - from) * Math.round((Math.abs(to - from) * 1e3) / from) * 10;
   const long = (date) => kit.day(date, { day: 'numeric', month: 'short', year: 'numeric' });
+  const short = (date) => kit.day(date, { day: 'numeric', month: 'short', ...kit.yearOf(date, budget.view.page.today) });
+  const time = (date) => Date.parse(`${date}T00:00:00Z`);
+  const median = (list) => list.sort((a, b) => a - b)[list.length >> 1] || 0;
+
+  // The days whose close begins a new piece of the line: after a jump, or after longer without a close than how often
+  // they come there explains, by the day, the week or the month.
+  function breaksOf(closes, jumps) {
+    const gaps = closes.slice(1).map(([day], i) => (time(day) - time(closes[i][0])) / 864e5);
+    const broken = closes.slice(1).filter(([day], i) => {
+      const often = Math.max(median(gaps.slice(Math.max(0, i - 3), i)), median(gaps.slice(i + 1, i + 4)));
+      return jumps.includes(day) || gaps[i] > (often <= 4 ? 10 : often <= 10 ? 21 : 75);
+    });
+    return new Set(broken.map(([day]) => day));
+  }
 
   // The same day so many months back, or that month's last day where it is shorter.
   function monthsBack(date, months) {
@@ -45,6 +59,8 @@
     const [HEAD, FOOT, GUTTER] = [54, 6, 54];
     // How many heights of the line are kept, for one range to bend into the next.
     const BENDS = 160;
+    // How far to the side of a mark the piggy has to stand to leave it in sight.
+    const BESIDE = 36;
     const chartSwitch = h('.sh-kind');
     const said = h('.sh-said', { 'aria-live': 'polite' });
     const coming = h('p.sh-coming', 'Its price history comes by itself, usually within a few days. A few shares have none.');
@@ -70,9 +86,10 @@
       ),
     );
     const summary = h('p.sr');
-    const jumps = h('p.tr-note', { hidden: true });
-    const graph = h('div', h('.sh-read', said, chartSwitch), box, axis, ranges, summary);
-    const hero = h('.sh-hero', { hidden: true }, coming, graph);
+    const note = h('p.sh-coming.sh-jumped', { hidden: true });
+    const tooFew = h('p.sh-coming', { hidden: true }, 'Not enough prices to draw yet');
+    const graph = h('div', h('.sh-read', said, chartSwitch), box, axis, note, ranges, summary);
+    const hero = h('.sh-hero', { hidden: true }, coming, tooFew, graph);
 
     const NS = 'http://www.w3.org/2000/svg';
     const draws = (tag, name) => {
@@ -104,29 +121,56 @@
         ? h('.sh-fig', h('b', valueOf(value)), h('small', `${unitsOf(data.own.dated)} with a date`))
         : h('b', valueOf(value));
 
-    const time = (date) => Date.parse(`${date}T00:00:00Z`);
-    // The height of the drawn line at a place along it, so that whatever stands on it stands on it.
+    // The height of the drawn line at a place along it, so that whatever stands on it stands on it. In a break, and
+    // past the end, it is that of the last point before.
     function lineAt(x) {
-      const i = Math.max(1, points.findIndex((point) => point.x >= x));
-      const at = x > points.at(-1).x ? points.length - 1 : i;
+      const found = points.findIndex((point) => point.x >= x);
+      const at = found < 0 ? points.length - 1 : Math.max(1, found);
       const [a, b] = [points[at - 1], points[at]];
+      if (b.broken && x < b.x) return a.y;
       const u = Math.max(0, Math.min(1, (x - a.x) / (b.x - a.x || 1)));
       return a.y + (b.y - a.y) * u;
     }
+
+    // A line in pieces, a new one at each break. A piece of one point is drawn as a dot.
+    const pieces = (list) =>
+      list
+        .map((point, i) => {
+          const starts = !i || point.broken;
+          const alone = starts && (i === list.length - 1 || list[i + 1].broken);
+          return `${starts ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}${alone ? 'h.01' : ''}`;
+        })
+        .join('');
+
+    // The days of a jump after one day and up to another, and whether the gain up to a day is taken across one.
+    const jumpedIn = (after, upTo) => data.jumps.filter((day) => day > after && day <= upTo);
+    const crossed = (upTo) => data.jumps.some((jump) => jump <= upTo && data.own.moves.some((move) => move.kind === 'buy' && move.day < jump));
+    const scaleChanged = (days) => [h('b', 'Changed scale'), ` on ${kit.both(days.map(short))}`];
+    const lastYear = () => data.years.find((period) => period.key === 'last-12');
 
     function rest() {
       picked = -1;
       cursor.style.display = 'none';
       const [first, last] = [points[0], points.at(-1)];
       let against;
+      const year = ui.range === '1y' ? lastYear() : undefined;
       if (worthShown()) {
         const over = last.value - last.paid;
-        against = [h('b', signed(over)), over < 0 ? ' under what you paid' : ' over what you paid'];
+        // The server gives no gain across a jump, and then neither is one worked out here.
+        against =
+          money().grown == null && crossed(last.day)
+            ? scaleChanged(data.jumps)
+            : [h('b', signed(over)), over < 0 ? ' under what you paid' : ' over what you paid'];
       } else {
-        const by = change(first.value, last.value);
+        const jumped = year ? jumpedIn(year.from, year.to) : jumpedIn(first.day, last.day);
         // A range that reaches back past the first close says where it starts instead.
         const range = RANGES.find(([value]) => value === ui.range);
-        against = [h('b', pct(by)), ` ${first.whole ? range[3] : `since ${long(first.day)}`}`];
+        if (jumped.length) against = scaleChanged(jumped);
+        else if (year?.change != null) against = [h('b', pct(year.change)), ' in a year'];
+        else {
+          const since = ui.range !== '1y' && first.whole ? range[3] : `since ${long(first.day)}`;
+          against = [h('b', pct(change(first.value, last.value))), ` ${since}`];
+        }
       }
       said.replaceChildren(figure(last.value), h('span', against));
       box.removeAttribute('data-day');
@@ -146,7 +190,12 @@
       said.replaceChildren(
         figure(stop.value),
         ...(done || []),
-        h('span', long(stop.day), worthShown() && `, ${signed(stop.value - stop.paid)}`, stop.moves?.length > 2 && ` and ${stop.moves.length - 2} more`),
+        h(
+          'span',
+          long(stop.day),
+          worthShown() && !crossed(stop.day) && `, ${signed(stop.value - stop.paid)}`,
+          stop.moves?.length > 2 && ` and ${stop.moves.length - 2} more`,
+        ),
       );
       box.dataset.day = stop.day;
       out.onread?.(stop.x, stop);
@@ -188,10 +237,16 @@
       read(to);
     });
 
-    // The points of the range: it begins at the last known close on or before the day it reaches back to.
+    // The points of the range: it begins at the last known close on or before the day it reaches back to, and a year
+    // where the server's year does.
     function pointsOf(all) {
       const months = RANGES.find(([value]) => value === ui.range)[2];
       if (months === null) return even(all.map((point, i) => (i ? point : { ...point, whole: false })));
+      const year = ui.range === '1y' && lastYear();
+      if (year) {
+        const from = all.filter((point) => point.day >= year.from);
+        return even(from.length < 2 ? all.slice(-2) : from);
+      }
       const start = monthsBack(budget.view.page.today, months);
       const known = all.findLastIndex((point) => point.day <= start);
       const out = all.slice(Math.max(0, known));
@@ -202,13 +257,15 @@
     }
 
     // Closes are kept by the day for the last months, by the week before and by the month before that. Drawn as they
-    // are, one line would be rough at one end and smooth at the other: the widest step in it is taken throughout.
+    // are, one line would be rough at one end and smooth at the other: the widest step in it is taken throughout. The
+    // closes on either side of a break stay.
     function even(list) {
       const gaps = list.slice(1).map((point, i) => (time(point.day) - time(list[i].day)) / 864e5);
       const many = (days) => gaps.filter((gap) => gap >= days).length > 2;
       const week = (day) => Math.floor((time(day) / 864e5 - 4) / 7);
       const of = many(20) ? (day) => day.slice(0, 7) : many(6) || list.length > 190 ? week : null;
-      return (of ? list.filter((point, i) => !i || i === list.length - 1 || of(point.day) !== of(list[i + 1].day)) : list).map((point) => ({ ...point }));
+      const stays = (point, i) => !i || i === list.length - 1 || point.broken || list[i + 1].broken || of(point.day) !== of(list[i + 1].day);
+      return (of ? list.filter(stays) : list).map((point) => ({ ...point }));
     }
 
     function drawSwitch() {
@@ -250,16 +307,15 @@
     function drawChart(bend) {
       const has = data.history !== 'none';
       const drawn = has && data.closes.length > 1;
-      hero.hidden = !has || (!drawn && data.history === 'ready');
+      hero.hidden = !has;
+      hero.classList.toggle('sh-flat', !drawn);
       coming.hidden = data.history !== 'coming';
+      tooFew.hidden = drawn || data.history !== 'ready';
       graph.hidden = !drawn;
       out.drawn = drawn;
-      const split = data.jumps || data.own?.jumps || [];
-      jumps.hidden = hero.hidden || !split.length;
-      if (!jumps.hidden) {
-        const days = kit.both(split.map(long));
-        jumps.textContent = `The price jumped by more than 40% on ${days}. If the fund split its units, growth across ${split.length > 1 ? 'those days' : 'that day'} may be wrong.`;
-      }
+      const many = data.jumps.length > 1;
+      note.hidden = !data.jumps.length;
+      note.textContent = note.hidden ? '' : `The price changed scale on ${kit.both(data.jumps.map(short))}, probably ${many ? 'splits' : 'a split'}.`;
       if (!drawn) return;
       drawSwitch();
       for (const button of ranges.children) button.setAttribute('aria-pressed', String(button.dataset.go === `holding-range/${ui.range}`));
@@ -267,27 +323,35 @@
       const worth = worthShown();
       // Room for the label on both lines, so that the chart stays put between them.
       said.classList.toggle('labelled', data.own?.line.length > 1 && data.own.undated > 0);
-      const all = worth ? money().line.map(([day, value, paid]) => ({ day, value, paid })) : data.closes.map(([day, value]) => ({ day, value }));
+      const breaks = breaksOf(data.closes, data.jumps);
+      const all = (worth ? money().line.map(([day, value, paid]) => ({ day, value, paid })) : data.closes.map(([day, value]) => ({ day, value }))).map(
+        (point) => ({ ...point, broken: breaks.has(point.day) }),
+      );
       points = pointsOf(all);
       const [first, last] = [points[0], points.at(-1)];
       // Only the owner has moves to mark, the ones of a day together.
       const byDay = new Map();
       for (const move of worth ? [] : data.own?.moves || []) if (move.day >= first.day) byDay.set(move.day, [...(byDay.get(move.day) || []), move]);
       marks = [...byDay].map(([day, moves]) => ({ day, moves, value: (all.findLast((point) => point.day <= day) || first).value }));
+      // One made after the last close stands past the end of the line, so the chart reaches its day.
+      const end = marks.reduce((latest, mark) => (mark.day > latest ? mark.day : latest), last.day);
 
-      const shown = points.flatMap((point) => (worth ? [point.value, point.paid] : [point.value]));
+      // What was paid stays level from one trade to the next.
+      const steps = worth ? money().steps.filter(([day]) => day > first.day && day <= end) : [];
+      const paid = worth ? [[first.day, money().steps.findLast(([day]) => day <= first.day)?.[1] ?? first.paid], ...steps] : [];
+      const shown = [...points.map((point) => point.value), ...paid.map(([, cents]) => cents)];
       const [low, high] = [Math.min(...shown), Math.max(...shown)];
-      scale = { low, high: high > low ? high : low + (Math.abs(low) * 0.02 || 1), t0: time(first.day), t1: time(last.day) };
+      scale = { low, high: high > low ? high : low + (Math.abs(low) * 0.02 || 1), t0: time(first.day), t1: time(end), paid };
       place(bend);
 
       const what = !worth ? 'The price of one' : data.own.undated > 0 ? 'What the units with a date were worth' : 'What it was worth';
       box.setAttribute('aria-label', `${what} over time. The left and right arrow keys move along the line.`);
-      const short = (date) => kit.day(date, last.day > monthsBack(first.day, -10) ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
-      axis.replaceChildren(h('span', short(first.day)), h('span', short(last.day)));
+      const named = (date) => kit.day(date, end > monthsBack(first.day, -10) ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
+      axis.replaceChildren(h('span', named(first.day)), h('span', named(end)));
       const moves = marks.flatMap((mark) => mark.moves);
-      const count = (kind, one, many) => {
+      const count = (kind, one, several) => {
         const n = moves.filter((move) => move.kind === kind).length;
-        return n ? ` ${n} ${n === 1 ? one : many} marked.` : '';
+        return n ? ` ${n} ${n === 1 ? one : several} marked.` : '';
       };
       summary.textContent = `${what} from ${valueOf(first.value)} on ${long(first.day)} to ${valueOf(last.value)} on ${long(last.day)}. Highest ${valueOf(high)}, lowest ${valueOf(low)}.${count('buy', 'purchase', 'purchases')}${count('sell', 'sale', 'sales')}`;
       rest();
@@ -297,10 +361,27 @@
     function place(bend) {
       const [wide, tall] = [plot.clientWidth, plot.clientHeight];
       if (!scale || !wide) return;
-      const [right, bottom] = [wide - GUTTER, tall - FOOT];
-      const { low, high, t0, t1 } = scale;
-      const xOf = (day) => 2 + ((time(day) - t0) / (t1 - t0 || 1)) * (right - 2);
+      const bottom = tall - FOOT;
+      const { low, high, t0, t1, paid } = scale;
+      const worth = worthShown();
       const yOf = (value) => bottom - ((value - low) / (high - low)) * (bottom - HEAD);
+      // The figures of the grid come first, as the line ends where the widest of them begins.
+      const label = (value) => (worth ? kit.wholeCash(value, inCurrency()) : priceOf(value >= 1e7 ? Math.round(value / 1e4) * 1e4 : Math.round(value), code())).replace(/\.00$/, '');
+      const rows = ticks(low, high).map((value) => {
+        const [rule, text] = [draws('path'), draws('text')];
+        const y = yOf(value).toFixed(1);
+        text.setAttribute('x', wide);
+        text.setAttribute('y', Number(y) + 4);
+        text.textContent = label(value);
+        return { rule, text, y };
+      });
+      grid.replaceChildren(...rows.flatMap((row) => [row.rule, row.text]));
+      const gutter = Math.max(GUTTER, ...rows.map((row) => Math.ceil(row.text.getComputedTextLength()) + 10));
+      const right = wide - gutter;
+      axis.style.marginRight = `${gutter}px`;
+      for (const row of rows) row.rule.setAttribute('d', `M0 ${row.y}H${right}`);
+
+      const xOf = (day) => 2 + ((time(day) - t0) / (t1 - t0 || 1)) * (right - 2);
       const was = out.heights;
       for (const point of points) Object.assign(point, { x: xOf(point.day), y: yOf(point.value) });
       for (const mark of marks) {
@@ -308,23 +389,17 @@
         mark.y = lineAt(mark.x);
       }
       stops = [...points.filter((point) => !marks.some((mark) => mark.day === point.day)), ...marks].sort((a, b) => a.x - b.x);
-      out.heights = Array.from({ length: BENDS + 1 }, (_, i) => lineAt(2 + ((right - 2) * i) / BENDS));
+      const reach = points.at(-1).x;
+      const along = (i) => 2 + ((reach - 2) * i) / BENDS;
+      out.heights = Array.from({ length: BENDS + 1 }, (_, i) => lineAt(along(i)));
 
-      const worth = worthShown();
-      const label = (value) => (worth ? kit.wholeCash(value, inCurrency()) : priceOf(value >= 1e7 ? Math.round(value / 1e4) * 1e4 : Math.round(value), code())).replace(/\.00$/, '');
-      grid.replaceChildren(
-        ...ticks(low, high).flatMap((value) => {
-          const [rule, text] = [draws('path'), draws('text')];
-          const y = yOf(value).toFixed(1);
-          rule.setAttribute('d', `M0 ${y}H${right}`);
-          text.setAttribute('x', wide);
-          text.setAttribute('y', Number(y) + 4);
-          text.textContent = label(value);
-          return [rule, text];
-        }),
-      );
       // What was paid does not grow from day to day: it goes up on the day something is bought.
-      paidLine.setAttribute('d', worth ? points.map((point, i) => (i ? `H${point.x.toFixed(1)}V${yOf(point.paid).toFixed(1)}` : `M${point.x.toFixed(1)} ${yOf(point.paid).toFixed(1)}`)).join('') : '');
+      paidLine.setAttribute(
+        'd',
+        paid.length
+          ? `${paid.map(([day, cents], i) => `${i ? `H${xOf(day).toFixed(1)}V` : `M${xOf(day).toFixed(1)} `}${yOf(cents).toFixed(1)}`).join('')}H${right.toFixed(1)}`
+          : '',
+      );
       dots.replaceChildren(
         ...marks.map((mark) => {
           const dot = draws('circle', mark.moves.some((move) => move.kind === 'buy') ? 'bought' : 'sold');
@@ -335,7 +410,7 @@
         }),
       );
       cancelAnimationFrame(bending);
-      const whole = () => line.setAttribute('d', `M${points.map((point) => `${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join('L')}`);
+      const whole = () => line.setAttribute('d', pieces(points));
       if (!bend || !was || kit.calm()) {
         whole();
         return void budget.piggy?.moved();
@@ -344,11 +419,18 @@
       dots.animate([{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], { duration: 620 });
       grid.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420 });
       const [begun, to] = [performance.now(), out.heights];
+      // Which piece of the line each height is on, or none in a break: no stroke goes from one piece to another.
+      const breaks = points.flatMap((point, i) => (i && point.broken ? [[points[i - 1].x, point.x]] : []));
+      const piece = (x) => (breaks.some(([a, b]) => x > a && x < b) ? -1 : breaks.filter(([, b]) => b <= x).length);
+      const on = to.map((_, i) => piece(along(i)));
       const step = (now) => {
         const u = Math.min(1, Math.max(0, (now - begun) / 460));
         if (u === 1) return whole();
         const e = u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2;
-        line.setAttribute('d', `M${to.map((y, i) => `${(2 + ((right - 2) * i) / BENDS).toFixed(1)} ${(was[i] + (y - was[i]) * e).toFixed(1)}`).join('L')}`);
+        const bent = to.map((y, i) =>
+          on[i] < 0 ? '' : `${i && on[i] === on[i - 1] ? 'L' : 'M'}${along(i).toFixed(1)} ${(was[i] + (y - was[i]) * e).toFixed(1)}`,
+        );
+        line.setAttribute('d', bent.join(''));
         bending = requestAnimationFrame(step);
       };
       step(begun);
@@ -369,8 +451,11 @@
       heights: null,
       onread: null,
       lineAt: (x) => lineAt(x),
+      // Where the piggy stands at rest: the end of the line, or back from a mark just past it, which it would hide.
       get end() {
-        return points.at(-1)?.x;
+        const last = points.at(-1);
+        const past = marks.find((mark) => mark.day > last?.day && mark.x - last.x < BESIDE);
+        return past ? Math.max(20, past.x - BESIDE) : last?.x;
       },
       get reading() {
         return picked < 0 ? null : stops[picked].x;
@@ -572,7 +657,7 @@
     }
 
     const failed = h('div', { hidden: true });
-    const el = h('.sh-page', failed, jumps, growth, moves);
+    const el = h('.sh-page', failed, growth, moves);
     return {
       el,
       hero,
@@ -594,7 +679,7 @@
         out.drawn = false;
         out.heights = scale = null;
         foot.hidden = hero.hidden = true;
-        for (const el of [foot, said, axis, summary, grid, dots]) el.replaceChildren();
+        for (const el of [foot, said, axis, note, summary, grid, dots]) el.replaceChildren();
         for (const el of [line, paidLine]) el.removeAttribute('d');
       },
       // A page already drawn stays as it is.

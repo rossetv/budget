@@ -443,7 +443,7 @@ export default async function assets({ withState, check, open, phone, finished, 
       await tap(page, '#sheet button', 'Price it by hand', 'document');
       await page.until(`!!top_().querySelector('input[name=price]')`, 'the price field');
       await type(page, 'input[name=price]', '150');
-      await shows(page, '42 units at €150.00, your price');
+      await shows(page, '42 units at €150.00, set on');
       const now = await fund();
       expect(now.typed && !now.symbol && now.price === 150000000, JSON.stringify(now));
       expect(now.name === 'Example Bond Fund' && now.units === 4200000000 && now.viewers.join() === String(sam), JSON.stringify(now));

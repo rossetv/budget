@@ -404,14 +404,23 @@
           texts.push(
             after.worth === null
               ? 'What it is worth now is not known.'
-              : ['Worth ', money.both(after.worth, typed.worth), ` ${worthAt(holding)}, `, money.bothSigned(after.grown, typed.grown), after.growth === null ? '' : ` (${percent(after.growth)})`],
+              : [
+                  'Worth ',
+                  money.both(after.worth, typed.worth),
+                  ` ${worthAt(holding)}`,
+                  // No gain is given across a jump in the price.
+                  after.grown === null ? '' : [', ', money.bothSigned(after.grown, typed.grown)],
+                  after.growth === null ? '' : ` (${percent(after.growth)})`,
+                ],
           );
         }
       } else {
         if (after.made !== null) {
           head.push(', and made ', about(view.own.provisional || after.made_on < after.units), money.bothSigned(after.made, typed.made));
         }
-        if (after.made === null) texts.push('What it made is not known: no purchase with a date covers it.');
+        // With units whose cost is known, only a jump in the price since they were bought keeps it from being said.
+        if (after.made === null && after.made_on) texts.push('What it made is not known: the price changed scale since those units were bought.');
+        else if (after.made === null) texts.push('What it made is not known: no purchase with a date covers it.');
         else if (after.made_on < after.units) {
           texts.push(`That is for ${unitsOf(after.made_on)} only: the rest have no date.`);
         } else texts.push('It takes the units you bought first.');
@@ -800,8 +809,8 @@
       if (kept.some((move) => move.worth === null)) texts.push('What they are worth now is not known.');
       else if (kept.length) {
         const worth = theirs ? theirs.worth : total(kept, (move) => move.worth);
-        const grown = theirs ? theirs.grown : total(kept, (move) => move.grown);
-        texts.push(`Worth ${money.money(worth)} ${worthAt(holding)}, ${money.signed(grown)}`);
+        const grown = theirs ? theirs.grown : kept.some((move) => move.grown === null) ? null : total(kept, (move) => move.grown);
+        texts.push(`Worth ${money.money(worth)} ${worthAt(holding)}${grown === null ? '' : `, ${money.signed(grown)}`}`);
       }
       texts.push(
         totalLine(change),

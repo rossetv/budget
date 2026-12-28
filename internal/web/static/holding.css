@@ -34,6 +34,9 @@
   line-height: 1.4;
   color: rgb(255 255 255/0.8);
 }
+.sh-jumped {
+  margin-top: 8px;
+}
 .sh-read {
   display: flex;
   justify-content: space-between;
@@ -157,7 +160,7 @@
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  margin: 6px 54px 0 0;
+  margin: 6px 0 0;
   font-size: 12px;
   color: rgb(255 255 255/0.78);
 }
@@ -183,6 +186,12 @@
 }
 .sh .deck-foot {
   margin-top: 16px;
+}
+/* With no line to stand on, the piggy sits on the paper's edge, under what was paid and not over it. */
+@container app (max-width: 759px) or (max-height: 559px) {
+  .sh .sh-flat ~ .deck-foot {
+    margin-bottom: 48px;
+  }
 }
 @container app (min-width: 760px) and (min-height: 560px) {
   .sh .deck-card {
