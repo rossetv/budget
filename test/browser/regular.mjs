@@ -60,10 +60,16 @@ export default async function regular({ withState, check, open, finished, fits, 
       await rowsReady(page);
       await page.settled();
       const heads = await page.run(`[...top_().querySelectorAll('.reg-head h2')].map((h) => h.textContent).join('|')`);
-      expect(heads === 'Still to come this week|Later|Stopped?', `the groups read ${heads}`);
+      expect(heads === 'Still to come this week|Later|Not seen lately', `the groups read ${heads}`);
       const stopped = await rowOf(page, 'Pocket Reads');
-      expect(stopped.group === 'Stopped?' && /Last in [A-Z][a-z]+/.test(stopped.text), `the stopped payment reads ${quoted(stopped)}`);
+      expect(stopped.group === 'Not seen lately' && /Last in [A-Z][a-z]+/.test(stopped.text), `the stopped payment reads ${quoted(stopped)}`);
       expect(!(await page.run(`!!top_().querySelector('[aria-label="Count Pocket Reads"]')`)), 'a stopped payment, which is in no sum, has a tick');
+      // With no tick, the text starts where the group's heading does.
+      const indented = await page.run(`(() => {
+        const row = [...top_().querySelectorAll('.reg')].find((r) => r.querySelector('.reg-name').textContent === 'Pocket Reads');
+        return Math.round(row.querySelector('.reg-text').getBoundingClientRect().left - row.closest('section').querySelector('h2').getBoundingClientRect().left);
+      })()`);
+      expect(indented === 0, `the stopped payment's text is ${indented}px in from its heading`);
       expect(!printsMissing.test(await page.run(`top_().innerText`)), 'a missing value is printed');
       const shown = await card(page);
       const sum = shown.lines.reduce((total, line) => total + amountOf(line), 0);
