@@ -481,6 +481,65 @@ export default async function purchase({
     await finished(page);
   });
 
+  const noteSaved = (page, words) =>
+    page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === ${quoted(words)})))`,
+      'the note to be saved after signing in',
+    );
+
+  await alone('one press of Try again leads to the sign-in from a note still being typed in', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await page.run(`void (window.fetch = () => Promise.resolve(new Response('', { status: 403 })))`);
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out');
+    await page.run(`document.querySelector(${quoted(NOTE)}).focus()`);
+    await setField(page, NOTE, 'Milk and eggs');
+    await page.run(`document.querySelector(${quoted(NOTE)}).focus()`);
+    await pause(600);
+    const loads = page.loads;
+    // A press as a finger or a mouse makes it, which takes the field's focus with it.
+    const [x, y] = await page.run(`(() => {
+      const button = byText_('#sheet .edits > .unsaved button', 'Try again', document);
+      button.scrollIntoView({ block: 'center' });
+      const r = button.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    })()`);
+    for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) {
+      await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 });
+      await pause(400);
+    }
+    await page.until(() => page.loads > loads, 'the page to load again, to sign in');
+    await noteSaved(page, 'Milk and eggs');
+    await finished(page);
+  });
+
+  await alone('Try again on a receipt beside an unsaved note leads to the sign-in, and both are kept', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await page.run(`void (window.fetch = () => Promise.resolve(new Response('', { status: 403 })))`);
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out');
+    await page.run(`(() => {
+      const files = new DataTransfer();
+      files.items.add(new File(['%PDF-1.4\\n% milk\\n%%EOF\\n'], 'milk.pdf', { type: 'application/pdf' }));
+      const input = document.querySelector('#sheet input[type=file]');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await says(page, '#sheet .receipts .unsaved', 'Not added');
+    await pause(500);
+    const loads = page.loads;
+    await press(page, '#sheet .receipts .unsaved button', 'Try again');
+    await page.until(() => page.loads > loads, 'the page to load again, to sign in');
+    await noteSaved(page, 'Milk');
+    await page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === 'Milk' && p.receipts?.length)))`,
+      'the receipt to be added after signing in',
+    );
+    await finished(page);
+  });
+
   await alone('a note carried over the sign-in is not lost where the page is slow to load', async (dev) => {
     const page = await up(dev, 'Corner Grocer');
     // Signed out until the page is loaded again, which loses this.

@@ -617,14 +617,18 @@
     }
   }
 
-  function signIn() {
-    if (typing?.isConnected || !canCarry()) return;
+  // Says whether it goes. A note still being typed in, or on its way, is waited for, so that one press is enough.
+  async function signIn() {
+    if (typing?.matches('.notefield')) typing.blur();
+    await Promise.all([...drafts.values()].map((d) => d.sending));
+    if (typing?.isConnected || !canCarry()) return false;
     // Stays so: the old page runs on for as long as the new one takes to come, and may not let go of a note meanwhile.
     leaving = true;
     holding.removeAttribute('data-changed');
     kit.readNow();
     // Never answered where it loads the page, however long that takes; where the page stays it holds again.
     kit.api('GET', '/api/period?ago=0').then(holdPage, holdPage);
+    return true;
   }
   // Written only as the page goes, so that nothing old is left behind where it stays.
   addEventListener('pagehide', () => {
@@ -664,7 +668,8 @@
       else el.hidden = true;
       return;
     }
-    const act = (words, onclick) => h('button.quiet', { type: 'button', onclick }, words);
+    // Pressing leaves the field its focus: its blur would save, and fold the line away from under the press.
+    const act = (words, onclick) => h('button.quiet', { type: 'button', onclick, onmousedown: words === 'Try again' && ((e) => e.preventDefault()) }, words);
     // Reloading, which signs in again, would lose what is kept, but for a note a press can carry.
     const why =
       d.failure?.code === 'signed-out'
@@ -1767,7 +1772,7 @@
     });
   }
 
-  Object.assign(budget, { sheet, raise, details, openPurchase, latestTap, ask, shut, drag, drop });
+  Object.assign(budget, { sheet, raise, details, openPurchase, latestTap, ask, shut, drag, drop, signIn });
   // Without an answer they stay where they are, for the next load.
   sendCarried().catch(() => {});
 }

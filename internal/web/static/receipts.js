@@ -275,12 +275,11 @@
     }
   }
 
-  // A press answers the message: with the file safe, a read may load the page at once, to sign in.
+  // A press answers the message: with the file safe, it leads to the sign-in, taking any unsaved note along.
   async function tryAgain(u) {
     await send(u);
     if (u.failure?.code !== 'signed-out' || !u.saved) return;
-    kit.readNow();
-    budget.reread();
+    if (!(await budget.signIn())) kit.toast(kit.words(u.failure));
   }
 
   // Once by itself, when the app is next online or back in view.
