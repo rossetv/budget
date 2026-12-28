@@ -336,3 +336,43 @@ func TestSearchTellsAccountsOfOneNameApartByTheirEndings(t *testing.T) {
 		t.Errorf("found in %v", got)
 	}
 }
+
+func TestSearchingForAWholeNumberListsThoseOfExactlyItBeforeThoseNearIt(t *testing.T) {
+	t.Parallel()
+	at := func(day model.Date, shop string, amount model.Cents) model.Entry {
+		e := bought(day, "1111", amount)
+		e.Creditor.Name = shop
+		return e
+	}
+	entries := []model.Entry{
+		at("2027-04-01", "Older Exact", 30000),
+		at("2027-03-31", "Oldest Exact", 30000),
+		at("2027-05-03", "Unit 300", 500),
+	}
+	for i := range model.PageSize {
+		entries = append(entries, at("2027-05-02", "Near Shop", model.Cents(30001+i)))
+	}
+	h, _ := oneAccount(t, tuesday, 10000000, entries...)
+
+	first := h.search(h.alex, model.SearchQuery{Text: "300"})
+	if got := names(first)[:4]; !slices.Equal(got, []string{"Older Exact", "Oldest Exact", "Unit 300", "Near Shop"}) {
+		t.Errorf("first page begins %v", got)
+	}
+	second := h.search(h.alex, model.SearchQuery{Text: "300", Page: 1})
+	if got := names(second); !slices.Equal(got, []string{"Near Shop", "Near Shop", "Near Shop"}) || second.More {
+		t.Errorf("second page: %v, more %v", got, second.More)
+	}
+	found, err := h.Find(t.Context(), h.alex, Filter{Text: "300"}, 0)
+	h.must(err)
+	if got := found.Purchases[0].Merchant; got != "Older Exact" {
+		t.Errorf("Find begins with %q", got)
+	}
+	rest, err := h.Find(t.Context(), h.alex, Filter{Text: "300"}, model.PageSize)
+	h.must(err)
+	if len(rest.Purchases) != 3 || rest.Purchases[2].Merchant != "Near Shop" {
+		t.Errorf("Find's second page: %d rows", len(rest.Purchases))
+	}
+	if got := names(h.search(h.alex, model.SearchQuery{Text: "300.00"})); !slices.Equal(got, []string{"Older Exact", "Oldest Exact"}) {
+		t.Errorf("with decimals: %v", got)
+	}
+}

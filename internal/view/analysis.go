@@ -357,7 +357,14 @@ var amountText = regexp.MustCompile(`^\d+(\.\d+)?$`)
 // amountIs says whether the typed text is the purchase's amount as shown or as the account was charged. A number
 // typed with no decimals need only be near: within one unit or 1% of it, whichever is more.
 func (f Filter) amountIs(p model.Purchase) bool {
-	is := func(a model.Cents, decimals int) bool {
+	found, _ := f.amount(p)
+	return found
+}
+
+// amount is amountIs, with whether a number typed with no decimals is the amount itself and not only near it: a
+// search lists those first.
+func (f Filter) amount(p model.Purchase) (found, exact bool) {
+	is := func(a model.Cents, decimals int) {
 		if a < 0 {
 			a = -a
 		}
@@ -381,23 +388,25 @@ func (f Filter) amountIs(p model.Purchase) bool {
 			}
 			off := new(big.Rat).Sub(have, want)
 			if off.Abs(off).Cmp(within) <= 0 {
-				return true
+				found = true
+				exact = exact || near && off.Sign() == 0
 			}
 		}
-		return false
 	}
-	if is(p.Amount, f.shownDecimals) {
-		return true
+	is(p.Amount, f.shownDecimals)
+	if p.Paid != nil {
+		is(*p.Paid, f.ownDecimals)
 	}
-	return p.Paid != nil && is(*p.Paid, f.ownDecimals)
+	return found, exact
 }
 
-// Find gives the purchases that match the filter, newest first, PageSize of them from offset on.
+// Find gives the purchases that match the filter, newest first, PageSize of them from offset on. Where a whole
+// number is searched for, those of exactly that amount come before the rest.
 func (v *View) Find(ctx context.Context, p model.Person, f Filter, offset int) (PurchasePage, error) {
 	return v.find(ctx, p, f, max(offset, 0), PageSize)
 }
 
-// FindAll gives every purchase that matches the filter, newest first, from one scan of the ledger.
+// FindAll gives every purchase that matches the filter, in Find's order, from one scan of the ledger.
 func (v *View) FindAll(ctx context.Context, p model.Person, f Filter) (PurchasePage, error) {
 	return v.find(ctx, p, f, 0, -1)
 }
@@ -427,14 +436,24 @@ func (v *View) find(ctx context.Context, p model.Person, f Filter, offset, limit
 			return PurchasePage{}, err
 		}
 	}
+	var exact, rest []model.Purchase
 	for _, pu := range list.Purchases {
 		if !f.matches(pu) {
 			continue
 		}
-		if out.Total >= offset && (limit < 0 || len(out.Purchases) < limit) {
-			out.Purchases = append(out.Purchases, Found{Purchase: pu, Source: SourceOf(pu)})
+		if _, is := f.amount(pu); is {
+			exact = append(exact, pu)
+		} else {
+			rest = append(rest, pu)
 		}
-		out.Total++
+	}
+	matched := append(exact, rest...)
+	out.Total = len(matched)
+	for _, pu := range matched[min(offset, out.Total):] {
+		if limit >= 0 && len(out.Purchases) == limit {
+			break
+		}
+		out.Purchases = append(out.Purchases, Found{Purchase: pu, Source: SourceOf(pu)})
 	}
 	out.More = offset+len(out.Purchases) < out.Total
 	return out, nil

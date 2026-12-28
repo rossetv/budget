@@ -17,11 +17,12 @@ func MinShown(c model.Currency) model.Cents {
 	return model.Cents(units * pow10(c.Decimals).Int64())
 }
 
-// Search finds purchases of every account the person may see, newest first, a page at a time: all of those of
-// their own accounts, else the shared budget's since tracking began and those of the accounts that do not count,
-// no older than the person's look-back. The total is what counts as spending among every match (money in, what is left out
-// and what has no rate add nothing), the count is every match; each household person has a share, those with
-// nothing too. A row with no payer is in the total and count but in no person's share.
+// Search finds purchases of every account the person may see, newest first (those of exactly a whole number
+// searched for before the rest), a page at a time: all of those of their own accounts, else the shared budget's
+// since tracking began and those of the accounts that do not count, no older than the person's look-back. The total
+// is what counts as spending among every match (money in, what is left out and what has no rate add nothing), the
+// count is every match; each household person has a share, those with nothing too. A row with no payer is in the
+// total and count but in no person's share.
 func (v *View) Search(ctx context.Context, p model.Person, q model.SearchQuery) (model.SearchResult, error) {
 	s, list, err := v.scan(ctx, p, inRange("", ""), every)
 	if err != nil {
@@ -73,7 +74,7 @@ func (v *View) Search(ctx context.Context, p model.Person, q model.SearchQuery) 
 		f.Min = &lowest
 	}
 	from := out.Page * model.PageSize
-	var all, unpaid []model.Purchase
+	var all, unpaid, exact, rest []model.Purchase
 	paid := make([][]model.Purchase, len(s.people))
 	for _, pu := range rows {
 		f.shownDecimals, f.ownDecimals = currency.Decimals, s.money.rules.Currency().Decimals
@@ -90,10 +91,11 @@ func (v *View) Search(ctx context.Context, p model.Person, q model.SearchQuery) 
 		if !f.matches(pu) {
 			continue
 		}
-		if out.Count >= from && len(out.Rows) < model.PageSize {
-			out.Rows = append(out.Rows, pu)
+		if _, is := f.amount(pu); is {
+			exact = append(exact, pu)
+		} else {
+			rest = append(rest, pu)
 		}
-		out.Count++
 		out.Older = out.Older || pu.Date < s.ledger.Installation.TrackFrom
 		counted := pu.Currency == nil && !pu.Excluded && (pu.As == model.FlowSpending || pu.As == model.FlowRefund)
 		i, ok := at[pu.By]
@@ -110,6 +112,9 @@ func (v *View) Search(ctx context.Context, p model.Person, q model.SearchQuery) 
 			unpaid = append(unpaid, pu)
 		}
 	}
+	matched := append(exact, rest...)
+	out.Count = len(matched)
+	out.Rows = append(out.Rows, matched[min(from, out.Count):min(from+model.PageSize, out.Count)]...)
 	out.Total = s.once(all)
 	var shares []*model.Cents
 	for i := range paid {
