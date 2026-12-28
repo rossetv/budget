@@ -11,8 +11,6 @@
   const swell = (u, edge = 0.15) => smooth(clamp(Math.min(u, 1 - u) / edge, 0, 1));
   const part = (u, a, b) => clamp((u - a) / (b - a), 0, 1);
 
-  // Its sizes, from starving to its fattest: a change is from one to the next.
-  const STAGES = [-1, -0.5, 0, 0.6, 1];
   // A note for each rib, the left flank's from the top, then the right one's.
   const TONES = ['#ff7fa5', '#ff9d5c', '#ffd166', '#8fdcae', '#7fd3ff', '#c3a6ff'];
   const RIBS = [
@@ -33,15 +31,7 @@
   // Where its outline runs, all the way round, with its belly where that has swung to.
   const STEPS = 18;
   function outline(build, x, down) {
-    const [, , uw, uy, tw, top, , , , , w, y, lw, ly, bw, low] = hull(build).d.match(/-?[\d.]+/g).map(Number);
-    const [ww, wy] = [w, y + down * 0.4];
-    const [wide, bottom] = [lw + down * 0.7, ly + down * 0.5];
-    const curves = [
-      [[-ww + x * 0.3, wy], [-Math.abs(uw), uy], [-Math.abs(tw), top], [0, top]],
-      [[0, top], [Math.abs(tw), top], [Math.abs(uw), uy], [ww + x * 0.3, wy]],
-      [[ww + x * 0.3, wy], [wide + x, bottom], [bw + x, low], [x * 0.6, low]],
-      [[x * 0.6, low], [-bw + x * 0.2, low], [-wide + x, bottom], [-ww + x * 0.3, wy]],
-    ];
+    const { curves } = hull(build, x, down);
     return curves.flatMap(([a, b, c, d]) => Array.from({ length: STEPS }, (_, i) => {
       const t = i / STEPS;
       const s = 1 - t;
@@ -207,7 +197,7 @@
 
     // A change of size that is over, or is not to be, leaves it to the figures again.
     releases() {
-      if (this.resizing) Object.assign(this, { resizing: false, asked: undefined, goal_: undefined });
+      if (this.resizing) Object.assign(this, { resizing: false, asked: undefined });
     }
 
     // A hand, or news, has cut in. Nothing of what was under way is taken back at once: it comes to its own end by itself.
@@ -216,7 +206,6 @@
       if (this.swelling) this.pops();
       else if (this.skin) this.skin.hurry = true;
       else if (this.filling && this.reviving) Object.assign(this, { filling: false, rush: true, sent: 1 });
-      if (this.goal_ !== undefined) Object.assign(this, { asked: this.goal_, goal_: undefined });
       this.releases();
       if (this.belt.on > 0.3) this.unbelt();
       Object.assign(this.belt, { to: 0, pull: 0 });
@@ -225,11 +214,9 @@
 
     hold() {
       this.skin?.svg.remove();
-      const { goal_ } = this;
       Object.assign(this, { skin: null, swelling: false, pump: 0, rush: false, lumps: [], waves: [], struck: [], bars: 0, barsUntil: -1, leg_: null, leans: 0 });
       if (this.belt) Object.assign(this.belt, { on: 0, to: 0, pull: 0 });
       super.hold();
-      if (goal_ !== undefined) Object.assign(this, { asked: goal_, goal_: undefined });
       this.releases();
     }
 
@@ -534,24 +521,6 @@
 
     // ---- from one size to the next
 
-    // The next one from here, thinner or fatter, or nothing where there is none.
-    next_(way) {
-      const { build } = this;
-      return way < 0 ? STAGES.findLast((at) => at < build - 0.05) : STAGES.find((at) => at > build + 0.05);
-    }
-
-    thins() {
-      const to = this.next_(-1);
-      if (to === undefined) return [];
-      return to < -0.9 ? this.countsRibs(to) : this.tightens(to);
-    }
-
-    fattens() {
-      const to = this.next_(1);
-      if (to === undefined) return [];
-      return to < -0.3 ? this.plumps(to) : this.bursts(to);
-    }
-
     // The acts of a change from one size to another, after which it goes by the figures again.
     resizes(from, to) {
       this.asked = from;
@@ -564,11 +533,9 @@
     // What it has become is seen only where the act shows it; cut short, it is that at once.
     from_(to) {
       const from = this.build;
-      this.goal_ = to;
       this.asked = from;
       return (u) => {
         this.asked = mix(from, to, u);
-        if (u >= 1) this.goal_ = undefined;
       };
     }
 
@@ -876,7 +843,10 @@
         this.pose.spin = mix(over, 0, smooth(u)) + Math.sign(over) * 16 * Math.sin(Math.PI * Math.min(1, u * 2.2));
         this.pose.ears = 58 * (1 - u);
         this.h = ground + (u >= 1 ? 0 : 2.6 * (1 - u) + 7 * Math.sin(Math.PI * u));
-        if (u >= 1) this.land(12);
+        if (u >= 1) {
+          this.land(12);
+          this.thuds(7);
+        }
       }), raw: true };
       return [lies, rolls, ...(this.pant?.(0.6) || []), this.wait(0.3, 'happy'), this.plain()];
     }
