@@ -51,6 +51,24 @@ export default async function piggyWeather({ withState, check, open, finished, p
       await finished(page);
     });
 
+    await check('piggy weather: its scarf flies with the wind, also under a pile\'s hat', async () => {
+      const page = await standing();
+      const ways = await page.run(`(() => {
+        ${IN({ weather: 'leaves' })}
+        const { OUTFITS } = PiggyClothes;
+        OUTFITS['w-leaves bag'] = { ...OUTFITS['w-leaves'], hat: 'bag' };
+        const way = () => pet.parts.neck[0].innerHTML.includes('scale(-1 1)');
+        pet.wear('bare');
+        pet.blown(-1);
+        pet.wear('w-leaves bag');
+        const put = way();
+        pet.blown(1);
+        return [put, way()];
+      })()`);
+      expect(ways.join() === 'true,false', `to the left, then to the right, it flies left: ${ways}`);
+      await finished(page);
+    });
+
     await check('piggy weather: bones keep their hat and scarf in the snow on a feast day, and are bare in the rain', async () => {
       const page = await standing();
       const worn = await page.run(`(() => {

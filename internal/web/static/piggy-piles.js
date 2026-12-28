@@ -231,7 +231,7 @@
 
     // Into a mask, with a slice of cucumber for each eye, and not to be disturbed.
     spa() {
-      return [...this.change('spa').slice(0, 2), this.act_(1.4, 'bliss', (u) => {
+      return [...this.change(this.donned('spa')).slice(0, 2), this.act_(1.4, 'bliss', (u) => {
         this.pose.sq = 0.06 * Math.sin(u * Math.PI) - 0.05 * u;
         this.pose.nod = -2 * swell(u, 0.3);
       }), this.plain()];
@@ -246,7 +246,7 @@
         this.lookAt = [this.hand * 3.500, 3];
       });
       const wears = this.do(() => {
-        this.wear('bag');
+        this.wear(this.donned('bag'));
         Object.assign(this, { hatH: 26, hatV: 0, face: 'wow' });
       });
       return [peers, wears, this.wait(0.7), this.wait(0.7, 'happy'), ...this.wiggle(0.6), this.plain()];
@@ -298,7 +298,7 @@
         if (u >= 1) (this.up = 0), this.thuds(24);
       }, () => this.burst(BITS.pop, 1, 0, { y: -24, life: 0.3, s0: 1, s1: 2.2, vr: 0 }));
       const hat = this.do(() => {
-        this.wear('bag');
+        this.wear(this.donned('bag'));
         this.S.x = -0.2;
         this.puff(2);
         PiggyPiles.Heap.scatter(0.5);
@@ -396,15 +396,24 @@
     // One more piece on top of what it has on.
     // atOnce: in a scene it is on it there and then; at rest it changes into it when it may.
     puts(piece, atOnce = true) {
-      const { hat, specs } = this.wears;
-      this.mine = { hat, specs, ...piece };
+      this.mine = { ...this.mine, ...piece };
       const name = `mine ${this.mine.hat || ''} ${this.mine.specs || ''}`;
       OUTFITS[name] = this.mine;
       budget.piggy.hands.wears(name);
       // Bones wear nothing: it is on them again once they are a pig.
       if (this.bony || !atOnce) return;
-      this.wear(name);
+      this.wear(this.donned(name));
       if (piece.hat) Object.assign(this, { hatH: 14, hatV: 0 });
+    }
+
+    // An outfit of the pile as it is worn in a scene: over what it has on for the weather, as it will stay, and else
+    // over whatever it has on.
+    donned(name) {
+      const stays = budget.piggy.hands.dressed(name);
+      if (this.bony || stays.endsWith(name)) return stays;
+      const { hat, specs } = OUTFITS[name];
+      OUTFITS[`over ${name}`] = { ...this.wears, ...(hat && { hat }), ...(specs && { specs }) };
+      return `over ${name}`;
     }
 
     // Its hooves painted, or not.
@@ -416,6 +425,7 @@
       this.varnish(false);
       this.kissed = false;
       this.buzzing = 0;
+      this.mine = null;
       this.wear(PiggyClothes.outfitFor(new Date(), 'bar'));
       budget.piggy.hands.wears(null);
     }
@@ -1024,7 +1034,7 @@
       const look = () => [this.wait(0.8, null, [-3.5, 1]), this.wait(0.7, null, [3.5, 1]), this.plain()];
       const ways = {
         eating: [() => this.feast('chips', 2), look, () => this.sniff(this.hand)],
-        beauty: this.outfit === 'spa' ? [() => this.sigh()] : [() => this.admires(), look],
+        beauty: this.wears.hat === 'towel' ? [() => this.sigh()] : [() => this.admires(), look],
         shopping: [look, () => this.sniff(-this.hand), () => this.wiggle(0.6)],
         coffee: [() => [this.jitters(0.5, 1), this.wait(0.5, 'open', [0, 0]), this.plain()], () => [this.jitters(0.35, 0.8), this.wait(0.25), this.jitters(0.35, 0.8), this.plain()]],
         entertainment: [() => [this.corns(2)], () => [this.lounges(1.2, 'yawn', (u) => (this.pose.sq = 0.08 * swell(u, 0.4)))], () => [this.lounges(1.6, 'open', () => (this.lookAt = [this.side * 3, -1]))]],

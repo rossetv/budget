@@ -172,7 +172,10 @@
     // The scarf flies the way the wind goes.
     blown(way) {
       this.gust = way;
-      if (this.outfit === 'w-leaves') this.parts.neck[0].innerHTML = `<g transform="scale(${way} 1)">${flying}</g>`;
+      this.flutters();
+    }
+    flutters() {
+      if (this.wears.neck === flying) this.parts.neck[0].innerHTML = `<g transform="scale(${this.gust || 1} 1)">${flying}</g>`;
     }
 
     // Boots are its own hooves in another colour; and bones are dressed too, in a hat and a scarf.
@@ -190,6 +193,7 @@
       const was = this.outfit;
       if (this.bones && was === 'w-bones') for (const part of ['hat', 'neck']) this.bones.own.parts[part][0].innerHTML = '';
       super.wear(name);
+      this.flutters();
       const { boots } = this.wears;
       for (const leg of ['fl', 'fr', 'hl', 'hr']) {
         const [skin, hoof] = this.parts[leg][0].children;
