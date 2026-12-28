@@ -261,7 +261,8 @@
 
   // Draws the card and the body in place. Without an answer yet it shows bones, and after a failure says
   // so; one that fails while something is shown leaves it as it was.
-  // early is a card that can be drawn before the answer, from what the page before knew.
+  // early is a card that can be drawn before the answer, from what the page before knew. It stays if none comes,
+  // unless what it shows is gone.
   function live(p, screen, { read, draw, label, gone, early }) {
     const card = screen.querySelector('.deck-in');
     const body = screen.querySelector('.deck-body');
@@ -280,7 +281,7 @@
         if (shown && failure.code !== 'not-found') return failure;
         shown = false;
         if (failure.code === 'not-found') gone?.();
-        card.replaceChildren(h('.deck-head', h('b', label)));
+        card.replaceChildren(...((failure.code !== 'not-found' && early) || [h('.deck-head', h('b', label))]).filter(Boolean));
         body.replaceChildren(didNotLoad(failure, () => (wait(), p.again())));
         return;
       }
