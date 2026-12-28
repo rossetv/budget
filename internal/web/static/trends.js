@@ -205,8 +205,11 @@
       }
       // A week still running with nothing left has a difference of nothing, and that is its "Left".
       if (bar.soFar && !up) return row('Left', by('down', money(found.diff)));
-      if (found.same) return row(`vs ${money(found.against)} budget`, same);
-      return row(up ? 'Over budget' : 'Under budget', by(up ? 'up' : 'down', money(found.diff)));
+      // The card above calls a week so far over by any amount, so this does too.
+      const sliver = found.same && bar.soFar && up;
+      if (found.same && !sliver) return row(`vs ${money(found.against)} budget`, same);
+      const amount = sliver ? kit.wholeCash(found.diff, data.currency) : money(found.diff);
+      return row(up ? 'Over budget' : 'Under budget', by(up ? 'up' : 'down', amount));
     }
 
     function drawCompare() {
