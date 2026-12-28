@@ -228,6 +228,7 @@
     thing.y = (floor + half * 2 > HIGHEST ? 0 : floor) + half;
     Heap.into(thing, 'behind');
     Heap.draw(thing);
+    budget.sky?.rests();
   }
 
   // Off it goes, and it looks where. Something to eat is mourned; the last of the heap is waved off.
