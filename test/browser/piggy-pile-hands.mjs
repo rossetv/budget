@@ -222,6 +222,15 @@ export default async function piggyPileHands({ withState, check, open, finished,
       }
     });
 
+    await check('pile hands: without the hands for the pile, a swipe still turns the week', async () => {
+      const page = await open(dev.address, phone, false, (p) => p.send('Network.setBlockedURLs', { urls: ['*/static/piggy-pile-hands.js*'] }));
+      await page.settled();
+      expect(await page.run('!budget.piggy.thingAt'), 'the file was not kept away');
+      await touchDrag(page, 60, 500, 240, 0, 5);
+      await page.until('budget.view.ago === 1', 'a swipe to turn the week');
+      await page.close();
+    });
+
     await check('pile hands: with less motion one put to it is taken and one flicked is gone, with no animation', async () => {
       const page = await among('eating', { before: calm });
       await take(page, 'burger', await page.run('snout_()'));

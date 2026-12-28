@@ -27,7 +27,7 @@
     // A slider takes the whole of its drag, however far it drifts.
     if (e.target.closest('input[type=range]')) return;
     // The piggy and the things about it are picked up, not what they stand on; over a sheet's edge it is part of the sheet.
-    if ((e.target.closest('.pet') || budget.piggy?.thingAt(e)) && !e.target.closest('.panel')) return;
+    if ((e.target.closest('.pet') || budget.piggy?.thingAt?.(e)) && !e.target.closest('.panel')) return;
     // The calendar lies over the sheet it was opened from.
     if (e.target.closest('.cal')) return;
     const isMouse = e.pointerType === 'mouse';
