@@ -628,9 +628,9 @@
 
   // The remembered pile lies there from the start, once the piggy has a place to have it about.
   function lay() {
-    if (laid || budget.piggy.x === undefined || !$('.foot .bar')?.clientWidth) return;
+    if (laid || !rec || budget.piggy.x === undefined || !$('.foot .bar')?.clientWidth) return;
     laid = true;
-    if (rec?.pile) budget.piggy.pile.lies(rec.pile.what, rec.pile.step);
+    if (rec.pile) budget.piggy.pile.lies(rec.pile.what, rec.pile.step);
   }
 
   // Plays what is due as soon as it can be seen; until then the look stays as it was.

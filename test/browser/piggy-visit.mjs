@@ -453,8 +453,12 @@ export default async function piggyVisit(helpers) {
       await page.run(`localStorage.setItem('piggy-visit', JSON.stringify({ ...kept_(), pile: { what: 'nonesuch', step: 1, week: budget.view.page.coach.week } }))`);
       await again(page);
       await page.until(`kept_()?.pile?.what !== 'nonesuch'`, 'the broken record to go');
-      await answer(page, '');
+      // Something to look at before there is another record.
+      await page.run('budget.piggy.weathered()');
       await played(page);
+      await answer(page, `limit_(coach, 'over', 1)`);
+      await played(page);
+      expect((await page.run('budget.piggy.pile.what')) === 'eating', 'the pile of the new record is not there');
       await answer(page, huge);
       same(await played(page), ['huge'], 'after a broken record');
       await page.close();
