@@ -28,7 +28,7 @@ With reduced motion set on the device, it stands still.
 | To | Do this |
 |---|---|
 | sort a purchase | open it and pick a category; the shop's next purchases follow |
-| leave a payment out of the totals | open it and switch on **Exclude from analytics** |
+| leave a payment out of the totals | open it and switch on **Ignore** |
 | add a note or a receipt | open the purchase; it holds up to 10 receipts |
 | see, download or remove a receipt | open the purchase and tap the receipt |
 | see euros, dollars, pounds or tenge | Your profile, **Show amounts in** |
@@ -36,6 +36,7 @@ With reduced motion set on the device, it stands still.
 | rename something kept by hand | open it in Accounts and tap its name; its owner only |
 | see your cards, or name one | Accounts, **Your cards** at the end; the pencil is for the admin only |
 | choose whose card is whose | Settings, the person, **Cards**: a tick is saved at once, and a card another member holds is asked about first |
+| connect Claude | Your profile, **Address for Claude**: copy it, then [add it in Claude](claude.md#connect-it) |
 | change your name, picture or time zone | Your profile; each change is saved as you make it |
 | share an account, or something kept by hand | open it in Accounts, **Who sees** |
 | hand an account over, or back | open it in Accounts, **Whose account it is**; the admin gives, only the new owner gives back. Its name, icon, categories, notes and receipts go with it |

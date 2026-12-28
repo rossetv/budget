@@ -1109,6 +1109,10 @@ li.topup .buy {
   display: block;
   font-weight: 500;
 }
+/* its padding sits outside the row, so the word ends at the row's edge */
+.row > .quiet.copy {
+  margin: 0 -14px 0 0;
+}
 button.row + button.row:before {
   content: '';
   position: absolute;

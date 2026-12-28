@@ -981,6 +981,25 @@
   // At least one character that can be seen.
   const seen = (text) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(text);
 
+  // What to give Claude to connect it: each person connects their own.
+  function claudeRow() {
+    const address = h('span.hint.any.copyable', `${location.origin}/mcp`);
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(address.textContent);
+        toast('Address copied');
+      } catch {
+        // Refused by the browser: it is marked, to be copied by hand.
+        getSelection().selectAllChildren(address);
+      }
+    };
+    return h(
+      '.row',
+      h('span.t', h('b', 'Address for Claude'), address),
+      h('button.quiet.copy', { type: 'button', 'aria-label': 'Copy the address for Claude', onclick: copy }, 'Copy'),
+    );
+  }
+
   // self: the profile of the person signed in. Otherwise the admin's page about someone, from Settings.
   function person(p, who, self) {
     if (!who) return page('Settings', h('.none', h('h3', 'They are no longer here')));
@@ -1018,6 +1037,7 @@
       !self && who.admin && h('.row', h('span.t', h('b', 'Email address'), h('span.hint.any', who.email))),
       !self && cards,
       goRow('zone', who.id, null, 'Time zone', [zoneHint(who)]),
+      self && claudeRow(),
     ];
     const looks = lookBacks(length());
     const lookBack =

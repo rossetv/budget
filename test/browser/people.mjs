@@ -313,6 +313,21 @@ export default async function people(helpers) {
       await finished(page);
     });
 
+    await check('people the address for Claude is copied from the profile, or marked where the browser refuses', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      const wanted = `${new URL(dev.address).origin}/mcp`;
+      const copy = `top_().querySelector('[aria-label="Copy the address for Claude"]').click()`;
+      await page.run(`navigator.clipboard.writeText = async (text) => void (window.copied_ = text)`);
+      await page.run(copy);
+      await page.until(`document.getElementById('toast').textContent.includes('Address copied')`, 'the word that it is copied');
+      expect((await page.run(`copied_`)) === wanted, `copied ${await page.run(`copied_`)}`);
+      await page.run(`navigator.clipboard.writeText = async () => { throw new DOMException('no', 'NotAllowedError'); }`);
+      await page.run(copy);
+      await page.until(`String(getSelection()) === ${quoted(wanted)}`, 'the address to be marked');
+      await finished(page);
+    });
+
     await check('people a time zone is saved when picked, and the page it came from shows it', async () => {
       const page = await open(dev.address, phone);
       await inProfile(page);

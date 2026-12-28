@@ -1035,7 +1035,7 @@
     if (word) return word;
     if (p.as === 'refund') return 'refund';
     if (p.as === 'income') return 'money in';
-    return p.excluded && p.excludedBy === 'person' ? 'excluded' : '';
+    return p.excluded && p.excludedBy === 'person' ? 'ignored' : '';
   }
 
   const counts = (p) => !p.excluded && (p.as === 'spending' || p.as === 'refund');
