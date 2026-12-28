@@ -127,3 +127,9 @@ func Swipe() (example, sample Ledger) {
 	}}
 	return example, sample
 }
+
+// Alone is the ledger with its first account only.
+func (l Ledger) Alone() Ledger {
+	l.accounts = l.accounts[:1:1]
+	return l
+}
