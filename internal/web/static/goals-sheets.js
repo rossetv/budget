@@ -1145,15 +1145,17 @@
     async function saved({ as, stored, answer, ask, plain, loaded }) {
       const turn = ++turns;
       const words = plain && !away(body) ? last.said?.(answer.after) : G.storedSaid(stored, ask[2].amount, ask[2].currency);
-      if (words) G.say(words, true);
+      // Said once the sheet takes a press again, or a press made on reading it would be refused.
+      const say = () => words && G.say(words, true);
       unmark(body);
       failed = null;
       const read = await loaded;
       if (all) await fetchAll();
       // Another save of this sheet's is under way by now, or has been told of.
-      if (turn !== turns || sheet.state.busy) return;
+      if (turn !== turns || sheet.state.busy) return say();
       sheet.free();
       busy(false);
+      say();
       if (away(body)) return;
       const goal = (!read && answer.after) || G.goal(id);
       // The page has the party.

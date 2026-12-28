@@ -2227,6 +2227,28 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a save is said once the goal’s sheet takes the next press', async () => {
+      const page = await goalsPage(dev);
+      await openGoal(page, await named(dev, 'Standing desk'));
+      await noteToasts(page);
+      await page.run(`(() => {
+        window.busy_ = [];
+        const box = document.getElementById('toast');
+        new MutationObserver(() => box.textContent && busy_.push(!!document.querySelector('#sheet [aria-busy=true]'))).observe(box, { childList: true });
+      })()`);
+      await stub(page, 'GET', '/api/goals', 'hold');
+      await typeInto(page, EACH, '12');
+      await press(page, KEEP);
+      await page.until('held_.length === 1', 'the read after the save');
+      await new Promise((done) => setTimeout(done, 500));
+      await page.run('held_.pop().go()');
+      await page.until('said_.length === 1', 'the save to be said');
+      expect((await page.run('busy_')).join() === 'false', 'it was said while the sheet refused a press');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals a saving in doubt can be asked for again though the page shows it by now', async () => {
       const page = await goalsPage(dev);
       const desk = await named(dev, 'Standing desk');
