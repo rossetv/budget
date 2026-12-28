@@ -229,9 +229,9 @@ export default async function receipts(helpers) {
       const page = await open(dev.address, phone);
       await page.settled();
       await fromMenu(page, 'Accounts', 'Accounts');
-      await page.until(`heading_() === 'Accounts' && !!top_().querySelector('.acc-list button.reg')`, 'Accounts');
+      await page.until(`heading_() === 'Accounts' && !!top_().querySelector('.acc-list button.sw-line')`, 'Accounts');
       await page.settled();
-      await page.run(`byText_('.acc-list button.reg', 'Current').click()`);
+      await page.run(`byText_('.acc-list button.sw-line', 'Current').click()`);
       await page.until(`!!byText_('button.buy', 'City Trams', top_())`, 'the account’s purchases');
       await page.settled();
       // The newest of that merchant's, which is the one with receipts.
