@@ -680,16 +680,16 @@
     }
 
     // What a tap of it brings at this size, or nothing where that is as it has always been. part: what was touched; streak:
-    // how many taps in quick succession; flick: the way it was flicked, if it was.
-    answersTo(part, at, streak, flick) {
+    // how many taps in quick succession.
+    answersTo(part, at, streak) {
       if (this.bony) {
-        if (flick) return this.skullSpins(flick, 3.5);
         if (part === 'ear' || part === 'slot') return this.skullSpins(at[0] < 0 ? 1 : -1, 2.5);
         if (at && this.ribAt(...at) !== null) return this.listens(streak);
         return null;
       }
       if (streak > 5) return null;
-      if (this.thin > 0.4 && this.t < this.thanks) return this.hugs(at);
+      // Only a starving one's meal or a hug is thanked for, and the meal may have filled it out since.
+      if (this.t < this.thanks) return this.hugs(at);
       if (this.fat > 0.4 && part === 'side') {
         this.pokes = (this.pokes || 0) + 1;
         // Every third time, a trick of its own as ever.
@@ -806,8 +806,8 @@
       });
     }
 
-    // On its back with its legs in the air. It rocks, and gives up, and looks at whoever is there. A hand helps it: it takes
-    // it up as it does any time. Left alone for long, it gets round after all.
+    // On its back with its legs in the air. It rocks, and gives up, and looks at whoever is there. A touch rolls it
+    // over where it lies, and a hand that drags it takes it up. Left alone for long, it gets round after all.
     onItsBack(over) {
       const ROUND = 3.1; // seconds of trying and of waiting
       const d = ROUND * (this.onBalance?.() ? 1 : 4) - 0.9;
@@ -816,6 +816,7 @@
       const lies = {
         d,
         raw: true,
+        back: true,
         on: () => (this.h = ground + 2.6),
         f: (u) => {
           const t = u * d;
