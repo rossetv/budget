@@ -17,7 +17,8 @@ export default async function calendar(helpers) {
     await page.send('Emulation.setEmulatedMedia', CALM);
     await page.settled();
     await inSettings(page);
-    await tap(page, 'button.row', 'Tracking');
+    await page.run(`top_().querySelector('button.sw-grand').click()`);
+    await tap(page, 'button.row', 'Purchases since');
     await page.until(`!!${FIELD}`, 'the field');
     return page;
   }
@@ -56,7 +57,7 @@ export default async function calendar(helpers) {
         await click(page, cell('February 2024'));
         await click(page, cell('Thursday 29 February 2024'));
         await gone(page);
-        expect((await held(page)) === '2024-02-29' && (await page.run(`${FIELD}.textContent`)) === 'Thursday 29 February 2024', `the field shows ${await page.run(`${FIELD}.textContent`)}`);
+        expect((await held(page)) === '2024-02-29' && (await page.run(`${FIELD}.textContent`)) === '29 Feb 2024', `the field shows ${await page.run(`${FIELD}.textContent`)}`);
         expect(await back(page), 'the field has not the focus');
         await start(page);
         expect((await page.run(`document.querySelector('.cal [aria-selected=true]').textContent`)) === '29', 'the day picked is not marked');
@@ -112,19 +113,19 @@ export default async function calendar(helpers) {
       await start(page);
       await pressKey(page, 'Escape');
       await gone(page);
-      expect((await page.run('heading_()')) === 'Tracking from' && (await back(page)), 'Escape went further than the calendar');
+      expect((await page.run('heading_()')) === 'Purchases' && (await back(page)), 'Escape went further than the calendar');
       await start(page);
       expect(!(await page.run(`!!document.querySelector('.cal-clear')`)), 'an empty field can be cleared');
       const at = await page.run(`(({ left, top }) => [left + 6, top + 6])(document.getElementById('app').getBoundingClientRect())`);
       await clickAt(page, ...at);
       await gone(page);
-      expect((await page.run('heading_()')) === 'Tracking from' && !(await held(page)), 'a press outside went further than the calendar');
+      expect((await page.run('heading_()')) === 'Purchases' && !(await held(page)), 'a press outside went further than the calendar');
       await start(page);
       await click(page, cell('Tuesday 22 December 2026'));
       await start(page);
       await click(page, `document.querySelector('.cal-clear')`);
       await gone(page);
-      expect((await held(page)) === '' && (await page.run(`${FIELD}.textContent`)) === 'Choose a day', 'the field is not empty');
+      expect((await held(page)) === '' && (await page.run(`${FIELD}.textContent`)) === 'The beginning', 'the field is not empty');
       await finished(page);
     });
   }, '2026-12-23');
@@ -237,7 +238,7 @@ export default async function calendar(helpers) {
     }
 
     for (const size of [small, phone]) {
-      for (const [place, day] of [['New goal', '2028-09-27'], ['Edit', '2028-09-27'], ['New budget', '2026-09-30'], ['Plan', '2027-09-29']]) {
+      for (const [place, day] of [['New goal', '2028-09-27'], ['Edit', '2028-09-27'], ['New budget', '2027-09-30'], ['Plan', '2027-09-29']]) {
         await check(`calendar a day is whole on one line on ${place} at ${size.width} wide`, async () => {
           const page = await at(dev, size, PLACES[place]);
           const name = await page.run(`${visible}.name`);
@@ -530,6 +531,7 @@ export default async function calendar(helpers) {
       const size = { width: 568, height: 320 };
       const page = await at(dev, size, PLACES['New budget'], true);
       await byFinger(page, size);
+      await page.run(`${visible}.scrollIntoView({ block: 'center' })`);
       await opened(page);
       const shows = (label) => page.run(`(() => { const [day, grid] = [${cell(label)}, document.querySelector('.cal-grid')].map((e) => e.getBoundingClientRect()); return day.top >= grid.top + 28 && day.bottom <= grid.bottom; })()`);
       expect(await shows('Wednesday 23 December 2026'), 'the day it holds is not in sight');
