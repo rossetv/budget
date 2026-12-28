@@ -19,6 +19,11 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 	if err != nil {
 		return model.Limits{}, err
 	}
+	return v.limitsOf(ctx, s)
+}
+
+// limitsOf is Limits for a sight already read, at that sight's rate.
+func (v *View) limitsOf(ctx context.Context, s goalSight) (model.Limits, error) {
 	all, err := v.store.Limits(ctx)
 	if err != nil {
 		return model.Limits{}, err
