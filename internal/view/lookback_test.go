@@ -129,6 +129,12 @@ func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...st
 				values = append(values, "main", "savings", "corner") // the walked households' accounts, and words their payments match
 			case reflect.TypeFor[model.InsightsRange]():
 				values = []any{model.InsightsWeek, model.InsightsMonth}
+			case reflect.TypeFor[model.InsightsSpan]():
+				// Wholly before every limit, from before it to today, from each limit's first day, and within all of them.
+				values = []any{model.InsightsSpan{First: "2027-02-20", Last: "2027-03-20"}}
+				for _, first := range []model.Date{"2027-03-20", "2027-03-29", "2027-04-02", "2027-04-30", "2027-05-03"} {
+					values = append(values, model.InsightsSpan{First: first, Last: "2027-05-05"})
+				}
 			case reflect.TypeFor[Filter]():
 				values = []any{Filter{}, Filter{Uncategorised: true}, Filter{Merchant: "Corner Grocer"}, Filter{From: "2027-02-20"}}
 			case reflect.TypeFor[int64]():
