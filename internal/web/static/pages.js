@@ -1990,7 +1990,8 @@
               : 'Type a plain number, such as 300.';
         unfit.textContent = said;
         unfit.hidden = !said;
-        const line = past ? past.rate : house.rate;
+        // An earlier budget with no saved rate has none: today’s is not its own.
+        const line = entry?.phase === 'earlier' ? (past?.rate ?? null) : house.rate;
         const shown = !over && value > 0 && inOwn(value, currency, line);
         translated.textContent = shown ? `${past ? '~' : ''}${shown}${rateDay(line)}` : '';
       };

@@ -990,6 +990,47 @@ export default async function settings({
       await finished(page);
     });
 
+  });
+
+  // A budget from before rates were saved has none, so today's must not stand in for it.
+  await withState('usual', '', async (dev) => {
+    await check('settings an earlier budget with no saved rate shows no converted figure once opened', async () => {
+      const page = await open(dev.address, phone);
+      await byHand(page);
+      const { people } = await asJson(page, '/api/settings');
+      const [status] = await ask(page, 'PATCH', `/api/people/${people[0].id}`, { currency: 'KZT' });
+      expect(status === 204, `choosing tenge answered ${status}`);
+      for (const [days, amount] of [[-21, 45000], [-7, 50000]]) {
+        const next = { first: await dayFrom(page, days), matched: false, pick: '', amount, every: 'week', day: 1 };
+        const [added, why] = await ask(page, 'POST', '/api/budgets', next);
+        expect(added === 204, `adding a budget answered ${added} ${why}`);
+      }
+      await reload(page);
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await send(url, options);
+          if (!String(url).endsWith('/api/settings')) return answer;
+          const settings = await answer.json();
+          for (const entry of settings.budgets.entries) if (entry.phase === 'earlier') Object.assign(entry, { translated: null, rate: null });
+          return new Response(JSON.stringify(settings), { status: answer.status, headers: answer.headers });
+        };
+      })()`);
+      await page.run(`budget.forgetHouse()`);
+      await inSettings(page);
+      await page.run(`top_().querySelector('button.row').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'the list of budgets');
+      await page.run(`byText_('button.row b', '€450 a week', top_()).closest('button').click()`);
+      await page.until(`!!top_().querySelector('input[name=amount]')`, 'the budget');
+      const label = () => page.run(`top_().querySelector('.field label b small').textContent`);
+      expect((await label()) === '', `beside the label: ${await label()}`);
+      await type(page, 'input[name=amount]', '460');
+      expect((await label()) === '', `beside the label, typed: ${await label()}`);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('settings a name that could not be saved is still there on coming back', async () => {
       const page = await open(dev.address, phone);
       await inProfile(page);
