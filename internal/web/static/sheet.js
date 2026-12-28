@@ -80,7 +80,8 @@
     pending = null;
     shown = null;
     const grip = h('.grip');
-    const close = h('button.shut', { 'aria-label': 'Close', onclick: () => shut() }, icons.cross());
+    // Where an arrow beside it goes back a step, the cross closes the whole sheet.
+    const close = h('button.shut', { 'aria-label': 'Close', onclick: () => shut({ whole: !!$('.sx-back', panel) }) }, icons.cross());
     const dim = swap ? $('.dim', sheet) : h('.dim', { onclick: () => shut({ whole: !nearBack }) });
     const slab = h('.slab');
     // The title stays above the scrolling body, so it and Close are always in reach.
