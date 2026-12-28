@@ -1630,7 +1630,7 @@
       kit.readNow();
       await reread();
       // Still here, so something typed holds the page.
-      toast(words(failure));
+      toast(kit.held() ? `Not saved yet. ${words(failure)}` : words(failure));
     }
   }
 

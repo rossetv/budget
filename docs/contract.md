@@ -200,7 +200,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. A read
   then reloads the page, once, unless that would lose what is typed, a write still unanswered, or a file that is on
   its way or could not be kept on the device, and not for a few seconds after a write was refused, while the page says
-  it was not saved. A write never reloads it. Pulling Home to refresh reads at once, as does Try again on a receipt or a note. The message
+  it was not saved. A write never reloads it. Pulling Home to refresh reads at once, as does Try again on a receipt or a note; a pull that something unsaved holds back says so. The message
   has a Sign in button that reloads the page: a note is carried over, and where something else typed would be lost it
   says so first.
 

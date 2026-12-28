@@ -98,7 +98,7 @@ export default async function home(helpers) {
       await page.run(`budget.shut({ whole: true })`);
       await page.until(`!document.querySelector('#sheet .panel')`, 'the sheet shut');
       await page.run(`document.querySelector('button.sync').click()`);
-      await says(page, 'sign-in has run out');
+      await says(page, 'Not saved yet. Your sign-in has run out.');
       const loads = page.loads;
       await signIn(page);
       await loadsOnce(page, loads);
@@ -106,6 +106,31 @@ export default async function home(helpers) {
         `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === 'Milk')))`,
         'the note to be saved after signing in',
       );
+      await finished(page);
+    });
+
+    await check('home a name still being typed is not loaded over, and Sign in says it would be lost', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.run(`{
+        const holder = document.body.appendChild(document.createElement('div'));
+        holder.style.cssText = 'position: fixed; top: 0; z-index: 99';
+        kit.editInPlace({ holder, value: 'Alex', own: 'Alex', label: 'Name', save: () => Promise.reject(new kit.Failure('signed-out')), back: () => null });
+      }`);
+      await page.send('Input.insertText', { text: 'Kim' });
+      await page.run(`void (window.fetch = () => Promise.resolve(new Response('', { status: 403 })))`);
+      const loads = page.loads;
+      await page.run(`void budget.reread()`);
+      await pause(700);
+      expect(page.loads === loads, 'a read loaded the page over the name');
+      await told(page);
+      await pause(600);
+      // A real press, which would take the focus from the field where the button let it.
+      const at = await page.run(`(() => { const r = ${toast}.querySelector('button').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+      await says(page, 'will lose what is not saved');
+      expect(page.loads === loads, 'the page was loaded over the name');
+      expect((await page.run(`document.activeElement.value`)) === 'Kim', 'the name is not in its field');
       await finished(page);
     });
 

@@ -714,13 +714,15 @@
   let writing = 0; // the writes not answered yet
 
   // What a load of the page would throw away.
-  const held = () => $('form[data-changed], .titleedit[data-unsaved]');
+  // A name or a note saves as it is left, so one with the focus counts.
+  const held = () => $('form[data-changed], .titleedit[data-unsaved], :is(.titleedit, .notefield, .catrename):focus');
 
   // The button of a message that says the sign-in has run out. An app on the Home Screen has no other way to
   // load the page again. The browser's own question before leaving does not show there.
   function signIn() {
-    // Where notes are all that holds the page, they are taken along.
-    if (!held() || window.kit.carryNotes?.()) return location.reload();
+    // Where notes are all that holds the page, they are taken along. A name being typed is not one.
+    const naming = $(':is(.titleedit, .catrename):focus');
+    if (!held() || (!naming && window.kit.carryNotes?.())) return location.reload();
     const anyway = () => {
       // Asked already, so the browser does not ask again.
       for (const form of $$('form[data-changed]')) form.removeAttribute('data-changed');
@@ -1219,6 +1221,7 @@
     words,
     wordsByButton,
     signIn,
+    held,
     didNotLoad,
     field,
     select,
