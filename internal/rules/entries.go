@@ -125,8 +125,11 @@ type pair struct{ a, b int }
 func (s *sorter) pairs(entries []model.Entry, traces []model.Trace) map[int]side {
 	var sides []side
 	for i, e := range entries {
-		mine := !s.someoneElse(e) || s.private && s.otherSide(e).Number() == "" && s.holder(s.otherSide(e).Name)
-		if counted(e) && canPair(e) && mine {
+		// Whose it is costs far more to work out than whether it can pair, which few rows can.
+		if !counted(e) || !canPair(e) {
+			continue
+		}
+		if !s.someoneElse(e) || s.private && s.otherSide(e).Number() == "" && s.holder(s.otherSide(e).Name) {
 			sides = append(sides, side{e.Account, e.Key, e.Reference, e.Credit, e.Amount, e.Currency, e.Day(), i, s.otherSide(e).Number()})
 		}
 	}

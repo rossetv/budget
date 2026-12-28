@@ -7,8 +7,8 @@ export default async function rulesChecks({ withState, check, open, finished, ex
   const nameField = '.rl-rule.open input[type=text]';
   const value = (page, selector) => page.run(`top_().querySelector(${quoted(selector)}).value`);
 
-  async function onRules(dev, count = 3) {
-    const page = await open(dev.address, narrow);
+  async function onRules(dev, count = 3, size = narrow) {
+    const page = await open(dev.address, size);
     await fromMenu(page, 'Category rules', 'Category rules');
     await page.until(`!!top_().querySelector('.rl-host .rl-form') && top_().querySelectorAll('.rl-rule').length === ${count}`, 'the rules');
     await page.settled();
@@ -303,6 +303,47 @@ export default async function rulesChecks({ withState, check, open, finished, ex
       expect(top >= under, `the name stands at ${top}, under the header that ends at ${under}`);
       await page.until(`top_().querySelectorAll('.rl > .rl-hits .rl-hit').length > 0`, 'the purchases it matches');
       await finished(page);
+    });
+  });
+
+  await withState('rules', 'alex', async (dev) => {
+    await check('rules unfold the past purchases that arrive late, and keep the row where it was pressed', async () => {
+      for (const midway of [true, false]) {
+        const page = await onRules(dev, 3, { width: 390, height: 844 });
+        await hold(page, 'POST', '/api/rules/preview');
+        // Ten times slower, so that a frame's step is small however busy the machine is.
+        await page.send('Animation.enable');
+        await page.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
+        await page.run(`(() => {
+          const screen = top_();
+          const row = screen.querySelectorAll('.rl-open')[1];
+          screen.scrollTop += row.getBoundingClientRect().top - 620;
+          const seen = (window.seen_ = []);
+          const look = () => {
+            seen.push([row.getBoundingClientRect().top, row.closest('li').querySelector('.rl-fold')?.getBoundingClientRect().height || 0]);
+            requestAnimationFrame(look);
+          };
+          row.click();
+          look();
+        })()`);
+        await held(page);
+        // Midway the fields are half open, and otherwise as far open as they go.
+        await page.until(
+          midway ? `window.seen_.at(-1)[1] > 150` : `!top_().querySelector('.rl-fold.folding')`,
+          'the fields to open',
+        );
+        const stood = await page.run(`window.seen_.length`);
+        await release(page);
+        await page.until(`top_().querySelectorAll('.rl-fold .rl-hit').length > 0 && !top_().querySelector('.rl-fold.folding')`, 'the purchases');
+        await pause(100);
+        const seen = await page.run(`window.seen_`);
+        const step = Math.max(...seen.slice(1).map(([, height], i) => height - seen[i][1]));
+        expect(step < 100, `the row grew ${step}px in one frame`);
+        const end = seen.at(-1)[0];
+        expect(end > 300, `the row was taken from where it was pressed to ${end}`);
+        if (!midway) expect(Math.abs(end - seen[stood - 1][0]) < 2, `the row moved from ${seen[stood - 1][0]} to ${end}`);
+        await finished(page);
+      }
     });
   });
 }

@@ -1494,4 +1494,28 @@ export default async function accounts({
       await finished(page);
     }),
   );
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts make each date format once, and write times in the zone chosen last', async () => {
+      const page = await open(dev.address, phone);
+      const got = await page.run(`(() => {
+        const Real = Intl.DateTimeFormat;
+        let made = 0;
+        Intl.DateTimeFormat = function (...args) {
+          made++;
+          return new Real(...args);
+        };
+        for (let i = 1; i <= 50; i++) kit.day('2027-02-10', { day: 'numeric', era: 'short' });
+        const days = made;
+        const at = '2027-02-10T23:30:00Z';
+        const read = (zone) => (kit.setZone(zone), [kit.clock(at), kit.localDay(at)].join(' '));
+        const zones = [read('Asia/Almaty'), read('Europe/Dublin'), read('Asia/Almaty')];
+        Intl.DateTimeFormat = Real;
+        return { days, zones };
+      })()`);
+      expect(got.days === 1, `${got.days} formats were made for 50 dates of one kind`);
+      expect(got.zones.join() === '04:30 2027-02-11,23:30 2027-02-10,04:30 2027-02-11', `the times read ${got.zones}`);
+      await finished(page);
+    });
+  });
 }

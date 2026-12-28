@@ -1782,7 +1782,12 @@
       x,
       dir * pager.clientWidth,
       v,
-      (y) => view.slide && shift(y),
+      (y) => {
+        if (!view.slide) return;
+        shift(y);
+        // What stands above may change its height meanwhile: the list stays where it is read.
+        if (slide.deep) home.scrollTop = dock() + slide.deep;
+      },
       () => view.settle?.(),
       240,
     );

@@ -73,14 +73,28 @@ func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions 
 	if err != nil {
 		return nil, err
 	}
+	// One pass over the entries for all accounts: a subquery for each would go through their rows one by one.
+	type first struct {
+		account string
+		day     model.Date
+	}
+	firsts, err := list(ctx, tx, func(scan func(...any) error) (f first, err error) {
+		return f, scan(&f.account, &f.day)
+	}, `SELECT account, MIN(booking_date) FROM entries NOT INDEXED WHERE status <> ? GROUP BY account`, model.StatusBooked)
+	if err != nil {
+		return nil, err
+	}
 	found, err := list(ctx, tx, func(scan func(...any) error) (a model.Account, err error) {
 		var read, balanceRead, shownRead int64
-		err = scan(&a.Hash, &a.Holder, &a.Name, &a.Kind, &a.IBAN, &a.OtherID, &a.Currency, &a.Counts, &a.Owner, &a.CatchUp, &a.TracedFrom, &a.Waiting, &a.Ticks, &read, &balanceRead, &a.Amount, &a.Booked,
+		err = scan(&a.Hash, &a.Holder, &a.Name, &a.Kind, &a.IBAN, &a.OtherID, &a.Currency, &a.Counts, &a.Owner, &a.CatchUp, &a.TracedFrom, &a.Ticks, &read, &balanceRead, &a.Amount, &a.Booked,
 			&a.Given, &a.Icon, &a.FullRefused, &shownRead, &a.Shown.Amount, &a.Shown.Booked)
 		for _, v := range viewers {
 			if v.account == a.Hash {
 				a.Viewers = append(a.Viewers, v.person)
 			}
+		}
+		if i := slices.IndexFunc(firsts, func(f first) bool { return f.account == a.Hash }); i >= 0 {
+			a.Waiting = firsts[i].day
 		}
 		a.LastRead, a.BalanceRead, a.ShownRead = fromMicros(read), fromMicros(balanceRead), fromMicros(shownRead)
 		if i := slices.IndexFunc(ways, func(w reach) bool { return w.account == a.Hash }); i >= 0 {
@@ -93,9 +107,8 @@ func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions 
 	}, `SELECT hash, holder, name, kind, iban, other_id, currency, counts,
 		COALESCE(owner, (SELECT id FROM people WHERE admin = 1), 0), catch_up,
 		COALESCE(traced_from, ''),
-		COALESCE((SELECT MIN(booking_date) FROM entries WHERE account = accounts.hash AND status <> ?), ''),
 		ticks, last_read, balance_read, balance, booked,
-		given_name, icon, full_refused, shown_read, shown_balance, shown_booked FROM accounts ORDER BY rowid`, model.StatusBooked)
+		given_name, icon, full_refused, shown_read, shown_balance, shown_booked FROM accounts ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}

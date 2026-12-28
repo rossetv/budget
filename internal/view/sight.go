@@ -43,6 +43,12 @@ type sight struct {
 	attachments map[[2]string]model.Attachment
 	// cards are the names of the cards that have one, by last four digits.
 	cards map[string]string
+	// seenAccounts is what seen gives, read once.
+	seenAccounts []seenAccount
+	// rateDays are the day rates read for this request.
+	rateDays *keptDays
+	// read are the entries entries has read, by the person they were read as.
+	read map[int64]readEntries
 	// visible are the accounts the person may see, by Account.Hash: an account as they see it no longer says who else does.
 	visible map[string]bool
 	// names are the labels this person reads where one differs from what is kept, by Account.Hash.
@@ -190,7 +196,8 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	if err != nil {
 		return nil, err
 	}
-	days := v.rateDays(ctx, l, at)
+	kept := &keptDays{}
+	days := v.rateDays(ctx, kept, l, at)
 	seenByAdmin := adminsNames(l, people)
 	r := rules.NewWithGoals(seenByAdmin, at, days, goals)
 	attached, err := v.store.Attachments(ctx)
@@ -204,7 +211,7 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	s := &sight{ledger: l, cards: cards, attachments: attached, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
 		money:      within(people[me], r, l),
 		categories: map[int64]model.Category{}, merchants: map[string]model.Merchant{},
-		goalRules: r, goalLedger: goals,
+		goalRules: r, goalLedger: goals, read: map[int64]readEntries{}, rateDays: kept,
 		names: ownNames(l.Accounts, people[me].ID), visible: map[string]bool{}}
 	for _, a := range l.Accounts {
 		s.visible[a.Hash] = maySee(a, s.me.ID)

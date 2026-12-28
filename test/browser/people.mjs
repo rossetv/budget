@@ -400,6 +400,51 @@ export default async function people(helpers) {
   });
 
   await withState('usual', '', async (dev) => {
+    await check('people a tick draws itself for a press, and not when the page is drawn', async () => {
+      const page = await open(dev.address, phone);
+      const drawing = (mark) => `top_().querySelector(${quoted(mark)}).getAnimations().length`;
+      await cardsOf(page, 'Sam');
+      const card = `${box('1111')}`;
+      const cardTick = `${card}.closest('label').querySelector('.tickbox path').getAnimations().length`;
+      const ticked = `top_().querySelector('.way :checked ~ .tickbox path').getAnimations().length`;
+      expect((await page.run(ticked)) === 0, 'a card’s tick drew itself as the page came');
+      await page.run(`${card}.click()`);
+      expect((await page.run(cardTick)) === 1, 'a card’s tick did not draw itself when pressed');
+
+      await person(page, 'Sam');
+      const look = '.seg.col :checked ~ svg path';
+      expect((await page.run(drawing(look))) === 0, 'the tick drew itself as the page came');
+      await page.run(`top_().querySelector('.seg.col input:not(:checked)').click()`);
+      expect((await page.run(drawing(look))) === 1, 'the tick did not draw itself when pressed');
+      await page.settled();
+      await page.until(`${drawing(look)} === 0`, 'the tick to be drawn');
+      await rename(page, 'Change Sam’s name', 'Samuel');
+      await page.settled();
+      await page.until(`!top_().querySelector('input.titleedit')`, 'the field to go');
+      expect((await page.run(drawing(look))) === 0, 'the tick drew itself again after the rename');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('people a name being saved says so in its row', async () => {
+      const page = await open(dev.address, phone);
+      await person(page, 'Sam');
+      await watch(page);
+      const row = `top_().querySelector('[data-go="edit/Name"]').closest('.row').innerText`;
+      await hold(page);
+      await rename(page, 'Change Sam’s name', 'Samuel');
+      await page.until(`sent_.length === 1`, 'the save');
+      expect((await page.run(`top_().querySelector('.row.edit').innerText`)).includes('Saving…'), 'nothing says it is saving');
+      await page.run(`window.letGo_()`);
+      await page.until(`!top_().querySelector('input.titleedit')`, 'the field to go');
+      const after = await page.run(row);
+      expect(after.includes('Name') && after.includes('Samuel') && !after.includes('Saving'), `the row reads ${after}`);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('people removing someone names an account a bank renewal left out', async () => {
       const page = await open(dev.address, phone);
       const sam = await idOf(page, 'Sam');

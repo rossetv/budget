@@ -2,7 +2,7 @@
 // Category rules: a form that shows the past purchases it matches as it is filled in, and the rules in the
 // order they are tried, each changed where it stands.
 {
-  const { h, vars, icons, api, words, wholeCash, parseAmount, writeNumber, currencySymbol, day, yearOf, toast, swap, unfold, Failure } = kit;
+  const { h, vars, icons, api, words, wholeCash, parseAmount, writeNumber, currencySymbol, day, yearOf, toast, swap, fold, unfold, Failure } = kit;
 
   const MESSAGES = {
     contains: 'Type part of a shop’s name.',
@@ -147,7 +147,13 @@
             fill();
             placeShops();
           });
-        else fill();
+        else {
+          // The past purchases of an open rule unfold below its fields, which may still be unfolding.
+          const box = rule && shown.hidden && rows.length && shown.closest('.rl-fold:not([inert])');
+          const tall = box?.offsetHeight;
+          fill();
+          if (box) fold(box, true, tall);
+        }
       }
 
       // What was found stays on show until the next answer is here.

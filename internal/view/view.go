@@ -3,6 +3,7 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -51,9 +52,16 @@ func New(store model.Store, now func() time.Time, opts ...Option) *View {
 	return v
 }
 
+// keptDays are the day rates a request has read, from from to its day.
+type keptDays struct {
+	from model.Date
+	days []model.DayRates
+}
+
 // rateDays reads the national bank's day rates that name the currency of any purchase in the ledger. A page
-// still shows without them, so a failed read leaves purchases with no original.
-func (v *View) rateDays(ctx context.Context, l model.Ledger, at time.Time) []model.DayRates {
+// still shows without them, so a failed read leaves purchases with no original. What a ledger needs is cut from
+// what kept has already, where that reaches back far enough.
+func (v *View) rateDays(ctx context.Context, kept *keptDays, l model.Ledger, at time.Time) []model.DayRates {
 	var earliest model.Date
 	for _, e := range l.Entries {
 		if d := e.Day(); earliest == "" || d < earliest {
@@ -65,14 +73,19 @@ func (v *View) rateDays(ctx context.Context, l model.Ledger, at time.Time) []mod
 	}
 	// A day rate names a payment up to a week after it, as the rules read them; the read stops 410 days back so the page's cost does not grow with history, so older payments show no original (the rates stay stored).
 	from := earliest.AddDays(-7)
-	if kept := model.DateOf(at).AddDays(-410); from < kept {
-		from = kept
+	if oldest := model.DateOf(at).AddDays(-410); from < oldest {
+		from = oldest
+	}
+	if kept.days != nil && from >= kept.from {
+		i, _ := slices.BinarySearchFunc(kept.days, from, func(d model.DayRates, day model.Date) int { return cmp.Compare(d.Day, day) })
+		return kept.days[i:]
 	}
 	days, err := v.store.RatesBetween(ctx, from, model.DateOf(at))
 	if err != nil {
 		slog.WarnContext(ctx, "reading exchange rates", "err", err)
 		return nil
 	}
+	kept.from, kept.days = from, days
 	return days
 }
 

@@ -256,6 +256,14 @@
   const EASE = 'cubic-bezier(.32,.72,0,1)';
   vars(document.documentElement, { '--soft': SOFT, '--pop': POP });
 
+  // A tick draws itself for the person's own change, which the mark says, and not each time it is shown.
+  addEventListener('change', (e) => e.target.matches('input') && (e.target.dataset.ink = ''), true);
+  addEventListener(
+    'animationend',
+    (e) => e.animationName === 'ink' && delete e.target.closest('label')?.querySelector('input')?.dataset.ink,
+    true,
+  );
+
   const move = (el, frames, options = {}) =>
     el.animate(frames, {
       duration: 500,
@@ -266,12 +274,13 @@
     });
 
   // Opens or closes a part of the page by its height, from wherever it stands if it was already moving. A
-  // closed part is hidden, and one that is closing can no longer be used. Padding goes on what is inside.
+  // closed part is hidden, and one that is closing can no longer be used. Padding goes on what is inside. from
+  // is the height the part stood at before more was put in it.
   const folds = new WeakMap();
-  function fold(el, open) {
-    const height = el.hidden ? 0 : el.offsetHeight;
+  function fold(el, open, from) {
+    const height = from ?? (el.hidden ? 0 : el.offsetHeight);
     const opacity = el.hidden ? 0 : getComputedStyle(el).opacity;
-    folds.get(el)?.cancel();
+    folds.get(el)?.motion.cancel();
     el.hidden = false;
     el.inert = !open;
     el.classList.add('folding');
@@ -283,17 +292,22 @@
       ],
       { duration: 340, easing: EASE, fill: 'both' },
     );
-    folds.set(el, motion);
-    // A later fold of the same part cancels this one, and takes over from it.
-    return motion.finished.then(
+    // A later fold of the same part cancels this one, and takes over from it. Opening taken over by opening is
+    // done when the later one is.
+    const done = motion.finished.then(
       () => {
         el.hidden = !open;
         el.classList.remove('folding');
         motion.cancel();
         return true;
       },
-      () => false,
+      () => {
+        const next = folds.get(el);
+        return open && next.open && next.done;
+      },
     );
+    folds.set(el, { motion, open, done });
+    return done;
   }
 
   // fold for what opens under a row of a list. The row stays where it was pressed while another closes above it,
@@ -304,12 +318,14 @@
     if (!scroller) return done;
     const top = row.getBoundingClientRect().top;
     const lead = $('.lead', scroller);
+    // What arrives later opens below the rest, and the page does not follow it.
+    const full = row.getBoundingClientRect().height - el.getBoundingClientRect().height + el.scrollHeight;
     let going = true;
     const keep = () => {
       // A row drawn over meanwhile measures nothing, and following it would take the page to the top.
       if (!row.isConnected) return;
       const now = row.getBoundingClientRect();
-      const room = scroller.getBoundingClientRect().bottom - 16 - now.height;
+      const room = scroller.getBoundingClientRect().bottom - 16 - Math.min(now.height, full);
       scroller.scrollTop += now.top - Math.max(lead.getBoundingClientRect().bottom + 4, Math.min(top, room));
       if (going) requestAnimationFrame(keep);
     };
@@ -514,8 +530,14 @@
   const utc = (date) => Date.parse(`${date}T00:00:00Z`);
   const addDays = (date, n) => new Date(utc(date) + n * DAY).toISOString().slice(0, 10);
   const daysBetween = (from, to) => Math.round((utc(to) - utc(from)) / DAY);
-  const day = (date, options) =>
-    new Intl.DateTimeFormat('en-IE', { ...options, timeZone: 'UTC' }).format(utc(date)).replace(',', '');
+  // A formatter is dear to make, and a long list asks for the same ones at every row.
+  const dateFormats = new Map();
+  function dates(locale, options) {
+    const key = locale + JSON.stringify(options);
+    if (!dateFormats.has(key)) dateFormats.set(key, new Intl.DateTimeFormat(locale, options));
+    return dateFormats.get(key);
+  }
+  const day = (date, options) => dates('en-IE', { ...options, timeZone: 'UTC' }).format(utc(date)).replace(',', '');
   const weekday = (date) => day(date, { weekday: 'long' });
   // Options that add the year to a day of another year than today's.
   const yearOf = (date, today) => (date.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' });
@@ -531,13 +553,11 @@
   const setZone = (zone) => (shownZone = zone || browserZone());
   // Instants arrive in UTC, and the page shows the clock in the person's time zone.
   const clock = (time) =>
-    new Intl.DateTimeFormat('en-IE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: shownZone }).format(
-      new Date(time),
-    );
+    dates('en-IE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: shownZone }).format(new Date(time));
   // The calendar day an instant falls on in the person's time zone, written 2006-01-02.
   const localDay = (time) => {
     const parts = Object.fromEntries(
-      new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: shownZone })
+      dates('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: shownZone })
         .formatToParts(new Date(time))
         .map((part) => [part.type, part.value]),
     );

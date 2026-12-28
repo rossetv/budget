@@ -671,6 +671,11 @@ input::placeholder {
 .way :checked ~ .tickbox path {
   animation: ink 0.35s 0.1s var(--ease) both;
 }
+/* A tick on a page only drawn stands as it is: kit.js marks the one the person has just ticked. */
+.way :checked:not([data-ink]) ~ span path,
+.seg.col :checked:not([data-ink]) ~ svg path {
+  animation: none;
+}
 .tickbox.square {
   border-radius: 8px;
 }
