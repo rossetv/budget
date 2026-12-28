@@ -301,6 +301,12 @@ func TestRegularPaymentsAreListedAndOnlyTheOwnerCanBeChosen(t *testing.T) {
 	if len(status.Transfers) != 2 || !status.Transfers[1].Choice || !status.Transfers[1].InUse || *status.Amount != 45000 || status.Transfers[1].Last != "2026-04-22" {
 		t.Errorf("with one of the owner's own: %+v", status)
 	}
+	// What the page asks about when an account goes in or out of the budget.
+	for i, want := range [][2]string{{"", "main"}, {"savings", "main"}} {
+		if got := [2]string{status.Transfers[i].Account, status.Transfers[i].Into}; got != want {
+			t.Errorf("transfer %d comes from and into %q, want %q", i, got, want)
+		}
+	}
 }
 
 func TestTheUsualAmountWithinTheShiftWinsOverAnotherOnTheDay(t *testing.T) {

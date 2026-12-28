@@ -836,6 +836,8 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - Settings and setup show `BudgetStatus.transfers`: with none and `looked`, nothing was found and the budget can
   be set by hand or left to matching; with one from the admin's own accounts, it is the app's `choice` and
   `inUse`; with only payments from outside, none is `choice` or `inUse` until the admin picks.
+- A transfer's `account` is the admin's own account it comes from, absent for money from outside, and `into` the
+  account it last came into. The page asks before a switch that would take either out of a budget that follows it.
 - `Settings.budgets` lists every `BudgetEntry` newest first: those that begin later, the one that holds today,
   the earlier ones. `current` and `next` are what the Settings row names, `next` the one that begins soonest
   after today. A matched entry's `amount` is its transfer's latest by its last day or today, null with none.

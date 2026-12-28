@@ -361,7 +361,9 @@ type RegularTransfer struct {
 	InUse  bool   `json:"inUse"`  // the budget now: at most one, and none while the budget is set by hand
 
 	// Account is the Account.Hash of the account From names, "" when it is not one of the person's own.
-	Account string `json:"-"`
+	Account string `json:"account,omitempty"`
+	// Into is the Account.Hash of the account it last came into.
+	Into string `json:"into,omitempty"`
 }
 
 type BankStatus struct {
