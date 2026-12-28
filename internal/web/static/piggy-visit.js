@@ -29,7 +29,7 @@
   let onStage = false; // whether the scene under way holds any of it
   let walk = null; // asking the bank: null, 'asked', 'out' once it has set off, then 'found' or 'failed'
   let last = null; // the act that closes the scene it was given
-  let mine = false; // whether that scene has nothing of the money's own in it
+  let yields = false; // whether that scene gives way to news of money now
   let back = false; // whether that scene is the trot back
   let held = false; // whether this file holds flesh or bone
   let sized = false; // whether it holds the size
@@ -400,7 +400,7 @@
           item(name, due, () => (rec.pile = next), { pile: next, ...more });
         // A skeleton stands among it, without the scene.
         if (grown && !broke(period)) then.push(shown('comes', { line: !big }));
-        else if (grown || now.step !== next.step) then.push(shown('lies', { after: flesh }));
+        else if (grown || now.step !== next.step) then.push(shown('lies'));
       } else if (now) {
         then.push(item('goes', () => !!view.page.coach && !pileOf(view.page), () => (rec.pile = null)));
       }
@@ -453,7 +453,7 @@
       const [gulps, fills, ...slips] = pet.wane();
       // Its new size is that of bones, and is not to be seen before the skin goes.
       const bare = pet.do(() => (pet.asked = undefined));
-      return [gulps, fills, bare, ...slips, pet.do(() => pet.next(...pet.go(budget.piggy.x), pet.do(says(i, 2.6))))];
+      return [gulps, fills, bare, ...slips, pet.do(() => pet.next(...pet.go(budget.piggy.x), pet.do(says(i, 2.6)), pet.wait(2.7)))];
     },
     newLife: () => {
       // It fills out to the size of the new figures.
@@ -476,8 +476,7 @@
     },
     sweep: piled,
     comes: piled,
-    // Not over the line that was just said.
-    lies: (i) => [...(i.after ? [pet.wait(2.7)] : []), pet.do(() => PILE.lies(i))],
+    lies: (i) => [pet.do(() => PILE.lies(i))],
     goes: () => (PILE.goes(), []),
     weather: () => (budget.sky.plays(), []),
   };
@@ -489,7 +488,18 @@
         if (!seen() || !i.holds()) return;
         i.begin();
         turned();
-        pet.next(...ACTS[i.name](i));
+        const acts = ACTS[i.name](i);
+        // Remembered as played, a big one is not cut by news: that is taken up as it ends, before the rest.
+        if (yields && BIG.has(i.name)) {
+          yields = false;
+          acts.push(pet.do(() => {
+            yields = true;
+            if (walk !== 'asked' && !money.waiting()) return;
+            giveWay();
+            play(scene);
+          }));
+        }
+        pet.next(...acts);
       }),
     );
 
@@ -560,7 +570,7 @@
     // With news to tell, that comes instead of the trot back.
     back = !money.waiting() && (walk === 'found' || walk === 'failed');
     let acts;
-    mine = false;
+    yields = false;
     if (walk === 'asked' && budget.piggy.at === 'bar') {
       walk = 'out';
       acts = money.walks(true);
@@ -571,10 +581,10 @@
       walk = null;
       const items = todo && !calm() && seen() ? compose() : [];
       onStage = items.length > 0;
-      mine = !money.waiting();
+      yields = !money.waiting();
       const huge = items.find((i) => i.name === 'huge');
       // What it does it does at its place, which new figures move; after news of money it is there already.
-      const home = mine && items.length ? [pet.do(() => pet.next(...pet.go(budget.piggy.x)))] : [];
+      const home = yields && items.length ? [pet.do(() => pet.next(...pet.go(budget.piggy.x)))] : [];
       // The top-up comes after the trophy and the broom; new life has coins of its own.
       acts = home.concat(money.acts(away, {
         between: actsOf(items.filter((i) => i.before)),
@@ -687,9 +697,8 @@
     if (waits && (waited += dt) >= 0.25) again();
   };
 
-  // What has no money of its own gives way to news of it.
   function giveWay() {
-    if (!running() || !mine) return;
+    if (!running() || !yields) return;
     last = null;
     onStage = false;
     look();

@@ -782,6 +782,47 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
 
+    await check('piggy-visit news of the bank lets a big reaction end, and its money follows', async () => {
+      // The line of each, and what tells of the money.
+      const noting = `{
+        const { pet, line } = budget.piggy;
+        for (const [on, method, name] of [[line, 'say', 'line'], [pet, 'flip', 'top-up'], [pet, 'hiccup', 'coin']]) {
+          const own = on[method];
+          on[method] = (...args) => (noted_.push(name), own.apply(on, args));
+        }
+      }`;
+      const topUp = `spend_(period, { as: 'income', topUp: true, amount: -100000 })`;
+      const bought = `spend_(period, { categoryId: eating_() })`;
+      const week = `
+        period.first = kit.addDays(period.first, 1);
+        page.today = coach.week = period.first;
+        coach.before = { first: kit.addDays(period.first, -7), every: 'week', leftOver: 4100 };`;
+      const card = `${bought}; limit_(coach, 'over', 1)`;
+      const pulled = async (page, change) => {
+        await page.run('budget.piggy.check(true)');
+        await page.run('budget.piggy.check(false, true)');
+        await answer(page, change);
+      };
+      for (const [what, due, name, comes, news, want] of [
+        ['a red card and a purchase', card, 'over', answer, bought, ['over', 'line', 'coin', 'comes']],
+        ['the trophy and a late top-up', week, 'trophy', answer, topUp, ['trophy', 'line', 'top-up']],
+        ['the trophy and a pull', week, 'trophy', pulled, topUp, ['trophy', 'line', 'top-up']],
+      ]) {
+        const page = await standing(dev);
+        await page.run(noting);
+        await page.run('void budget.piggy.pet.stop()');
+        // As at an opening, where what is due has no money of its own.
+        await page.run(`budget.apply(next_((page, period, coach) => { ${due} }), true)`);
+        await until(page, `noted_.includes('${name}')`, `${what}: the reaction begun`);
+        await page.run(`noted_.splice(0, noted_.indexOf('${name}'))`);
+        await comes(page, news);
+        same(await played(page), want, what);
+        await again(page);
+        expect(!(await played(page)).includes(name), `${what}: played again at the next opening`);
+        await finished(page);
+      }
+    });
+
     await check('piggy-visit a tap on its card is answered, and the pile comes all the same', async () => {
       const page = await standing(dev);
       await page.run('void budget.piggy.pet.stop()');

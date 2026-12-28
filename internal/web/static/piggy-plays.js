@@ -1076,8 +1076,8 @@
       let [vx, vy, h, paces, pause, before, stood, asleep] = [0, 0, 0, 0, 0, 0, 0, 0];
       let gait = 'walk';
       let trod = 0;
-      // Fat, it is as slow and heavy after a thing as anywhere else.
-      let fat = 0;
+      // Fat or starving, it is as slow after a thing as anywhere else, and a starving one has no smile for it.
+      let [fat, thin] = [0, 0];
       let slowed = 1;
       let act;
       const f = (u) => {
@@ -1107,7 +1107,7 @@
         pause -= dt;
         const above = gh - 24;
         if (h === 0 && pause <= 0 && Math.abs(gx - this.x) < 26 && above > 12) {
-          const high = clamp(above + 6, 14, reach);
+          const high = clamp(above + 6, 14, reach * (1 - 0.35 * thin));
           vy = Math.sqrt(2 * GRAVITY * high);
           this.S.x = 0.12;
           this.puff(1);
@@ -1137,7 +1137,8 @@
         const dy = -(gh - h - 24);
         const away = Math.hypot(dx, dy) || 1;
         this.lookAt = [(dx / away) * 3.5, (dy / away) * 4];
-        this.face = asleep > 0.1 ? 'love' : h > 0 ? 'star' : 'happy';
+        const weak = thin > 0.34;
+        this.face = asleep > 0.1 ? (weak ? 'happy' : 'love') : weak ? (h > 0 || speed < 12 ? 'plead' : null) : h > 0 ? 'star' : 'happy';
 
         if (h > 0) {
           this.pose.legs = [[-3, 1, 16], [3, 1, -16], [-3, -1.5, 8], [3, -1.5, -8]];
@@ -1149,12 +1150,12 @@
           // Waiting under it, it bobs.
           this.rest();
           this.up = 0;
-          this.pose.sq = Math.sin(t * 13) * 0.045;
+          this.pose.sq = Math.sin(t * 13) * 0.045 * (1 - 0.7 * thin);
           return;
         }
         const dir = Math.sign(vx);
         const usual = speed > 190 * slowed ? 'run' : speed > 80 * slowed ? 'trot' : 'walk';
-        const [faster, size] = (fat && this.gaitAt?.(usual, fat, 0)) || [usual];
+        const [faster, size] = (fat + thin && this.gaitAt?.(usual, fat, thin)) || [usual];
         if (faster !== gait) {
           // Into the new gait where the old one was in its cycle.
           paces = (paces / Piggy.GAITS[gait].way) * Piggy.GAITS[faster].way;
@@ -1175,8 +1176,8 @@
         d: 600,
         on: () => {
           [vx, vy, h, pause, before] = [0, 0, this.h, 0.1, 0];
-          fat = this.fat || 0;
-          slowed = 1 - 0.52 * fat;
+          [fat, thin] = [this.fat || 0, this.thin || 0];
+          slowed = 1 - 0.52 * fat - 0.5 * thin;
         },
         f,
       };

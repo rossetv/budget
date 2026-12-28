@@ -262,6 +262,32 @@ export default async function piggyPiles({ withState, check, open, finished, pho
       await finished(page);
     });
 
+    await check('piggy piles: in the snow it keeps its jumper on through a scene, and only the piece of the pile changes', async () => {
+      const page = await home();
+      const worn = await page.run(`(() => {
+        PiggyClothes.outfitFor = () => 'w-snow';
+        const { pile, hands } = budget.piggy;
+        return [['entertainment', 3], ['transport', 2], ['shopping', 1], ['shopping', 3], ['beauty', 3]].map(([what, step]) => {
+          pile.goes();
+          pass_(3);
+          // From the season's clothes, whose hat is no part of the pile.
+          pet.wear('reindeer');
+          pile.lies(what, step);
+          pass_(3);
+          const { hat, specs } = pet.wears;
+          pile.goes();
+          pass_(3);
+          pile.comes(what, step, true);
+          let bare = 0;
+          pass_(40, () => (bare += !pet.wears.wrap));
+          return [what, step, hat, specs, bare, pet.outfit === hands.dressed()].join(' ');
+        });
+      })()`);
+      const want = ['entertainment 3 woolly threed 0 true', 'transport 2 cone  0 true', 'shopping 1 bag  0 true', 'shopping 3 bag  0 true', 'beauty 3 towel facemask 0 true'];
+      expect(quoted(worn) === quoted(want), `it wore ${quoted(worn)}`);
+      await finished(page);
+    });
+
     await check('piggy piles: a new week sweeps them all off, also when a hand cuts it short', async () => {
       const page = await home();
       for (const after of [null, 0.2, 1, 2]) {

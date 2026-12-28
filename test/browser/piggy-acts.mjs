@@ -42,7 +42,8 @@ const PIG = `
   const run = (p, frames = 1800) => { for (let i = 0; i < frames && p.busy; i++) p.tick(1 / 60); };
   const ready = (p) => { for (let i = 0; i < 600 && !p.coaching?.ready; i++) p.tick(1 / 60); };
   const coached = { nears: (p) => p.nears('cup'), fouls: (p) => p.fouls('cup', () => 0), takesBack: (p) => p.takesBack('cup'),
-    counts: (p) => p.counts(4, 'cup'), ticks: (p) => p.ticks(), flexes: (p) => p.flexes(3), lifts: (p) => p.lifts(() => 0) };
+    counts: (p) => p.counts(4, 'cup'), ticks: (p) => p.ticks(), flexes: (p) => p.flexes(3), lifts: (p) => p.lifts(() => 0),
+    reckon: (p) => p.reckon([0.9, 0.3], () => 0) };
 `;
 
 export default async function piggyActs({ withState, check, open, finished, phone, expect, quoted }) {
@@ -74,6 +75,25 @@ export default async function piggyActs({ withState, check, open, finished, phon
         return wrong;
       })()`);
       expect(wrong.length === 0, wrong.join('\n'));
+      await finished(page);
+    });
+
+    await check('coach: a finger on the clipboard finds it', async () => {
+      const page = await open(dev.address, phone);
+      const hit = await page.run(`(() => {
+        ${PIG}
+        const p = made(false);
+        // In the middle of the screen, over the page: it sets its box's own place as it is made.
+        Object.assign(box.style, { left: '195px', top: '400px', zIndex: 99 });
+        p.now(...p.reckon([0.9, 0.3], () => 0));
+        ready(p);
+        run(p, 20);
+        const { x, y, width, height } = p.kit_.board.getBoundingClientRect();
+        const found = document.elementFromPoint(x + width / 2, y + height / 2)?.closest('[data-hit]')?.dataset.hit;
+        box.remove();
+        return found ?? null;
+      })()`);
+      expect(hit === 'prop', `found ${quoted(hit)}`);
       await finished(page);
     });
 

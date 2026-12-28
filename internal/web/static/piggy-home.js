@@ -329,11 +329,11 @@
     return name;
   }
   // What it should have on. First come what it was dressed up as, a feast, bed, then what something that lasts puts on
-  // it at home, and last the weather and the day.
-  function dressed() {
+  // it at home, and last the weather and the day. last: what would be the one that lasts.
+  function dressed(last = lasting) {
     if (costume && performance.now() > costume.until) costume = null;
     const now = new Date();
-    const kept = lasting && atHome() && !budget.piggy.visiting && !PiggyClothes.isLate(now) && !PiggyClothes.feastOn(now) && lasting;
+    const kept = last && atHome() && !budget.piggy.visiting && !PiggyClothes.isLate(now) && !PiggyClothes.feastOn(now) && last;
     const usual = PiggyClothes.outfitFor(now, here?.name);
     // Bones wear nothing but what the snow asks for, whatever else is meant for it; dressed in that, they would
     // change over and over.
