@@ -8,7 +8,7 @@ import (
 )
 
 func (t *tools) ruleReads(s *sdk.Server) {
-	read(s, "list_category_rules", "The category rules in the order they are tried (the first match wins): each with its id, the text a purchase's name must contain, the amount band (any, under or over an amount; over includes the amount), the category it gives, and whether it also covers past purchases (past). Amounts are in this person's currency with the account's own in inAccount when they differ. A rule never overrides a category a person picked.", t.categoryRules)
+	read(s, "list_category_rules", "The category rules in the order they are tried (the first match wins): each with its id, the text a purchase's name must contain, the amount band (any, under or over an amount; over includes the amount), the category it gives, and whether it also covers past purchases (past). Amounts are in this person's currency where there is a rate, with the account's own in inAccount when they differ. A rule never overrides a category a person picked.", t.categoryRules)
 }
 
 type ruleRow struct {

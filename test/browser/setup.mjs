@@ -266,11 +266,31 @@ export default async function setup({ withState, check, open, finished, reload, 
     await is('Shared', 'ticked');
     await tap(page, 'button.btn.main', 'Continue');
     await tap(page, '.sure button', 'Not yet');
-    await is('Private', 'after Not yet');
+    await is('Shared', 'after Not yet, as the tick still means');
     await page.run(`${first}.click()`);
     await is('', 'the tick taken away');
     await page.run(`${first}.click()`);
     await is('Shared', 'ticked again');
+    await finished(page);
+  });
+
+  await inState('setup-accounts', 'a ticked account that cannot count yet is not called shared', async (dev) => {
+    const page = await open(dev.address, phone, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `const real = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await real(url, options);
+          if (!String(url).endsWith('/api/setup')) return answer;
+          const body = await answer.json();
+          const account = body.settings.banks[0].accounts[0];
+          body.settings.people.push({ ...body.settings.people[0], id: 100, name: 'Sam', admin: false });
+          Object.assign(account, { owner: 100, counts: false });
+          return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+        };`,
+    }));
+    await has(page, `!!top_().querySelector('input[type=checkbox]')`, 'the accounts');
+    await page.run(`top_().querySelector('input[type=checkbox]').click()`);
+    const hint = await page.run(`top_().querySelector('.way .hint').textContent`);
+    expect(hint.includes('It can count once everyone sees it.') && !hint.includes('Shared'), hint);
     await finished(page);
   });
 
@@ -301,7 +321,7 @@ export default async function setup({ withState, check, open, finished, reload, 
     await page.run(`top_().querySelectorAll('input[type=checkbox]')[1].click()`);
     await tap(page, 'button.btn.main', 'Continue');
     await tap(page, '.sure button', 'Not yet');
-    expect((await page.run(said))[1] === 'Private', `after Not yet: ${quoted(await page.run(said))}`);
+    expect((await page.run(said))[1] === 'Shared', `after Not yet: ${quoted(await page.run(said))}`);
     // Shared from another tab, which the late answer brings here.
     await page.run(`(() => {
       const [first, second] = [...top_().querySelectorAll('input[type=checkbox]')].map((box) => box.value);
@@ -394,6 +414,78 @@ export default async function setup({ withState, check, open, finished, reload, 
     const text = await page.run(`top_().querySelector('.sure:not([hidden])').textContent`);
     expect(text === 'Remove Kim? Their plan and what they keep by hand are deleted.KeepRemove', text);
     await finished(page);
+  });
+
+  const SIGNED_OUT = `new Response('', { status: 403 })`;
+  await inState('setup-claim', 'a code refused for the sign-in has a Sign in button under it', async (dev) => {
+    const page = await open(dev.address, phone);
+    await type(page, 'input[name=code]', 'AAAAAAAA');
+    await page.run(`void (window.fetch = () => Promise.resolve(${SIGNED_OUT}))`);
+    await page.run(`top_().querySelector('button[type=submit]').click()`);
+    await has(page, `!!byText_('.wrong button', 'Sign in')`, 'the button');
+    const text = await page.run(`top_().querySelector('.wrong').textContent`);
+    expect(text === 'Your sign-in has run out. Sign in', text);
+    await finished(page);
+  });
+
+  await inState('setup-people', 'a page that cannot load for the sign-in has a Sign in button', async (dev) => {
+    const page = await open(dev.address, phone, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `{ const send = window.fetch; window.fetch = async (url, options) =>
+        String(url).endsWith('/api/setup') ? ${SIGNED_OUT} : send(url, options); }`,
+    }));
+    await has(page, `!!byText_('button', 'Sign in')`, 'the button');
+    const text = await page.run(`top_().textContent`);
+    expect(!text.includes('Reload the page') && !text.includes('Try again'), text);
+    const loads = page.loads;
+    await tap(page, 'button', 'Sign in');
+    await has(page, () => page.loads > loads, 'the page to load again');
+    await finished(page, ['403']);
+  });
+
+  // The question about removing Kim, who by then has what with(kim, admin) adds to what the server says.
+  async function removing(dev, goals, accounts) {
+    const page = await open(dev.address, phone);
+    await tap(page, 'button.row', 'Add a person');
+    await type(page, 'input[name=name]', 'Kim');
+    await type(page, 'input[name=email]', 'kim@example.com');
+    await page.run(`top_().querySelector('form .btn.main').click()`);
+    await has(page, `document.querySelectorAll('#app .screen').length === 1 && !!byText_('button.row', 'Kim')`, 'Kim listed');
+    await tap(page, 'button.row', 'Kim');
+    await page.run(`{
+      const real = window.fetch;
+      let kim, admin;
+      window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        const json = (body) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+        if (String(url).endsWith('/api/goals')) return json({ goals: ${goals} });
+        if (!String(url).endsWith('/api/setup')) return answer;
+        const body = await answer.json();
+        kim = body.settings.people.find((person) => person.name === 'Kim').id;
+        admin = body.settings.people.find((person) => person.admin).id;
+        body.settings.banks = [{ name: 'Sample Bank', accounts: (${accounts}).map((counts) => ({ owner: kim, counts })) }];
+        return json(body);
+      };
+    }`);
+    await tap(page, 'button.quiet', 'Remove Kim');
+    await has(page, `!!top_().querySelector('.sure:not([hidden])')`, 'the question');
+    const text = await page.run(`top_().querySelector('.sure:not([hidden])').textContent`);
+    await finished(page);
+    return text;
+  }
+
+  await inState('setup-people', 'removing says that goals only theirs become yours', async (dev) => {
+    const text = await removing(dev, '[{ owners: [kim] }, { owners: [admin, kim] }]', '[]');
+    expect(text === 'Remove Kim? Goals that are only theirs become yours.KeepRemove', text);
+  });
+
+  await inState('setup-people', 'removing says nothing of goals shared with another', async (dev) => {
+    const text = await removing(dev, '[{ owners: [admin, kim] }]', '[]');
+    expect(text === 'Remove Kim? KeepRemove' || text === 'Remove Kim?KeepRemove', text);
+  });
+
+  await inState('setup-people', 'removing speaks of their accounts in one sentence', async (dev) => {
+    const text = await removing(dev, '[]', '[true, true, false, false]');
+    expect(text === 'Remove Kim? 4 accounts come back to you, 2 without their notes, receipts and categories.KeepRemove', text);
   });
 
   await inState('setup-tracking', 'another bank given up on leads back to the accounts and their ticks', async (dev) => {

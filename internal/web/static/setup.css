@@ -106,6 +106,18 @@
 #app:has(.step .ghost) > #toast {
   bottom: calc(136px + env(safe-area-inset-bottom));
 }
+/* a way on within the line that says what went wrong */
+p.wrong button {
+  margin: -14px 0;
+  padding: 0 8px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
 .fixed {
   min-height: 48px;
   display: flex;

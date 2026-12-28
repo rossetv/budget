@@ -45,6 +45,9 @@
     claimed: 'This site already has an admin.',
   };
   const say = (failure) => SAY[failure.code] || words(failure);
+  // The same, for where it stands on the page with a Sign in button.
+  const said = (failure) => SAY[failure.code] || kit.wordsByButton(failure);
+  const signInButton = () => h('button.quiet', { type: 'button', onclick: kit.signIn }, 'Sign in');
 
   const regions = new Intl.DisplayNames(['en-IE'], { type: 'region' });
   const country = (code) => {
@@ -282,7 +285,8 @@
     h('button.btn.main.wide', { type: 'submit', ...attributes }, h('span', text), icons.tick());
   const problem = () => h('p.wrong', { role: 'alert' });
   function tell(line, failure) {
-    line.textContent = failure ? say(failure) : '';
+    line.textContent = failure ? said(failure) : '';
+    if (failure?.code === 'signed-out') line.append(' ', signInButton());
     if (failure)
       move(
         line,
@@ -605,24 +609,32 @@
     const sure = h('.note.sure', { hidden: true });
     const leave = h('button.quiet.leave', { type: 'button', onclick: ask }, `Remove ${person.name}`);
 
-    function losses(now) {
+    function losses(now, goals) {
       const held = cards(person).length;
       const theirs = accounts().filter((account) => account.owner === person.id);
+      // Only one that does not count comes back without what was written on it.
+      const stripped = () => {
+        const n = theirs.filter((account) => !account.counts).length;
+        if (!n) return '';
+        const some = n < theirs.length ? `${n} ` : '';
+        return `, ${some}without ${n > 1 ? 'their' : 'its'} notes, receipts and categories`;
+      };
       return [
         now.keeps && ' Their plan and what they keep by hand are deleted.',
         held > 0 && ` Their ${held > 1 ? 'cards become' : 'card becomes'} yours.`,
-        ...[true, false].map((counts) => {
-          const n = theirs.filter((account) => account.counts === counts).length;
-          const without = counts ? '' : `, without ${n > 1 ? 'their' : 'its'} notes, receipts and categories`;
-          return n > 0 && ` ${n > 1 ? `${n} accounts come` : 'An account comes'} back to you${without}.`;
-        }),
+        goals.some((goal) => goal.owners.length === 1 && goal.owners[0] === person.id) &&
+          ' Goals that are only theirs become yours.',
+        theirs.length > 0 &&
+          ` ${theirs.length > 1 ? `${theirs.length} accounts come` : 'An account comes'} back to you${stripped()}.`,
       ].filter(Boolean);
     }
     // They may have signed in and added something since the page was drawn, so it is read again first.
     async function ask() {
       await busy(leave, async () => {
+        let goals;
         try {
           await reread();
+          ({ goals } = await api('GET', '/api/goals'));
         } catch (failure) {
           return toast(say(failure));
         }
@@ -633,7 +645,7 @@
         leave.hidden = true;
         sure.replaceChildren(
           h('b', `Remove ${person.name}?`),
-          ...losses(now),
+          ...losses(now, goals),
           h(
             '.pair',
             h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep')),
@@ -783,8 +795,10 @@
           h(
             '.none',
             h('b', 'The list of banks didn’t load'),
-            h('span.hint', say(failure)),
-            h('button.btn', { type: 'button', onclick: () => load(code) }, h('span', 'Try again')),
+            h('span.hint', said(failure)),
+            failure.code === 'signed-out'
+              ? h('button.btn', { type: 'button', onclick: kit.signIn }, h('span', 'Sign in'))
+              : h('button.btn', { type: 'button', onclick: () => load(code) }, h('span', 'Try again')),
           ),
         );
         return;
@@ -887,9 +901,6 @@
 
   const accounts = () => house().banks.flatMap((bank) => bank.accounts);
   const usable = (account) => account.state === 'open' && account.currency;
-  // Ticked, but the answer to whether to share it was not yet: it stays private until asked again.
-  const declined = new Set();
-
   function accountsStep(failure) {
     const line = problem();
     const button = go('Continue');
@@ -909,8 +920,9 @@
         const other = usable(account) && currency && account.currency !== currency;
         input.disabled = !usable(account) || (other && !input.checked);
         input.closest('.way').classList.toggle('off', input.disabled);
+        // Someone else's account that does not count yet says so itself.
         hint.textContent = input.checked
-          ? `${base} · ${!account.counts && declined.has(account.id) ? 'Private' : 'Shared'}`
+          ? account.owner && !account.counts ? base : `${base} · Shared`
           : other
             ? `In ${account.currency}. Those ticked are in ${currency}.`
             : base;
@@ -947,7 +959,7 @@
               type: 'checkbox',
               value: account.id,
               checked: kept && usable(account) ? kept.includes(account.id) : account.counts,
-              onchange: () => (declined.delete(account.id), keepTicks(ticks()), update()),
+              onchange: () => (keepTicks(ticks()), update()),
             });
             const hint = h('span.hint', base);
             rows.push({ account, input, hint, base });
@@ -988,12 +1000,10 @@
     function ask(form, share) {
       const names = share.map((row) => toldApart(row.account) || KINDS[row.account.kind] || 'Account');
       const keep = () => {
-        share.forEach((row) => declined.add(row.account.id));
         update();
         button.focus();
       };
       const yes = () => {
-        share.forEach((row) => declined.delete(row.account.id));
         update();
         agreed = true;
         form.requestSubmit();
@@ -1440,12 +1450,14 @@
   }
 
   function didNotLoad(failure) {
-    const again = h('button.btn.white.wide', { type: 'button', onclick: start }, h('span', 'Try again'));
+    const out = failure.code === 'signed-out';
+    const onclick = out ? kit.signIn : start;
+    const again = h('button.btn.white.wide', { type: 'button', onclick }, h('span', out ? 'Sign in' : 'Try again'));
     show(
       h(
         '.screen.brand',
         sky(),
-        h('.full', h('.art', link()), h('h1', 'This didn’t load'), h('p', say(failure)), again),
+        h('.full', h('.art', link()), h('h1', 'This didn’t load'), h('p', said(failure)), again),
       ),
       0,
     );

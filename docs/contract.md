@@ -201,7 +201,9 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. A read
   then reloads the page, once, unless that would lose what is typed, a write still unanswered, or a file that is on
   its way or could not be kept on the device, and not for a few seconds after a write was refused, while the page says
-  it was not saved. A write never reloads it. Pulling Home to refresh reads at once, as does Try again on a receipt or a note.
+  it was not saved. A write never reloads it. Pulling Home to refresh reads at once, as does Try again on a receipt or a note; a pull that something unsaved holds back says so. The message
+  has a Sign in button that reloads the page: a note is carried over, and where something else typed would be lost it
+  says so first.
 
 ### A refresh
 
@@ -859,7 +861,8 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   currency and carries `rate` as `Profile` does, by which the page shows the current and later budgets. An earlier
   budget also carries `translated` and its own `rate`: its amount at the rate of the first period it was used in,
   both null where it cannot be translated. Claude's `get_budget` gives an earlier budget's amount that way,
-  marked `approximate`, with the account's own in `inAccount`.
+  marked `approximate`, and the current and later ones at `rate`, all with the account's own in `inAccount`. One
+  with no rate stays in the account's currency.
 - A currency equal to the account's own is stored as empty. While no account counts, any of `OwnCurrencies` is
   allowed. If the account's currency later becomes the one chosen, nothing is translated.
 - `Rates.Rate(from, to, day)` is a pair worked out through the tenge from the days `Store.RatesOn` holds, and
