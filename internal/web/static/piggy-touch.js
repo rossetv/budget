@@ -13,12 +13,16 @@
   const HALF = 21;
   // How far a finger may stray and still be touching it rather than taking it away.
   const STRAY = 20;
+  // How far beside its body a finger is off it, and how far one that rubs it, or is slow to go, may be before it has left.
+  const BESIDE = 8;
+  const ABOUT = 32;
+  // How far a finger comes back on its way to have turned: more than one that trembles does.
+  const BACK = 8;
   // Milliseconds: a press this long is a hold, a tap this soon after another is one more of the same.
   const HOLD = 260;
   const AGAIN = 700;
-  // Rubbing counts for as long as this, which leaves a slow stroke one and a trembling hold none.
-  const RUBS = 1200;
-  // Pixels a second: no throw is harder than this.
+  // Pixels a second: a hand this quick means to take it away or to throw it, and no throw is harder than that.
+  const QUICK = 500;
   const HARDEST = 2600;
   const clamp = Piggy.clamp;
 
@@ -161,7 +165,7 @@
     const place = under();
     if (!place || place === 'sheet' || place === 'sun') return;
     const [x, y] = from(e);
-    hand = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: e.timeStamp, does: 'touch', seen: [], grip: [x, y] };
+    hand = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: e.timeStamp, does: 'touch', seen: [], grip: [x, y], farthest: [0, 0], last: [e.clientX, e.clientY], still: 0 };
     note(e);
     hands.stir();
     // On its back it stays where it lies until it is dragged.
@@ -171,14 +175,17 @@
     // Taken out of the air, it is in the hand at once.
     if (hands.free) return lift();
     if (pet.mood !== 'sleep') pet.poke(x, y);
-    hand.timer = setTimeout(() => safe(store), HOLD);
+    hand.timer = setTimeout(() => safe(rests), HOLD);
   }
 
   function note(e) {
     hand.seen.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
-    while (e.timeStamp - hand.seen[0].t > RUBS) hand.seen.shift();
+    while (e.timeStamp - hand.seen[0].t > 200) hand.seen.shift();
   }
 
+  const handAt = () => from({ clientX: hand.x, clientY: hand.y });
+  // How far a point is from its body, and 0 on it.
+  const beside = ([x, y]) => Math.hypot(Math.max(0, Math.abs(x) - pet.wide), Math.max(0, y, pet.crest - 41 - y));
   // How far it is from where it was pressed.
   const far = () => Math.hypot(hand.x - hand.x0, hand.y - hand.y0);
   // Which way a short, quick stroke across the skull goes, or 0 where it is none: let go now, it spins it.
@@ -188,24 +195,44 @@
     return Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 0;
   }
 
-  // How far it has gone to and fro of late. All the way since the press would make a stroke of a hand that trembles.
-  const path = () => hand.seen.reduce((sum, { x, y }, i, all) => (i ? sum + Math.hypot(x - all[i - 1].x, y - all[i - 1].y) : 0), 0);
+  // Whether it has come back some way from the farthest it got, as a finger that rubs does and one that takes it away
+  // does not.
+  function turns() {
+    const [dx, dy] = [hand.x - hand.x0, hand.y - hand.y0];
+    const [fx, fy] = hand.farthest;
+    const went = Math.hypot(fx, fy);
+    if (went && went - (dx * fx + dy * fy) / went >= BACK) return true;
+    if (far() >= went) hand.farthest = [dx, dy];
+    return false;
+  }
 
-  // Held down where it is, it stores up a jump.
-  function store() {
-    // A swipe that was not let go is taking it away after all.
-    if (hand?.does === 'touch' && under() && far() > STRAY) return lift();
-    if (hand?.does !== 'touch' || !under() || pet.mood === 'sleep') return;
-    // A finger already rubbing is on its way to a stroke, which 260 ms leave it no time for.
-    if (path() > 16) return;
+  // Whether the hand takes it away: it has left its body behind, and a hoof is pulled off from under it.
+  function leaves() {
+    if (far() <= STRAY) return false;
+    const at = handAt();
+    const off = beside(at);
+    if (hand.leg) return off > 0 || at[1] > -14;
+    return off > ABOUT || (off > BESIDE && hand.does !== 'stroke' && Math.hypot(...speed(hand.seen.at(-1).t)) > QUICK);
+  }
+
+  // Looks now and then whether the finger has come to rest. On it, that stores up a jump; for a while beside it, it has
+  // been taken away.
+  function rests() {
+    if (hand?.does !== 'touch' || !under()) return;
+    if (leaves()) return hand.leg ? unleg() : lift();
+    const [x, y] = hand.last;
+    hand.still = Math.hypot(hand.x - x, hand.y - y) < 5 ? hand.still + 1 : 0;
+    hand.last = [hand.x, hand.y];
+    const off = far() > STRAY && beside(handAt()) > BESIDE;
+    if (off && hand.still > 1) return lift();
+    if (off || !hand.still || pet.mood === 'sleep') return void (hand.timer = setTimeout(() => safe(rests), HOLD));
     hand.does = 'store';
     pet.now(...pet.charge());
   }
 
   function stroke() {
-    hand.seen.splice(0, hand.seen.length - 1);
-    hand.does = 'stroke';
     clearTimeout(hand.timer);
+    Object.assign(hand, { does: 'stroke', leg: null });
     pet.now(...pet.love(), pet.do(hands.settle));
   }
 
@@ -217,8 +244,9 @@
     pet.mood = 'fine';
     pet.night = false;
     holder.dataset.held = '';
-    const [x, y] = hand.grip;
-    pet.seize(...pet.dangle(() => (hand ? grasp() : last), [clamp(x, -20, 20), clamp(y, -42, -6)]));
+    // By where the finger is by now, so that it comes to it and does not jump there.
+    const [x, y] = handAt();
+    pet.seize(...pet.dangle(() => (hand ? grasp() : last), [clamp(x, -60, 60), clamp(y, -80, 30)]));
   }
   // a skeleton held by a hoof leaves that leg in the hand.
   function unleg() {
@@ -238,16 +266,17 @@
     Object.assign(hand, { x: e.clientX, y: e.clientY });
     note(e);
     if (hand.does === 'hold' || hand.does === 'leg') return;
-    if (hand.does === 'lies') return void (far() > STRAY && lift());
+    if (hand.does === 'lies') return void (leaves() && lift());
     // a stroke is leaned into, and played on its ribs.
     pet.touch = from(e);
     if (pet.bony && !hand.leg) pet.strums(...pet.touch);
     if (!under()) return release(e);
-    if (far() > (hand.does === 'stroke' ? STRAY * 1.6 : STRAY)) {
+    if (leaves()) {
       if (!swipes(e.timeStamp)) hand.leg ? unleg() : lift();
+    } else if (hand.does === 'stroke' ? !pet.busy : turns()) {
+      // Asleep, it does not notice.
+      if (pet.mood !== 'sleep') stroke();
     }
-    // A slow stroke is one too, though it has begun to store up a jump by then.
-    else if (path() > 90 && pet.mood !== 'sleep') stroke();
   }
 
   // How fast the hand is going, by its last tenth of a second.
@@ -265,8 +294,17 @@
   function release(e) {
     if (!hand || (e.pointerId !== undefined && e.pointerId !== hand.id)) return;
     clearTimeout(hand.timer);
+    // Which way its skull is flicked is seen here, as a browser sends no click after a stroke of any length. What it holds
+    // up is the coach's.
+    const held = aimed?.coach && aimed.hit;
+    const felt = e.type !== 'pointercancel' && under() && pet.mood !== 'sleep';
+    const flick = felt && !held ? swipes(e.timeStamp) : 0;
+    // It has come some way, and not back.
+    const once = ['touch', 'store', 'lies'].includes(hand.does) && far() > STRAY && e.type !== 'pointercancel' && under() && !flick;
+    // Let go beside it, or flung before it had left it: it was on its way with the hand.
+    if (once && (beside(handAt()) > BESIDE || Math.hypot(...speed(e.timeStamp)) > QUICK)) lift();
     const { does } = hand;
-   
+
     if (does === 'leg') {
       const [vx, vy] = speed(e.timeStamp);
       hand = null;
@@ -289,15 +327,14 @@
       spent = true;
       delete holder.dataset.held;
       // The page went from under it while it was held.
-      if (hands.free) toss(vx, -vy);
+      if (hands.free) letFall(vx, -vy);
       return;
     }
-    // Seen here, as a browser sends no click after a stroke of any length. What it holds up is the coach's.
-    const held = aimed?.coach && aimed.hit;
-    const flick = e.type !== 'pointercancel' && !held && under() && pet.mood !== 'sleep' ? swipes(e.timeStamp) : 0;
-    spent = does !== 'touch' || !!flick;
+    spent = does !== 'touch' || once || !!flick;
     hand = null;
     if (flick) pet.now(...pet.skullSpins(flick, 3.5), pet.do(hands.settle));
+    // Stroked but one way.
+    else if (once && felt && does === 'touch') pet.now(...pet.love(), pet.do(hands.settle));
     if (does === 'store' && under()) pet.now(...pet.release(pet.roomy ? 84 : 16), pet.do(hands.settle));
   }
 
@@ -329,6 +366,19 @@
   let stands = null; // the ledge it is on, while it is loose
   // Fat enough on the bar to sink it, as a step or a landing does.
   const heavy = () => pet.fat > 0.25 && !!stands[0]?.matches('.foot .bar');
+
+  // In the hand it hangs well below the finger. Let go with a ledge across its body, it is drawn up onto that first and
+  // does not fall through it; thrown, or below that, it goes as it goes.
+  function letFall(vx, vy) {
+    const high = Math.max(...ledges()
+      .filter(([el, left, right]) => el && pet.x >= left && pet.x <= right)
+      .map(([, , , top]) => hands.ground - top)
+      .filter((top) => top > pet.h && top <= last[1] + 10));
+    if (high === -Infinity || Math.hypot(vx, vy) > QUICK) return toss(vx, vy);
+    const [h, up] = [pet.h, high + 3 - pet.h];
+    const f = (u) => (pet.h = h + up * Math.sin((Math.PI / 2) * u));
+    pet.seize({ d: 0.08 + up / 400, raw: true, f }, pet.do(() => toss(vx, Math.max(0, vy))));
+  }
 
   function toss(vx, vy) {
     // The highest of what it has just come down through.
@@ -523,7 +573,7 @@
     pet.now(
       pet.wait(0.16, 'wow'),
       ...pet.pursue(goal, pet.range, { reach: 66, got }),
-      pet.wait(0.4, 'happy', [0, 0]),
+      pet.wait(0.4, pet.thin > 0.34 ? null : 'happy', [0, 0]),
       pet.do(hands.settle),
     );
     return true;
