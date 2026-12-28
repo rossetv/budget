@@ -1413,7 +1413,7 @@
     let tries = 0;
     waits = setInterval(() => {
       if (tries++ > 250) clearInterval(waits);
-      const dressed = pet.outfit === PiggyClothes.outfitFor(new Date(), 'bar');
+      const dressed = pet.outfit === hands.dressed();
       if (!free() || (pet.busy && !pet.idling) || !dressed) return;
       clearInterval(waits);
       // Its scene goes with the weather, however long it took to come in.

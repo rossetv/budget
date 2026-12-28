@@ -32,6 +32,25 @@ export default async function piggyWeather({ withState, check, open, finished, p
       return page;
     };
 
+    await check('piggy weather: with a pile\'s hat on it keeps its weather clothes under it and still plays its part', async () => {
+      const page = await standing();
+      await page.run(`(() => {
+        // Neither the hour nor a feast takes the pile's clothes off, whenever this runs.
+        Object.assign(PiggyClothes, { isLate: () => false, feastOn: () => null });
+        const { pet, hands } = budget.piggy;
+        window.played_ = 0;
+        const own = pet.catchFlake.bind(pet);
+        pet.catchFlake = () => (played_++, own());
+        budget.sky.set(${JSON.stringify({ weather: 'snow', night: '', level: 0.6 })}, true);
+        hands.wears('spa');
+        budget.sky.plays();
+      })()`);
+      await page.until('played_ > 0', 'its part in the snow');
+      const worn = await page.run('(({ hat, specs, wrap, boots }) => [hat, specs, !!wrap, !!boots])(budget.piggy.pet.wears)');
+      expect(worn.join() === 'towel,facemask,true,true', `it wears ${worn.join()}`);
+      await finished(page);
+    });
+
     await check('piggy weather: bones keep their hat and scarf in the snow on a feast day, and are bare in the rain', async () => {
       const page = await standing();
       const worn = await page.run(`(() => {
