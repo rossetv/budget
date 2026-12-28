@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -114,24 +113,6 @@ func TestTheProgramServesAStateAndLeavesNothingBehind(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(temp); len(left) != 0 {
 		t.Errorf("%s is left behind", left[0].Name())
-	}
-}
-
-func TestTheAppHoldsNothingOfTheDevelopmentProgram(t *testing.T) {
-	t.Parallel()
-	const module = "github.com/rossetv/budget/"
-	list, err := exec.CommandContext(t.Context(), "go", "list", "-deps", module+"cmd/budget").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	packages := strings.Fields(string(list))
-	if packages[len(packages)-1] != module+"cmd/budget" {
-		t.Fatalf("the list ends with %s", packages[len(packages)-1])
-	}
-	for _, p := range packages {
-		if strings.HasPrefix(p, module+"cmd/dev") || strings.HasPrefix(p, module+"internal/dev") {
-			t.Errorf("the app depends on %s", p)
-		}
 	}
 }
 

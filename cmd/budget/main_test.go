@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -607,6 +608,25 @@ func TestSavingIsRecordedWhileTheAppRunsWithNobodyLooking(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("no period was recorded")
+		}
+	}
+}
+
+// It sits beside the app so that a kept pass is dropped whenever what the app is built from changes.
+func TestTheAppHoldsNothingOfTheDevelopmentProgram(t *testing.T) {
+	t.Parallel()
+	const module = "github.com/rossetv/budget/"
+	list, err := exec.CommandContext(t.Context(), "go", "list", "-deps", module+"cmd/budget").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	packages := strings.Fields(string(list))
+	if packages[len(packages)-1] != module+"cmd/budget" {
+		t.Fatalf("the list ends with %s", packages[len(packages)-1])
+	}
+	for _, p := range packages {
+		if strings.HasPrefix(p, module+"cmd/dev") || strings.HasPrefix(p, module+"internal/dev") {
+			t.Errorf("the app depends on %s", p)
 		}
 	}
 }
