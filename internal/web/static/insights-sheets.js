@@ -221,7 +221,7 @@
                     'button.sx-row',
                     { type: 'button', 'data-key': `c${c.id}`, onclick: (e) => into(level, e.currentTarget, listOf({ range, category: c.id })) },
                     h('span.sx-tile', catIcon(c.icon)),
-                    h('span.sx-name', h('b', c.name), h('small', c.share == null ? 'refunded' : `${Math.round(c.share * 100)}% of spending`)),
+                    h('span.sx-name', h('b', c.name), h('small', c.share == null ? 'refunded' : `${Math.round(c.share * 100)}%`)),
                     weeks && spark(c.trend, d.weeks),
                     h('span.sx-fig', amount(c.amount, d.currency, d.exact), change(c)),
                   ),

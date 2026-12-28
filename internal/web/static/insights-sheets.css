@@ -272,6 +272,15 @@
   animation: sx-grow 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
   animation-delay: calc(var(--i) * 0.04s);
 }
+/* On a phone the strip and the gaps give way, so that a category's name is not broken inside a word. */
+@media (max-width: 400px) {
+  .sx .sx-row:not(.sx-place) {
+    gap: 9px;
+  }
+  .sx .sx-spark {
+    width: 48px;
+  }
+}
 .sx-spark span {
   width: 4px;
   border-radius: 2px;

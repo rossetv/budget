@@ -586,3 +586,39 @@ func TestInsightsOverviewADayOrWeekToComeHasTheSpendingDatedInIt(t *testing.T) {
 		t.Errorf("week of %s: %s, spent %v over %v", w.First, w.State, w.Spent, w.Over)
 	}
 }
+
+func TestInsightsOverviewOfTheBudgetsOwnMonthLeavesNoMoreThanTheBalance(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 56833, bought("2027-05-03", "1111", 2000), bought("2027-04-20", "1111", 100))
+	h.budgets(model.BudgetItem{Budget: model.Budget{Amount: 250000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 1}}})
+	home := h.period(h.alex, 0).Period
+	got := h.overview(h.alex, model.InsightsMonth).Hero
+	if home.First != "2027-05-01" || home.Now.BudgetLeft != 56833 || !is(got.LeftOver, exact(56833)) || got.Spent != exact(home.Spent) {
+		t.Errorf("home from %s has %d left of %d spent, the month %+v left %+v", home.First, home.Now.BudgetLeft, home.Spent, got.Spent, got.LeftOver)
+	}
+	bars := h.trends(h.alex, model.TrendMonth, 0).Bars
+	if now := bars[len(bars)-1].Compare; now.Diff != -56833 {
+		t.Errorf("the chart says %d left", -now.Diff)
+	}
+}
+
+func TestAPastWeeksDaysAddUpToWhatWasSpentInTenge(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000,
+		bought("2027-04-26", "2222", 100), bought("2027-04-27", "2222", 100), bought("2027-04-28", "2222", 100))
+	h.weekly(40000)
+	h.currency(h.alex, "KZT")
+	// Each day is 500.4 tenge, the three 1501.2.
+	h.with(fakeRates{"2027-04-01": 500.4})
+	week := h.period(h.alex, 1).Period
+	var sum model.Cents
+	for _, d := range week.Days {
+		sum += d.Total
+		if d.Total < 500 || d.Total > 501 {
+			t.Errorf("%s is %d", d.Date, d.Total)
+		}
+	}
+	if len(week.Days) != 3 || week.Spent != 1501 || sum != week.Spent {
+		t.Errorf("%d days come to %d under %d spent", len(week.Days), sum, week.Spent)
+	}
+}

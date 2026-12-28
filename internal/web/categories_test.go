@@ -246,6 +246,21 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 // noKeys drops the new entries SaveRead names, for a test that needs only its error.
 func noKeys(_ []model.EntryKey, err error) error { return err }
 
+// The page sends what was typed as the name it replaces, which the server stored without its direction characters.
+func TestAShopNameTypedWithDirectionCharactersCanBeRenamedAgain(t *testing.T) {
+	t.Parallel()
+	s, _ := withPurchase(t, "one")
+	typed := "Corner\u202e shop"
+	for _, body := range []string{
+		`{"merchant":"Kestrel Market","name":"` + typed + `","was":""}`,
+		`{"merchant":"Kestrel Market","name":"Bakery","was":"` + typed + `"}`,
+	} {
+		if w := s.do(t, "PATCH", "/api/merchants", sam, body); w.Code != http.StatusNoContent {
+			t.Fatalf("rename %q: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestOnlyAShopThatIsThereCanBeRenamed(t *testing.T) {
 	t.Parallel()
 	s, _ := withPurchase(t, "one")

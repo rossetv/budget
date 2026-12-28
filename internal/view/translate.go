@@ -248,13 +248,24 @@ func (c conv) figures(f *model.PeriodFigures) *model.PeriodFigures {
 		out.Now = &now
 	}
 	out.Days = make([]model.Day, len(f.Days))
+	var whole model.Cents
+	var rows, lone []*model.Cents
 	for i, d := range f.Days {
+		whole += d.Total
 		d.Total = c.cents(d.Total)
 		d.Purchases = make([]model.Purchase, len(f.Days[i].Purchases))
 		for j, p := range f.Days[i].Purchases {
 			d.Purchases[j] = c.purchase(p)
 		}
 		out.Days[i] = d
+		rows = append(rows, &out.Days[i].Total)
+		if len(d.Purchases) == 1 {
+			lone = append(lone, &out.Days[i].Total)
+		}
+	}
+	// The days add up to what was spent, where they do in the account's currency.
+	if whole == f.Spent {
+		addUp(out.Spent, rows, lone...)
 	}
 	return &out
 }

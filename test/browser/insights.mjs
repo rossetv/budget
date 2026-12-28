@@ -534,6 +534,67 @@ export default async function insights({ everyLook, withState, check, open, fini
     await finished(page);
   });
 
+  await once('trends say how a bar compares in a row, and mark in the key what the arrow means', 'trends', async (dev) => {
+    const page = await open(dev.address, phone);
+    await intoTrends(page);
+    await page.until(`top_().querySelectorAll('.tr-bar').length > 3`, 'the bars');
+    const pick = (i) => page.run(`(() => {
+      [...top_().querySelectorAll('.tr-bar')].at(${i}).click();
+      const card = top_().querySelector('.tr-compare');
+      return { said: card.querySelector('p')?.textContent || '', row: [...card.querySelectorAll('.tr-vs li > *')].map((e) => e.textContent).join(' | ') };
+    })()`);
+    const running = await pick(-1);
+    expect(!running.said && /^Left \| €[\d,]+$/.test(running.row), `the week so far reads ${quoted(running)}`);
+    const over = await page.run(`[...top_().querySelectorAll('.tr-bar')].findIndex((b) => /over budget/.test(b.getAttribute('aria-label')))`);
+    const past = await pick(over);
+    expect(!past.said && /^Over budget \| €[\d,]+$/.test(past.row), `a week over its budget reads ${quoted(past)}`);
+    expect((await page.run(`top_().querySelector('.tr-key').textContent`)).includes('▲ over'), 'the key does not say what the arrow means');
+    await tap(page, 'button.chip', 'Groceries');
+    await page.until(`/average/.test(top_().querySelector('.tr-vs')?.textContent || '')`, 'Groceries against its average');
+    const one = await pick(1);
+    expect(!one.said && /^vs average €[\d,]+ \| ([+−]€[\d,]+|about the same)$/.test(one.row), `a week of one category reads ${quoted(one)}`);
+    await finished(page);
+  });
+
+  await once('trends say nothing of a comparison there is none for', 'trends', async (dev) => {
+    const page = await open(dev.address, phone, false, (page) =>
+      page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const ask = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await ask(...args);
+            if (!String(args[0]?.url || args[0]).includes('/api/trends')) return answer;
+            const body = await answer.json();
+            for (const bar of body.bars) bar.compare = { total: bar.total };
+            return new Response(JSON.stringify(body), answer);
+          };
+        })()`,
+      }));
+    await intoTrends(page);
+    await page.until(`!!top_().querySelector('.tr-head')`, 'the card');
+    const text = await page.run(`top_().querySelector('.tr-compare').textContent`);
+    expect(!/Nothing to compare|So far\./.test(text) && (await page.run(`!top_().querySelector('.tr-compare :is(p, ul)')`)), `it reads ${text}`);
+    await finished(page);
+  });
+
+  await once('trends keep the piggy under the header while the page scrolls', 'trends', async (dev) => {
+    const page = await open(dev.address, phone);
+    await intoTrends(page);
+    await page.until(`!!document.querySelector('.pet[data-at=trends]')`, 'the piggy');
+    await page.settled();
+    const top = await page.run(`(() => {
+      const pet = document.querySelector('.pet[data-at=trends]');
+      const lead = top_().querySelector('.lead');
+      let scroller = pet.parentElement;
+      while (scroller.scrollHeight <= scroller.clientHeight || getComputedStyle(scroller).overflowY === 'visible') scroller = scroller.parentElement;
+      scroller.scrollTop += pet.getBoundingClientRect().top - lead.getBoundingClientRect().top - 30;
+      const over = [...lead.parentElement.querySelectorAll('.pet')];
+      return over.map((p) => [getComputedStyle(p).zIndex, getComputedStyle(lead).zIndex].map(Number));
+    })()`);
+    expect(top.length && top.every(([pet, lead]) => pet < lead), `the piggy and the header stack as ${quoted(top)}`);
+    await finished(page);
+  });
+
   // ---- Search
 
   const opened = async (dev) => {
@@ -586,6 +647,23 @@ export default async function insights({ everyLook, withState, check, open, fini
     await page.until(found, 'purchases');
     const said = await page.run(`top_().querySelector('.srch-line').textContent`);
     expect(/ spent · \d+ transactions/.test(said), `the line reads ${said}`);
+    const since = await page.run(`top_().querySelector('.deck-head small').textContent`);
+    expect(since.startsWith('Every transaction'), `the card says ${since}`);
+    await finished(page);
+  });
+
+  await once('search that finds nothing offers to clear the search, in no sentence', 'search', async (dev) => {
+    const page = await opened(dev);
+    await page.until(found, 'purchases');
+    await page.run(`[...top_().querySelectorAll('.chips .chip')].at(-1).click()`);
+    await page.run(`(() => { const field = top_().querySelector('#search-q'); field.value = 'zzzz'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.until(`top_().querySelector('.none h3')?.offsetParent`, 'nothing found');
+    const none = await page.run(`top_().querySelector('.none').textContent`);
+    expect(none === 'Nothing matchesClear', `it reads ${none}`);
+    await page.run(`top_().querySelector('.none .btn').click()`);
+    await page.until(found, 'purchases again');
+    const [typed, pressed] = await page.run(`[top_().querySelector('#search-q').value, top_().querySelectorAll('.chips [aria-pressed=true]').length]`);
+    expect(!typed && !pressed, `after Clear the field holds ${quoted(typed)} and ${pressed} filters are on`);
     await finished(page);
   });
 

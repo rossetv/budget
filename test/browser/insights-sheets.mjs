@@ -47,14 +47,51 @@ export default async function insightsSheets(shared) {
     });
   }
 
+  // In tenge the amounts are at their widest, which leaves the names the least room.
+  for (const size of [{ width: 360, height: 640 }, { width: 390, height: 844 }]) {
+    await withState('tenge', 'sam', (dev) => check(`insights-sheets category list gives each share as a bare figure and breaks no word of a name at ${size.width}`, async () => {
+      const page = await open(dev.address, size, false);
+      await ready(page);
+      await page.run(`budget.insightsSheets.categories('week')`);
+      await sheetOpen(page, 'the categories');
+      const [shares, broken] = await page.run(`(() => {
+        const rows = [...document.querySelector('#sheet .panel:not([data-leaving])').querySelectorAll('.sx-row .sx-name')];
+        const broken = [];
+        for (const name of rows.map((r) => r.querySelector('b').firstChild)) {
+          for (const word of name.data.matchAll(/\\S+/g)) {
+            const range = document.createRange();
+            range.setStart(name, word.index);
+            range.setEnd(name, word.index + word[0].length);
+            if (range.getClientRects().length > 1) broken.push(word[0]);
+          }
+        }
+        return [rows.map((r) => r.querySelector('small').textContent), broken];
+      })()`);
+      expect(shares.length && shares.every((said) => /^(\d+%|refunded)$/.test(said)), `the shares read ${shares}`);
+      expect(!broken.length, `broken across lines: ${broken}`);
+      const [lines, over] = await page.run(`(() => {
+        const head = document.querySelector('#sheet .panel:not([data-leaving]) .sx-cols');
+        const label = head.querySelector('span');
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const words = [...range.getClientRects()];
+        const low = head.querySelector('small').getBoundingClientRect();
+        return [words.length, words.some((w) => w.right > low.left && w.left < low.right && w.bottom > low.top && w.top < low.bottom)];
+      })()`);
+      expect(lines === 1 && !over, `the column is headed on ${lines} lines, over the line below: ${over}`);
+      await sheetShut(page);
+      await finished(page);
+    }));
+  }
+
   await everyLook('insights-sheets category list shows Nothing spent when nothing was', 'monday', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await ready(page);
     await page.run(`budget.insightsSheets.categories('week')`);
     await sheetOpen(page, 'the categories');
     const text = await sheetText(page);
-    expect(text.includes('Nothing spent') || text.includes('% of spending'), `the categories say neither what was spent nor that nothing was: ${text}`);
-    if (!text.includes('% of spending')) expect(!text.includes('Total'), 'an empty list still has its column labels');
+    expect(text.includes('Nothing spent') || /\d%/.test(text), `the categories say neither what was spent nor that nothing was: ${text}`);
+    if (!/\d%/.test(text)) expect(!text.includes('Total'), 'an empty list still has its column labels');
     await sheetShut(page);
     await finished(page);
   });

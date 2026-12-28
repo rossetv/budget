@@ -406,12 +406,17 @@
   }
 
   const isLate = () => seconds() >= 3 * 3600;
+  // A finger is told to pull the page down. A mouse is shown that the line itself can be clicked.
+  const byFinger = () => matchMedia('(pointer: coarse)').matches;
+  // Whether the figures are old enough, or missing, for the person to ask for them.
+  const toAsk = () => !view.busy && !nextTry() && (!view.page.updated || isLate());
   function ageWords() {
     if (view.busy) return `Checking ${checking()}…`;
     const next = nextTry();
-    if (!view.page.updated) return next ? `Next update after ${next}` : 'Nothing yet, pull down to refresh';
+    const pull = byFinger() ? ', pull down to refresh' : '';
+    if (!view.page.updated) return next ? `Next update after ${next}` : `Nothing yet${pull}`;
     if (next) return `${oldness(seconds())} old, next update after ${next}`;
-    if (isLate()) return `${oldness(seconds())} old, pull down to refresh`;
+    if (isLate()) return `${oldness(seconds())} old${pull}`;
     return seconds() < 60 ? 'Updated just now' : `Updated ${oldness(seconds())} ago`;
   }
 
@@ -709,7 +714,7 @@
     age.hidden = quiet;
     if (quiet) return;
     const now = ageWords();
-    text(age, now, 0, 5, still);
+    text(age, toAsk() && !byFinger() ? [now, icons.regular()] : now, 0, 5, still);
     age.setAttribute('aria-label', `${now}. Refresh`);
     age.classList.toggle('aged', isLate() && !view.busy);
   }
@@ -795,7 +800,7 @@
             'missing',
             lean(
               `${both(missing)} ${missing.length > 1 ? 'aren’t' : 'isn’t'} in these figures${isAdmin ? ' yet' : ''}`,
-              isAdmin && 'Settings, under Banks, shows each account',
+              null,
               isAdmin &&
                 h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'Open Banks')),
             ),
@@ -1356,7 +1361,7 @@
         withAccount: true,
       });
     }
-    const chosen = view.page.banks[0];
+    const chosen = bankInUse();
     // Connected, and no account ticked yet: what is missing is the choice, not the bank.
     if (view.page.unticked) {
       return screen({
@@ -1383,13 +1388,18 @@
     });
   }
 
+  // The first bank whose access has not ended: the one that can be said to be connected.
+  const bankInUse = () =>
+    view.page.banks.find((name) => !view.page.access.some((bank) => bank.ended && bank.bank === name)) ??
+    view.page.banks[0];
+
   // Setup is over, so the bank chosen there is approved again from here. When it is connected and only
   // waits for its accounts to be ticked, or when there is none, Settings has the rest.
   async function firstBank(button) {
     button.disabled = true;
     try {
       const { banks } = await budget.askHouse();
-      const chosen = banks.find((bank) => bank.name === view.page.banks[0]);
+      const chosen = banks.find((bank) => bank.name === bankInUse());
       if (chosen && !(chosen.connected && chosen.accounts.length)) {
         return await connect(button, { connection: chosen.id, country: chosen.country, name: chosen.name });
       }

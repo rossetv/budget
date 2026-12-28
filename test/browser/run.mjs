@@ -3762,7 +3762,7 @@ try {
     await page.run(`top_().querySelectorAll('.tr-bar')[top_().querySelectorAll('.tr-bar').length - 1].click()`);
     expect(await page.run(`top_().querySelector('.tr-cap')?.textContent`) === 'So far, against the average month', 'the month so far is not headed so');
     await tap(page, 'button.chip', 'Groceries');
-    await page.until(`/Groceries/.test(top_().querySelector('.tr-head').textContent) && top_().querySelector('.tr-compare').innerText.includes('than the average month')`, 'Groceries against its average');
+    await page.until(`/Groceries/.test(top_().querySelector('.tr-head').textContent) && /^vs average /.test(top_().querySelector('.tr-vs')?.textContent)`, 'Groceries against its average');
     await everyBarCompares(page);
     await fits(page);
     await finished(page);
@@ -3942,7 +3942,7 @@ try {
         expect(seen.axis.every(running), `the axis is mislabelled ${what}`);
         expect(seen.cap === `Against the average ${noun}` && seen.chart === `Spending by ${noun}`, `the comparison is misnamed ${what}`);
         await tap(page, 'button.chip', 'Groceries');
-        await page.until(`top_().querySelector('.tr-compare p').textContent.includes('average ${noun} (')`, `Groceries against the average ${noun}`);
+        await page.until(`/Groceries/.test(top_().querySelector('.tr-head').textContent) && /^vs average /.test(top_().querySelector('.tr-vs')?.textContent)`, `Groceries against the average ${noun}`);
       }
       await finished(page);
 

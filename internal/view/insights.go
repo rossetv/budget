@@ -32,12 +32,8 @@ func (v *View) Insights(ctx context.Context, p model.Person, rng model.InsightsR
 			out.Buckets = append(out.Buckets, g.bucket(w.First, w.Last))
 		}
 	}
-	out.Hero = g.hero(out.Period, out.Unit)
-	// An account that counts and has given no balance leaves the week page without figures to agree with.
-	if rng == model.InsightsWeek && g.weekly != "" && s.inFigures() {
-		if err := g.weekPage(ctx, &out.Hero); err != nil {
-			return model.Insights{}, err
-		}
+	if out.Hero, err = g.card(ctx, rng, out.Unit); err != nil {
+		return model.Insights{}, err
 	}
 	out.Line = g.line(out.Unit)
 
@@ -83,6 +79,21 @@ func (g *glance) currency(rate *model.RateLine) model.Currency {
 		return rate.To
 	}
 	return g.s.money.rules.Currency()
+}
+
+// card is how a range stands, as the card of the overview says it.
+func (g *glance) card(ctx context.Context, rng model.InsightsRange, unit model.Length) (model.InsightsHero, error) {
+	h := g.hero(g.span(rng), unit)
+	// An account that counts and has given no balance leaves the week page without figures to agree with.
+	p := g.period(0)
+	same := rng == model.InsightsWeek && g.weekly != "" ||
+		rng == model.InsightsMonth && !h.Hidden && monthOf(g.today) == model.InsightsSpan{First: p.First, Last: p.Last}
+	if same && g.s.inFigures() {
+		if err := g.weekPage(ctx, &h); err != nil {
+			return model.InsightsHero{}, err
+		}
+	}
+	return h, nil
 }
 
 // weekPage takes what was spent, the budget and what is left from the very figures of the week page, so that

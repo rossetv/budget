@@ -2,8 +2,9 @@
 
 ![Six pages on a phone: the menu, Accounts, Limits, Regular payments, Search and Category rules](tour.svg)
 
-Home, Trends and Plan are pictured in the [README](../README.md). Pull down on Home to ask the bank for fresh
-figures. The piggy stands at the end of what is left and shows money come and go. It has no setting.
+Home, Trends and Plan are pictured in the [README](../README.md). Pull down on Home, or on a computer click the
+line under Balance, to ask the bank for fresh figures. The piggy stands at the end of what is left and shows money
+come and go. It has no setting.
 
 It can be played with, and nothing you do to it changes a figure:
 

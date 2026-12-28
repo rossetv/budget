@@ -99,7 +99,8 @@ func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, me model
 	}
 	var was []string
 	if in.Was != nil {
-		was = []string{*in.Was}
+		// Cleaned as the name was before it was stored, or what was typed would read as changed elsewhere.
+		was = []string{model.Undirected(*in.Was)}
 	}
 	if err := s.store.RenameMerchant(r.Context(), merchant, custom, was...); err != nil {
 		return err

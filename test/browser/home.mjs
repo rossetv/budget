@@ -801,4 +801,81 @@ export default async function home(helpers) {
       });
     });
   }
+
+  // Six hours old on waking, then read again: the line it gives way to is shorter than the one that fades.
+  await withState('usual', '', async (dev) => {
+    for (const [size, by] of [[phone, 'a finger'], [computer, 'a mouse']]) {
+      await check(`home old figures give way on one line, and ask of ${by} only what it can do`, async () => {
+        const page = await open(dev.address, size);
+        await page.settled();
+        await page.run(`(() => { const now = Date.now.bind(Date); window.ahead_ = 6 * 3600e3; Date.now = () => now() + window.ahead_; })()`);
+        await page.until(`/^6 hours old/.test(document.querySelector('.sync > span').textContent)`, 'the age');
+        const [said, drawn] = await page.run(`[document.querySelector('.sync > span').textContent, !!document.querySelector('.sync > span svg')]`);
+        expect(by === 'a finger' ? /pull down to refresh/.test(said) && !drawn : !/pull/i.test(said) && drawn, `it says ${said}, picture ${drawn}`);
+        const faded = await page.run(`new Promise((done) => {
+          const age = document.querySelector('.sync');
+          new MutationObserver((_, seen) => {
+            const was = age.querySelector(':scope > .was');
+            if (!was) return;
+            seen.disconnect();
+            done([was.scrollHeight, was.textContent]);
+          }).observe(age, { childList: true });
+          window.ahead_ = 0;
+          budget.reread();
+        })`);
+        expect(faded[0] <= 24, `“${faded[1]}” fades ${faded[0]} px tall`);
+        await finished(page);
+      });
+    }
+  });
+
+  await withState('new-admin', '', async (dev) => {
+    await check('home does not call a bank connected whose access has ended', async () => {
+      const page = await changing(dev.address, `body.unticked = true; body.banks = ['Sample Savings', 'Example Bank'];
+        body.access = [{ bank: 'Sample Savings', connection: 2, ended: true, daysLeft: 0 }]`, { from: 'true' });
+      await page.until(`document.querySelector('.first h2')?.textContent === 'Choose the accounts you spend from'`, 'the choice');
+      const text = await page.run(`document.querySelector('.first').innerText`);
+      expect(text.includes('Example Bank is connected.'), `it reads ${text}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('home says which accounts are missing by its button, with no sentence about it', async () => {
+      const page = await changing(dev.address, `Object.assign(body, { access: [], unusable: [], missing: ['Side money'] })`, { from: 'true' });
+      await page.until(`!!document.querySelector('.notice .warn button')`, 'the line');
+      const [said, button] = await page.run(`[document.querySelector('.notice .warn div').textContent, document.querySelector('.notice .warn button').textContent]`);
+      expect(said === 'Side money isn’t in these figures yet' && button === 'Open Banks', `it says ${said}, ${button}`);
+      await finished(page);
+    });
+  });
+
+  // Back from an earlier week: the long title fades out as "Balance" arrives, and the age line returns.
+  await withState('usual', '', async (dev) => {
+    for (const [size, motion] of [[phone, 'no-preference'], [computer, 'no-preference'], [phone, 'reduce']]) {
+      await check(`home back from a week, the title fades whole and the age line waits for it, at ${size.width}, motion ${motion}`, async () => {
+        const page = await open(dev.address, size);
+        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] });
+        await page.settled();
+        await page.run(`document.querySelector('.week .step button').click()`);
+        await page.until(`document.querySelector('.sync').hidden`, 'the week before');
+        await page.settled();
+        const [spill, opacity] = await page.run(`new Promise((done) => {
+          const cap = document.querySelector('.cap');
+          const age = cap.querySelector('.sync');
+          const seen = [0];
+          new MutationObserver((_, all) => {
+            const was = cap.querySelector('h1 > .was');
+            if (was) seen[0] = was.scrollWidth - was.clientWidth;
+            if (!age.hidden && seen.length === 1) seen.push(Number(getComputedStyle(age).opacity));
+            if (seen.length === 2 && cap.querySelector('h1 > span').textContent === 'Balance') (all.disconnect(), done(seen));
+          }).observe(cap, { childList: true, subtree: true, attributes: true });
+          document.querySelector('.week .step button:last-of-type').click();
+        })`);
+        expect(spill <= 0, `the old title is cut by ${spill} px`);
+        expect(motion === 'reduce' ? opacity > 0.5 : opacity < 0.1, `the age line shows at opacity ${opacity}`);
+        await finished(page);
+      });
+    }
+  });
 }
