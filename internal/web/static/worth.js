@@ -1,7 +1,7 @@
 'use strict';
 // What a person has and owes: its groups and their sums, one row of it with who sees it, and what is in no total.
 {
-  const { h, both, face, drawing, vars } = kit;
+  const { h, both, face, drawing, vars, icons, accIcon, catIcon } = kit;
 
   // ---- what they have, by group
 
@@ -54,9 +54,12 @@
   const tone = (n) => (n < 0 ? 'sh-down' : 'sh-up');
   const percent = (n) => `${n < 0 ? '−' : '+'}${(Math.abs(n) / 100).toFixed(1)}%`;
 
-  // currency is the list's. A rich row has the year's price, drawn from closes and broken off at the jumps, and the
-  // growth since it was bought.
-  function line(row, currency, { rich = false, closes, jumps } = {}) {
+  // The picture of a thing kept by hand, by its kind.
+  const PICTURES = { shares: () => icons.trends(), cash: () => catIcon('cash'), other: () => icons.uncat() };
+
+  // currency is the list's. A tiled row has its picture in place of the bar. A rich row has the year's price, drawn
+  // from closes and broken off at the jumps, and the growth since it was bought.
+  function line(row, currency, { tiled = false, rich = false, closes, jumps } = {}) {
     const { place, pairOf, noFigure, MARK, warnings, remember } = budget.accountWords;
     const { of } = row;
     const { about, WHY, unitsOf, priceOf } = budget.assetWords;
@@ -78,19 +81,21 @@
     const missing = row.account ? noFigure(of) : WHY[of.why] || 'No figure';
     const empty = row.account && bare(of);
     const end = h('span.sw-end', !empty && (figure ? h('em', figure) : h('small', missing)));
-    if (rich && of.growth != null) end.append(h(`small.${tone(of.growth)}`, percent(of.growth)));
-    else if (!empty && own && own !== words) end.append(h('small', own));
+    // A rich row gives the growth in place of the other amount. A tiled one keeps both, and only for the owner.
+    const grew = (rich || (tiled && of.mine)) && of.growth != null;
+    if (!(rich && grew) && !empty && own && own !== words) end.append(h('small', own));
+    if (grew) end.append(h(`small.${tone(of.growth)}`, percent(of.growth)));
     return h(
       'li',
       vars(
         h(
-          `button.sw-line.${row.group}`,
+          `button.sw-line.${row.group}${tiled ? '.tiled' : ''}`,
           {
             type: 'button',
             'data-go': `${row.account ? 'account' : 'asset'}/${row.id}`,
             onclick: () => budget.push(row.account ? 'account' : 'asset', row.id),
           },
-          h('i.sw-rule'),
+          tiled ? h('span.sw-tile', { 'aria-hidden': 'true' }, row.account ? accIcon(of.icon) : PICTURES[of.kind]()) : h('i.sw-rule'),
           h('span.t', h('b', row.name), h('small', seers(of), h('span.dk-words', words)), marks.length > 0 && h('span.acc-marks', marks.map((text) => h('span.flag.down', text)))),
           rich && spark(closes, jumps),
           end,

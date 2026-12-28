@@ -30,6 +30,37 @@
   align-items: center;
   height: 20px;
 }
+/* A row with its picture, which wears the colour its bar would. */
+.sw-line.tiled {
+  padding-left: 8px;
+}
+.sw-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: color-mix(in oklab, var(--c) 14%, var(--paper));
+  color: var(--c);
+}
+/* On the narrowest phones the words keep their room. */
+@media (max-width: 359px) {
+  .sw-line.tiled {
+    gap: 8px;
+  }
+  .sw-tile {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+  }
+  .sw-line.tiled .sw-end em {
+    font-size: 16px;
+  }
+  .sw-line.tiled small {
+    font-size: 13px;
+  }
+}
 /* The marks of a row, under its words. */
 .acc-marks {
   display: flex;

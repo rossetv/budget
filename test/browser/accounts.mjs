@@ -1395,6 +1395,31 @@ export default async function accounts({
     }),
   );
 
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a row wears the icon its owner chose, for whoever sees it', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const name = 'Dollar savings';
+      expect(await drawn(page, row(name), 'card'), 'the row has not the usual icon');
+      await openAccount(page, name);
+      await page.run(`${tile}.click()`);
+      await gridOpen(page);
+      await page.run(`${picture('piggy')}.click()`);
+      await gridShut(page);
+      await back(page);
+      await page.until(`heading_() === 'Accounts' && ${row(name)}.querySelector('svg').outerHTML === kit.accIcon('piggy').outerHTML`, 'the row to wear the new icon');
+      try {
+        const other = await openSam(dev);
+        await openAccounts(other);
+        expect(await drawn(other, row(name), 'piggy'), 'somebody who sees it has not the owner’s icon');
+        await finished(other);
+      } finally {
+        await signOut(dev);
+      }
+      await finished(page);
+    }),
+  );
+
   await everyLook('accounts the title stays put while the pictures are open', 'several-accounts', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await openAccounts(page);

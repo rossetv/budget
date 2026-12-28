@@ -450,7 +450,7 @@
           h(
             'section',
             h('.day', h('h3', name), h('span', currency.code && items.some((row) => row.worth != null) ? amount(worth) : '')),
-            h('ul', items.map((row) => budget.worth.line(row, currency))),
+            h('ul', items.map((row) => budget.worth.line(row, currency, { tiled: true }))),
           ),
         ),
         h('section', add, budget.cardsLine()),
