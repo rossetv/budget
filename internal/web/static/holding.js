@@ -252,7 +252,8 @@
       const out = all.slice(Math.max(0, known));
       // A range with a single close in it still needs a line.
       if (out.length < 2) return all.slice(-2).map((point) => ({ ...point }));
-      out[0] = { ...out[0], whole: known >= 0 };
+      // Where no prices reach the day the range goes back to, the line begins before it, and the words say when.
+      out[0] = { ...out[0], whole: known >= 0 && !out[1].broken };
       return even(out);
     }
 
@@ -353,7 +354,9 @@
         const n = moves.filter((move) => move.kind === kind).length;
         return n ? ` ${n} ${n === 1 ? one : several} marked.` : '';
       };
-      summary.textContent = `${what} from ${valueOf(first.value)} on ${long(first.day)} to ${valueOf(last.value)} on ${long(last.day)}. Highest ${valueOf(high)}, lowest ${valueOf(low)}.${count('buy', 'purchase', 'purchases')}${count('sell', 'sale', 'sales')}`;
+      // Of every value in the range, the ones thinned from the line too, and not of the scale, which has what was paid.
+      const values = all.filter((point) => point.day >= first.day).map((point) => point.value);
+      summary.textContent = `${what} from ${valueOf(first.value)} on ${long(first.day)} to ${valueOf(last.value)} on ${long(last.day)}. Highest ${valueOf(Math.max(...values))}, lowest ${valueOf(Math.min(...values))}.${count('buy', 'purchase', 'purchases')}${count('sell', 'sale', 'sales')}`;
       rest();
     }
 
@@ -678,6 +681,8 @@
       forget() {
         data = null;
         points = marks = stops = [];
+        // Nothing is being read any more, so that leaving the chart draws nothing.
+        picked = -1;
         out.drawn = false;
         out.heights = scale = null;
         foot.hidden = hero.hidden = true;

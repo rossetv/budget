@@ -1438,4 +1438,48 @@ export default async function holding(helpers) {
     },
     'sam',
   );
+
+  await charts('a range that begins where there are no prices says since when the line does', async (dev) => {
+    const page = await app(dev);
+    await answering(page, HOLDING, `(a) => ({ ...a, closes: a.closes.filter(([day]) => day < '2026-10-15' || day > '2027-01-20') })`);
+    await go(page, await idOf(page, 'Harbour World ETF'));
+    await drawn(page);
+    for (const words of ['1M', '6M']) {
+      await range(page, words);
+      const read = await said(page);
+      if (words === '1M') expect(read.includes('since 14 Oct 2026') && !read.includes('in a month'), read);
+      // Six months back there are prices, so the range is named.
+      else expect(read.includes('in six months'), read);
+    }
+    await finished(page);
+  });
+
+  await charts('the spoken summary of worth names the highest and lowest worth, not what was paid', async (dev) => {
+    const page = await chartPage(dev, 'Hazel Fund');
+    const { line } = (await holdingOf(page, await idOf(page, 'Hazel Fund'))).own;
+    await tap(page, 'label', 'Worth');
+    await range(page, 'All');
+    const spoken = await page.run(`top_().querySelector('p.sr').textContent`);
+    const [, high, low] = spoken.match(/Highest (\S+), lowest (\S+\.\d\d)\./);
+    const worths = line.map(([, worth]) => worth);
+    expect(high === (await moneyWords(page, Math.max(...worths))) && low === (await moneyWords(page, Math.min(...worths))), spoken);
+    await finished(page);
+  });
+
+  await charts('an investment that goes while its chart is being read leaves no error', async (dev) => {
+    const { page, id } = await on(dev, 'Juniper Index');
+    await drawn(page);
+    await page.run(`top_().querySelector('.sh-chart').focus()`);
+    await pressKey(page, 'End');
+    const [status] = await ask(page, 'DELETE', `/api/assets/${id}`);
+    expect(status === 204, `removing answered ${status}`);
+    await page.run('budget.reread().then(() => {})');
+    await shows(page, 'This is no longer here');
+    await page.run(`(() => {
+      const box = top_().querySelector('.sh-chart');
+      box?.dispatchEvent(new PointerEvent('pointerleave'));
+      box?.blur();
+    })()`);
+    await finished(page, ['404']);
+  });
 }
