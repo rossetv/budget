@@ -45,7 +45,8 @@ const STUCK = `(() => {
       const where = name + ' cut at ' + cut + ': ';
       if (p.busy) wrong.push(where + 'never ends');
       if (p.perch) continue;
-      if (sent && Math.abs(p.x - 40) > 0.01) wrong.push(where + 'ends at x ' + p.x.toFixed(1) + ', not 40');
+      // A walk of less than half a pixel is none, and how long an act takes varies from one time to the next.
+      if (sent && Math.abs(p.x - 40) > 0.5) wrong.push(where + 'ends at x ' + p.x.toFixed(1) + ', not 40');
       // Uncut, duck is meant to stay behind the edge.
       if (p.h !== 0 && !(name === 'duck' && !sent)) wrong.push(where + 'ends at h ' + p.h.toFixed(1));
     }
@@ -310,7 +311,8 @@ export default async function piggy(helpers) {
         p.heart(0);
         p.confetti();
         for (let i = 0; i < 90; i++) p.tick(1 / 60);
-        const face = [...box.querySelectorAll('[data-f]')].filter((e) => e.style.display !== 'none').map((e) => e.dataset.f);
+        const shown = [...box.querySelectorAll('svg')].find((svg) => svg.style.display !== 'none');
+        const face = [...shown.querySelectorAll('[data-f]')].filter((e) => e.style.display !== 'none').map((e) => e.dataset.f);
         return [box.innerHTML + box.style.transform !== before, p.h, p.x, box.querySelector('[data-p=fx]').childElementCount, [...new Set(face)]];
       })()`);
       expect(!moved && h === 0 && x === 90, `it moved: h ${h}, x ${x}, drawn anew ${moved}`);

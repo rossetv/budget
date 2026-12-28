@@ -100,8 +100,9 @@
     // A jump that turns about its height.
     twirl(high = 30) {
       const acts = this.leap(0, high);
-      const { f } = acts[1];
-      acts[1].f = (u) => {
+      const flight = acts.find((act) => act.flies);
+      const { f } = flight;
+      flight.f = (u) => {
         f(u);
         this.pose.yaw = u >= 1 ? 0 : TAU * smooth(u);
       };
@@ -569,11 +570,13 @@
 
     // Up under something with its head, which hit() is told of, and down again.
     bump(high, hit) {
-      const acts = this.leap(0, high);
-      const { f } = acts[1];
-      const top = Math.sqrt((2 * high) / GRAVITY) / acts[1].d;
+      // At every size it reaches what it is up to.
+      const acts = this.leap(0, high, 0, 0, true);
+      const flight = acts.find((act) => act.flies);
+      const { f } = flight;
+      const top = Math.sqrt((2 * high) / GRAVITY) / flight.d;
       let done = false;
-      acts[1].f = (u) => {
+      flight.f = (u) => {
         f(u);
         if (done || u < top) return;
         done = true;
@@ -849,8 +852,9 @@
       const c = this.charged;
       const high = Math.min(room, 14 + c * 90);
       const jump = this.leap(0, high, 0, high < 30 ? 0 : c === 1 ? 2 : 1);
-      const { on } = jump[1];
-      jump[1].on = () => {
+      const flight = jump.find((act) => act.flies);
+      const { on } = flight;
+      flight.on = () => {
         on();
         this.puff(1 + Math.round(c * 2), 0);
         this.bit(BITS.wave, { y: 0, ground: true, life: 0.45, s0: 0.8, s1: 1.4 + c * 2 });

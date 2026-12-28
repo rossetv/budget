@@ -468,7 +468,7 @@ export default async function piggyTouch(helpers) {
 
     // ---- how it is built and dressed
 
-    await check('piggy-touch it is starved when the money runs out and fat when there is plenty, by the budget and not by the amount', async () => {
+    await check('piggy-touch it is bones when the money runs out and fat when there is plenty, by the budget and not by the amount', async () => {
       const page = await standing(dev);
       const build = async (change) => {
         await figures(page, change);
@@ -476,7 +476,7 @@ export default async function piggyTouch(helpers) {
         return page.run(`(() => {
           const { pet } = budget.piggy;
           const shown = (part) => pet.parts[part][0].style.display !== 'none' && pet.parts[part][0].getAttribute('display') !== 'none';
-          return { build: pet.build, wide: pet.wide, ribs: shown('ribs'), chins: shown('chins') };
+          return { build: pet.build, wide: pet.wide, ribs: shown('ribs'), chins: shown('chins'), bones: pet.bony };
         })()`);
       };
       const money = (left, extra, kind, times = 1) =>
@@ -485,13 +485,15 @@ export default async function piggyTouch(helpers) {
       const gone = await build(money(0, 0, 'spent'));
       const rich = await build(money(13500, 13500 * 14, 'left'));
       expect(Math.abs(usual.build) < 0.01 && !usual.ribs && !usual.chins, `with its budget whole it is ${quoted(usual)}`);
-      expect(gone.build === -1 && gone.ribs && gone.wide < 19, `with nothing left it is ${quoted(gone)}`);
+      expect(gone.bones && !usual.bones, `with nothing left it is ${quoted(gone)}`);
       expect(rich.build === 1 && rich.chins && rich.wide > 30, `with 14 budgets to spare it is ${quoted(rich)}`);
       const more = await build(money(13500, 13500 * 2, 'left'));
       const same = await build(money(13500, 13500 * 2, 'left', 430));
       expect(more.build > 0.4 && more.build < 0.8 && more.build === same.build, `the same in another currency it is ${same.build}, not ${more.build}`);
       const saver = await build(money(900, 0, 'left'));
       expect(saver.build === 0, `with little left that will do, it is ${quoted(saver)}`);
+      const thin = await build(money(900, 13500 * 2, 'use-extra'));
+      expect(thin.build < -0.3 && thin.ribs && !thin.bones, `with as little left, and Extra to use, it is ${quoted(thin)}`);
       const none = await build('next.period.budget = null; n.budgetLeft = 0');
       expect(none.build === 0, `with no budget it is ${quoted(none)}`);
       await finished(page);

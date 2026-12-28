@@ -369,6 +369,7 @@
         },
       };
       const flight = {
+        flies: true,
         d: air,
         on: () => {
           this.S.x = 0.1;
@@ -751,7 +752,9 @@
       if (this.bits.length >= MOST || calm()) return;
       this.wake();
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      el.innerHTML = art;
+      // A drawing already in the page is copied as nodes: as text its styles would be written anew, and refused.
+      if (typeof art === 'string') el.innerHTML = art;
+      else el.append(...art.map((node) => node.cloneNode(true)));
       this.parts.fx[0].append(el);
       const bit = {
         el, age: 0, vx: 0, vy: 0, g: 0, life: 1, r: 0, vr: 0, s0: 1, s1: 1,
@@ -1366,7 +1369,12 @@
       if (about <= 0.15) return;
       const x = (19.5 * this.girth + Math.abs(turn) * 1.5) * plump * side * (0.55 + 0.45 * about);
       set(tailbox[0], 'transform', `translate(${num(x)} ${num(-17 - this.up - this.stilts + lying * 5)}) scale(${side} 1)`);
-      set(tail[0], 'transform', `rotate(${num(-14 + wag - this.W.x * side - lying * -28)})`);
+      set(tail[0], 'transform', `rotate(${num(this.tailAt(-14 + wag - this.W.x * side - lying * -28))})`);
+    }
+
+    // The angle its tail is at, of the one it wags to.
+    tailAt(angle) {
+      return angle;
     }
 
     // What it wears and holds.
@@ -1471,6 +1479,6 @@
 
   // The coin alone, for one that flies across the page to or from it.
   Piggy.COIN = BITS.COIN;
-  Object.assign(Piggy, { GRAVITY, GAITS, SLOT, clamp, smooth, easeOut });
+  Object.assign(Piggy, { GRAVITY, GAITS, SLOT, clamp, smooth, easeOut, set, show });
   window.Piggy = Piggy;
 }

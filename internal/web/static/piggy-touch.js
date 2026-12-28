@@ -49,6 +49,7 @@
   let eared = 0;
   let peeks = 0;
   let hatted = 0;
+  let flicked = 0; // which way its skull has just been flicked
 
   function nextTrick() {
     for (;;) {
@@ -104,7 +105,11 @@
     pet.mood = hands.moodOf() === 'flat' ? 'flat' : 'fine';
     // A click from a key or a script has no place on it.
     const at = e.detail ? from(e) : null;
-    if (streak === 11) {
+    // at some sizes it has an answer of its own to that same tap.
+    const own = at && pet.answersTo(partAt(at), at, streak, flicked);
+    flicked = 0;
+    if (own) pet.now(...own, settled);
+    else if (streak === 11) {
       streak = 0;
       pet.now(...pet.faint(), settled);
     } else if (streak === 6) pet.now(...pet.huff(), settled);
@@ -133,9 +138,11 @@
     const { place } = hands;
     if (!place || place === 'sheet' || place === 'sun') return;
     const [x, y] = from(e);
-    hand = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, path: 0, does: 'touch', seen: [], grip: [x, y] };
+    hand = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, path: 0, at: e.timeStamp, does: 'touch', seen: [], grip: [x, y] };
     note(e);
     hands.stir();
+    pet.touch = [x, y];
+    hand.leg = !hands.free && pet.bony && partAt([x, y]) === 'feet' ? (x < 0 ? 'fl' : 'fr') : null;
     // Taken out of the air, it is in the hand at once.
     if (hands.free) return lift();
     if (pet.mood !== 'sleep') pet.poke(x, y);
@@ -150,6 +157,8 @@
   // Held down where it is, it stores up a jump.
   function store() {
     if (hand?.does !== 'touch' || !hands.place || pet.mood === 'sleep') return;
+    // A finger already rubbing a starving one is on its way to a stroke, which 260 ms leave a finger no time for.
+    if (pet.thin > 0.4 && hand.path > 16) return;
     hand.does = 'store';
     pet.now(...pet.charge());
   }
@@ -172,6 +181,17 @@
     const [x, y] = hand.grip;
     pet.seize(...pet.dangle(() => (hand ? grasp() : last), [clamp(x, -20, 20), clamp(y, -42, -6)]));
   }
+  // a skeleton held by a hoof leaves that leg in the hand.
+  function unleg() {
+    clearTimeout(hand.timer);
+    const own = hand;
+    const at = () => {
+      const place = holder.getBoundingClientRect();
+      return [own.x - place.left, place.top - own.y];
+    };
+    if (pet.pluck(hand.leg, at)) hand.does = 'leg';
+    else lift();
+  }
   let last = [0, 0]; // where the hand was as it let go
 
   function drag(e) {
@@ -179,10 +199,13 @@
     hand.path += Math.hypot(e.clientX - hand.x, e.clientY - hand.y);
     Object.assign(hand, { x: e.clientX, y: e.clientY });
     note(e);
-    if (hand.does === 'hold') return;
+    if (hand.does === 'hold' || hand.does === 'leg') return;
+    // a stroke is leaned into, and played on its ribs.
+    pet.touch = from(e);
+    if (pet.bony && !hand.leg) pet.strums(...pet.touch);
     if (!hands.place) return release(e);
     const far = Math.hypot(hand.x - hand.x0, hand.y - hand.y0);
-    if (far > (hand.does === 'stroke' ? STRAY * 1.6 : STRAY)) lift();
+    if (far > (hand.does === 'stroke' ? STRAY * 1.6 : STRAY)) hand.leg ? unleg() : lift(); // unleg
     else if (hand.path > 90 && hand.does !== 'store' && pet.mood !== 'sleep') stroke();
   }
 
@@ -202,6 +225,17 @@
     if (!hand || (e.pointerId !== undefined && e.pointerId !== hand.id)) return;
     clearTimeout(hand.timer);
     const { does } = hand;
+   
+    if (does === 'leg') {
+      const [vx, vy] = speed(e.timeStamp);
+      hand = null;
+      spent = true;
+      pet.unhand(vx, -vy);
+      return;
+    }
+    const [dx, dy] = [hand.x - hand.x0, hand.y - hand.y0];
+    const quick = e.timeStamp - hand.at < 220 && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy);
+    flicked = does === 'touch' && pet.bony && quick && hand.grip[1] < -14 ? Math.sign(dx) : 0;
     if (does === 'hold') {
       last = grasp();
       const [vx, vy] = speed(e.timeStamp);
@@ -554,7 +588,7 @@
       const { bit, what } = next;
       // The nearest side of it, where it is reached with its snout.
       pet.next(
-        ...pet.go(bit.x),
+        ...pet.rushes(bit.x), // rushes is go for all but a starving one
         pet.do(() => bit.gone || pet.end(bit)),
         ...pet.munch(what),
         ...(++eaten % 5 ? [] : pet.burp()),
