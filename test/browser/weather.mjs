@@ -205,6 +205,8 @@ export default async function weather(helpers) {
       // late, would put a new ball in the place of the held one.
       await page.run(`document.querySelector('.pet').style.visibility = 'hidden';
         window.set_ = budget.sky.set; budget.sky.set = budget.sky.plays = () => {};`);
+      // Nor does the piggy kick the ball a second after it is let go of, which rightly draws it again.
+      await page.run('budget.piggy.pet.kickBall = () => []');
       for (const end of ['second finger', 'cancel']) {
         await page.run(`set_(${scene('sun')})`);
         await atRest(page);
@@ -219,7 +221,7 @@ export default async function weather(helpers) {
         expect((await page.run('budget.sky.ball()')) < before, 'the finger does not hold the ball');
         if (end === 'cancel') await touch('touchCancel', []);
         else {
-          await touch('touchStart', [lifted, { x: 30, y: 60, id: 2 }]);
+          await touch('touchStart', [lifted, { x: 30, y: at.y - 40, id: 2 }]);
           await touch('touchEnd', []);
         }
         await drawsNothing(page, `after a ${end}`);
