@@ -452,6 +452,7 @@ func TestAMembersCardUsedOnlyBeforeTheStartIsLeftOutAndCounted(t *testing.T) {
 		bought("2027-04-20", "2222", 700),
 	)
 	h.trackFrom("2027-04-30")
+	h.limit(h.sam, model.LookBackEverything) // with a limit it would tell of the purchase, so it is listed as unused
 	profile, err := h.Profile(t.Context(), h.sam)
 	h.must(err)
 	if len(profile.Ways) != 0 {

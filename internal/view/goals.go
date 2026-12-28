@@ -106,8 +106,12 @@ func (s goalSight) readsAs(code string) error {
 	return nil
 }
 
-// offered is the leftover for goals, nil when its period is before the history.
+// offered is the leftover for goals, nil when its period is before the history. Goals go by the admin's day, which can
+// be ahead of the person's, so one with a limit who may see no entry is told apart: today is no start of a history then.
 func offered(r model.GoalRules, seen money) *model.GoalLeftover {
+	if seen.since != "" && len(seen.spending()) == 0 {
+		return nil
+	}
 	if offer := r.Leftover(); offer != nil && offer.Last >= seen.history() {
 		return offer
 	}
@@ -336,7 +340,7 @@ func (s goalSight) history(goal model.Goal, most int) (out []model.GoalEntry, mo
 
 // savedFrom is how long the period was that a saving came from, whatever the budget's length is now.
 func (s goalSight) savedFrom(m model.GoalMove) model.Length {
-	if p := s.goalRules.PeriodOn(m.First); p.First == m.First && p.Last == m.Last {
+	if p := s.money.rules.PeriodOn(m.First); p.First == m.First && p.Last == m.Last {
 		return p.Every // which knows one cut short for what it was
 	}
 	// The budget has been changed from before it since, so only its own days tell.

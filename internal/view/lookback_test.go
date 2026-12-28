@@ -491,13 +491,30 @@ func (h *home) pages(p model.Person) map[string]string {
 	add("limits", limits, err)
 	goals, err := h.Goals(ctx, p)
 	add("goals", goals, err)
+	for _, g := range goals.Goals {
+		moves, err := h.GoalMoves(ctx, p, g.ID)
+		add(fmt.Sprint("goal moves ", g.ID), moves, err)
+	}
 	from, err := h.GoalsVisibleFrom(ctx, p)
 	add("goals from", from, err)
+	profile, err := h.Profile(ctx, p)
+	add("profile", profile, err)
 	plan, err := h.SuggestGoalPlan(ctx, p, model.GoalPlanAsk{Name: "Kayak", Price: 5000000})
 	add("goal plan", plan, err)
 	own, err := h.AccountEntries(ctx, p, "own", "")
 	add("own account", own, err)
 	return out
+}
+
+// tellsNothing compares what a person sees of a household with what they see of the same one without older entries.
+func tellsNothing(t *testing.T, whole, cut *home, p model.Person, when string) {
+	t.Helper()
+	want := cut.pages(p)
+	for asked, got := range whole.pages(p) {
+		if got != want[asked] {
+			t.Errorf("%s: %s tells of something older:\n%.700s\nwithout it:\n%.700s", when, asked, got, want[asked])
+		}
+	}
 }
 
 // The history may begin well inside the limit. How far back the periods go, the refusals past them, the currency
@@ -521,6 +538,9 @@ func TestWhereTheHistoryBeginsInsideTheLimitNothingTellsOfAnOlderEntry(t *testin
 					kept.Account = "own"
 					h.read(conn, leftOut("own", kept))
 					h.goal(500000, 0, "2027-05-04", 1000)
+					h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{
+						Pays: []model.WayOwner{{Way: model.Way{Kind: model.WayCard, Last4: "9999"}, Person: h.sam.ID}},
+					}))
 					h.currency(h.sam, "KZT")
 					h.with(rates)
 					return h
@@ -533,16 +553,44 @@ func TestWhereTheHistoryBeginsInsideTheLimitNothingTellsOfAnOlderEntry(t *testin
 							h.trackFrom(track)
 							h.limit(h.sam, limit)
 						}
-						want := cut.pages(cut.sam)
-						for asked, got := range whole.pages(whole.sam) {
-							if got != want[asked] {
-								t.Errorf("a limit of %s, tracking from %q: %s tells of something older:\n%.700s\nwithout it:\n%.700s", limit, track, asked, got, want[asked])
-							}
-						}
+						tellsNothing(t, whole, cut, cut.sam, fmt.Sprintf("a limit of %s, tracking from %q", limit, track))
 					}
 				}
 			})
 		}
+	}
+}
+
+func TestALeftoverTellsNothingOlderWhereTheViewersDayIsBehindTheAdmins(t *testing.T) {
+	t.Parallel()
+	household := func(entries ...model.Entry) *home {
+		h, _ := oneAccount(t, "2027-05-02T23:30:00Z", 100000, entries...) // Monday in Dublin, the admin's zone
+		zone := "America/New_York"
+		h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{TimeZone: &zone}))
+		h.limit(h.sam, model.LookBackPeriod)
+		h.weeklyBudget(20000)
+		h.goal(500000, 0, "2027-05-02", 1000)
+		return h
+	}
+	whole, cut := household(bought("2027-04-20", "1111", 700)), household()
+	tellsNothing(t, whole, cut, cut.sam, "with no entry in sight")
+}
+
+func TestASavingFromAShortFirstPeriodTellsNothingOlder(t *testing.T) {
+	t.Parallel()
+	household := func(older ...model.Entry) *home {
+		h, _ := oneAccount(t, "2027-04-12T12:00:00Z", 100000, append(older, bought("2027-03-20", "1111", 900))...)
+		sundays := weeklyFrom("2027-03-13", 40000) // a Saturday, so the first period is that day alone
+		sundays.Day = 7
+		h.budgets(weeklyFrom("", 40000), sundays)
+		h.goal(500000, 500, "2027-03-13", 1000)
+		h.limit(h.sam, model.LookBackMonth)
+		return h
+	}
+	whole, cut := household(bought("2027-02-20", "1111", 700)), household()
+	tellsNothing(t, whole, cut, cut.sam, "from a Saturday")
+	if got := cut.pages(cut.sam)["goal moves 1"]; !strings.Contains(got, `"day":"2027-03-13","kind":"saved"`) {
+		t.Fatalf("no saving from the short period to compare: %s", got)
 	}
 }
 

@@ -847,6 +847,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A way is listed (`OwnedWay`) only when it was used since the tracking start, or never used. A way used only
   before the start is not listed, and `Settings.olderWays` lists such cards (digits, network when known, person), its length their count. One never used, as a card given by
   its digits, is listed with `lastUsed` empty: that is how "never used" differs from "used only before the start".
+  The `Profile` of a member with a look-back limit lists both as never used, so that it tells nothing of an older purchase.
 - `lastShop` is the name of the purchase of `lastUsed`; `shops` are the names it was used at since the start,
   each once, newest first, at most 50. Searching matches digits or any of `shops`.
 - A way that is not listed still belongs to its person. A `PersonChange.pays` never changes the owner of a way

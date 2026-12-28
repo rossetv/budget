@@ -280,6 +280,10 @@ func (v *View) Profile(ctx context.Context, p model.Person) (model.Profile, erro
 		out.People = faces(s.people)
 		out.Ways, _ = s.ways(s.money.everything())
 	} else {
+		if s.money.since != "" {
+			// Left out, a card of theirs used only before the start would tell of that use: it is listed as unused.
+			s.usedBefore = nil
+		}
 		out.Ways, _ = s.ways(s.money.spending())
 		out.Ways = slices.DeleteFunc(out.Ways, func(w model.OwnedWay) bool { return w.Person != s.me.ID })
 	}
