@@ -534,6 +534,49 @@ export default async function insights({ everyLook, withState, check, open, fini
     await finished(page);
   });
 
+  await once('trends say how a bar compares in a row, and mark in the key what the arrow means', 'trends', async (dev) => {
+    const page = await open(dev.address, phone);
+    await intoTrends(page);
+    await page.until(`top_().querySelectorAll('.tr-bar').length > 3`, 'the bars');
+    const pick = (i) => page.run(`(() => {
+      [...top_().querySelectorAll('.tr-bar')].at(${i}).click();
+      const card = top_().querySelector('.tr-compare');
+      return { said: card.querySelector('p')?.textContent || '', row: [...card.querySelectorAll('.tr-vs li > *')].map((e) => e.textContent).join(' | ') };
+    })()`);
+    const running = await pick(-1);
+    expect(!running.said && /^Left \| €[\d,]+$/.test(running.row), `the week so far reads ${quoted(running)}`);
+    const over = await page.run(`[...top_().querySelectorAll('.tr-bar')].findIndex((b) => /over budget/.test(b.getAttribute('aria-label')))`);
+    const past = await pick(over);
+    expect(!past.said && /^Over budget \| €[\d,]+$/.test(past.row), `a week over its budget reads ${quoted(past)}`);
+    expect((await page.run(`top_().querySelector('.tr-key').textContent`)).includes('▲ over'), 'the key does not say what the arrow means');
+    await tap(page, 'button.chip', 'Groceries');
+    await page.until(`/average/.test(top_().querySelector('.tr-vs')?.textContent || '')`, 'Groceries against its average');
+    const one = await pick(1);
+    expect(!one.said && /^vs average €[\d,]+ \| ([+−]€[\d,]+|about the same)$/.test(one.row), `a week of one category reads ${quoted(one)}`);
+    await finished(page);
+  });
+
+  await once('trends say nothing of a comparison there is none for', 'trends', async (dev) => {
+    const page = await open(dev.address, phone, false, (page) =>
+      page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const ask = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await ask(...args);
+            if (!String(args[0]?.url || args[0]).includes('/api/trends')) return answer;
+            const body = await answer.json();
+            for (const bar of body.bars) bar.compare = { total: bar.total };
+            return new Response(JSON.stringify(body), answer);
+          };
+        })()`,
+      }));
+    await intoTrends(page);
+    await page.until(`!!top_().querySelector('.tr-head')`, 'the card');
+    const text = await page.run(`top_().querySelector('.tr-compare').textContent`);
+    expect(!/Nothing to compare|So far\./.test(text) && (await page.run(`!top_().querySelector('.tr-compare :is(p, ul)')`)), `it reads ${text}`);
+    await finished(page);
+  });
+
   await once('trends keep the piggy under the header while the page scrolls', 'trends', async (dev) => {
     const page = await open(dev.address, phone);
     await intoTrends(page);

@@ -167,8 +167,9 @@
       // The line's figure sits in the margin above the chart, where no bar, amount or mark reaches: the average,
       // or the newest budget's.
       const newest = data.bars.findLast((bar) => bar.line != null);
-      if (value != null) kids.push(h('span.tr-key', `Average ${money(value)}`));
-      else if (budgets && newest) kids.push(h('span.tr-key', `Budget ${money(newest.line)}`));
+      const line = value != null ? `Average ${money(value)}` : budgets && newest ? `Budget ${money(newest.line)}` : '';
+      const mark = data.bars.some((bar) => bar.over) && h('span.tr-mark', '▲ over');
+      if (line) kids.push(h('span.tr-key', line, mark));
       chart.replaceChildren(...kids);
       chart.setAttribute('role', 'group');
       chart.setAttribute('aria-label', `Spending by ${unit()}`);
@@ -193,6 +194,21 @@
       drawCompare();
     }
 
+    // How the bar stands to the budget or the average: what it is measured against, and by how much.
+    function versusRow(bar, found) {
+      const row = (label, figure) => h('li', h('span', label), figure);
+      const by = (tone, figure) => h('b', { class: tone }, figure);
+      const same = h('em', 'about the same');
+      const up = found.diff > 0;
+      if (data.line !== 'budget') {
+        return row(`vs average ${money(found.against)}`, found.same ? same : by(up ? 'up' : 'down', `${up ? '+' : '−'}${money(found.diff)}`));
+      }
+      // A week still running with nothing left has a difference of nothing, and that is its "Left".
+      if (bar.soFar && !up) return row('Left', by('down', money(found.diff)));
+      if (found.same) return row(`vs ${money(found.against)} budget`, same);
+      return row(up ? 'Over budget' : 'Under budget', by(up ? 'up' : 'down', money(found.diff)));
+    }
+
     function drawCompare() {
       const bar = data.bars[picked];
       if (!bar) {
@@ -201,20 +217,12 @@
       }
       const { compare: found } = bar;
       const sub = unit();
-      let sentence;
-      if (found.against == null) sentence = bar.soFar ? 'So far. Nothing to compare it with yet.' : 'Nothing to compare it with yet.';
-      else if (data.line === 'budget') {
-        const budgetLine = money(found.against);
-        if (found.same) sentence = `About the same as the ${budgetLine} budget.`;
-        else if (bar.soFar && found.diff < 0) sentence = `So far, with ${money(found.diff)} of the ${budgetLine} budget left.`;
-        else sentence = `${money(found.diff)} ${found.diff > 0 ? 'over' : 'under'} the ${budgetLine} budget.`;
-      } else if (found.same) sentence = `${bar.soFar ? 'So far. ' : ''}About the same as the average ${sub} (${money(found.against)}).`;
-      else sentence = `${bar.soFar ? 'So far. ' : ''}${money(found.diff)} ${found.diff > 0 ? 'more' : 'less'} than the average ${sub} (${money(found.against)}).`;
+      const versus = found.against == null ? null : versusRow(bar, found);
       const largest = found.top || [];
       const name = [`${when(bar)}${bar.soFar ? ', so far' : ''}`, data.category && what(), cash(found.total, data.currency, true)];
       compare.replaceChildren(
         h('b.tr-head', name.filter(Boolean).join(' · ')),
-        h('p', sentence),
+        ...(versus ? [h('ul.tr-top.tr-vs', versus)] : []),
         ...(largest.length
           ? [
               h('b.tr-cap', `${bar.soFar ? 'So far, against' : 'Against'} the average ${sub}`),
