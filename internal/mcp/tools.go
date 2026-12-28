@@ -431,7 +431,7 @@ type bankName struct {
 
 type reach struct {
 	OldestAgo int  `json:"oldestAgo"` // the furthest period back this person may ask for
-	Limited   bool `json:"limited"`   // their look-back ends it, not the start of what is stored
+	Limited   bool `json:"limited"`   // they have a look-back, or the tracking start ends it
 }
 
 type day struct {

@@ -83,12 +83,12 @@ func TestALimitEndsWithThePeriodItsLastDayFallsIn(t *testing.T) {
 	}
 }
 
-func TestALimitPastEverythingStoredShowsAllOfIt(t *testing.T) {
+func TestALimitPastEverythingStoredShowsAllOfItAndIsStillSaid(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, "2027-05-05T12:00:00Z", 0, bought("2027-04-21", "1111", 100))
 	h.limit(h.sam, model.LookBackYear)
 	page := h.period(h.sam, 0)
-	if page.Oldest != 2 || page.Limited || h.purchases(h.sam).Since != "2026-05-05" {
+	if page.Oldest != 2 || !page.Limited || h.purchases(h.sam).Since != "2026-05-04" {
 		t.Errorf("%d periods back, limited %v, since %s", page.Oldest, page.Limited, h.purchases(h.sam).Since)
 	}
 	for ago := 3; ago < 60; ago += 20 {
@@ -453,5 +453,116 @@ func TestThePaceShowsNothingOlderThanTheLimitWhereNothingIsRegular(t *testing.T)
 	}
 	if whole, cut := pace(append(older, recent...)), pace(recent); whole != cut {
 		t.Errorf("the pace gives away something older: %+v, without it %+v", whole, cut)
+	}
+}
+
+// pages reads what the site shows of the shared budget, and gives each answer under what was asked for.
+func (h *home) pages(p model.Person) map[string]string {
+	h.t.Helper()
+	ctx, out := h.t.Context(), map[string]string{}
+	add := func(asked string, answer any, err error) {
+		out[asked] = fmt.Sprintf("%s %T %v", asJSON(h.t, answer), err, err)
+	}
+	for _, ago := range []int{0, 1, 2, 4, 5, 13, 14, 52, 53, 54, 70} {
+		page, err := h.Period(ctx, p, ago)
+		add(fmt.Sprint("period ", ago), page, err)
+	}
+	for _, by := range []model.TrendBy{model.TrendWeek, model.TrendMonth} {
+		page, err := h.Trends(ctx, p, by, 0)
+		add(fmt.Sprint("trends ", by), page, err)
+	}
+	for _, r := range []model.InsightsRange{model.InsightsWeek, model.InsightsMonth} {
+		page, err := h.Insights(ctx, p, r)
+		add(fmt.Sprint("insights ", r), page, err)
+		categories, err := h.InsightsCategories(ctx, p, r)
+		add(fmt.Sprint("categories ", r), categories, err)
+		places, err := h.InsightsPlaces(ctx, p, r)
+		add(fmt.Sprint("places ", r), places, err)
+	}
+	for _, day := range []model.Date{"2027-05-04", "2027-05-02", "2027-04-13", "2027-02-10", "2026-05-06", "2026-04-20"} {
+		page, err := h.InsightsDay(ctx, p, day)
+		add(fmt.Sprint("day ", day), page, err)
+	}
+	list, err := h.Purchases(ctx, p, "", "")
+	add("purchases", list, err)
+	one, err := h.Purchase(ctx, p, "no such purchase")
+	add("purchase", one, err)
+	limits, err := h.Limits(ctx, p)
+	add("limits", limits, err)
+	goals, err := h.Goals(ctx, p)
+	add("goals", goals, err)
+	from, err := h.GoalsVisibleFrom(ctx, p)
+	add("goals from", from, err)
+	plan, err := h.SuggestGoalPlan(ctx, p, model.GoalPlanAsk{Name: "Kayak", Price: 5000000})
+	add("goal plan", plan, err)
+	own, err := h.AccountEntries(ctx, p, "own", "")
+	add("own account", own, err)
+	return out
+}
+
+// The history may begin well inside the limit. How far back the periods go, the refusals past them, the currency
+// and what goals are offered must then be the same whether or not anything is stored before the limit.
+func TestWhereTheHistoryBeginsInsideTheLimitNothingTellsOfAnOlderEntry(t *testing.T) {
+	t.Parallel()
+	for _, every := range []model.Rhythm{{Every: model.Weekly, Day: 1}, {Every: model.Monthly, Day: 1}} {
+		for _, first := range []model.Date{"2027-05-03", "2027-04-20"} {
+			t.Run(fmt.Sprint(every.Every, " from ", first), func(t *testing.T) {
+				t.Parallel()
+				rates := fakeRates{"2027-05-03": 500}
+				if first == "2027-04-20" {
+					rates = fakeRates{"2026-01-01": 440, "2026-04-11": 460, "2027-04-01": 480, "2027-05-02": 500}
+				}
+				household := func(older ...model.Entry) *home {
+					h, _ := oneAccount(t, tuesday, 100000, append(older, bought(first, "2222", 1500), bought("2027-05-04", "2222", 900))...)
+					h.budgets(model.BudgetItem{Budget: model.Budget{Amount: 40000, Currency: "EUR", Rhythm: every}})
+					conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("own", "Sam's own", "IE29AIBK93115212341111"))
+					h.must(h.store.GiveAccount(t.Context(), h.alex, "own", h.sam.ID))
+					kept := bought("2026-04-10", "2222", 700)
+					kept.Account = "own"
+					h.read(conn, leftOut("own", kept))
+					h.goal(500000, 0, "2027-05-04", 1000)
+					h.currency(h.sam, "KZT")
+					h.with(rates)
+					return h
+				}
+				cut := household()
+				whole := household(bought("2026-03-20", "9999", 700), bought("2026-04-21", "9999", 800))
+				for _, track := range []model.Date{"", "2027-04-14", "2027-01-06"} {
+					for _, limit := range []model.LookBack{model.LookBackPeriod, model.LookBackMonth, model.LookBackQuarter, model.LookBackYear} {
+						for _, h := range []*home{cut, whole} {
+							h.trackFrom(track)
+							h.limit(h.sam, limit)
+						}
+						want := cut.pages(cut.sam)
+						for asked, got := range whole.pages(whole.sam) {
+							if got != want[asked] {
+								t.Errorf("a limit of %s, tracking from %q: %s tells of something older:\n%.700s\nwithout it:\n%.700s", limit, track, asked, got, want[asked])
+							}
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestTheAdminsOwnLimitChangesNothingInSettings(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-04-20", "1111", 500))
+	h.budgets(weeklyFrom("", 40000), weeklyFrom("2027-05-03", 50000))
+	h.currency(h.alex, "KZT")
+	h.with(fakeRates{"2026-01-01": 440, "2027-04-20": 500})
+	settings := func() string {
+		s, err := h.Settings(t.Context())
+		h.must(err)
+		for i := range s.People {
+			s.People[i].LookBack = ""
+		}
+		return asJSON(t, s)
+	}
+	want := settings()
+	h.limit(h.alex, model.LookBackYear)
+	if got := settings(); got != want {
+		t.Errorf("with a limit:\n%s\nwithout:\n%s", got, want)
 	}
 }

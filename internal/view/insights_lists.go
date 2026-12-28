@@ -53,7 +53,7 @@ func (g *glance) frame(r model.InsightsRange) insightsFrame {
 	if g.s.money.rules.Oldest() >= 0 {
 		// A week cut short cannot be set beside more days than it had.
 		cut := r == model.InsightsWeek && f.prev.First.DaysTo(f.prev.Last) < f.period.First.DaysTo(f.today)
-		f.prevOK = !cut && f.prev.First >= max(f.from, g.oldest)
+		f.prevOK = !cut && f.prev.First >= max(f.from, g.s.money.history())
 	}
 	return f
 }

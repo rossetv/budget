@@ -293,8 +293,18 @@ func (v *View) Profile(ctx context.Context, p model.Person) (model.Profile, erro
 	return out, nil
 }
 
-func (v *View) Settings(ctx context.Context) (model.Settings, error) {
+// lookAtSettings is the admin's look at what the whole household has, whatever their own look-back.
+func (v *View) lookAtSettings(ctx context.Context) (*sight, error) {
 	s, err := v.lookAs(ctx, isAdmin)
+	if err != nil {
+		return nil, err
+	}
+	s.money.rules, s.money.since = s.goalRules, ""
+	return s, nil
+}
+
+func (v *View) Settings(ctx context.Context) (model.Settings, error) {
+	s, err := v.lookAtSettings(ctx)
 	if err != nil {
 		return model.Settings{}, err
 	}
@@ -313,7 +323,7 @@ func (v *View) Settings(ctx context.Context) (model.Settings, error) {
 }
 
 func (v *View) Setup(ctx context.Context) (model.Setup, error) {
-	s, err := v.lookAs(ctx, isAdmin)
+	s, err := v.lookAtSettings(ctx)
 	if errors.Is(err, ErrNobody) {
 		return model.Setup{Step: model.SetupClaim}, nil
 	}

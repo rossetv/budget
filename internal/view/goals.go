@@ -106,9 +106,9 @@ func (s goalSight) readsAs(code string) error {
 	return nil
 }
 
-// offered is the leftover for goals, nil when its period is further back than seen reaches.
+// offered is the leftover for goals, nil when its period is before the history.
 func offered(r model.GoalRules, seen money) *model.GoalLeftover {
-	if offer := r.Leftover(); offer != nil && offer.Last >= seen.since {
+	if offer := r.Leftover(); offer != nil && offer.Last >= seen.history() {
 		return offer
 	}
 	return nil
@@ -206,7 +206,7 @@ func (s goalSight) byDay(id int64, day model.Date, remaining, room model.Cents) 
 
 // balanced is the middle preset, nil when none is offered.
 func (s goalSight) balanced(id int64, remaining, room model.Cents) (*model.GoalOption, error) {
-	for _, p := range s.goalRules.Presets(id, remaining, s.money.from(), s.conv.currency(s.own), s.conv.cents) {
+	for _, p := range s.goalRules.Presets(id, remaining, s.money.history(), s.conv.currency(s.own), s.conv.cents) {
 		if p.Kind == model.PresetBalanced {
 			return s.option(p.Kind, p.Amount, remaining, room)
 		}
@@ -283,7 +283,7 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	}
 	remaining := max(0, goal.Price-row.Saved)
 	if row.State != model.GoalBought && row.State != model.GoalDone {
-		row.Presets = append(row.Presets, r.Presets(id, remaining, s.money.from(), s.conv.currency(s.own), s.conv.cents)...)
+		row.Presets = append(row.Presets, r.Presets(id, remaining, s.money.history(), s.conv.currency(s.own), s.conv.cents)...)
 		finish := row.Finish
 		if row.Saving == 0 && row.Resume == 0 {
 			if row.Suggested, err = s.suggest(goal, remaining, row.Room); err != nil {
@@ -390,7 +390,7 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 		Extra: c.balance(now).Extra, Saved: c.cents(now.Saved), Room: c.cents(r.Room(0)),
 		Presets: []model.GoalPreset{}, Goals: []model.GoalRow{},
 	}
-	page.Presets = append(page.Presets, r.Presets(0, model.MaxBudget, s.money.from(), page.Currency, c.cents)...)
+	page.Presets = append(page.Presets, r.Presets(0, model.MaxBudget, s.money.history(), page.Currency, c.cents)...)
 	for _, goal := range s.goalLedger.Goals {
 		row, err := s.row(ctx, goal.ID)
 		if err != nil {
@@ -599,7 +599,7 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 	if err != nil {
 		return model.GoalSuggestion{}, err
 	}
-	for _, preset := range r.Presets(0, price, s.money.from(), out.Currency, c.cents) {
+	for _, preset := range r.Presets(0, price, s.money.history(), out.Currency, c.cents) {
 		if err := add(preset.Kind, preset.Amount); err != nil {
 			return model.GoalSuggestion{}, err
 		}
