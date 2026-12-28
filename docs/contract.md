@@ -843,7 +843,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   A member who asks for another person's, or for more than their `name` and `currency`, is refused with 403.
 - Everything is worked out in the account's currency; `internal/view` translates last, each shown amount on
   its own, rounded half away from zero. A total is translated once, over everything it covers, and rounded at the
-  end. In rows that add up to it (categories, places, persons, shops and Claude's groups by category or merchant) what
+  end. In rows that add up to it (a week's days, categories, places, persons, shops and Claude's groups by category or merchant) what
   rounding leaves over goes one unit each to the largest, equal ones by name and those of a single purchase after the rest, so that no row is more than a unit from
   its own amount translated. Claude's rows by week, month or period, those of income included, each read their own
   amount translated once, so they can differ from the total by a few units; a purchase's amount never changes, so a day can differ from the sum of its purchases by a few units. The rate is one for a whole period: today's for the current one, the last day's for a finished one.
