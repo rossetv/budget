@@ -1423,6 +1423,13 @@ func (w *walk) unmoved(walker string, s *sdk.ClientSession, k known, routes []st
 		return out
 	}
 	before := read()
+	// Only what is answered can be shown not to move.
+	answered := strings.Join(slices.Collect(maps.Values(before)), "\n")
+	for _, field := range []string{`"have":`, `"owed":`, `"net":`} {
+		if !strings.Contains(answered, field) {
+			w.t.Errorf("no answer to %s has %s", walker, field)
+		}
+	}
 	w.disturb(walker)
 	after := read()
 	for _, asked := range slices.Sorted(maps.Keys(before)) {

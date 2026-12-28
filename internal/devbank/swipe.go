@@ -12,9 +12,27 @@ import (
 // CarLoan is the loan of Swipe, by Account.Hash.
 const CarLoan = "c2FtcGxlLWJhbmsvbG9hbg=="
 
+// What SwipeEdges has beyond Swipe, each by Account.Hash.
+const (
+	Bills  = "c2FtcGxlLWJhbmsvYmlsbHM="
+	Francs = "c2FtcGxlLWJhbmsvZnJhbmNz"
+	Notice = "c2FtcGxlLXNhdmluZ3Mvbm90aWNl"
+)
+
 // Swipe is Example Bank and Sample Bank on Wednesday 10 February 2027 for a household with something of every
 // kind: the budget's account and a pocket, a current account, two savings accounts, a card and a loan.
 func Swipe() (example, sample Ledger) {
+	example, sample, _ = swipe(-1)
+	return example, sample
+}
+
+// SwipeEdges is Swipe with an overdrawn account, one in francs and a savings account at a third bank, as it
+// stands at one of three reads of its card, from 0 to 2: with what is owed on it, then with a purchase more, then
+// paid off and 20 euros over. Sample Bank gives only booked balances.
+func SwipeEdges(step int) (example, sample, savings Ledger) { return swipe(step) }
+
+// swipe makes the ledgers of SwipeEdges, or with a step below 0 those of Swipe.
+func swipe(step int) (example, sample, savings Ledger) {
 	at := time.Date(2027, time.February, 10, 12, 30, 0, 0, Zone)
 	number := 0
 	add := func(to *[]entry, day model.Date, hour string, amount model.Cents, currency, kind, name, text string) entry {
@@ -55,7 +73,7 @@ func Swipe() (example, sample Ledger) {
 	// The budget: every Friday from the current account.
 	for day := model.Date("2026-11-06"); day <= "2027-02-05"; day = day.AddDays(7) {
 		add(&current, day, "09:00", -260_00, "EUR", "TRANSFER", "", "To Main account")
-		add(&spend, day, "09:00", 260_00, "EUR", "TRANSFER", "", "From Current account")
+		add(&spend, day, "09:00", 260_00, "EUR", "TRANSFER", "", "Weekly budget")
 	}
 	// Each week the same few shops, by the days after its Friday.
 	for _, b := range []struct {
@@ -81,9 +99,9 @@ func Swipe() (example, sample Ledger) {
 		on := func(day int) model.Date { return model.Date(fmt.Sprintf("%s-%02d", month, day)) }
 		add(&current, on(1), "08:00", -980_00, "EUR", "TRANSFER", "Example Lettings", "Rent")
 		add(&current, on(1), "08:05", -400_00, "EUR", "TRANSFER", "", "To Rainy day")
-		add(&rainy, on(1), "08:05", 400_00, "EUR", "TRANSFER", "", "From Current account")
+		add(&rainy, on(1), "08:05", 400_00, "EUR", "TRANSFER", "", "Own transfer")
 		add(&current, on(3), "07:00", -210_00, "EUR", "TRANSFER", "Sample Bank", "Car loan")
-		add(&loan, on(3), "07:00", 210_00, "EUR", "TRANSFER", "", "From Current account")
+		add(&loan, on(3), "07:00", 210_00, "EUR", "TRANSFER", "", "Own transfer")
 		if month != "2027-02" {
 			add(&current, on(25), "07:30", 3150_00, "EUR", "TRANSFER", "Example Employer", "Salary")
 			add(&pocket, on(26), "09:00", 120_00, "EUR", "TRANSFER", "", "Put by")
@@ -96,9 +114,22 @@ func Swipe() (example, sample Ledger) {
 	add(&dollars, "2026-12-12", "15:00", 500_00, "USD", "TRANSFER", "Juniper Studio", "Invoice 13")
 	add(&dollars, "2027-01-07", "15:00", 320_00, "USD", "TRANSFER", "Juniper Studio", "Invoice 14")
 	add(&dollars, "2027-01-22", "15:00", -200_00, "USD", "TRANSFER", "Foxglove Travel", "Booking")
-	buy(&card, "2027-01-17", "14:00", 74_00, "Lantern Books", "5942", "4444")
-	buy(&card, "2027-01-29", "19:00", 212_40, "Foxglove Travel", "4722", "4444")
-	buy(&card, "2027-02-03", "20:15", 126_00, "Copper Kettle Inn", "5812", "4444")
+	owed, bought := model.Cents(-412_40), []model.Date{"2027-01-17", "2027-01-29", "2027-02-03"}
+	// Early enough that the read after the last of them is weeks past it, or the payment would teach nothing.
+	if step >= 0 {
+		bought = []model.Date{"2027-01-08", "2027-01-09", "2027-01-10"}
+	}
+	buy(&card, bought[0], "14:00", 74_00, "Lantern Books", "5942", "4444")
+	buy(&card, bought[1], "19:00", 212_40, "Foxglove Travel", "4722", "4444")
+	buy(&card, bought[2], "20:15", 126_00, "Copper Kettle Inn", "5812", "4444")
+	if step >= 1 {
+		buy(&card, "2027-01-13", "13:00", 30_00, "Harbour Cafe", "5812", "4444")
+		owed = -442_40
+	}
+	if step >= 2 {
+		add(&card, "2027-02-09", "09:00", 462_40, "EUR", "TRANSFER", "", "Card payment")
+		owed = 20_00
+	}
 
 	const holder = "Alex Robin Sample"
 	account := func(hash, details, kind, currency, iban, digits string, balance model.Cents, entries []entry) book {
@@ -122,10 +153,24 @@ func Swipe() (example, sample Ledger) {
 		account(Current, "Current account", "CACC", "EUR", "", "90000000009012", 2214_40, current),
 		account(Savings, "Rainy day", "SVGS", "EUR", "", "90000000003107", 14250_00, rainy),
 		account(Dollars, "Dollar savings", "SVGS", "USD", "", "90000000004321", 1620_00, dollars),
-		account(CreditCard, "Credit card", "CARD", "EUR", "", "90000000004444", -412_40, card),
+		account(CreditCard, "Credit card", "CARD", "EUR", "", "90000000004444", owed, card),
 		account(CarLoan, "Car loan", "LOAN", "EUR", "", "90000000000009", -6200_00, loan),
 	}}
-	return example, sample
+	if step < 0 {
+		return example, sample, Ledger{}
+	}
+	var francs, notice []entry
+	add(&francs, "2027-01-05", "10:00", 640_00, "CHF", "TRANSFER", "Juniper Studio", "Invoice 12")
+	add(&notice, "2026-12-01", "08:00", 2400_00, "EUR", "TRANSFER", "", "Opening deposit")
+	add(&notice, "2027-01-02", "08:00", 600_00, "EUR", "TRANSFER", "", "Own transfer")
+	sample.booked = true
+	sample.accounts = append(sample.accounts,
+		account(Bills, "Bills account", "CACC", "EUR", "", "90000000005555", -35_00, nil),
+		account(Francs, "Franc account", "CACC", "CHF", "", "90000000006666", 640_00, francs))
+	savings = Ledger{bank: Sample, at: at, accounts: []book{
+		account(Notice, "Notice savings", "SVGS", "EUR", "", "90000000007777", 3000_00, notice),
+	}}
+	return example, sample, savings
 }
 
 // Alone is the ledger with its first account only.
