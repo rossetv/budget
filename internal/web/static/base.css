@@ -1065,6 +1065,7 @@ input.switch:checked::after {
   }
 }
 #toast button {
+  flex: none;
   margin: -4px -12px -4px 0;
   padding: 0 12px;
   min-height: 44px;

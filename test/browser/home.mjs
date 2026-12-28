@@ -46,6 +46,84 @@ export default async function home(helpers) {
     });
   });
 
+  await withState('usual', '', async (dev) => {
+    const toast = `document.querySelector('#toast.on')`;
+    const says = (page, text) => page.until(`!!${toast}?.textContent.includes(${quoted(text)})`, `the message “${text}”`);
+    const signIn = (page) => page.run(`[...${toast}.querySelectorAll('button')].find((b) => b.textContent === 'Sign in').click()`);
+    const told = (page) => page.run(`kit.toast(kit.words(new kit.Failure('signed-out')))`);
+    const loadsOnce = async (page, loads) => {
+      await page.until(() => page.loads > loads, 'the page to load again');
+      await pause(700);
+      expect(page.loads === loads + 1, `the page loaded ${page.loads - loads} times`);
+    };
+
+    await check('home the message that the sign-in ran out has a button that signs in', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await told(page);
+      await says(page, 'Your sign-in has run out.');
+      const text = await page.run(`${toast}.textContent`);
+      expect(text === 'Your sign-in has run out.Sign in', `it says “${text}”`);
+      const loads = page.loads;
+      await signIn(page);
+      await loadsOnce(page, loads);
+      await finished(page);
+    });
+
+    await check('home Sign in says what would be lost before it loads the page', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.run(`void document.getElementById('app').appendChild(document.createElement('form')).setAttribute('data-changed', '')`);
+      await told(page);
+      const loads = page.loads;
+      await signIn(page);
+      await says(page, 'will lose what is not saved');
+      await pause(500);
+      expect(page.loads === loads, 'the page was loaded over what was typed');
+      await signIn(page);
+      await loadsOnce(page, loads);
+      await finished(page);
+    });
+
+    await check('home Sign in after a pull takes an unsaved note along', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openNewestPurchaseSheet(page, 'Corner Grocer');
+      // Signed out until the page is loaded again, which loses this.
+      await page.run(`void (window.fetch = () => Promise.resolve(new Response('', { status: 403 })))`);
+      await page.run(`document.querySelector('#sheet textarea.notefield').focus()`);
+      await page.send('Input.insertText', { text: 'Milk' });
+      await page.run(`document.activeElement.blur()`);
+      await page.until(`!!document.querySelector('#sheet .edits > .unsaved')?.textContent.includes('run out')`, 'the note refused');
+      await page.run(`budget.shut({ whole: true })`);
+      await page.until(`!document.querySelector('#sheet .panel')`, 'the sheet shut');
+      await page.run(`document.querySelector('button.sync').click()`);
+      await says(page, 'sign-in has run out');
+      const loads = page.loads;
+      await signIn(page);
+      await loadsOnce(page, loads);
+      await page.until(
+        `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === 'Milk')))`,
+        'the note to be saved after signing in',
+      );
+      await finished(page);
+    });
+
+    await check('home figures that cannot load for the sign-in have a Sign in button', async () => {
+      const page = await open(dev.address, phone, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `{ const send = window.fetch; window.fetch = async (url, options) =>
+          String(url).startsWith('/api/period') ? new Response('', { status: 403 }) : send(url, options); }`,
+      }));
+      await page.until(`document.querySelector('#app .btn.white')?.textContent === 'Sign in'`, 'the button');
+      const text = await page.run(`document.getElementById('app').textContent`);
+      expect(!text.includes('Reload the page'), 'it says to reload the page');
+      const loads = page.loads;
+      await page.run(`document.querySelector('#app .btn.white').click()`);
+      await loadsOnce(page, loads);
+      await finished(page, ['403']);
+    });
+  });
+
   await withState('several-accounts', '', async (dev) => {
     await check('home a key held down on a purchase presses once, whatever that opens or closes', async () => {
       const page = await open(dev.address, computer);

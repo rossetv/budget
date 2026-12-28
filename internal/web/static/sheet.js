@@ -617,6 +617,13 @@
     // Never answered where it loads the page, however long that takes; where the page stays it holds again.
     kit.api('GET', '/api/period?ago=0').then(holdPage, holdPage);
   }
+  // For a press that loads the page itself: false where that would lose something.
+  kit.carryNotes = () => {
+    if (typing?.isConnected || !canCarry()) return false;
+    leaving = true;
+    holding.removeAttribute('data-changed');
+    return true;
+  };
   // Written only as the page goes, so that nothing old is left behind where it stays.
   addEventListener('pagehide', () => {
     const notes = [...drafts.values()]

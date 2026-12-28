@@ -1522,11 +1522,11 @@
       if (failure.code === 'setup') return location.replace('/setup');
       return screen({
         heading: 'The figures didn’t load',
-        body: words(failure),
+        body: kit.wordsByButton(failure),
         button: h(
           'button.btn.white.wide',
-          { onclick: failure.code === 'signed-out' ? () => location.reload() : again },
-          h('span', failure.code === 'signed-out' ? 'Sign in again' : 'Try again'),
+          { onclick: failure.code === 'signed-out' ? kit.signIn : again },
+          h('span', failure.code === 'signed-out' ? 'Sign in' : 'Try again'),
         ),
       });
     }

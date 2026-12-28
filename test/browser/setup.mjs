@@ -396,6 +396,32 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
+  const SIGNED_OUT = `new Response('', { status: 403 })`;
+  await inState('setup-claim', 'a code refused for the sign-in has a Sign in button under it', async (dev) => {
+    const page = await open(dev.address, phone);
+    await type(page, 'input[name=code]', 'AAAAAAAA');
+    await page.run(`void (window.fetch = () => Promise.resolve(${SIGNED_OUT}))`);
+    await page.run(`top_().querySelector('button[type=submit]').click()`);
+    await has(page, `!!byText_('.wrong button', 'Sign in')`, 'the button');
+    const text = await page.run(`top_().querySelector('.wrong').textContent`);
+    expect(text === 'Your sign-in has run out. Sign in', text);
+    await finished(page);
+  });
+
+  await inState('setup-people', 'a page that cannot load for the sign-in has a Sign in button', async (dev) => {
+    const page = await open(dev.address, phone, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `{ const send = window.fetch; window.fetch = async (url, options) =>
+        String(url).endsWith('/api/setup') ? ${SIGNED_OUT} : send(url, options); }`,
+    }));
+    await has(page, `!!byText_('button', 'Sign in')`, 'the button');
+    const text = await page.run(`top_().textContent`);
+    expect(!text.includes('Reload the page') && !text.includes('Try again'), text);
+    const loads = page.loads;
+    await tap(page, 'button', 'Sign in');
+    await has(page, () => page.loads > loads, 'the page to load again');
+    await finished(page, ['403']);
+  });
+
   await inState('setup-tracking', 'another bank given up on leads back to the accounts and their ticks', async (dev) => {
     const page = await open(dev.address, phone);
     const first = `top_().querySelector('input[type=checkbox]')`;

@@ -713,6 +713,23 @@
   let refused = 0; // when a write was last refused as signed out
   let writing = 0; // the writes not answered yet
 
+  // What a load of the page would throw away.
+  const held = () => $('form[data-changed], .titleedit[data-unsaved]');
+
+  // The button of a message that says the sign-in has run out. An app on the Home Screen has no other way to
+  // load the page again. The browser's own question before leaving does not show there.
+  function signIn() {
+    // Where notes are all that holds the page, they are taken along.
+    if (!held() || window.kit.carryNotes?.()) return location.reload();
+    const anyway = () => {
+      // Asked already, so the browser does not ask again.
+      for (const form of $$('form[data-changed]')) form.removeAttribute('data-changed');
+      document.activeElement?.blur();
+      location.reload();
+    };
+    toast('Signing in will lose what is not saved.', false, { label: 'Sign in', act: anyway });
+  }
+
   // Gives the answer, or throws a Failure with the code the page has words for.
   async function api(method, path, body, headers) {
     if (method === 'GET') return request(method, path, body, headers);
@@ -762,8 +779,7 @@
     // A sign-in that has run out sends the request to another site; an empty 403 has no valid sign-in.
     if (response.type === 'opaqueredirect' || (!problem && [401, 403].includes(response.status))) {
       // Only a read loads the page: a write would be lost without a word, as would what someone has typed.
-      const typed = $('form[data-changed], .titleedit[data-unsaved]');
-      const mayLoad = method === 'GET' && !writing && !typed && Date.now() - refused > TIME_TO_READ;
+      const mayLoad = method === 'GET' && !writing && !held() && Date.now() - refused > TIME_TO_READ;
       if (mayLoad && signInAgain()) return new Promise(() => {});
       if (method !== 'GET') refused = Date.now();
       throw new Failure('signed-out');
@@ -780,9 +796,12 @@
     day: 'Choose the day it starts on.',
     icon: 'Choose one of the pictures.',
   };
+  const SIGNED_OUT = 'Your sign-in has run out.';
+  // Left out where a button stands beside the words.
+  const RELOAD = ' Reload the page to sign in again.';
   const WORDS = {
     offline: 'The site can’t be reached. Check your connection and try again.',
-    'signed-out': 'Your sign-in has run out. Reload the page to sign in again.',
+    'signed-out': SIGNED_OUT + RELOAD,
     forbidden: 'Only the admin can do that.',
     'not-found': 'That is no longer here. Go back and open it again.',
     'admin-fixed': 'The admin can’t be removed or given another address here.',
@@ -828,6 +847,9 @@
     WORDS[failure.code] ||
     'Something went wrong on the server. Try again in a moment.';
 
+  // The words for a failure that has a Sign in button by it when it is the sign-in's.
+  const wordsByButton = (failure) => (failure.code === 'signed-out' ? SIGNED_OUT : words(failure));
+
   // ---- forms
 
   // What stands where a page or part of one did not load, with the way to try again where there is one.
@@ -835,8 +857,10 @@
     h(
       '.none',
       h('h3', 'This didn’t load'),
-      words(failure),
-      again && h('button.btn', { type: 'button', onclick: again }, h('span', 'Try again')),
+      wordsByButton(failure),
+      failure.code === 'signed-out'
+        ? h('button.btn', { type: 'button', onclick: signIn }, h('span', 'Sign in'))
+        : again && h('button.btn', { type: 'button', onclick: again }, h('span', 'Try again')),
     );
 
   const field = (label, control, hint) =>
@@ -1090,6 +1114,10 @@
   let toastTimer;
   // next is a button beside the message, { label, act }, such as Undo; the message then stays longer.
   function toast(message, good, next) {
+    if (message.includes(RELOAD)) {
+      message = message.replace(RELOAD, '');
+      next = { label: 'Sign in', act: signIn };
+    }
     box.classList.remove('on');
     box.offsetWidth;
     box.replaceChildren(...(good ? [icons.tick()] : []), h('span', message));
@@ -1098,7 +1126,8 @@
         box.classList.remove('on');
         next.act();
       };
-      box.append(h('button', { type: 'button', onclick: press }, next.label));
+      // The focus stays where it is, so that a name still being typed is seen as one.
+      box.append(h('button', { type: 'button', onclick: press, onmousedown: (e) => e.preventDefault() }, next.label));
     }
     box.classList.toggle('bare', !good);
     box.classList.toggle('up', !!$('.now.on'));
@@ -1188,6 +1217,8 @@
     // For a press that answers the message: the next read loads the page at once.
     readNow: () => (refused = 0),
     words,
+    wordsByButton,
+    signIn,
     didNotLoad,
     field,
     select,

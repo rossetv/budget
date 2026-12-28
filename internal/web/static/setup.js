@@ -45,6 +45,9 @@
     claimed: 'This site already has an admin.',
   };
   const say = (failure) => SAY[failure.code] || words(failure);
+  // The same, for where it stands on the page with a Sign in button.
+  const said = (failure) => SAY[failure.code] || kit.wordsByButton(failure);
+  const signInButton = () => h('button.quiet', { type: 'button', onclick: kit.signIn }, 'Sign in');
 
   const regions = new Intl.DisplayNames(['en-IE'], { type: 'region' });
   const country = (code) => {
@@ -282,7 +285,8 @@
     h('button.btn.main.wide', { type: 'submit', ...attributes }, h('span', text), icons.tick());
   const problem = () => h('p.wrong', { role: 'alert' });
   function tell(line, failure) {
-    line.textContent = failure ? say(failure) : '';
+    line.textContent = failure ? said(failure) : '';
+    if (failure?.code === 'signed-out') line.append(' ', signInButton());
     if (failure)
       move(
         line,
@@ -783,8 +787,10 @@
           h(
             '.none',
             h('b', 'The list of banks didn’t load'),
-            h('span.hint', say(failure)),
-            h('button.btn', { type: 'button', onclick: () => load(code) }, h('span', 'Try again')),
+            h('span.hint', said(failure)),
+            failure.code === 'signed-out'
+              ? h('button.btn', { type: 'button', onclick: kit.signIn }, h('span', 'Sign in'))
+              : h('button.btn', { type: 'button', onclick: () => load(code) }, h('span', 'Try again')),
           ),
         );
         return;
@@ -1440,12 +1446,14 @@
   }
 
   function didNotLoad(failure) {
-    const again = h('button.btn.white.wide', { type: 'button', onclick: start }, h('span', 'Try again'));
+    const out = failure.code === 'signed-out';
+    const onclick = out ? kit.signIn : start;
+    const again = h('button.btn.white.wide', { type: 'button', onclick }, h('span', out ? 'Sign in' : 'Try again'));
     show(
       h(
         '.screen.brand',
         sky(),
-        h('.full', h('.art', link()), h('h1', 'This didn’t load'), h('p', say(failure)), again),
+        h('.full', h('.art', link()), h('h1', 'This didn’t load'), h('p', said(failure)), again),
       ),
       0,
     );
