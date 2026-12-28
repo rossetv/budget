@@ -240,6 +240,12 @@ export default async function smooth({
 
   await withState('limits', 'alex', async (dev) => {
     await check('smooth: the Limits card moves its lower edge when the limit it shows is removed', async () => {
+      // The one limit left is the one the card shows. Another limit in its place may make a card just as tall,
+      // as their sentences wrap alike on some days; no limit at all never does.
+      const before = await start(dev);
+      const [, ...others] = (await asJson(before, '/api/limits')).rows.sort((a, b) => b.spent / b.limit - a.spent / a.limit);
+      for (const { category } of others) await before.run(`fetch('/api/limits/${category}', { method: 'DELETE' }).then((r) => r.status)`);
+      await finished(before);
       const page = await limits(dev);
       await page.run(release);
       await page.until(`!!top_().querySelector('.lim-row')`, 'the categories');

@@ -81,7 +81,8 @@ export default async function piggyTouch(helpers) {
   await withState('goals-usual', '', async (dev) => {
     await check('piggy-touch picked up it hangs from the finger, falls onto what is under it, and climbs home on its own feet', async () => {
       const page = await standing(dev);
-      const [x, y] = await carry(page, -150, 420);
+      // Let go above the third row, the last that is there on any day.
+      const [x, y] = await carry(page, -150, 340);
       await page.run('pass_(0.6)');
       const held = await page.run('({ ...pig_(), ago: budget.view.ago, scrolled: budget.home.scrollTop, pulled: budget.pulled() })');
       // It hangs under the finger, by its scruff.
