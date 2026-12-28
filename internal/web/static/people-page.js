@@ -698,31 +698,42 @@
     );
   }
 
-  // What this person sees of what is the admin's: a tick for each account and each thing kept by hand.
-  function seesList(who) {
-    const box = h('.facts');
+  // What this person sees of what is the admin's: a tick for each account and each thing kept by hand, grouped as
+  // on Net worth.
+  function seesList(p, who) {
+    const box = h('div');
     const holder = h('.sw-sees-list', section(`What ${who.name} sees`), box);
     const theirs = allAccounts().filter((account) => account.owner === who.id);
-    const own = theirs.map((account) => {
-      const [name, rest] = nameApart(account);
-      return h('.row.fact', h('span.t', h('b', name), rest && h('small', rest)), h('span.val', `${who.name}’s own`));
-    });
-    box.append(...[68, 52, 60].map((width) => h('.bones', h('span', vars(h('i.bone'), { display: 'block', height: '15px', width: `${width}%` })))));
+    const own = theirs.length > 0 && h(
+      '.facts.sw-own',
+      theirs.map((account) => {
+        const [name, rest] = nameApart(account);
+        return h('.row.fact', h('span.t', h('b', name), rest && h('small', rest)), h('span.val', `${who.name}’s own`));
+      }),
+    );
+    const show = (...parts) => box.replaceChildren(...[...parts, own].filter(Boolean));
+    show(h('.facts', [68, 52, 60].map((width) => h('.bones', h('span', vars(h('i.bone'), { display: 'block', height: '15px', width: `${width}%` }))))));
     readAccounts().then(
       ({ accounts, assets }) => {
-        const mine = [
-          ...accounts.map((one) => ({ one, path: 'accounts' })),
-          ...(assets || []).map((one) => ({ one, path: 'assets' })),
-        ].filter(({ one }) => one.mine);
-        // What everyone sees comes first, then in the order the pages have.
-        mine.sort((a, b) => !!b.one.counts - !!a.one.counts);
-        box.replaceChildren(...mine.map(({ one, path }) => tick(one, path)), ...own);
-        holder.hidden = !box.childElementCount;
+        const groups = budget.worth.groups({
+          accounts: accounts.filter((one) => one.mine),
+          assets: (assets || []).filter((one) => one.mine),
+        });
+        const names = groups.flatMap((group) => group.items.map(named));
+        // Two of one name are told apart, so that the tick is not put on the wrong one.
+        const twice = (name) => names.indexOf(name) !== names.lastIndexOf(name);
+        show(...groups.flatMap((group) => [h('h3', group.name), h('.facts', group.items.map((row) => tick(row, twice(named(row)))))]));
+        holder.hidden = !groups.length && !theirs.length;
       },
-      (failure) => box.replaceChildren(h('p.hint', words(failure)), ...own),
+      (failure) => show(h('p.hint', words(failure))),
     );
-    function tick(one, path) {
-      const input = h('input', { type: 'checkbox', name: 'sees', value: one.id, checked: one.counts || one.viewers.includes(who.id), disabled: !!one.counts });
+    function named({ name, of }) {
+      return name || KINDS[of.kind] || 'Account';
+    }
+    function tick(row, apart) {
+      const { of: one, account } = row;
+      const path = account ? 'accounts' : 'assets';
+      const input = h('input', { type: 'checkbox', name: 'sees', value: one.id, 'data-go': `sees/${one.id}`, checked: one.counts || one.viewers.includes(who.id), disabled: !!one.counts });
       input.addEventListener('change', async () => {
         const last = newest(`sees/${one.id}/${who.id}`);
         const on = input.checked;
@@ -730,18 +741,24 @@
           await save(async () => {
             const was = one.viewers;
             const people = on ? [...new Set([...was, who.id])] : was.filter((id) => id !== who.id);
-            const counted = path === 'accounts' && { counted: false, counts: false };
+            const counted = account && { counted: false, counts: false };
             await api('PUT', `/api/${path}/${encodeURIComponent(one.id)}/viewers`, { people, was, ...counted });
             one.viewers = people;
           });
-        } catch {
-          if (last()) input.checked = one.viewers.includes(who.id);
+        } catch (failure) {
+          if (!last()) return;
+          input.checked = one.viewers.includes(who.id);
+          // What is held is behind the server, so it is read again, or the next press would be refused too.
+          if (!['changed', 'not-found'].includes(failure.code)) return;
+          await readAgain();
+          if ($$('.titleedit', p.el).length === 0) redraw(p);
         }
       });
+      const where = apart && [one.bank, one.ending].filter(Boolean).join('\u00a0');
       return h(
         'label.row.fact.sw-tick',
         input,
-        h('span.t', h('b', one.name || KINDS[one.kind] || 'Account')),
+        h('span.t', h('b', named(row)), where && h('small', where)),
         one.counts && h('span.val', 'The budget'),
         h('span.tickbox', icons.tick()),
       );
@@ -800,7 +817,7 @@
         me().admin && reach(who),
       ],
       body: [
-        canMove && seesList(who),
+        canMove && seesList(p, who),
         h('.facts.sw-about', rows),
         currencyField(who, (code, show) => pickCurrency(who, code, show)),
         isMe && p.weather,

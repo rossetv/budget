@@ -437,9 +437,11 @@ async function pagesAndCards({
       expect((await page.run(cardTick)) === 1, 'a card’s tick did not draw itself when pressed');
 
       await person(page, 'Sam');
-      const look = '.seg.col :checked ~ svg path';
-      expect((await page.run(drawing(look))) === 0, 'the tick drew itself as the page came');
-      await page.run(`top_().querySelector('.seg.col input:not(:checked)').click()`);
+      await page.until(`!!top_().querySelector('.sw-tick')`, 'the list of what Sam sees');
+      const look = '.sw-tick input:not(:disabled):checked ~ .tickbox path';
+      const unticked = '.sw-tick input:not(:checked)';
+      expect((await page.run(`top_().querySelectorAll(${quoted(look)}).length`)) === 0, 'somebody is ticked before the press');
+      await page.run(`top_().querySelector(${quoted(unticked)}).click()`);
       expect((await page.run(drawing(look))) === 1, 'the tick did not draw itself when pressed');
       await page.settled();
       await page.until(`${drawing(look)} === 0`, 'the tick to be drawn');
@@ -499,7 +501,7 @@ async function pagesAndCards({
     await check('people adding someone with a card that is another’s asks first, and sends nothing on a no', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);
-      await tap(page, 'button.row', 'Add a person');
+      await page.run(`top_().querySelector('[data-go="add/"]').click()`);
       await page.until(`heading_() === 'Add a person'`, 'the form');
       await watch(page);
       await type(page, 'input[name=name]', 'Kim');
@@ -586,6 +588,87 @@ async function pagesAndCards({
       const kim = people.find((one) => one.name === 'Kim').id;
       expect(ways.find((way) => way.last4 === '2222').person === kim, 'the card left Kim');
       await finished(page, ['409 (Conflict)', '409 ']);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    const seen = `[...top_().querySelectorAll('.sw-sees-list .sw-tick')]`;
+    const tickOf = (name) => `${seen}.find((row) => row.querySelector('b').textContent === ${quoted(name)}).querySelector('input')`;
+    const samsPage = async (page) => {
+      await inSettings(page);
+      // By the person's own row: a bank's name can hold theirs.
+      await tap(page, '[data-go^="person/"]', 'Sam');
+      await page.until(`${seen}.length > 3`, 'what Sam sees');
+    };
+    const viewersOf = async (page, name) => {
+      const { accounts, assets } = await asJson(page, '/api/accounts');
+      return [...accounts, ...(assets || [])].find((one) => one.name === name).viewers;
+    };
+
+    await check('people what Sam sees is grouped, and a tick is saved at once', async () => {
+      const page = await open(dev.address, phone);
+      await samsPage(page);
+      const titles = await page.run(`[...top_().querySelectorAll('.sw-sees-list h3')].map((one) => one.textContent)`);
+      expect(titles[0] === 'Everyday' && titles.includes('Savings'), `the groups are ${titles}`);
+      const text = await page.run(`top_().querySelector('.sw-sees-list').innerText`);
+      expect(/Sam’s own/.test(text), `Sam’s own account is not there: ${text}`);
+      expect(!/[€$£₸]\s?\d/.test(text), `the list gives an amount: ${text}`);
+      const sam = await idOf(page, 'Sam');
+      await page.run(`${tickOf('Savings')}.click()`);
+      await server(page, 'gave Sam the savings', async () => (await viewersOf(page, 'Savings')).includes(sam));
+      await page.run(`${tickOf('Savings')}.click()`);
+      await server(page, 'took the savings back', async () => !(await viewersOf(page, 'Savings')).includes(sam));
+      await finished(page);
+    });
+
+    await check('people a tick on a list that changed elsewhere goes back, says so, and works on the next press', async () => {
+      const page = await open(dev.address, phone);
+      await samsPage(page);
+      const sam = await idOf(page, 'Sam');
+      const { accounts } = await asJson(page, '/api/accounts');
+      const current = accounts.find((one) => one.name === 'Current account');
+      const path = `/api/accounts/${encodeURIComponent(current.id)}/viewers`;
+      const [status] = await ask(page, 'PUT', path, { people: [sam], was: [], counted: false, counts: false });
+      expect(status === 204, `the change behind the page answered ${status}`);
+      await page.run(`${tickOf('Current account')}.click()`);
+      await page.until(`document.body.innerText.includes('Not saved.')`, 'the refusal');
+      await page.until(`${tickOf('Current account')}.checked`, 'the list to show what the server has');
+      await page.run(`${tickOf('Current account')}.click()`);
+      await server(page, 'took Sam off', async () => !(await viewersOf(page, 'Current account')).includes(sam));
+      await finished(page, ['409 (Conflict)', '409 ']);
+    });
+
+    await check('people a tick on what Sam sees that is not saved goes back', async () => {
+      const page = await open(dev.address, phone);
+      await samsPage(page);
+      await watch(page);
+      const before = await page.run(`${tickOf('Savings')}.checked`);
+      await page.run(`window.refuse_ = 1; ${tickOf('Savings')}.click()`);
+      await page.until(`document.body.innerText.includes('Not saved.')`, 'the refusal');
+      await page.until(`${tickOf('Savings')}.checked === ${before}`, 'the tick to go back');
+      await finished(page);
+    });
+
+    await check('people how far back somebody sees is chosen by the arrow keys', async () => {
+      const page = await open(dev.address, phone);
+      await samsPage(page);
+      const look = async () => (await asJson(page, '/api/settings')).people.find((one) => one.name === 'Sam').lookBack;
+      await page.run(`top_().querySelector('input[name=lookBack][value="1m"]').focus()`);
+      for (const type of ['keyDown', 'keyUp'])
+        await page.send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+      await server(page, 'took three months', async () => (await look()) === '3m');
+      expect((await page.run(`top_().querySelector('.sw-reach-said').textContent`)).includes('3 months'), 'the words did not follow');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', 'sam', async (dev) => {
+    await check('people a member’s profile has no slider and nothing of the admin’s', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`heading_() === 'Your profile' && !!top_().querySelector('.weather') && !!top_().querySelector('.sw-about')`, 'the profile');
+      expect(!(await page.run(`!!top_().querySelector('.sw-reach, .sw-sees-list, button.leave')`)), 'a member got the admin’s controls');
+      await finished(page);
     });
   });
 

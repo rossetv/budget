@@ -111,6 +111,11 @@
   white-space: nowrap;
   cursor: pointer;
 }
+@media (max-width: 359.9px) {
+  .sw-marks label {
+    font-size: 12px;
+  }
+}
 .sw-marks input {
   position: absolute;
   inset: 0;
@@ -149,8 +154,22 @@
   color: #fff;
   box-shadow: none;
 }
+.sw-tick :checked[data-ink] ~ .tickbox path {
+  animation: ink 0.35s 0.1s var(--ease) both;
+}
 .sw-tick :disabled ~ .tickbox {
   opacity: 0.45;
+}
+.sw-sees-list h3 {
+  margin: 18px 0 0;
+  color: var(--mute);
+  font: 600 14px var(--head);
+}
+.sw-sees-list h3:first-child {
+  margin-top: 4px;
+}
+.sw-own {
+  margin-top: 18px;
 }
 .sw-about {
   margin-top: 0;
