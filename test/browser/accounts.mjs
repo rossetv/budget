@@ -1581,10 +1581,13 @@ export default async function accounts({
           // In the person's favour, at a bank that gives what is owed as a plus.
           if (a.name === 'Car loan') { a.owes = 0; a.balance = -2500; }
           if (a.name === 'Current account') { a.worth = a.balance = -5000; }
-        }`);
+        }
+        // Cash in the list's own currency.
+        for (const a of data.assets || []) if (a.kind === 'cash') a.currency = 'EUR';`);
       await openAccounts(page);
       const all = await rows(page);
       const line = (name) => all.find((r) => r.startsWith(name));
+      expect(line('Cash, US dollars').includes('Kept by hand'), `the cash reads ${line('Cash, US dollars')}`);
       expect(line('Car loan').endsWith('Nothing owed'), `the loan reads ${line('Car loan')}`);
       expect(line('Credit card').includes('Owed not known') && !line('Credit card').includes('−'), `the card reads ${line('Credit card')}`);
       const everyday = await page.run(`top_().querySelector('.acc-list > section').innerText.replace(/\\s+/g, ' ')`);

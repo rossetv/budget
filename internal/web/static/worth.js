@@ -71,7 +71,8 @@
     const held = () => (of.old ? `${unitsOf(of.units)} at ${priceOf(of.price, of.currency)}` : about(of) || own);
     // A rich row leaves out a looked up price, but not one typed in: that one is as old as the day it was set.
     const holds = () => (of.typed && !of.old ? about(of) : unitsOf(of.units));
-    const words = row.account ? [of.counts && 'Budget', at].filter(Boolean).join(', ') : rich ? (of.units == null ? '' : holds()) : held();
+    // Cash in the list's own currency has nothing else to say, and its line must not stand empty.
+    const words = row.account ? [of.counts && 'Budget', at].filter(Boolean).join(', ') : (rich ? of.units != null && holds() : held()) || 'Kept by hand';
     const rateOf = of.rate_day && `Old rate of ${shortDay(of.rate_day)}`;
     const marks = [
       ...(row.account
