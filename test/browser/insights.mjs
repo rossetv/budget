@@ -472,6 +472,17 @@ export default async function insights({ everyLook, withState, check, open, fini
   // One look is enough for what does not turn on the size or the colours.
   const once = (name, state, work, day) => withState(state, '', (dev) => check(name, () => work(dev)), day);
 
+  await once('insights an amount that rounds to nothing has no minus sign', 'insights', async (dev) => {
+    const page = await open(dev.address, phone);
+    const said = await page.run(`(() => {
+      const euro = { code: 'EUR', decimals: 2 };
+      const none = { code: '', decimals: 2 };
+      return [kit.cash(-30, euro, true), kit.cash(-30, none, true), kit.cash(-0, euro), kit.wholeCash(-0, none), kit.cash(-150, euro, true)];
+    })()`);
+    expect(said.join(' ') === '€0 0 €0.00 0 −€1', said.join(' '));
+    await finished(page);
+  });
+
   await once('insights a week seen in part has a narrow bar that names its days', 'insights', async (dev) => {
     const page = await open(dev.address, phone);
     await intoTrends(page);
