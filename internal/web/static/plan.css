@@ -45,6 +45,12 @@
 .plan-bar i.left {
   background: var(--extra);
 }
+/* The card is blue in both themes, so the dark one's red for being over is the one that reads on it. */
+.plan-bar i.short,
+.plan-legend i.short {
+  color-scheme: dark;
+  background: var(--over);
+}
 .plan-legend i.due {
   background: repeating-linear-gradient(135deg, #fff 0 3px, rgb(255 255 255/0.45) 3px 5px);
 }
