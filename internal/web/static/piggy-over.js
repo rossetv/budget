@@ -130,6 +130,7 @@
           say();
         }),
         pet.wait(2.4, 'open', [0, 0]),
+        pet.do(() => pet.said?.()),
         pet.do(() => Heap.make(next, much)),
         pet.wait(0.35, 'wow', [-3, 1]),
         pet.wait(0.35, 'wow', [3, 1]),
