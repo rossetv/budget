@@ -367,6 +367,7 @@ export default async function people(helpers) {
       await page.until(`!!document.querySelector('#sheet:not([hidden]) .losses')`, 'the list');
       const text = await sheet(page);
       expect(/Card 2222 becomes yours/.test(text), `the question reads ${text}`);
+      expect(text.includes('Goals that are only theirs become yours'), `the question reads ${text}`);
       expect(!/account/i.test(text), `an account is named though Sam owns none: ${text}`);
       await finished(page);
     });

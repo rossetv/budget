@@ -1060,6 +1060,7 @@
     const lines = [
       [icons.calendar(), 'Their plan and what they keep by hand are deleted'],
       held.length > 0 && [icons.check(), `${capital(both(held))} ${one ? 'becomes' : 'become'} yours`],
+      [kit.accIcon('piggy'), 'Goals that are only theirs become yours'],
       ...[true, false].map((counts) => {
         const some = accounts.filter((account) => account.counts === counts);
         const [come, their] = some.length > 1 ? [`${some.length} accounts come`, 'their'] : ['An account comes', 'its'];
