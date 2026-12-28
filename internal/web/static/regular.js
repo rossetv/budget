@@ -75,10 +75,12 @@
       // A payment late but within its allowance is expected still, not due again.
       const at = stopped ? (last ? `Last in ${last}` : '') : p.next && p.next < today ? `Was due ${date}` : date || '';
       const n = count && !p.leftOut ? times(p, page.last) : 1;
+      // A payment that stopped is in no sum, so there is nothing to tick.
+      const out = p.leftOut && !stopped;
       return h(
-        `.reg${p.leftOut ? '.out' : ''}`,
+        `.reg${out ? '.out' : ''}`,
         { 'data-key': p.stream },
-        h(
+        stopped ? h('span.reg-tick') : h(
           'button.reg-tick',
           {
             type: 'button',
@@ -99,7 +101,7 @@
         h(
           'span.reg-end',
           known(p) && h('b', money(p.amount), n > 1 && h('span.reg-times', ` ×${n}`)),
-          h('small', p.leftOut ? 'Not counted' : at),
+          h('small', out ? 'Not counted' : at),
         ),
       );
     }

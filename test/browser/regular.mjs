@@ -63,6 +63,7 @@ export default async function regular({ withState, check, open, finished, fits, 
       expect(heads === 'Still to come this week|Later|Stopped?', `the groups read ${heads}`);
       const stopped = await rowOf(page, 'Pocket Reads');
       expect(stopped.group === 'Stopped?' && /Last in [A-Z][a-z]+/.test(stopped.text), `the stopped payment reads ${quoted(stopped)}`);
+      expect(!(await page.run(`!!top_().querySelector('[aria-label="Count Pocket Reads"]')`)), 'a stopped payment, which is in no sum, has a tick');
       expect(!printsMissing.test(await page.run(`top_().innerText`)), 'a missing value is printed');
       const shown = await card(page);
       const sum = shown.lines.reduce((total, line) => total + amountOf(line), 0);
