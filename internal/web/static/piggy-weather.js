@@ -53,7 +53,8 @@
   PiggyClothes.outfitFor = (day, place) => {
     const sky = budget.sky;
     if (!sky?.kind) return usual(day, place);
-    const home = ['bar', 'cap', 'notice'].includes(place);
+    // This week's home: the weather is not drawn anywhere else.
+    const home = ['bar', 'cap', 'notice'].includes(place) && !budget.view?.ago;
     // Bones cannot wear what a feast would have them in, so in snow theirs stays.
     if (budget.piggy.pet.bony) return sky.kind === 'snow' && home ? 'w-bones' : 'bare';
     const feast = !PiggyClothes.isLate(day) && PiggyClothes.feastOn(day);

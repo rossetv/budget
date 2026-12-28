@@ -73,14 +73,18 @@ export default async function piggyWeather({ withState, check, open, finished, p
       const page = await standing();
       const worn = await page.run(`(() => {
         ${IN({ weather: 'snow' })}
+        // An earlier week has no weather to dress for.
+        budget.view.ago = 1;
+        const past = PiggyClothes.outfitFor(new Date(2027, 2, 3, 12), 'bar').startsWith('w-');
+        budget.view.ago = 0;
         Object.defineProperty(pet, 'bony', { get: () => true });
         const feast = new Date(2027, 11, 25, 12);
         const snow = PiggyClothes.outfitFor(feast, 'bar');
         const elsewhere = PiggyClothes.outfitFor(feast, 'trends');
         budget.sky.set({ weather: 'rain', night: '', level: 0.6 });
-        return [snow, elsewhere, PiggyClothes.outfitFor(feast, 'bar')];
+        return [past, snow, elsewhere, PiggyClothes.outfitFor(feast, 'bar')];
       })()`);
-      expect(worn.join() === 'w-bones,bare,bare', `it wears ${worn.join(' then ')}`);
+      expect(worn.join() === 'false,w-bones,bare,bare', `it wears ${worn.join(' then ')}`);
       await finished(page);
     });
 
