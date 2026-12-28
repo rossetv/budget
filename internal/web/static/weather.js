@@ -519,6 +519,14 @@
     }
     return gone;
   }
+  // A pile lies in the snow, never under it: about each of its things there is only as much as that rests in.
+  function bed() {
+    for (const thing of PiggyPiles.Heap.things) {
+      if (thing.awake || thing.held) continue;
+      const reach = PiggyPiles.Heap.reach(thing);
+      snow.forEach((s, i) => (snow[i] = Math.min(s, 4 + Math.max(0, Math.abs(i * STEP - thing.x) - reach) * 1.2)));
+    }
+  }
   function print(x) {
     for (let i = Math.round((x - 3) / STEP); i <= (x + 3) / STEP; i++) if (snow[i] > 1) snow[i] = Math.max(1, Math.min(snow[i], snow[i] * 0.45));
   }
@@ -599,6 +607,7 @@
     // It stands in the snow, not on it.
     if (ball) drawBall();
     if (snow.length) {
+      bed();
       G.beginPath();
       G.moveTo(3, 1.2);
       // Rounder than it is kept: a ridge of snow has no corners.
@@ -1771,6 +1780,12 @@
       return level;
     },
     recut, stats, felt: feel, perform,
+    // Something of a pile has come to lie there.
+    rests() {
+      if (!snow.length) return;
+      dirty = true;
+      go();
+    },
     ball: () => ball?.x,
     kick(dir) {
       if (ball) Object.assign(ball, { v: dir * 230, vu: 150 });

@@ -157,6 +157,7 @@
         });
       }
       Object.assign(this, { what, much });
+      budget.sky?.rests();
     },
     // Where the middle of a heap so high lies: by the piggy, but never so near an end that it would be cut off.
     mid(much) {
@@ -309,6 +310,7 @@
       Object.assign(thing, { awake: false, va: 0, y: floor + this.half(thing) });
       this.into(thing, 'behind');
       this.draw(thing);
+      budget.sky?.rests();
     },
     lose(thing) {
       thing.gone = true;
