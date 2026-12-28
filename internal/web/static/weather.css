@@ -26,6 +26,16 @@
 .week.rolls .wx.wx-caps {
   opacity: 0;
 }
+/* the weather is today's: an earlier week or month has none */
+.week[data-tone='past'] .wx {
+  visibility: hidden;
+}
+/* in a computer's window the list stands beside the colour, not under it, and stays as it is */
+@container app (min-width:760px) and (min-height:560px) {
+  .wx-edge {
+    display: none;
+  }
+}
 /* pulled down for fresh figures, the words are no longer where the sky was cut for them */
 .pulled :is(.wx-still, .wx-moving) {
   opacity: 0.25;

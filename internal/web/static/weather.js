@@ -27,6 +27,7 @@
 
   const layer = (name) => h(`canvas.wx.wx-${name}`, { 'aria-hidden': 'true' });
   const [still, moving, ground, edge, caps] = ['still', 'moving', 'ground', 'edge', 'caps'].map(layer);
+  const week = $('.week', home);
   const hero = $('.hero', home);
   const foot = $('.foot', home);
   const bar = $('.bar', foot);
@@ -44,6 +45,12 @@
   const night = () => !!scene.night;
   // Under a dry sky there lies what the last weather left.
   const dry = () => kind === 'sun' || kind === 'cloud';
+  // A wind that would take leaves along, where there are none to take.
+  const windy = () => dry() && !!scene.windy;
+  // The earlier weeks and months are not today's: nothing of the weather there.
+  const past = () => week.dataset.tone === 'past';
+  let pending = null; // there are no figures to cut it to yet: whether it is to play when there are
+  let drawn = ''; // what it was cut to
   const lying = () => (dry() ? wet?.kind : rainy() ? 'rain' : kind);
   let left = 0; // seconds still to play
   let power = 0; // 1 while it plays, easing to nothing
@@ -103,7 +110,7 @@
     size(moving, W, H);
     size(ground, W, UP + DOWN);
     size(edge, W, 60);
-    size(caps, W, 180);
+    size(caps, W, H);
     size(mask, W, H);
     ground.style.top = `${bar.offsetTop - UP}px`;
     findTops();
@@ -125,6 +132,18 @@
         m.fill();
       }
     }
+    drawn = shape();
+  }
+
+  // All that the drawings are cut to: the room, the words and the digits, and the colour of the page under them.
+  function shape() {
+    const outer = hero.getBoundingClientRect();
+    const b = bar.getBoundingClientRect();
+    return [
+      outer.width, outer.height, Math.round(b.top - outer.top), b.width, getComputedStyle(paper).backgroundColor, week.dataset.tone,
+      ...words().map((r) => [r.left - outer.left, r.top - outer.top, r.width, r.height].map(Math.round)),
+      ...[...cap.querySelectorAll('.big .num s')].map((s) => s.style.getPropertyValue('--n') + (s.matches('.d') ? '' : s.textContent)),
+    ].join();
   }
   function wipe(ctx) {
     ctx.save();
@@ -781,7 +800,7 @@
   }
 
   function drawCaps() {
-    C.clearRect(0, 0, W, 180);
+    C.clearRect(0, 0, W, H);
     const lies = lying();
     if (!(level > 0)) return;
     if (lies === 'snow') {
@@ -876,8 +895,13 @@
     }
   }
 
+  function ripple(x) {
+    if (!calm()) ripples.push({ x, age: 0 });
+  }
+
   // Thrown up at a place on the bar: drops, or snow.
   function throwUp(t, x, much, vx = 0) {
+    if (calm()) return;
     for (let i = 0; i < much; i++) {
       const a = rand(0.12, 0.88) * Math.PI;
       const v = rand(50, 80 + Math.min(170, much * 6));
@@ -887,6 +911,7 @@
   }
   // Leaves out of the pile, up and about, that come down again where they will.
   function kickLeaves(x, reach, vx, many) {
+    if (calm()) return;
     let some = 0;
     pile.forEach((l) => {
       if (some >= many || Math.abs(l.x - x) > reach) return;
@@ -1143,7 +1168,7 @@
     gather(dt);
     if (cloud && !cloud.held) {
       if (cloud.way) {
-        cloud.way.t = Math.min(1, cloud.way.t + dt / 7.2);
+        cloud.way.t = Math.min(1, cloud.way.t + dt / (windy() ? 3.6 : 7.2));
         const u = cloud.way.t;
         cloud.x = cloud.way.from + (cloud.way.to - cloud.way.from) * (u * 0.45 + smooth(u) * 0.55);
         cloud.y += (barY - 34 - cloud.y) * dt * 1.5;
@@ -1288,7 +1313,7 @@
     ripples = [];
     flash = shot = null;
     bits = bits.filter((b) => b.t === 'flake');
-    pet.wind = kind === 'leaves' && !calm() ? 0.25 : 0;
+    pet.wind = (kind === 'leaves' || windy()) && !calm() ? 0.25 : 0;
   }
   document.addEventListener('visibilitychange', () => alive() && go());
 
@@ -1344,7 +1369,7 @@
         ripples.push({ x, age: 0 });
       } else if (up < 6 && walks && Math.random() < 0.4) {
         throwUp('spray', x, Math.abs(v) > 160 ? 6 : 2, v * 0.4);
-        ripples.push({ x, age: 0 });
+        ripple(x);
       }
     }
     // Coming in, it steps over what is there for later.
@@ -1359,12 +1384,12 @@
     }
   }
 
-  const free = () => budget.piggy.at === 'bar' && !hands.free && !budget.piggy.entering;
+  const free = () => hands.under === 'bar' && !hands.free && !past();
   const SCENE = {
     snow: () => (pet.bony ? [...pet.chatter(), ...pet.chatter()] : [...pet.shiver(1.3), ...pet.catchFlake()]),
     rain: () => [pet.wait(0.5, 'wow', [1, -4]), ...(pet.bony ? pet.chatter() : pet.splash(puddle.x))],
-    sun: () => (night() ? pet.gaze() : pet.bony ? [pet.wait(2, 'happy', [3, -3])] : [...pet.bask(3.4), ...pet.kickBall()]),
-    cloud: () => pet.watchCloud(),
+    sun: () => (night() ? pet.gaze() : pet.bony ? [pet.wait(2, 'happy', [3, -3])] : [...(windy() ? pet.holdHat(3.4) : pet.bask(3.4)), ...pet.kickBall()]),
+    cloud: () => [...(windy() && !pet.bony ? pet.holdHat(3.4) : []), ...pet.watchCloud()],
     fog: () => (pet.bony ? pet.chatter() : pet.peer()),
     thunder: () => pet.shelter(),
     leaves: () => [...pet.holdHat(3.4), ...(pet.bony ? [] : pet.dive(heapMid()))],
@@ -1391,7 +1416,7 @@
     if (calm()) return;
     if (blows && !blown.length) blow();
     left = Math.max(left, seconds);
-    if (kind === 'leaves') pet.wind = 0.55;
+    if (kind === 'leaves' || windy()) pet.wind = 0.55;
     if (cloud && !cloud.way && !cloud.held) {
       if (cloud.x > W / 2) cloud.x = -50;
       cloud.way = { from: cloud.x, to: W - 62, t: 0 };
@@ -1410,14 +1435,17 @@
   // Plays the weather there is: from its start, or, with seconds, on from how it stands.
   function plays(seconds) {
     if (!kind || calm()) return;
-    if (seconds === undefined) return show(kind, true);
-    start(seconds, true);
+    if (pending !== null) pending = true;
+    else if (seconds === undefined) show(kind, true);
+    else start(seconds, true);
   }
 
   // Takes all of it off the page.
   function clear() {
     kind = '';
+    pending = null;
     clearInterval(waits);
+    clearTimeout(later);
     cancelAnimationFrame(frame);
     frame = 0;
     rest();
@@ -1442,6 +1470,12 @@
     if (scene.wet !== undefined || first) wet = scene.wet || null;
     else if (name !== kind) wet = (was === 'snow' || was === 'rain') && level > 0 ? { kind: was, level } : null;
     kind = name;
+    // With no figures there is nothing to cut it to: it waits for them.
+    if (!bar.clientWidth || week.classList.contains('blank')) {
+      pending = playing;
+      return soon();
+    }
+    pending = null;
     [bits, ripples, owed, shower, flash, shot] = [[], [], 0, 0, null, null];
     pet.wind = 0;
     pet.laden = '';
@@ -1454,7 +1488,12 @@
     if (!first) [still, moving, ground, edge, caps].forEach((c) => !calm() && c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'ease-out' }));
     dirty = true;
     draw();
-    if (!playing) return rest();
+    // What it measured may still be on its way into place.
+    soon();
+    if (!playing) {
+      clearInterval(waits);
+      return rest();
+    }
     start(PLAYS[kind]);
     perform();
   }
@@ -1477,6 +1516,43 @@
     go();
   }
 
+  // Words, digits, width, colour and fonts change under it: once they have come to rest it is cut to them anew, if
+  // they are other than what it was cut to. Never while the page is scrolled, covered or pulled, when they are not
+  // where they will be.
+  let later = 0;
+  function soon(wait = 1150) {
+    if (!kind) return;
+    clearTimeout(later);
+    later = setTimeout(refit, wait);
+  }
+  function refit() {
+    if (!kind || past() || home.scrollTop >= 1 || budget.stack.length || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
+    if (pending !== null) return show(kind, pending);
+    if (shape() === drawn) return;
+    // On another width what lies there is laid again.
+    if (Math.abs(bar.getBoundingClientRect().width - barW) < 0.5) return recut();
+    redraw(true);
+    go();
+  }
+  const anew = () => {
+    drawn = '';
+    soon(200);
+  };
+  const WORDS = '.cap h1, .sync, .big, .say, .split';
+  const watch = new MutationObserver((all) => {
+    if (kind && all.some(({ target, attributeName }) => {
+      const el = target.nodeType === 1 ? target : target.parentElement;
+      return attributeName === 'inert' || el === week || el === budget.sheet || el?.closest(WORDS);
+    })) soon();
+  });
+  watch.observe(app, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'data-tone'] });
+  watch.observe(budget.sheet, { attributeFilter: ['hidden'] });
+  addEventListener('resize', () => soon(250));
+  home.addEventListener('scroll', () => home.scrollTop < 1 && soon(250), { passive: true });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', anew);
+  document.fonts.ready.then(anew);
+  document.fonts.addEventListener('loadingdone', anew);
+
   // ---- by hand
 
   let hand = null;
@@ -1485,10 +1561,10 @@
     const outer = hero.getBoundingClientRect();
     return [e.clientX - outer.left - MARGIN, barY - (e.clientY - outer.top)];
   }
-  const able = (e) => kind && e.isPrimary && !e.button && home.scrollTop < 40 && !budget.stack.length && budget.sheet.hidden;
+  const able = () => kind && pending === null && !past() && home.scrollTop < 40 && !budget.stack.length && budget.sheet.hidden;
 
   function take(e) {
-    if (!able(e) || calm() || e.target.closest('.pet, button, a, .menu, .paper')) return;
+    if (!able() || !e.isPrimary || e.button || e.target.closest('.pet, .thing, button, a, input, .menu, .notice, .paper')) return;
     const [x, up] = where(e);
     const onBar = up < 26 && up > -24;
     if (snow.length && onBar) hand = { does: 'brush' };
@@ -1509,7 +1585,7 @@
     if (hand.does === 'fog') part(x + MARGIN, barY - up, 26);
     if (hand.does === 'puddle') {
       throwUp('spray', x, 7);
-      ripples.push({ x, age: 0 });
+      ripple(x);
     }
     go();
   }
@@ -1531,7 +1607,7 @@
     slide(14);
     throwUp('powder', to, Math.min(14, 2 + taken / 5), v * 0.35);
     dirty = true;
-    if (felt && felt.up < 4 && Math.abs(to - felt.x) < 24 && !hand.powdered && dir && free()) {
+    if (felt && felt.up < 4 && Math.abs(to - felt.x) < 24 && !hand.powdered && dir && free() && !calm()) {
       hand.powdered = true;
       play(() => pet.powdered());
     }
@@ -1548,7 +1624,7 @@
       some++;
     }
     if (!some) return;
-    restack();
+    restack(calm());
     if (Math.abs(v) > 260) kickLeaves(to + dir * 10, 12, v * 0.4, 2);
   }
 
@@ -1568,7 +1644,7 @@
     if (hand.does === 'cloud') Object.assign(cloud, { x: clamp(cloud.x + x - hand.x, 34, W - 34), y: clamp(cloud.y - (up - hand.up), barY - 54, barY - 30) });
     if (hand.does === 'puddle' && Math.abs(x - puddle.x) < puddle.w && Math.abs(up) < 22 && Math.abs(v) > 60) {
       throwUp('spray', x, 3, hand.v * 0.5);
-      if (Math.random() < 0.4) ripples.push({ x, age: 0 });
+      if (Math.random() < 0.4) ripple(x);
     }
     if (hand.does === 'fog') part(x + MARGIN, barY - up, 26);
     if (hand.does === 'pile') pushLeaves(hand.x, x, hand.v);
@@ -1590,28 +1666,37 @@
     hand = null;
     const tapped = was.path < 8 && e.type === 'pointerup';
     if (was.does === 'ball') {
-      Object.assign(ball, { held: false, v: e.timeStamp - was.t > 90 ? 0 : clamp(was.v, -520, 520), vu: 1 });
-      if (tapped) [ball.v, ball.vu] = [ball.x > (felt?.x ?? 0) ? -170 : 170, 150];
-      if (free()) setTimeout(() => ball && !ball.held && free() && play(() => pet.kickBall()), 1100);
+      const way = ball.x > (felt?.x ?? 0) ? -1 : 1;
+      if (calm()) {
+        // In one step: it lies where it is let go, or a little further on.
+        Object.assign(ball, { held: false, v: 0, vu: 0, up: 0, x: tapped ? clamp(ball.x + way * 60, 11, barW - 11) : ball.x });
+        dirty = true;
+      } else {
+        Object.assign(ball, { held: false, v: e.timeStamp - was.t > 90 ? 0 : clamp(was.v, -520, 520), vu: 1 });
+        if (tapped) [ball.v, ball.vu] = [way * 170, 150];
+        if (free()) setTimeout(() => ball && !ball.held && free() && play(() => pet.kickBall()), 1100);
+      }
     }
     if (was.does === 'cloud') {
       cloud.held = false;
-      if (felt && Math.abs(cloud.x - MARGIN - felt.x) < 42) {
+      if (!calm() && felt && Math.abs(cloud.x - MARGIN - felt.x) < 42) {
         shower = 2.6;
         if (free()) play(() => pet.showered());
-      } else if (tapped) shower = 1.2;
+      } else if (!calm() && tapped) shower = 1.2;
     }
-    if (free() && !pet.bony) {
+    if (free() && !pet.bony && !calm()) {
       if (was.does === 'puddle' && tapped) play(() => pet.splash(puddle.x, 1));
       if (was.does === 'pile' && tapped) play(() => pet.dive(clamp(was.x, 30, barW - 30)));
     }
-    if (was.does === 'sky' && tapped) {
-      start(AGAIN, true);
-      if (kind === 'sun' && night()) shot ??= 0;
-      if (kind === 'thunder') flicker() && free() && play(() => pet.shelter(true));
-    }
     go();
   }
+  // One tap on the blue: it plays again, with a star on a clear night and a light in a storm.
+  budget.piggy.blue = () => {
+    if (!able() || calm()) return;
+    start(AGAIN, true);
+    if (kind === 'sun' && night()) shot ??= 0;
+    if (kind === 'thunder') flicker() && free() && play(() => pet.shelter(true));
+  };
   app.addEventListener('pointerdown', (e) => {
     hand = null;
     take(e);
@@ -1640,6 +1725,9 @@
     },
     get has() {
       return !!kind;
+    },
+    get windy() {
+      return windy();
     },
     // New figures are about to roll in: what lies on the digits goes, and the words are measured again after.
     rolls() {
