@@ -1,5 +1,18 @@
 // What the piggy does about a purchase, and the line it says.
 
+import { readFileSync } from 'node:fs';
+
+const spoken = ['Eating out has eaten its limit.', 'Week won, with a little to spare.', 'Week won, with €41 to spare.',
+  'Most of what was left, in one bite.', 'Down to the bones until Saturday.'];
+
+// What the piles say, as their own file has it.
+function pileLines() {
+  const source = readFileSync(new URL('../../internal/web/static/piggy-over.js', import.meta.url), 'utf8');
+  const lines = source.match(/const LINES = \{([\s\S]*?)\n  \};/)[1].match(/'[^']*'/g).map((one) => one.slice(1, -1));
+  if (lines.length !== 24) throw new Error(`${lines.length} lines of piles, not 24`);
+  return lines;
+}
+
 // Cut short at every size by piggy.mjs, whose head says how.
 export const acts = {
   approve: (p) => p.approve(() => 0),
@@ -137,38 +150,61 @@ export default async function piggyActs({ withState, check, open, finished, phon
     });
 
     for (const size of [narrow, phone]) {
-      await check(`coach: its line stays off the balance and the sentence at ${size.width} wide, wherever it stands`, async () => {
+      await check(`coach: every line, a pile's too, stays clear of the balance and the sentence at ${size.width} wide`, async () => {
         const page = await open(dev.address, size);
         await page.until(`budget.piggy?.at === 'bar' && !budget.piggy.entering`, 'it to stand there');
         const over = await page.run(`(() => {
           const { pet, line } = budget.piggy;
           pet.stop();
           const foot = document.querySelector('.foot');
-          const words = [];
-          const walk = document.createTreeWalker(foot.parentElement.querySelector('.say'), NodeFilter.SHOW_TEXT);
-          while (walk.nextNode()) {
-            const range = document.createRange();
-            range.selectNodeContents(walk.currentNode);
-            words.push(...range.getClientRects());
-          }
-          words.push(document.querySelector('.week .big').getBoundingClientRect());
+          const say = foot.parentElement.querySelector('.say');
+          const inked = () => {
+            const found = [];
+            const walk = document.createTreeWalker(say, NodeFilter.SHOW_TEXT);
+            while (walk.nextNode()) {
+              const range = document.createRange();
+              range.selectNodeContents(walk.currentNode);
+              found.push(...range.getClientRects());
+            }
+            return found;
+          };
+          const rows = () => new Set(inked().map((r) => Math.round(r.top))).size;
           const over = [];
-          for (const text of ['Eating out has eaten its limit.', 'Week won, with a little to spare.', 'Most of what was left, in one bite.', 'Down to the bones until Saturday.']) {
-            for (let x = 21; x <= foot.clientWidth - 21; x += 5) {
-              pet.x = x;
-              line.say(text, 30);
-              const bubble = foot.querySelector('.petline');
-              for (const moving of bubble.getAnimations()) moving.finish();
-              const box = bubble.getBoundingClientRect();
-              if (box.left < 0 || box.right > innerWidth) over.push(text + ' at ' + x + ': off the screen');
-              if (words.some((w) => w.left < box.right && w.right > box.left && Math.min(w.bottom, box.bottom) - Math.max(w.top, box.top) > 4)) over.push(text + ' at ' + x + ': over the words');
-              bubble.remove();
-              line.hush();
+          // The sentence as it is, and then one that fills both its lines.
+          for (const long of [false, true]) {
+            if (long) {
+              const span = say.querySelector('span') || say;
+              span.textContent = 'At this pace';
+              for (let more = 'At this pace'; rows() < 3; more += ' and on') {
+                span.textContent = more + ' and on';
+                if (rows() > 2) {
+                  span.textContent = more;
+                  break;
+                }
+              }
+            }
+            if (rows() !== 2) return ['the sentence has ' + rows() + ' lines'];
+            const words = [...inked(), document.querySelector('.week .big').getBoundingClientRect()];
+            for (const text of ${quoted([...spoken, ...pileLines()])}) {
+              const end = foot.clientWidth - 21;
+              for (let x = 21; x <= end; x = x === end ? end + 1 : Math.min(end, x + 5)) {
+                pet.x = x;
+                line.say(text, 30);
+                const bubble = foot.querySelector('.petline');
+                for (const moving of bubble.getAnimations()) moving.finish();
+                const box = bubble.getBoundingClientRect();
+                const where = (long ? 'long sentence, ' : '') + text + ' at ' + x;
+                if (box.left < 0 || box.right > innerWidth) over.push(where + ': off the screen');
+                if (words.some((w) => w.left < box.right && w.right > box.left && w.top < box.bottom - 0.5 && w.bottom > box.top + 0.5)) over.push(where + ': over the words');
+                if (box.bottom > foot.querySelector('.bar').getBoundingClientRect().top) over.push(where + ': over the bar');
+                bubble.remove();
+                line.hush();
+              }
             }
           }
           return over;
         })()`);
-        expect(over.length === 0, over.join('\n'));
+        expect(over.length === 0, `${over.length}: ${over.slice(0, 20).join('\n')}`);
         await finished(page);
       });
     }
