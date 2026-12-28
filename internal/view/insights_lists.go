@@ -3,6 +3,7 @@ package view
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -477,6 +478,84 @@ func (v *View) InsightsCategoryPurchases(ctx context.Context, p model.Person, r 
 	return out, nil
 }
 
+// longestBar is more days than any bar of the trends holds: a month, or a budget period of one.
+const longestBar = 62
+
+// InsightsCategoryBetween gives what a category took on the days of one bar of the trends, by day. Days the person
+// may not see are refused as InsightsDay refuses them.
+func (v *View) InsightsCategoryBetween(ctx context.Context, p model.Person, days model.InsightsSpan, id int64) (model.InsightsPurchases, error) {
+	if days.Last < days.First || days.First.DaysTo(days.Last) >= longestBar {
+		return model.InsightsPurchases{}, &model.FieldError{Field: "last", Message: "Choose a week or a month."}
+	}
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return model.InsightsPurchases{}, err
+	}
+	c, ok := s.categories[id]
+	if id != 0 && !ok {
+		return model.InsightsPurchases{}, model.ErrNotFound
+	}
+	// No bar starts after today, and the last days of the calendar cannot be walked.
+	if days.First > s.money.rules.Today() {
+		return model.InsightsPurchases{}, &model.FieldError{Field: "first", Message: "Choose a day up to today."}
+	}
+	if err := s.reaches(days.First); err != nil {
+		return model.InsightsPurchases{}, err
+	}
+	g := s.glance()
+	rate, err := g.translation(ctx, days)
+	if err != nil {
+		return model.InsightsPurchases{}, err
+	}
+	all := []model.Purchase{}
+	byID := map[int64][]model.Purchase{}
+	for _, b := range s.money.spending() {
+		if !inSpan(days, b.Day()) || !inSpending(b) {
+			continue
+		}
+		p := s.purchase(b)
+		if g.shown {
+			c, err := g.rateOf(ctx, p.Date)
+			if err != nil {
+				return model.InsightsPurchases{}, err
+			}
+			p = c.purchase(p)
+			p.Rate = c.line
+		}
+		all = append(all, p)
+		byID[p.CategoryID] = append(byID[p.CategoryID], p)
+	}
+	// Each category is rounded, and the remainder handed out among them all, as for the bar in the trends.
+	ids := slices.SortedFunc(maps.Keys(byID), func(a, b int64) int {
+		return cmp.Or(cmp.Compare(categoryName(byID[a][0]), categoryName(byID[b][0])), cmp.Compare(a, b))
+	})
+	totals := make([]model.Cents, len(ids))
+	into := make([]*model.Cents, len(ids))
+	var lone []*model.Cents
+	for i, n := range ids {
+		totals[i], into[i] = s.once(byID[n]), &totals[i]
+		if len(byID[n]) == 1 {
+			lone = append(lone, &totals[i])
+		}
+	}
+	addUp(s.once(all), into, lone...)
+	mine, visits := byID[id], 0
+	for _, p := range mine {
+		if p.Amount > 0 {
+			visits++
+		}
+	}
+	out := model.InsightsPurchases{Period: days, Kind: "category", Key: strconv.FormatInt(id, 10), Name: uncategorised, Icon: uncategorisedIcon,
+		Visits: visits, Currency: g.currency(rate), Exact: !g.shown, Rate: rate, Weeks: []model.InsightsBar{}, Days: group(mine)}
+	if i := slices.Index(ids, id); i >= 0 {
+		out.Total = totals[i]
+	}
+	if id != 0 {
+		out.Name, out.Icon = c.Name, c.Icon
+	}
+	return out, nil
+}
+
 // InsightsPlacePurchases gives what a place took in the range, by day; ErrNotFound when nothing was bought there.
 func (v *View) InsightsPlacePurchases(ctx context.Context, p model.Person, r model.InsightsRange, key string) (model.InsightsPurchases, error) {
 	in, err := v.insights(ctx, p, r)
@@ -544,6 +623,18 @@ func (in insights) sheet(r model.InsightsRange, kind, key string, by func(model.
 	return out
 }
 
+// reaches refuses a day the person may not see, as the week page refuses it.
+func (s *sight) reaches(day model.Date) error {
+	from := s.money.from()
+	if day >= from {
+		return nil
+	}
+	if s.money.track > s.money.since {
+		return &model.NotTrackedError{From: s.money.track}
+	}
+	return &OutOfReachError{Since: from}
+}
+
 // InsightsDay gives one day's purchases, and how far it was from its share of the budget. A day the person may
 // not see is refused as the week page refuses it, a day after the current week is ErrNotFound. A day with no period stored,
 // before the oldest, is an empty day. The amounts are in the currency the week that holds the day has as an
@@ -558,11 +649,8 @@ func (v *View) InsightsDay(ctx context.Context, p model.Person, day model.Date) 
 	if day > g.span(model.InsightsWeek).Last {
 		return model.InsightsDay{}, model.ErrNotFound
 	}
-	if from := s.money.from(); day < from {
-		if s.money.track > s.money.since {
-			return model.InsightsDay{}, &model.NotTrackedError{From: s.money.track}
-		}
-		return model.InsightsDay{}, &OutOfReachError{Since: from}
+	if err := s.reaches(day); err != nil {
+		return model.InsightsDay{}, err
 	}
 	// The day is in the currency its week has on the page.
 	rate, err := g.translation(ctx, g.week(day))

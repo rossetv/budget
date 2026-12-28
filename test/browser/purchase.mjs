@@ -202,7 +202,7 @@ export default async function purchase({
       await says(page, '#sheet .catbox small', 'Now: Travel');
       expect((await named(page, 'City Trams')).category === 'Travel', 'the other pick was overwritten');
       await press(page, '#sheet .catpick label.way', 'Home');
-      await says(page, '#sheet .catbox small', 'Home Next time too');
+      await says(page, '#sheet .catbox small', 'Home · Next time too');
       await finished(page, ['409']);
     });
   });
@@ -310,7 +310,7 @@ export default async function purchase({
       const page = await up(dev, 'Corner Grocer');
       await openList(page);
       await press(page, '#sheet .catpick label.way', 'Travel');
-      await says(page, '#sheet .catbox small', 'Travel Next time too');
+      await says(page, '#sheet .catbox small', 'Travel · Next time too');
       await finished(page);
     });
   });
@@ -999,7 +999,7 @@ export default async function purchase({
     };
     expect((await rule('over')) === 200, 'the rule was not made');
     const above = await pick('Travel');
-    expect(above === 'Travel Next time too', `under the rule’s amount it says ${above}`);
+    expect(above === 'Travel · Next time too', `under the rule’s amount it says ${above}`);
     expect((await rule('under')) === 200, 'the second rule was not made');
     const below = await pick('Transport');
     expect(below === 'Transport', `taken by the rule it says ${below}`);

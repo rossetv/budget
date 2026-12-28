@@ -138,6 +138,10 @@ func TestInsightsOverviewHidesWhatALookBackCutsAndKeepsNoTraceOfIt(t *testing.T)
 		if !got.Hero.Hidden || got.Hero.LeftOver != nil || got.Hero.Spent != exact(600) || got.Recap != nil || got.Streak != nil {
 			t.Errorf("%s: hero %+v, recap %v, streak %v", rng, got.Hero, got.Recap, got.Streak)
 		}
+		var beyond *OutOfReachError
+		if _, err := h.InsightsDay(t.Context(), h.sam, "2027-05-03"); !errors.As(err, &beyond) || got.Hero.Since != beyond.Since {
+			t.Errorf("%s: the card says since %q, the day is refused with %v", rng, got.Hero.Since, err)
+		}
 		hidden := 0
 		for _, b := range got.Buckets {
 			if b.State == model.BucketHidden {
@@ -156,7 +160,7 @@ func TestInsightsOverviewHidesWhatALookBackCutsAndKeepsNoTraceOfIt(t *testing.T)
 			}
 		}
 	}
-	if alex := h.overview(h.alex, model.InsightsWeek); alex.Hero.Hidden || alex.Hero.Spent != exact(2600) {
+	if alex := h.overview(h.alex, model.InsightsWeek); alex.Hero.Hidden || alex.Hero.Since != "" || alex.Hero.Spent != exact(2600) {
 		t.Errorf("Alex sees %+v", alex.Hero)
 	}
 }

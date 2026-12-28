@@ -548,6 +548,7 @@ type View interface {
 	InsightsCategories(ctx context.Context, p Person, r InsightsRange) (InsightsCategories, error)
 	InsightsPlaces(ctx context.Context, p Person, r InsightsRange) (InsightsPlaces, error)
 	InsightsCategoryPurchases(ctx context.Context, p Person, r InsightsRange, id int64) (InsightsPurchases, error)
+	InsightsCategoryBetween(ctx context.Context, p Person, days InsightsSpan, id int64) (InsightsPurchases, error)
 	InsightsPlacePurchases(ctx context.Context, p Person, r InsightsRange, key string) (InsightsPurchases, error)
 	InsightsDay(ctx context.Context, p Person, day Date) (InsightsDay, error)
 

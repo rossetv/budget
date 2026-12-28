@@ -291,7 +291,12 @@ func (f Filter) matches(p model.Purchase) bool {
 	if text == "" {
 		return true
 	}
-	for _, field := range []string{p.Name, p.Merchant, p.BankText, p.Note, p.Category} {
+	fields := []string{p.Name, p.Merchant, p.BankText, p.Note, p.Category}
+	// A number is looked for only in what a row shows: the bank's own text is full of references.
+	if _, ok := typedAmount(f.Text); ok {
+		fields = []string{cmp.Or(p.Name, p.Merchant), p.Note, p.Category}
+	}
+	for _, field := range fields {
 		if strings.Contains(strings.ToLower(field), text) {
 			return true
 		}
@@ -301,12 +306,13 @@ func (f Filter) matches(p model.Purchase) bool {
 
 // typedAmount reads what a person typed as a number, ignoring a currency sign and either decimal mark.
 func typedAmount(text string) (*big.Rat, bool) {
-	return readAmount(text, false)
+	want, _, ok := readAmount(text, false)
+	return want, ok
 }
 
 // readAmount is typedAmount, except that with decimal a single mark is always the decimal one, as in a currency
-// of three decimals, where "12.345" may be twelve and a third of a unit.
-func readAmount(text string, decimal bool) (*big.Rat, bool) {
+// of three decimals, where "12.345" may be twelve and a third of a unit. whole says that no decimals were typed.
+func readAmount(text string, decimal bool) (want *big.Rat, whole, ok bool) {
 	text = strings.Map(func(r rune) rune {
 		if strings.ContainsRune("€$£₸ \u00a0", r) {
 			return -1
@@ -320,9 +326,10 @@ func readAmount(text string, decimal bool) (*big.Rat, bool) {
 		text = withoutThousands(text)
 	}
 	if !amountText.MatchString(text) {
-		return nil, false
+		return nil, false, false
 	}
-	return new(big.Rat).SetString(text)
+	want, ok = new(big.Rat).SetString(text)
+	return want, !strings.Contains(text, "."), ok
 }
 
 // withoutThousands turns typed text into one with a dot for the decimal mark. With both marks, the last is the
@@ -347,32 +354,59 @@ func withoutThousands(text string) string {
 
 var amountText = regexp.MustCompile(`^\d+(\.\d+)?$`)
 
-// amountIs says whether the typed text is the purchase's amount as shown or as the account was charged.
+// amountIs says whether the typed text is the purchase's amount as shown or as the account was charged. A number
+// typed with no decimals need only be near: within one unit or 1% of it, whichever is more.
 func (f Filter) amountIs(p model.Purchase) bool {
-	is := func(a model.Cents, decimals int) bool {
+	found, _ := f.amount(p)
+	return found
+}
+
+// amount is amountIs, with whether a number typed with no decimals is the amount itself and not only near it: a
+// search lists those first.
+func (f Filter) amount(p model.Purchase) (found, exact bool) {
+	is := func(a model.Cents, decimals int) {
 		if a < 0 {
 			a = -a
 		}
 		have := new(big.Rat).SetFrac(big.NewInt(int64(a)), pow10(decimals))
+		var wants []*big.Rat
+		near := true
 		for _, decimal := range []bool{false, decimals == 3} {
-			if want, ok := readAmount(f.Text, decimal); ok && have.Cmp(want) == 0 {
-				return true
+			if want, whole, ok := readAmount(f.Text, decimal); ok {
+				wants = append(wants, want)
+				// Where one mark may be the decimal one, decimals may have been typed.
+				near = near && whole
 			}
 		}
-		return false
+		for _, want := range wants {
+			within := new(big.Rat)
+			if near {
+				within.Quo(want, big.NewRat(100, 1))
+				if one := big.NewRat(1, 1); within.Cmp(one) < 0 {
+					within = one
+				}
+			}
+			off := new(big.Rat).Sub(have, want)
+			if off.Abs(off).Cmp(within) <= 0 {
+				found = true
+				exact = exact || near && off.Sign() == 0
+			}
+		}
 	}
-	if is(p.Amount, f.shownDecimals) {
-		return true
+	is(p.Amount, f.shownDecimals)
+	if p.Paid != nil {
+		is(*p.Paid, f.ownDecimals)
 	}
-	return p.Paid != nil && is(*p.Paid, f.ownDecimals)
+	return found, exact
 }
 
-// Find gives the purchases that match the filter, newest first, PageSize of them from offset on.
+// Find gives the purchases that match the filter, newest first, PageSize of them from offset on. Where a whole
+// number is searched for, those of exactly that amount come before the rest.
 func (v *View) Find(ctx context.Context, p model.Person, f Filter, offset int) (PurchasePage, error) {
 	return v.find(ctx, p, f, max(offset, 0), PageSize)
 }
 
-// FindAll gives every purchase that matches the filter, newest first, from one scan of the ledger.
+// FindAll gives every purchase that matches the filter, in Find's order, from one scan of the ledger.
 func (v *View) FindAll(ctx context.Context, p model.Person, f Filter) (PurchasePage, error) {
 	return v.find(ctx, p, f, 0, -1)
 }
@@ -402,14 +436,24 @@ func (v *View) find(ctx context.Context, p model.Person, f Filter, offset, limit
 			return PurchasePage{}, err
 		}
 	}
+	var exact, rest []model.Purchase
 	for _, pu := range list.Purchases {
 		if !f.matches(pu) {
 			continue
 		}
-		if out.Total >= offset && (limit < 0 || len(out.Purchases) < limit) {
-			out.Purchases = append(out.Purchases, Found{Purchase: pu, Source: SourceOf(pu)})
+		if _, is := f.amount(pu); is {
+			exact = append(exact, pu)
+		} else {
+			rest = append(rest, pu)
 		}
-		out.Total++
+	}
+	matched := append(exact, rest...)
+	out.Total = len(matched)
+	for _, pu := range matched[min(offset, out.Total):] {
+		if limit >= 0 && len(out.Purchases) == limit {
+			break
+		}
+		out.Purchases = append(out.Purchases, Found{Purchase: pu, Source: SourceOf(pu)})
 	}
 	out.More = offset+len(out.Purchases) < out.Total
 	return out, nil

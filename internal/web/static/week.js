@@ -497,14 +497,14 @@
       return ['At this pace, the money runs out ', bold(on(runsOut)), `, ${before}`];
     }
     if (kind === 'use-extra') {
-      if (s.over > 0) return [...gone, '. At this pace, about ', bold(cash(s.over + amount, true)), ` over by ${next}`];
+      if (s.over > 0) return [...gone, '. At this pace, about ', bold(cash(s.over + amount, true)), ` over ${byDay(period.last)}`];
       const lead = gone ? [...gone, '. At this pace'] : ['At this pace'];
-      return [...lead, ', you’ll use about ', bold(cash(amount, true)), ` of Extra by ${next}`];
+      return [...lead, ', you’ll use about ', bold(cash(amount, true)), ` of Extra ${byDay(period.last)}`];
     }
     if (gone) return gone;
     if (kind === 'new-period') return said.started;
     if (kind !== 'left') return '';
-    return ['At this pace, about ', bold(cash(amount, true)), ` will be left ${on(period.next, after)}${period.now.saved > 0 ? ', besides goals' : ''}`];
+    return ['At this pace, about ', bold(cash(amount, true)), ` will be left ${on(period.last)}${period.now.saved > 0 ? ', besides goals' : ''}`];
   }
 
   const isOld = () => view.page?.state === 'disconnected';

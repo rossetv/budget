@@ -1370,8 +1370,8 @@
       catIconBox.replaceChildren(state.categoryId && chosen ? kit.catIcon(chosen.icon) : icons.uncat());
       catIconBox.classList.toggle('unset', !state.categoryId);
       const name = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
-      const next = shopToo && !already ? [' ', h('span.tag', 'Next time too')] : [];
-      grow(catName, () => catName.replaceChildren(already ? `Now: ${name}` : name, ...next));
+      const next = shopToo && !already ? ' · Next time too' : '';
+      grow(catName, () => catName.replaceChildren(already ? `Now: ${name}` : name, next));
     }
 
     // A category rule that takes the shop goes before what was last picked there.

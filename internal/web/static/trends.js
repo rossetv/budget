@@ -88,6 +88,8 @@
         const answer = await api('GET', `/api/trends?by=${by}${category ? `&category=${category}` : ''}`);
         if (mine !== asked) return;
         data = answer;
+        // No whole week or month to show, as for someone who sees back to a day only: the part is left out.
+        over.hidden = !data.bars.length;
         // The answer names only categories with spending, and the chosen one may have none.
         for (const one of [...(budget.view.page.categories || []), ...data.categories]) names.set(one.id, one.name);
         const last = data.bars.length - 1;
@@ -99,6 +101,7 @@
         // The chosen category has been deleted.
         if (category && failure.code === 'not-found') return change({ category: 0 });
         data = null;
+        over.hidden = false;
         compare.removeAttribute('aria-live');
         compare.replaceChildren();
         redraw(() =>
@@ -216,19 +219,25 @@
       return row(up ? 'Over budget' : 'Under budget', by(up ? 'up' : 'down', amount));
     }
 
+    // With one category the line under the chart leads to the purchases behind it.
+    function head(bar, text) {
+      if (!data.category) return h('b.tr-head', text);
+      const month = calendarMonth(bar) && kit.day(bar.first, { month: 'long', ...kit.yearOf(bar.first, budget.view.page.today) });
+      const arg = { category: data.category, first: bar.first, last: bar.last, name: month || when(bar) };
+      const press = (e) => budget.busy(e.currentTarget, budget.insightsSheets.purchases(arg));
+      return h('button.tr-head', { type: 'button', 'data-go': 'trends-line/', onclick: press }, h('span', text), kit.icons.arrow());
+    }
+
     function drawCompare() {
       const bar = data.bars[picked];
-      if (!bar) {
-        compare.replaceChildren(h('p', 'No spending to show yet.'));
-        return;
-      }
+      if (!bar) return compare.replaceChildren();
       const { compare: found } = bar;
       const sub = unit();
       const versus = found.against == null ? null : versusRow(bar, found);
       const largest = found.top || [];
       const name = [`${when(bar)}${bar.soFar ? ', so far' : ''}`, data.category && what(), cash(found.total, data.currency, true)];
       compare.replaceChildren(
-        h('b.tr-head', name.filter(Boolean).join(' · ')),
+        head(bar, name.filter(Boolean).join(' · ')),
         ...(versus ? [h('ul.tr-top.tr-vs', versus)] : []),
         ...(largest.length
           ? [

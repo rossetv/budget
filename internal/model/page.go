@@ -147,13 +147,13 @@ type Expected struct {
 
 type PaceKind string
 
-// {Next} is Period.Next. A top-up is named only where Period.TopUp is set.
+// {Next} is Period.Next and {Last} is Period.Last. A top-up is named only where Period.TopUp is set.
 const (
 	PaceSpent      PaceKind = "spent"       // Everything is spent. The next top-up is on {Next}
 	PaceNewPeriod  PaceKind = "new-period"  // The new week has started; never in a period of one day
 	PaceRunsOut    PaceKind = "runs-out"    // At this pace, the money runs out on {RunsOut}, {DaysBefore} days before {Next}'s top-up
-	PaceUseExtra   PaceKind = "use-extra"   // At this pace, you'll use about {Amount} of the extra by {Next}
-	PaceLeft       PaceKind = "left"        // At this pace, about {Amount} will be left on {Next}
+	PaceUseExtra   PaceKind = "use-extra"   // At this pace, you'll use about {Amount} of the extra by {Last}
+	PaceLeft       PaceKind = "left"        // At this pace, about {Amount} will be left on {Last}
 	PaceBudgetGone PaceKind = "budget-gone" // Today's budget is used up; only in a period of one day
 )
 

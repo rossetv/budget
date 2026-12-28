@@ -17,7 +17,10 @@
   const title = (text) => h('h2', { id: 'sheet-title' }, text);
   const hero = (figure, sub, long = false) =>
     h('.sx-hero', h(`p.sx-big${long ? '.sx-long' : ''}`, figure), sub && h('p.sx-sub', sub));
-  const periodName = (range, period) => (range === 'month' ? day(period.first, { month: 'long' }) : 'This week');
+  const periodName = (range, period) => {
+    if (budget.seenFrom > period.first) return `Since ${day(budget.seenFrom, { day: 'numeric', month: 'short' })}`;
+    return range === 'month' ? day(period.first, { month: 'long' }) : 'This week';
+  };
 
   // ---- the levels
   // A list, as { load, build, name, from }: from is the list it was opened from, which closing leads back to.
@@ -300,7 +303,8 @@
     );
   }
 
-  // arg is { range, category: id }, { range, place: key } or { day: 'YYYY-MM-DD' }.
+  // arg is { range, category: id }, { range, place: key }, { day: 'YYYY-MM-DD' } or, for one bar of the chart over
+  // time, { category: id, first, last, name }.
   function listOf(arg) {
     if (arg.day) {
       return {
@@ -322,7 +326,8 @@
         },
       };
     }
-    const query = arg.category != null ? { range: arg.range, category: arg.category } : { range: arg.range, place: arg.place };
+    const of = arg.category != null ? { category: arg.category } : { place: arg.place };
+    const query = arg.first ? { ...of, first: arg.first, last: arg.last } : { range: arg.range, ...of };
     return {
       load: () => get('purchases', query),
       build: (d, level) => {
@@ -331,7 +336,7 @@
           title(placeName(d.name)),
           hero(
             amount(d.total, d.currency, d.exact),
-            d.kind === 'place' ? [visited(d.visits, d.total), d.category && ` · ${d.category}`] : periodName(d.range, d.period),
+            d.kind === 'place' ? [visited(d.visits, d.total), d.category && ` · ${d.category}`] : arg.name || periodName(d.range, d.period),
           ),
           strip(d.weeks, d.currency),
           (d.days || []).map((g) => group(level, dayName(g.date), g, d.currency, d.exact)),

@@ -188,11 +188,11 @@ func paceOf(p *model.Pace, per model.Period, cur model.Currency, account *model.
 	case model.PaceUseExtra:
 		about := both(p.Amount, cur, paceAmount(account), from)
 		out.About = &about
-		out.Said = fmt.Sprintf("At this pace, about %s of the extra will be used by %s.", about, per.Next)
+		out.Said = fmt.Sprintf("At this pace, about %s of the extra will be used by %s.", about, per.Last)
 	case model.PaceLeft:
 		about := both(p.Amount, cur, paceAmount(account), from)
 		out.About = &about
-		out.Said = fmt.Sprintf("At this pace, about %s will be left on %s.", about, per.Next)
+		out.Said = fmt.Sprintf("At this pace, about %s will be left on %s.", about, per.Last)
 	case model.PaceBudgetGone:
 		out.Said = "Today's budget is used up; the extra is being used."
 	}

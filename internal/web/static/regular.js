@@ -80,7 +80,7 @@
       return h(
         `.reg${out ? '.out' : ''}`,
         { 'data-key': p.stream },
-        stopped ? h('span.reg-tick') : h(
+        !stopped && h(
           'button.reg-tick',
           {
             type: 'button',
@@ -157,7 +157,7 @@
                 group(said.coming, page.coming, page.comingSum, true),
                 group('Later', page.later, page.laterSum),
                 // In no sum, since nothing says it comes again.
-                group('Stopped?', page.stopped),
+                group('Not seen lately', page.stopped),
               ].filter(Boolean)
             : [offered ? offer(offered) : h('.none', h('h3', 'No regular payments yet'))]),
         );

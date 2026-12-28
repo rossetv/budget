@@ -555,6 +555,51 @@ export default async function settings({
     await page.until(`!!top_().querySelector('#matched')`, 'the matched budget');
   };
   const usualTransfer = async (page) => (await asJson(page, '/api/settings')).budget.transfers.find((one) => one.inUse || one.choice);
+  await withState('usual', '', async (dev) => {
+    await check('settings pressing a matched amount opens the fields set by hand, and only Save ends the matching', async () => {
+      const page = await open(dev.address, phone);
+      await openMatched(page);
+      const { amount } = await usualTransfer(page);
+      const label = await page.run(`top_().querySelector('.found button').getAttribute('aria-label')`);
+      expect(/hand/.test(label) && label.includes(await page.run(`kit.wholeCash(${amount}, { code: 'EUR', decimals: 2 })`)), `the button is called ${label}`);
+      await page.run(`top_().querySelector('.found button').click()`);
+      expect((await page.run(`top_().querySelector('input[name=amount]').value`)) === String(amount / 100), 'the field does not hold the amount');
+      expect(await page.run(`!top_().querySelector('#matched').checked && !!top_().querySelector('button.save')`), 'there is no form to save');
+      expect((await asJson(page, '/api/settings')).budget.matched, 'the matching was ended before Save');
+      await page.run(`top_().querySelector('.backto').click()`);
+      await page.until(`(document.getElementById('sheet-title')?.textContent || '') === 'Discard your changes?'`, 'the question');
+      await tap(page, 'button.btn', 'Discard changes', 'document');
+      await page.until(`heading_() === 'Budgets'`, 'the list of budgets');
+      expect((await asJson(page, '/api/settings')).budget.matched, 'leaving ended the matching');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('settings pressing a matched amount fills the fields with what the pressed transfer says', async () => {
+      const page = await open(dev.address, phone);
+      await openMatched(page);
+      const transfers = (await asJson(page, '/api/settings')).budget.transfers;
+      const monthly = transfers.find((one) => one.every === 'month');
+      const fields = () => page.run(`[top_().querySelector('input[name=amount]').value, top_().querySelector('input[name=every]:checked').value, top_().querySelector('select[name=day]').value].join(' ')`);
+      const press = () => page.run(`top_().querySelector('.found button').click()`);
+      await page.run(`top_().querySelector('input[name=pick][value="' + ${quoted(monthly.id)} + '"]').click()`);
+      await press();
+      const wanted = `${(monthly.amount / 100).toLocaleString('en-IE')} month ${monthly.day}`;
+      expect((await fields()) === wanted, `after picking it the fields are ${await fields()}, not ${wanted}`);
+      // Typed over, then matched again and pressed once more: the amount pressed wins.
+      await page.run(`(() => {
+        const input = top_().querySelector('input[name=amount]');
+        input.value = '125';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        top_().querySelector('#matched').click();
+      })()`);
+      await press();
+      expect((await fields()) === wanted, `pressed again the fields are ${await fields()}`);
+      await finished(page);
+    });
+  });
+
   // A budget set by hand, its weeks three days off the transfer's, is switched to matching from a later day.
   const toMatched = async (page, day) => {
     await put(page, '', 40000, (day + 2) % 7 + 1);
