@@ -55,7 +55,6 @@ export default async function trends({
       const key = top_().querySelector('.tr-key')?.getBoundingClientRect();
       if (!key) return null;
       const box = (r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
-      const crowded = chart.classList.contains('crowded');
       const others = [];
       for (const bar of chart.querySelectorAll('.tr-bar')) {
         const fill = bar.querySelector('.tr-fill');
@@ -63,7 +62,7 @@ export default async function trends({
         others.push(['bar', box(f)]);
         const amount = bar.querySelector('.tr-amt');
         if (amount.offsetParent) others.push(['amount', box(amount.getBoundingClientRect())]);
-        if (fill.classList.contains('above')) others.push(['mark', { left: f.left, right: f.right, top: f.top - (crowded ? 17 : 35), bottom: f.top - (crowded ? 17 : 35) + 11 }]);
+        if (fill.classList.contains('above')) others.push(['mark', { left: f.left, right: f.right, top: f.top - 35, bottom: f.top - 24 }]);
       }
       const c = chart.getBoundingClientRect();
       const chips = top_().querySelector('.chips').getBoundingClientRect();
@@ -227,41 +226,6 @@ export default async function trends({
     });
   });
 
-  await withState('trends', 'alex', async (dev) => {
-    await check('trends hide the amounts over the bars when they are too wide for a narrow phone, and keep them on a computer', async () => {
-      // the answer's figures made a hundred times larger, so that eight amounts are too wide to sit side by side
-      const larger = (page) =>
-        page.send('Page.addScriptToEvaluateOnNewDocument', {
-          source: `(() => {
-            const ask = window.fetch;
-            window.fetch = async (...args) => {
-              const answer = await ask(...args);
-              if (!String(args[0]?.url || args[0]).includes('/api/trends')) return answer;
-              const found = await answer.json();
-              for (const bar of found.bars) {
-                bar.total *= 100;
-                if (bar.line != null) bar.line *= 100;
-              }
-              return new Response(JSON.stringify(found), { status: 200, headers: { 'Content-Type': 'application/json' } });
-            };
-          })()`,
-        });
-      for (const [size, hidden] of [[{ width: 360, height: 640 }, true], [computer, false]]) {
-        const page = await open(dev.address, size, false, larger);
-        await fromMenu(page, 'Trends', 'Trends');
-        await page.until(`top_().querySelectorAll('.tr-bar').length > 6`, 'the weeks');
-        await page.settled();
-        const shown = await page.run(`({ crowded: top_().querySelector('.tr-chart').classList.contains('crowded'), amounts: [...top_().querySelectorAll('.tr-amt')].filter((e) => e.offsetParent).length })`);
-        expect(shown.crowded && (hidden ? shown.amounts === 0 : shown.amounts > 6), `at ${size.width} the chart shows ${JSON.stringify(shown)}`);
-        await barsFit(page);
-        await fits(page);
-        await keyClear(page);
-        await snap(page, 'trends-crowded');
-        await finished(page);
-      }
-    });
-  });
-
   // Lets a check change what the page is told: window.answer(path, answer) may alter it, or give false to fail it.
   const telling = (answer) => (page) =>
     page.send('Page.addScriptToEvaluateOnNewDocument', {
@@ -278,6 +242,108 @@ export default async function trends({
         };
       })()`,
     });
+
+  // every amount over the bars: what it reads, its size, and whether it is seen, on the screen and clear of the next
+  const amountsOver = (page) =>
+    page.run(`(() => {
+      const all = [...top_().querySelectorAll('.tr-amt')];
+      const boxes = all.map((e) => e.getBoundingClientRect());
+      return {
+        said: all.map((e) => e.textContent),
+        size: all.map((e) => getComputedStyle(e).fontSize),
+        unseen: all.filter((e, i) => !e.offsetParent || !boxes[i].width || getComputedStyle(e).visibility !== 'visible' || boxes[i].left < 0 || boxes[i].right > innerWidth).length,
+        overlapping: boxes.filter((a, i) => boxes.some((b, j) => j > i && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)).length,
+      };
+    })()`);
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends shorten amounts that do not fit whole over eight bars, and never hide or overlap them', async () => {
+      // every figure over 10,000, and one bar each that is millions and a large refund
+      const larger = telling(`(path, found) => {
+        if (!path.includes('/trends')) return;
+        for (const bar of found.bars) {
+          bar.total = bar.total * 100 + 1000000;
+          bar.compare.total = bar.total;
+          if (bar.line != null) bar.line = bar.line * 100 + 1000000;
+        }
+        // on a phone, one bar of over a million and one of a large refund too
+        if (innerWidth > 1000) return;
+        found.bars[0].total = found.bars[0].compare.total = 123456700;
+        found.bars[1].total = found.bars[1].compare.total = -1234500;
+      }`);
+      for (const [size, short] of [[phone, true], [{ width: 320, height: 640 }, true], [computer, false]]) {
+        const page = await open(dev.address, size, false, larger);
+        await fromMenu(page, 'Trends', 'Trends');
+        await page.until(`top_().querySelectorAll('.tr-bar').length === 8`, 'the weeks');
+        await page.settled();
+        const seen = await amountsOver(page);
+        const what = `at ${size.width}: ${JSON.stringify(seen)}`;
+        expect(!seen.unseen && !seen.overlapping, `an amount is hidden or overlaps ${what}`);
+        if (short) {
+          expect(seen.said.every((said) => said.length <= 5 && /^−?€?[\d.]+[km]?$/.test(said)) && seen.said[0] === '€1.2m' && seen.said[1] === '−€12k', `the amounts are not short ${what}`);
+          expect(seen.size.every((px) => px === '11px'), `the short amounts are not 11px ${what}`);
+        } else {
+          expect(seen.said.every((said) => /^€\d\d,\d{3}$/.test(said)), `the amounts are not whole ${what}`);
+        }
+        await page.run(`top_().querySelectorAll('.tr-bar')[0].click()`);
+        const picked = await page.run(`[top_().querySelector('.tr-head').textContent, top_().querySelector('.tr-bar').getAttribute('aria-label')]`);
+        expect(picked.every((said) => said.includes(short ? '€1,234,567' : seen.said[0])), `the picked bar is not given whole: ${picked}`);
+        // eight bars on a 320 wide phone are under 30px each, as they were
+        if (size.width !== 320) await barsFit(page);
+        await fits(page);
+        await keyClear(page);
+        await snap(page, 'trends-large');
+        await finished(page);
+      }
+    });
+  });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends hang a week of net refunds below the base line, with its minus', async () => {
+      const refunded = telling(`(path, found) => {
+        if (!path.includes('/trends')) return;
+        for (const [at, total] of [[6, -4500], [5, -100]]) Object.assign(found.bars[at], { total, over: false, compare: { ...found.bars[at].compare, total } });
+      }`);
+      for (const dark of [false, true]) {
+        const page = await open(dev.address, phone, dark, refunded);
+        await fromMenu(page, 'Trends', 'Trends');
+        await page.until(`top_().querySelectorAll('.tr-bar').length === 8`, 'the weeks');
+        await page.settled();
+        await pause(600);
+        const seen = await page.run(`(() => {
+          const bars = [...top_().querySelectorAll('.tr-bar')];
+          const box = (i, part) => bars[i].querySelector(part).getBoundingClientRect();
+          const base = box(4, '.tr-fill').bottom;
+          const good = document.createElement('i');
+          good.style.color = 'var(--good)';
+          document.body.append(good);
+          const green = getComputedStyle(good).color;
+          good.remove();
+          return [6, 5].map((i) => ({
+            said: bars[i].querySelector('.tr-amt').textContent,
+            spoken: bars[i].getAttribute('aria-label'),
+            top: box(i, '.tr-fill').top - base,
+            height: box(i, '.tr-fill').height,
+            amount: base - box(i, '.tr-amt').bottom,
+            label: box(i, '.tr-lab').top - box(i, '.tr-fill').bottom,
+            green: getComputedStyle(bars[i].querySelector('.tr-fill')).backgroundColor === green,
+          }));
+        })()`);
+        const [big, small] = seen;
+        expect(big.said === '−€45' && big.spoken.includes('−€45') && small.said === '−€1', `the refunds read ${JSON.stringify(seen)}`);
+        for (const one of seen) {
+          expect(Math.abs(one.top) <= 0.5 && one.amount >= 0 && one.label >= -0.5 && one.green, `a refund does not hang from the base: ${JSON.stringify(seen)}`);
+        }
+        expect(big.height > small.height && small.height >= 4, `the refunds are ${big.height} and ${small.height} high`);
+        await ticksAlign(page, 'week').catch((e) => {
+          throw new Error(`beside a refund, ${e.message}`);
+        });
+        await fits(page);
+        await snap(page, 'trends-refund');
+        await finished(page);
+      }
+    });
+  });
 
   await withState('trends', 'alex', async (dev) => {
     await check('trends call a bar and its average a week only when the periods are weeks', async () => {
