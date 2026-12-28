@@ -232,13 +232,15 @@ export default async function budgets({
       'today’s budget': [
         ['followed, taken over', [old, follow('2027-01-06')], 'current', [toHand], 'all', '2027-01-08', true],
         ['followed since today, pressed', [old, follow('2027-02-10')], 'current', [press], 'now', '2027-02-12'],
-        ['followed, the only one', [follow('2027-02-03')], 'current', [toHand], 'all', '2027-01-29', true],
+        ['followed, the only one', [follow('2027-02-03')], 'current', [toHand], 'all', '2027-02-05', true],
+        ['the amount alone', [old, hand('2027-01-18')], 'current', [], 'all', '2027-01-18', true],
         ['another weekday', [old, hand('2027-02-01')], 'current', [on(5)], 'all', '2027-02-05', true],
         ['another weekday', [old, hand('2027-02-01')], 'current', [on(5)], 'now', '2027-02-12'],
         ['another weekday', [old, hand('2027-02-01')], 'current', [on(5)], 'next', '2027-02-19'],
         ['begun this week, another weekday', [old, hand('2027-02-08')], 'current', [on(5)], 'now', '2027-02-12'],
-        ['weeks to months', [old, hand('2027-02-01')], 'current', [each('month'), on(20)], 'all', '2027-01-20', true],
-        ['weeks to months with no room behind', [old, hand('2027-01-25'), hand('2027-02-01')], 'current', [each('month'), on(20)], 'all', '2027-02-20'],
+        ['weeks to months', [old, hand('2026-12-14')], 'current', [each('month'), on(12)], 'all', '2027-01-12', true],
+        ['weeks to months, on a day still to come', [old, hand('2027-01-11')], 'current', [each('month'), on(20)], 'all', '2027-01-20', true],
+        ['weeks to months, all on days still to come', [old, hand('2027-02-01')], 'current', [each('month'), on(20)], 'all', '2027-02-20'],
         ['weeks to days', [old, hand('2027-02-01')], 'current', [each('day')], 'next', '2027-02-15'],
         ['another day of the month', [old, hand('2026-12-01', 'month')], 'current', [on(15)], 'all', '2026-12-15', true],
         ['another day of the month', [old, hand('2026-12-01', 'month')], 'current', [on(15)], 'next', '2027-03-15'],
@@ -253,6 +255,7 @@ export default async function budgets({
         ['earlier, with no room ahead', [old, hand('2027-01-04'), hand('2027-01-11')], '2027-01-04', [each('month'), on(20)], '', '2026-12-20'],
       ],
     };
+    const plain = ({ first, matched, amount, every, day }) => ({ first, matched, amount, every, day });
     const replace = async (page, budgets) => {
       const must = async (...request) => {
         const [status, text] = await ask(page, ...request);
@@ -270,6 +273,7 @@ export default async function budgets({
         const wrong = [];
         for (const [name, budgets, key, presses, when, first, isPresent] of rows) {
           await replace(page, budgets);
+          const before = quoted((await stored(page)).map(plain).filter((one) => one.first < first));
           await openCurrent(page);
           if (key === 'new') await newBudgetPage(page);
           else if (key !== 'current') await openRow(page, key);
@@ -284,17 +288,22 @@ export default async function budgets({
               day: day ? +day.value : 0,
               since: top_().querySelector('button[name=first]').value,
               note: top_().querySelector('.note').textContent,
-              from: 'From ' + kit.day(${quoted(first)}, { weekday: 'long', day: 'numeric', month: 'long' }),
+              from: 'From ' + kit.day(${quoted(first)}, { weekday: 'long', day: 'numeric', month: 'long', ...kit.yearOf(${quoted(first)}, '2027') }),
             };
           })()`);
           await save(page);
           await page.until(`!top_().querySelector('.sw-savebar.on') || !!top_().querySelector('.wrong') || !document.getElementById('sheet').hidden || heading_() !== ${quoted(key === 'new' ? 'New budget' : 'Budget')}`, `${name}: saved`);
-          const entry = (await stored(page)).find((one) => one.amount === 77700);
+          const after = await stored(page);
+          const entry = after.find((one) => one.amount === 77700);
           const at = `${name}${when && `, ${when}`}`;
           if (entry?.first !== first) wrong.push(`${at}: stored from ${entry?.first}, not ${first}`);
           if (entry?.every !== said.every || entry?.day !== said.day) wrong.push(`${at}: says ${said.every} ${said.day}, stored ${entry?.every} ${entry?.day}`);
-          // The bar names the day, or the field does where the bar tells of the past.
-          if (when && !isPresent ? said.note !== said.from : said.since !== entry?.first) wrong.push(`${at}: names ${said.since}, ${quoted(said.note)}`);
+          // The bar names the day, or the field does where the budget keeps its first day.
+          const names = when && !budgets.some((one) => one.first === first) ? said.note === said.from : said.since === entry?.first;
+          if (!names) wrong.push(`${at}: names ${said.since}, ${quoted(said.note)}`);
+          // No day before it goes from one budget to another.
+          const kept = quoted(after.map(plain).filter((one) => one.first < first));
+          if (when && kept !== before) wrong.push(`${at}: before it there was ${before}, now ${kept}`);
           if (isPresent && entry?.phase !== 'now') wrong.push(`${at}: today has another budget`);
         }
         expect(!wrong.length, wrong.join('\n'));
@@ -919,19 +928,24 @@ export default async function budgets({
   }, '2026-10-14');
 
   await withState('usual', '', async (dev) => {
-    await check('settings a budget from now on does not begin after the one planned next', async () => {
+    await check('settings a changed budget does not begin after the one planned next', async () => {
       const page = await open(dev.address, phone);
-      await put(page, '', 40000);
+      await put(page, '', 30000);
+      await put(page, '2026-10-05', 40000);
       await put(page, '2026-10-26', 50000);
-      await openCurrent(page);
       const before = await stored(page);
-      await often(page, 'month');
-      await type(page, 'input[name=amount]', '1600');
-      await save(page);
-      await page.until(`!!top_().querySelector('.wrong') || !document.getElementById('sheet').hidden`, 'an answer');
-      const said = await page.run(`top_().querySelector('.wrong')?.textContent || ''`);
-      expect(/^The next budget begins first, on Mon,? 26 Oct\.$/.test(said), `it says ${quoted(said)}`);
-      expect(quoted(await stored(page)) === quoted(before), 'something was saved');
+      for (const when of ['now', 'all']) {
+        await openCurrent(page);
+        await often(page, 'month');
+        await type(page, 'input[name=amount]', '1600');
+        await whenever(page, when);
+        await noted(page);
+        await save(page);
+        await page.until(`!!top_().querySelector('.wrong') || heading_() === 'Settings'`, 'an answer');
+        const said = await page.run(`top_().querySelector('.wrong')?.textContent || ''`);
+        expect(/^The next budget begins first, on Mon,? 26 Oct\.$/.test(said), `for ${when} it says ${quoted(said)}`);
+        expect(quoted(await stored(page)) === quoted(before), `for ${when} something was saved`);
+      }
       await finished(page);
     });
   }, '2026-10-14');
