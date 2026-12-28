@@ -2,7 +2,7 @@
 // The piggy as a coach: its cap and whistle, what it holds up, and what it does about a purchase. Whatever it holds is
 // part of its pose, so that a play cut short leaves nothing in its hooves.
 {
-  const { BITS, line, oval, shape } = PiggyArt;
+  const { BITS, line, oval } = PiggyArt;
   const { clamp, smooth, set } = Piggy;
   const { HATS, OUTFITS } = PiggyClothes;
   const TAU = Math.PI * 2;
@@ -24,8 +24,6 @@
     ${line('M-13.500 1.600Q0-3.600 13.500 1.600', 1, '#ff8a98', 'opacity=".9"')}`;
   OUTFITS.coach = { hat: 'coach', neck: `${line('M-10-4.500Q-5 .5 0 1Q5 .5 10-4.500', 1.500, '#2440b8')}<g transform="translate(0 2.500) scale(.720)">${WHISTLE}</g>` };
 
-  const CARDS = { yellow: ['#ffd23f', '#a86f12'], red: ['#f0283f', '#fff'] };
-  const card = `<rect x="-7.500" y="-10.500" width="15" height="21" rx="2.200" fill="#fff"/><rect data-c="fill" x="-6.500" y="-9.500" width="13" height="19" rx="1.500"/><g data-c="mark" transform="translate(-5 -5) scale(.5)" fill="none" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"></g>`;
   // A clipboard with the bar of the page on it, and a box for each day still to come.
   const board = `<rect x="-14" y="-15" width="28" height="31" rx="3" fill="#8a5a34"/><rect x="-11.500" y="-11.500" width="23" height="25" rx="1.200" fill="#fffdf6"/>
     <rect x="-5" y="-17.500" width="10" height="5" rx="1.600" fill="#c9d0de"/>${oval(0, -15, 1.1, 1.1, '#6b7385')}
@@ -45,7 +43,7 @@
         root.append(g);
         return g;
       };
-      this.kit_ = { coin: add(BITS.COIN), whistle: add(WHISTLE), card: add(card), board: add(board) };
+      this.kit_ = { coin: add(BITS.COIN), whistle: add(WHISTLE), board: add(board) };
       // The side it holds things up on, which is away from its words.
       this.hand = 1;
       this.dressed = null;
@@ -55,7 +53,7 @@
     // What it holds, where its hooves have it.
     paintProps(turn) {
       super.paintProps(turn);
-      if (!this.kit_ || this.svg !== this.kit_.coin.ownerSVGElement) return;
+      if (!this.kit_) return;
       const { pose, kit_: kit, hand } = this;
       const place = (el, much, at) => {
         const display = much ? '' : 'none';
@@ -64,7 +62,6 @@
       };
       place(kit.coin, pose.coin, () => `translate(${n(pose.sway)} ${n(-37 - pose.coin * 7.500 - this.up + pose.nod)}) rotate(${n(pose.roll * 2)}) scale(${n(pose.coin * 2.3)})`);
       place(kit.whistle, pose.blow, () => `translate(${n(turn * 6 - 1)} ${n(-7 - this.up - this.stilts + pose.nod)}) rotate(${n(8 + Math.sin(this.t * 90) * 4 * pose.blow)}) scale(1.150)`);
-      place(kit.card, pose.card, () => `translate(${n(hand * 28.5)} ${n(12 - pose.card * 48 - this.up)}) rotate(${n(hand * (7 + (pose.wag || 0)))}) scale(1.080)`);
       place(kit.board, pose.board, () => `translate(${n(hand * 29)} ${n(12 - pose.board * 34 - this.up)}) rotate(${n(hand * 5)}) scale(${n(1.08)})`);
       if (pose.board) {
         const bar = kit.board.querySelector('[data-c=bar]');
@@ -137,43 +134,6 @@
         }
       };
       return this.act_(0.95, 'squint', f, () => (blown = 0));
-    }
-
-    // A card held up, with the picture of the category it is for.
-    show_(colour, icon, say) {
-      const [fill, ink] = CARDS[colour];
-      const dress = () => {
-        this.kit_.card.querySelector('[data-c=fill]').setAttribute('fill', fill);
-        const mark = this.kit_.card.querySelector('[data-c=mark]');
-        mark.setAttribute('stroke', ink);
-        mark.innerHTML = kit.catIcon(icon).innerHTML;
-        say?.();
-      };
-      const up = this.act_(0.24, 'cool', (u) => {
-        this.pose.card = Math.max(0.01, overshoot(u));
-        this.raise(overshoot(u));
-        this.pose.roll = this.hand * -5 * smooth(u);
-        this.pose.sq = 0.05 * smooth(u);
-      }, dress);
-      const holds = this.act_(1.9, 'cool', (u) => {
-        this.pose.card = 1;
-        const wag = Math.sin(TAU * 3 * part(u, 0.08, 0.5)) * (1 - part(u, 0.08, 0.5));
-        this.pose.wag = wag * 9;
-        this.raise(1);
-        this.pose.roll = this.hand * -5;
-        this.pose.sq = 0.05;
-        this.lookAt = u > 0.55 ? [0, 3.500] : [0, 0];
-      });
-      const down = this.act_(0.18, 'cool', (u) => {
-        this.pose.card = Math.max(0.01, 1 - u);
-        this.raise(1 - u);
-      });
-      return [up, holds, down];
-    }
-
-    // Over a category's limit: the whistle, and a red card.
-    foul(icon, say) {
-      return [...this.capOn(), this.whistle(), ...this.show_('red', icon, say), ...this.capOff()];
     }
 
     // Set before a purchase that is huge: the coin for it does not come out by a hiccup.

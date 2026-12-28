@@ -4,7 +4,7 @@
 // short it lets go of, so that nothing it holds is gone from one drawing to the next.
 {
   const { BITS, line, oval, shape } = PiggyArt;
-  const { clamp, smooth, set } = Piggy;
+  const { clamp, smooth, set, show: showEl } = Piggy;
   const { HATS, OUTFITS } = PiggyClothes;
   const TAU = Math.PI * 2;
 
@@ -22,7 +22,10 @@
   const WHISTLE = `${line('M1.500-1.500H7.500', 3.4, '#a86f12')}${line('M1.500-1.500H7.500', 2.2, '#ffd166')}${oval(0, 0, 3.7, 3.7, '#a86f12')}${oval(0, 0, 3, 3, '#ffd166')}${oval(0.3, 0.2, 1.2, 1.2, '#7a4c08')}${line('M-1.900-1Q-1.200-2.200 0-2.300', 0.8, '#fff6d6')}`;
   OUTFITS.coach.neck = `${touch(-9, -5, 18, 13)}${line('M-10-4.500Q-5 .5 0 1Q5 .5 10-4.500', 1.5, '#2440b8')}<g data-c="hangs" transform="translate(0 2.500) scale(.720)">${WHISTLE}</g>`;
 
-  const CARDS = { yellow: { fill: '#ffd23f', ink: '#5c3a06', bar: '#ffb800', level: 0.9 }, red: { fill: '#f0283f', ink: '#fff', bar: '#f0283f', level: 1.32 } };
+  // share: how full the back shows it, where the figures give none.
+  const CARDS = { yellow: { fill: '#ffd23f', ink: '#5c3a06', bar: '#ffb800', share: 0.9 }, red: { fill: '#f0283f', ink: '#fff', bar: '#f0283f', share: 1.32 } };
+  // The tube ends a third above the line.
+  const FULLEST = 1.33;
   const paper = '<rect x="-7.500" y="-10.500" width="15" height="21" rx="2.200" fill="#fff"/>';
   // Front: what it is about. Back: its case, how full that is against the line it was to stay under. And one more side.
   const cardFront = `${paper}<rect data-c="fill" x="-6.500" y="-9.500" width="13" height="19" rx="1.500"/><g data-c="mark" transform="translate(-5 -5) scale(.5)" fill="none" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"></g>`;
@@ -32,9 +35,9 @@
 
   // The card in two, along the tear.
   const RIP = '-10.500 1.500-7.200-1.300-4 1.700-1-1.200 2.200 1.500 5.400-1.100 8 1 10.500';
-  const half = (side) => {
+  const half = (side, id) => {
     const x = side * 9;
-    return `<g clip-path="url(#petrip${side})">${cardFront}</g><clipPath id="petrip${side}"><path d="M${x}-12H1V${RIP}V12H${x}Z"/></clipPath>`;
+    return `<g clip-path="url(#${id}rip${side})">${cardFront}</g><clipPath id="${id}rip${side}"><path d="M${x}-12H1V${RIP}V12H${x}Z"/></clipPath>`;
   };
 
   const TICK = 'M-9.500 6.500-6.200 10 0 2';
@@ -56,8 +59,14 @@
     <rect x="-7" y="1" width="14" height="5" rx="1.500" fill="#6e3f22"/><rect x="-3.500" y="2.300" width="7" height="2.200" rx=".6" fill="#ffd166"/>`;
 
   // An arm it has only for this: from the shoulder out and up, for its right side; the left is turned over.
-  const arm = `${touch(0, -24, 26, 30)}<ellipse data-c="lump" cx="8.500" cy="-3" fill="#c9446f"/>${line('M-3 1 17 2 15.500-10', 8.4, '#c9446f')}<ellipse data-c="lump2" cx="8.500" cy="-3" fill="#ffc4d4"/>${line('M-3 1 17 2 15.500-10', 7, '#ffb3c8')}
+  const bone = (d) => line(d, 5.6, '#6b2f45') + line(d, 3.8, '#fff6e2');
+  const knob = (x, y) => oval(x, y, 3.2, 3.2, '#fff6e2', 'stroke="#6b2f45" stroke-width="1"');
+  // What it flexes once it is bones: no muscle on them.
+  const bared = `${bone('M-3 1 16.5 2')}${bone('M16.5 2 15.5-12')}${knob(-3, 1)}${knob(16.5, 2)}
+    <path transform="translate(15.3 -16.8) rotate(180)" d="M-2.2-4.6C-6.6-4.6-6.6 0-3 0-1.3 0-.6-.6 0-1.3.6-.6 1.3 0 3 0 6.6 0 6.6-4.6 2.2-4.6Z" fill="#fff6e2" stroke="#6b2f45" stroke-width="1"/>`;
+  const fleshed = `<ellipse data-c="lump" cx="8.500" cy="-3" fill="#c9446f"/>${line('M-3 1 17 2 15.500-10', 8.4, '#c9446f')}<ellipse data-c="lump2" cx="8.500" cy="-3" fill="#ffc4d4"/>${line('M-3 1 17 2 15.500-10', 7, '#ffb3c8')}
     <ellipse data-c="lump3" cx="7.600" cy="-4" fill="#fff" opacity=".5"/>${line('M19.300-1 18.200-8', 1.1, '#fff', 'opacity=".6"')}<path d="M10.900-12.500 19.700-13.300 19.200-17Q18.700-20 15.800-20H13.800Q11-19.700 10.900-16.500Z" fill="#b03d64"/>${line('M15.100-19.300 15.300-16', 0.8, '#6e1f3c', 'opacity=".6"')}`;
+  const arm = `${touch(0, -24, 26, 30)}<g data-c="flesh">${fleshed}</g><g data-c="bared">${bared}</g>`;
 
   // ---- faces of its own: the left eye, the right one and the mouth
 
@@ -71,6 +80,9 @@
     beam: ['happy', 'happy', 'grin'],
     oops: ['wow', 'wow', 'wobble'],
   };
+
+  // What its bones have no drawing for, and what they make instead.
+  const BARE = { smug: 'happy', grin: 'open' };
 
   // What never changes faster than so much a second, however it is cut.
   const SOFT = { blow: 14, doff: 9, flexL: 9, flexR: 9, pumpL: 14, pumpR: 14, big: 9, flip: 12, pen: 9 };
@@ -92,7 +104,7 @@
       this.has = {
         arms: [-1, 1].map(() => add(arm, 'prop', this.parts.squash[0])),
         card: add(card, 'prop'),
-        halves: [add(half(-1)), add(half(1))],
+        halves: [-1, 1].map((side) => add(half(side, this.svg.dataset.id))),
         list: add(list, 'prop'),
         pen: add(pen + HOLDS),
         tokens: [0, 1, 2, 3].map(() => add(token, 'prop')),
@@ -101,7 +113,7 @@
       this.parts.hat[0].dataset.hit = 'cap';
       this.parts.neck[0].dataset.hit = 'whistle';
       this.kit_.whistle.dataset.hit = 'whistle';
-      Object.assign(this, { soft: {}, softAt: 0, coaching: null, C: { x: 0, v: 0 }, where: {}, colour: 'yellow' });
+      Object.assign(this, { soft: {}, softAt: 0, coaching: null, C: { x: 0, v: 0 }, where: {}, colour: 'yellow', filled: CARDS.yellow.share });
       this.paint();
     }
 
@@ -127,11 +139,23 @@
       }
       super.paint();
       Object.assign(pose, own);
+      this.rehomes();
+    }
+
+    // Its things are drawn once, on whichever figure is on show: the pink one, or its bones.
+    rehomes() {
+      const parts = this.flesh > 0 ? this.parts : this.bones.own.parts;
+      const [root, squash] = [parts.root[0], parts.squash[0]];
+      const { arms, halves, tokens, ...rest } = this.has;
+      if (rest.card.parentNode === root) return;
+      for (const el of arms) root.insertBefore(el, squash);
+      root.append(...Object.values(this.kit_), ...[rest.card, ...halves, rest.list, rest.pen, ...tokens, rest.cup]);
     }
 
     paintFace() {
-      const face = FACES[this.face];
+      let face = FACES[this.face];
       if (!face) return super.paintFace();
+      if (this.bony) face = face.map((part) => BARE[part] || part);
       const worn = `coach ${this.face}`;
       if (worn === this.worn) return;
       this.worn = worn;
@@ -169,7 +193,7 @@
       if (this.outfit !== 'coach' || !this.has) return;
       // Only the whistle leaves its cord.
       const hangs = parts.neck[0].querySelector('[data-c=hangs]');
-      if (hangs) hangs.style.display = pose.blow ? 'none' : '';
+      if (hangs) showEl(hangs, !pose.blow);
       if (pose.doff) {
         const u = pose.doff;
         set(parts.hat[0], 'transform', `translate(${n(-hand * 15 * u)} ${n(-14 * u)}) ${this.brow(turn)} rotate(${n(-hand * 24 * u)})`);
@@ -179,7 +203,7 @@
     paintProps(turn) {
       super.paintProps(turn);
       const { has, pose, hand } = this;
-      if (!has || this.svg !== has.card.ownerSVGElement) return;
+      if (!has) return;
       const more = Math.max(0, this.wide - 22);
       const put = (name, el, much, at) => {
         const display = much ? '' : 'none';
@@ -202,15 +226,15 @@
         const low = this.colour === 'yellow' ? 11 : 0;
         const turned = Math.cos(flip * Math.PI);
         const side = turned >= 0 ? (flip > 1 && flip < 3.5 ? 'heart' : 'front') : 'back';
-        for (const el of has.card.querySelectorAll('[data-c=front],[data-c=back],[data-c=heart]')) el.style.display = el.dataset.c === side ? '' : 'none';
+        for (const el of has.card.querySelectorAll('[data-c=front],[data-c=back],[data-c=heart]')) showEl(el, el.dataset.c === side);
         const k = (1.12 + 0.62 * big) * Math.min(1.1, 0.2 + 0.8 * show);
         const x = mix(hand * mix(13, 28.5 + more + 8 * big, show), 0, mid);
         const y = mix(mix(-9, -36 + low * (1 - big), show), -9 - show * 6, mid);
         return [x, y - this.up, hand * (7 + (pose.wag || 0)) * (1 - mid) + this.C.x, k * Math.max(0.08, Math.abs(turned)), k];
       });
       if (show) {
-        const { bar, level } = CARDS[this.colour];
-        const tall = Math.max(0, 12 * level * (pose.level ?? 1));
+        const { bar } = CARDS[this.colour];
+        const tall = Math.max(0, 12 * this.filled * (pose.level ?? 1));
         const el = has.card.querySelector('[data-c=level]');
         set(el, 'height', n(tall));
         set(el, 'y', n(8 - tall));
@@ -225,7 +249,7 @@
       put('list', has.list, pose.list, () => [...board, hand * 5 + this.C.x, 1.06 * Math.min(1.1, 0.2 + 0.8 * pose.list)]);
       if (pose.list) {
         const tick = has.list.querySelector('[data-c=tick]');
-        tick.style.display = pose.tick ? '' : 'none';
+        showEl(tick, !!pose.tick);
         set(tick, 'stroke-dashoffset', n(1 - (pose.tick || 0)));
       }
       put('pen', has.pen, pose.pen, () => {
@@ -243,13 +267,14 @@
 
       put('cup', has.cup, pose.cup, () => {
         const up = pose.high || 0;
-        return [pose.cupX || 0, mix(-6, -56 + this.crest, up) - this.up + pose.nod * 0.5, (pose.tilts || 0) + this.C.x * 0.5, Math.max(0.02, pose.cup) * (pose.grand || 1)];
+        return [pose.cupX || 0, mix(-6, -56 + this.crest, up) - this.up + pose.nod * 0.5, (pose.tilts || 0) + this.C.x * 0.5, Math.max(0.02, pose.cup)];
       });
 
       [pose.flexL, pose.flexR].forEach((flex = 0, i) => {
         const side = i ? 1 : -1;
         const u = part(flex, 0.3, 1);
         const pump = (i ? pose.pumpR : pose.pumpL) || 0;
+        for (const el of has.arms[i].querySelectorAll('[data-c=flesh],[data-c=bared]')) showEl(el, (el.dataset.c === 'bared') === this.bony);
         put(`arm${i}`, has.arms[i], flex >= 0.3, () => [side * (this.wide - 5) + pose.sway + pose.roll * 0.35, -18 - this.up - this.stilts, side * 74 * (1 - u) + pose.roll, side * mix(0.72, 1.08, u), mix(0.72, 1.08, u)]);
         if (flex < 0.3) return;
         for (const [name, fat, k] of [['lump', 0.8, 1], ['lump2', 0, 1], ['lump3', 0, 0.3]]) {
@@ -357,12 +382,17 @@
       return true;
     }
 
+    // How much further out its hooves reach for being fat.
+    get spread() {
+      return Math.max(0, this.wide - 22) * 0.6;
+    }
+
     stands() {
       this.pose.legs = [[0, 0], [0, 0], [0, 0], [0, 0]];
     }
     // One foreleg, up by so much: side -1 or 1.
     hoof(side, much, dx, dy, tilt) {
-      this.pose.legs[side > 0 ? 1 : 0] = [side * (dx + Math.max(0, this.wide - 22) * 0.6) * much, dy * much, -side * tilt * much];
+      this.pose.legs[side > 0 ? 1 : 0] = [side * (dx + this.spread) * much, dy * much, -side * tilt * much];
     }
 
     // ---- its cap and whistle
@@ -418,8 +448,9 @@
 
     // ---- cards
 
-    dressCard(colour, icon) {
+    dressCard(colour, icon, share = CARDS[colour].share) {
       this.colour = colour;
+      this.filled = clamp(share, 0, FULLEST);
       const { fill, ink } = CARDS[colour];
       const { card, halves } = this.has;
       for (const el of [card, ...halves]) {
@@ -479,7 +510,7 @@
       })];
     }
 
-    cardAct(colour, icon, { show, hold, say, face }) {
+    cardAct(colour, icon, { show, hold, say, face, share }) {
       const { hand } = this;
       const pose = () => {
         this.pose.show = 1;
@@ -499,7 +530,7 @@
             this.hoof(hand, a, ...(colour === 'red' ? [13, -21, 146] : [14, -13, 124]));
             this.pose.roll = hand * -5 * smooth(u);
           }, () => {
-            this.dressCard(colour, icon);
+            this.dressCard(colour, icon, share);
             say?.();
           });
           return [...show(), rises];
@@ -515,9 +546,10 @@
     }
 
     // Near its limit: no whistle, a card held low, and a hoof that says easy now.
-    nears(icon) {
+    nears(icon, share) {
       const { hand } = this;
       return this.cardAct('yellow', icon, {
+        share,
         face: 'doubt',
         show: () => [],
         hold: (pose) => [this.act_(1.15, 'doubt', (u) => {
@@ -535,9 +567,10 @@
     }
 
     // Over it: as it was, whistle and red card.
-    fouls(icon, say) {
+    fouls(icon, say, share) {
       const { hand } = this;
       return this.cardAct('red', icon, {
+        share,
         face: 'cool',
         say,
         show: () => [this.whistle()],
@@ -601,7 +634,8 @@
         this.hoof(-hand, a, 13, -21, 140 + Math.sin(u * 26) * 14);
         this.pose.roll = hand * 5 * a;
       }, () => this.heart(hand * 13));
-      return this.script({ face: 'beam', argue: () => this.doffs(), show: () => [takes, tugs, rips, throws, bliss], hold: () => [], away: () => [] });
+      // What it is pleased about is the point of it, and can be answered with a bow.
+      return this.script({ face: 'beam', argue: () => this.doffs(), show: () => [takes, tugs, rips, throws], hold: () => [bliss], away: () => [] });
     }
 
     // ---- counting
@@ -615,7 +649,7 @@
         if (which === 1) this.hoof(-hand, u, 17, -25, 128);
         if (which > 1) {
           const side = which === 2 ? hand : -hand;
-          this.pose.legs[side > 0 ? 3 : 2] = [side * (15 + Math.max(0, this.wide - 22) * 0.6) * u, (-6 + wobble) * u, -side * 100 * u];
+          this.pose.legs[side > 0 ? 3 : 2] = [side * (15 + this.spread) * u, (-6 + wobble) * u, -side * 100 * u];
         }
       };
       const tokens = (count, u = 1) => Array.from({ length: 4 }, (_, i) => (i < count ? 1 : i === count && u > 0 ? Math.max(0.01, overshoot(u)) : 0));
@@ -849,14 +883,14 @@
 
     // ---- the week is won
 
-    // Up in two goes, as a lifter would: to its chest, and over its head. grand: how large a cup it has earned.
-    lifts(say, grand = 1) {
+    // Up in two goes, as a lifter would: to its chest, and over its head.
+    lifts(say) {
       const { hand } = this;
       const grips = (up, much = 1) => {
-        for (const side of [-1, 1]) if (side === hand || !this.pose.doff) this.hoof(side, much, mix(5, 2.5, up), mix(-9, -51 + this.crest, up), mix(60, 170, up));
+        for (const side of [-1, 1]) if (side === hand || !this.pose.doff) this.hoof(side, much, mix(5, 2.5 - this.spread, up), mix(-9, -51 + this.crest, up), mix(60, 170, up));
       };
       const cupAt = (up, much = 1) => {
-        Object.assign(this.pose, { cup: Math.max(0.01, much), high: up, grand });
+        Object.assign(this.pose, { cup: Math.max(0.01, much), high: up });
         grips(up, Math.min(1, much));
       };
       const pops = this.act_(0.26, 'wow', (u) => {
@@ -927,7 +961,7 @@
         away: () => [this.act_(0.3, 'happy', (u) => {
           this.stands();
           const down = smooth(u);
-          Object.assign(this.pose, { cup: Math.max(0.01, 1 - part(u, 0.45, 1)), high: 1 - down, grand });
+          Object.assign(this.pose, { cup: Math.max(0.01, 1 - part(u, 0.45, 1)), high: 1 - down });
           grips(1 - down, 1 - part(u, 0.7, 1));
         }), this.do(() => this.puff(1, -16))],
       });
@@ -962,7 +996,7 @@
         none: () => Object.assign(this.pose, { flexL: 1, flexR: 1, pumpL: 1, pumpR: 1 }),
         won: () => {
           Object.assign(this.pose, { cup: 1, high: 1 });
-          for (const side of [-1, 1]) this.hoof(side, 1, 2.5, -51 + this.crest, 170);
+          for (const side of [-1, 1]) this.hoof(side, 1, 2.5 - this.spread, -51 + this.crest, 170);
         },
         back: () => {
           this.pose.rip = 1;
