@@ -81,10 +81,14 @@ export default async function weather(helpers) {
     await check('weather it plays as long as each was drawn, and stands still until then', async () => {
       const page = await home(dev);
       for (const kind of KINDS) {
-        await page.run(`budget.sky.set(${scene(kind)})`);
-        expect(!(await state(page)).left, `${kind} plays without being asked`);
-        await page.run('budget.sky.plays()');
-        const { left } = await state(page);
+        // At once, since the piggy's own visit may play the weather between two calls.
+        const [before, left] = await page.run(`(() => {
+          budget.sky.set(${scene(kind)});
+          const before = budget.sky.state.left;
+          budget.sky.plays();
+          return [before, budget.sky.state.left];
+        })()`);
+        expect(!before, `${kind} plays without being asked`);
         expect(left > PLAYS[kind] - 0.5 && left <= PLAYS[kind], `${kind} plays ${left} seconds`);
       }
       await finished(page);
