@@ -1,9 +1,18 @@
 // A bank’s page, connecting and disconnecting, and what is asked before an account is shared.
 
+// The row of an account on the page with switches, its switch, and what it says.
+const row = (name) => `[...top_().querySelectorAll('.sw-acc')].find((r) => r.querySelector('b').textContent === ${JSON.stringify(name)})`;
+const toggle = (name) => `${row(name)}.querySelector('input')`;
+const says = (page, name) => page.run(`${row(name)}.textContent`);
+// A lock or faces say who sees it, once that has been read.
+const locked = (name) => `${row(name)}.textContent.includes('Only you see it')`;
+
 export default async function banks(helpers) {
   await reconnecting(helpers);
   await banksInSettings(helpers);
   await sharingAndCounting(helpers);
+  await switching(helpers);
+  await whatIsShown(helpers);
 }
 
 // A bank that needs reconnecting.
@@ -35,41 +44,35 @@ async function banksInSettings({
   const sheetText = (page) => page.run(`document.querySelector('#sheet .ask')?.textContent || ''`);
   const screenText = (page) => page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
 
-  await withState('usual', '', async (dev) => {
-    await check('settings a bank’s page heads its accounts and says which only you see', async () => {
+  await withState('several-accounts', '', async (dev) => {
+    await check('settings a bank’s page heads its accounts, says which only you see, and how long access lasts', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);
-      const { banks } = await asJson(page, '/api/settings');
-      await tap(page, 'button.row', banks[0].name);
-      await page.until(`heading_() === ${quoted(banks[0].name)} && !!top_().querySelector('input[name=account]:checked')`, 'the bank');
-      expect((await screenText(page)).includes('Shared by everyone'), 'the list has no heading');
-      const hint = (on) => page.run(`top_().querySelector('input[name=account]${on ? ':checked' : ''}').closest('label').querySelector('.hint').textContent`);
-      expect(!(await hint(true)).includes('Only you'), `a ticked account says ${await hint(true)}`);
-      await page.run(`window.first_ = top_().querySelector('input[name=account]:checked'), first_.click()`);
-      const said = () => page.run(`first_.closest('label').querySelector('.hint').textContent`);
-      await page.until(`/Only you/.test(first_.closest('label').querySelector('.hint').textContent)`, 'an unticked account saying so');
-      await page.run(`first_.click()`);
-      expect(!(await said()).includes('Only you'), `ticked again it says ${await said()}`);
+      await tap(page, 'button.row', 'Example Bank');
+      await page.until(`!!top_().querySelector('.sw-sees:not(:empty)')`, 'who sees what');
+      expect((await screenText(page)).includes('In the budget'), 'the list has no heading');
+      expect(await page.run(locked('Budget')), `a private account reads ${await says(page, 'Budget')}`);
+      expect(!(await page.run(locked('Main account'))), 'an account in the budget is shown as private');
       expect(/Until \d+ \w+/.test(await screenText(page)), 'access has no end date');
       await snap(page, 'bank-page');
       await finished(page);
     });
   });
 
-  await withState('usual', '', async (dev) => {
-    await check('settings a bank’s page says nothing of who sees an account until that is known', async () => {
+  await withState('several-accounts', '', async (dev) => {
+    await check('settings a bank’s page says nothing of who sees an account until that is known, and asks', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);
-      const { banks } = await asJson(page, '/api/settings');
       // The accounts are never read.
       await page.run(`(() => {
         const send = window.fetch;
         window.fetch = (url, options) => (String(url).endsWith('/api/accounts') && (options?.method || 'GET') === 'GET' ? Promise.reject(new TypeError('gone')) : send(url, options));
       })()`);
-      await tap(page, 'button.row', banks[0].name);
-      await page.until(`!!top_().querySelector('input[name=account]:checked')`, 'the bank');
-      await page.run(`top_().querySelector('input[name=account]:checked').click()`);
+      await tap(page, 'button.row', 'Example Bank');
+      await page.until(`!!${row('Budget')}`, 'the bank');
       expect(!/Only you/.test(await screenText(page)), `the page reads ${await screenText(page)}`);
+      await page.run(`${toggle('Budget')}.click()`);
+      await page.until(`!!byText_('h2', 'Share Budget with everyone?')`, 'the question');
       await finished(page);
     });
   });
@@ -94,7 +97,7 @@ async function banksInSettings({
     await check('settings a bank search that misses says so and keeps the chosen bank', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);
-      await tap(page, 'button.row', 'Connect another bank');
+      await tap(page, 'button[data-go="connect/"]', '');
       await page.until(`!!top_().querySelector('.way input')`, 'the banks');
       const seen = () => page.run(`[...top_().querySelectorAll('.way')].filter((r) => !r.hidden).map((r) => r.querySelector('b').textContent)`);
       const miss = () => page.run(`!!byText_('p', 'No bank by that name', top_())`);
@@ -168,7 +171,7 @@ async function sharingAndCounting({
     await tap(page, 'button.row', bank);
     await page.until(`heading_() === ${quoted(bank)}`, bank);
   }
-  const tick = (page, name) => page.run(`byText_('label.way', ${quoted(name)}, top_()).click()`);
+  const flip = (page, name) => page.run(`${toggle(name)}.click()`);
   // stub answers one GET of the page with what change makes of the server's answer.
   const stub = (path, change) => (page) =>
     page.send('Page.addScriptToEvaluateOnNewDocument', {
@@ -187,16 +190,18 @@ async function sharingAndCounting({
       const page = await open(dev.address, phone);
       await bankPage(page, 'Example Bank');
       const before = await counting(page);
-      await tick(page, 'Budget');
-      await tap(page, 'button.save', 'Save', 'document');
+      await page.until(`!!top_().querySelector('.sw-sees:not(:empty)')`, 'who sees what');
+      await flip(page, 'Budget');
       await asked(page, 'Share Budget with everyone?');
+      expect(!(await page.run(`${toggle('Budget')}.checked`)), 'the switch moved before the yes');
       await snap(page, 'bank-page-ask');
       await tap(page, 'button', 'Keep it private', 'document');
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
       expect((await counting(page)) === before, 'an account was shared without a yes');
-      await tap(page, 'button.save', 'Save');
+      await flip(page, 'Budget');
       await asked(page, 'Share Budget with everyone?');
-      await tap(page, 'button.btn.danger', 'Share and save', 'document');
-      await page.until(`heading_() === 'Settings'`, 'the save');
+      await tap(page, 'button', 'Share it and put it in', 'document');
+      await page.until(`document.getElementById('sheet').hidden`, 'the save');
       expect((await counting(page)).startsWith('Budget'), `${await counting(page)} count`);
       await finished(page);
     });
@@ -211,12 +216,11 @@ async function sharingAndCounting({
     await check('prices a member’s account says whose it is, and removing or disconnecting says what goes', async () => {
       const page = await open(dev.address, phone);
       await bankPage(page, 'Sample Bank');
-      await until(page, 'whose it is', '/Pocket money[^\\n]*\\s+Sam’s account\\. It can count once everyone sees it\\./');
-      const ticks = () => page.run(`byText_('label.way', 'Pocket money', top_()).querySelector('input').disabled`);
-      expect(await ticks(), 'a member’s private account can be ticked');
-      expect(!/Sam’s account[\s\S]*(ending|€|\$)/.test(await text(page)), 'more than the name of a member’s account shows');
+      await page.until(`!!${row('Pocket money')}`, 'the account');
+      expect((await says(page, 'Pocket money')) === 'Pocket moneySam’s, not seen by everyone', `more or less than name and owner: ${await says(page, 'Pocket money')}`);
+      expect(!(await page.run(`!!${row('Pocket money')}.querySelector('input')`)), 'a member’s private account has a switch');
       await snap(page, 'bank-page-member');
-      await tap(page, 'button.quiet', 'Disconnect Sample Bank');
+      await tap(page, 'button.quiet', 'Disconnect');
       await page.until(`/Pocket money[^.]*, which is Sam’s, goes too\./.test(document.querySelector('.ask')?.innerText)`, 'what goes with the bank');
       await tap(page, 'button', 'Keep it', 'document');
 
@@ -268,13 +272,12 @@ async function sharingAndCounting({
       const { accounts } = await asJson(page, '/api/accounts');
       const [main, budget] = ['Main account', 'Budget'].map((name) => accounts.find((a) => a.name === name).id);
       await bankPage(page, 'Example Bank');
+      await page.until(`!!top_().querySelector('.sw-sees:not(:empty)')`, 'who sees what');
       const other = await open(dev.address, phone);
       const [status, said] = await ask(other, 'PUT', '/api/accounts', { accounts: [main, budget], confirm: [budget], was: [main] });
       expect(status < 300, `counting answered ${status}: ${said}`);
       await finished(other);
 
-      // The page still has Budget as one that does not count.
-      await tick(page, 'Main account');
       // Settings answers after the figures, whose arrival lets go of what was asked of Settings before.
       await page.run(`(() => {
         const send = window.fetch;
@@ -293,10 +296,13 @@ async function sharingAndCounting({
           return answer;
         };
       })()`);
-      await tap(page, 'button.save', 'Save', 'document');
-      await page.until(`document.body.innerText.includes('This had changed since, so look at it again')`, 'the refusal');
-      const box = (name) => `byText_('label.way', ${quoted(name)}, top_()).querySelector('input')`;
-      await page.until(`${box('Budget')}.checked && ${box('Main account')}.checked`, 'the page read again');
+      // The page still has Budget as one that does not count.
+      await flip(page, 'Budget');
+      await asked(page, 'Share Budget with everyone?');
+      await tap(page, 'button', 'Share it and put it in', 'document');
+      await page.until(`document.querySelector('#sheet .wrong')?.textContent.includes('This had changed since')`, 'the refusal');
+      await tap(page, 'button', 'Keep it private', 'document');
+      await page.until(`${toggle('Budget')}.checked && ${toggle('Main account')}.checked`, 'the page read again');
       for (const id of [main, budget]) {
         expect((await asJson(page, `/api/accounts/${encodeURIComponent(id)}`)).counts, 'the old page changed what counts');
       }
@@ -311,29 +317,25 @@ async function sharingAndCounting({
       const path = `/api/accounts/${encodeURIComponent(accounts.find((a) => a.name === 'Budget').id)}`;
       const { people } = await asJson(page, path);
       const sam = people.find((one) => one.name === 'Sam').id;
-      const box = (name) => `byText_('label.way', ${quoted(name)}, top_()).querySelector('input')`;
       const asks = (bank) => page.until(
         `document.querySelector('.ask')?.innerText.includes(${quoted(`${bank} may not give older entries again.`)})`,
         'the question',
       );
       const keep = async (bank) => {
-        await tap(page, 'button.quiet', `Disconnect ${bank}`);
+        await tap(page, 'button.quiet', 'Disconnect');
         await asks(bank);
         await tap(page, 'button', 'Keep it', 'document');
         await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
-        await page.until(`document.activeElement?.textContent === ${quoted(`Disconnect ${bank}`)}`, 'the focus back');
+        await page.until(`document.activeElement?.textContent === 'Disconnect'`, 'the focus back');
       };
 
       await bankPage(page, 'Example Bank');
-      await tick(page, 'Main account');
       const other = await open(dev.address, phone);
       const [status, said] = await ask(other, 'PUT', `${path}/owner`, { person: sam });
       expect(status < 300, `giving it away answered ${status}: ${said}`);
       await finished(other);
       await keep('Example Bank');
-      await until(page, 'whose it is now', '/Sam’s account\\./');
-      expect(!(await page.run(`${box('Main account')}.checked`)), 'what was unticked and not saved is lost');
-      expect(!(await page.run(`top_().querySelector('button.save').disabled`)), 'the change cannot be saved');
+      await page.until(`[...top_().querySelectorAll('.sw-acc')].some((r) => r.textContent.startsWith('BudgetSam’s'))`, 'whose it is now');
 
       // Another’s that everyone sees can be ticked, which is known only once the accounts are read.
       const asSam = async (url, method = 'GET', body) => {
@@ -351,14 +353,177 @@ async function sharingAndCounting({
       await asSam(`/api/accounts/${encodeURIComponent(pocket)}/viewers`, 'PUT', { people: everyone, was: [], counted: false, counts: false });
       const theirs = await open(dev.address, phone);
       await bankPage(theirs, 'Sample Bank');
-      await theirs.until(`!${box('Pocket money')}.disabled`, 'the box of another’s');
-      await tick(theirs, 'Pocket money');
-      await tap(theirs, 'button.quiet', 'Disconnect Sample Bank');
+      await theirs.until(`!!${row('Pocket money')}.querySelector('input:enabled')`, 'the switch of another’s');
+      await flip(theirs, 'Pocket money');
+      await theirs.until(`document.getElementById('toast').textContent.includes('in the budget')`, 'the save');
+      await tap(theirs, 'button.quiet', 'Disconnect');
       await theirs.until(`!!document.querySelector('.ask')`, 'the question');
       await tap(theirs, 'button', 'Keep it', 'document');
-      await theirs.until(`!${box('Pocket money')}.disabled && ${box('Pocket money')}.checked`, 'the tick still there');
+      await theirs.until(`${toggle('Pocket money')}.checked`, 'the switch still on');
       await finished(page);
       await finished(theirs);
+    });
+  });
+}
+
+// The switches: what is asked, what is refused, and that none overwrites another.
+async function switching({ withState, check, open, finished, phone, expect, tap, snap, quoted, inSettings, asJson }) {
+  const counting = async (page) =>
+    (await asJson(page, '/api/settings')).banks
+      .flatMap((bank) => bank.accounts)
+      .filter((account) => account.counts)
+      .map((account) => account.name)
+      .sort()
+      .join(', ');
+  async function bankPage(page, bank) {
+    await inSettings(page);
+    await tap(page, 'button.row', bank);
+    await page.until(`heading_() === ${quoted(bank)} && !!top_().querySelector('.sw-sees:not(:empty)')`, bank);
+  }
+  const heading = (text) => `!!byText_('h2', ${quoted(text)})`;
+  // Sends every account to everyone, so that putting it in asks nothing.
+  const shared = async (page, names) => {
+    const { accounts } = await asJson(page, '/api/accounts');
+    for (const name of names) {
+      const { id } = accounts.find((a) => a.name === name);
+      const { people } = await asJson(page, `/api/accounts/${encodeURIComponent(id)}`);
+      const status = await page.run(`fetch('/api/accounts/${encodeURIComponent(id)}/viewers', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: ${quoted(JSON.stringify({ people: people.slice(1).map((one) => one.id), was: [], counted: false, counts: false }))},
+      }).then((r) => r.status)`);
+      expect(status < 300, `sharing ${name} answered ${status}`);
+    }
+  };
+
+  await withState('usual', '', async (dev) => {
+    await check('the only account in the budget stays in it, and the app says why', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      const { banks } = await asJson(page, '/api/settings');
+      await tap(page, 'button.row', banks[0].name);
+      await page.until(`!!top_().querySelector('.sw-acc input:checked')`, 'the bank');
+      const before = await counting(page);
+      await page.run(`top_().querySelector('.sw-acc input:checked').click()`);
+      await page.until(`document.getElementById('toast').textContent === 'The budget needs one account'`, 'the reason');
+      expect(await page.run(`top_().querySelector('.sw-acc input').checked`), 'the switch went off');
+      expect((await counting(page)) === before, 'it was taken out');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('taking an account out asks first, and says who will see it then', async () => {
+      const page = await open(dev.address, phone);
+      await shared(page, ['Budget']);
+      await bankPage(page, 'Example Bank');
+      await page.run(`${toggle('Budget')}.click()`);
+      await page.until(`${toggle('Budget')}.checked && document.getElementById('toast').textContent.includes('in the budget')`, 'it in');
+      await page.run(`${toggle('Budget')}.click()`);
+      await page.until(heading('Take Budget out of the budget?'), 'the question');
+      expect(await page.run(`document.querySelector('.ask').textContent.includes('Only you will see it then.')`), 'who sees it then is not said');
+      await snap(page, 'bank-page-out');
+      await tap(page, 'button', 'Keep it in', 'document');
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+      expect((await counting(page)).includes('Budget'), 'it went out without a yes');
+      await page.run(`${toggle('Budget')}.click()`);
+      await page.until(heading('Take Budget out of the budget?'), 'the question again');
+      await tap(page, 'button', 'Take it out', 'document');
+      await page.until(locked('Budget'), 'only its owner sees it');
+      expect(!(await counting(page)).includes('Budget'), 'it stayed in');
+      // It is private again, so it is asked about before it goes back.
+      await page.run(`${toggle('Budget')}.click()`);
+      await page.until(heading('Share Budget with everyone?'), 'the question before sharing');
+      await finished(page);
+    });
+  });
+
+  await withState('swipe', '', async (dev) => {
+    await check('two switches pressed quickly are both saved', async () => {
+      const page = await open(dev.address, phone);
+      await shared(page, ['Current account', 'Holiday pocket']);
+      // The budget's page has the switches of every bank.
+      await inSettings(page);
+      await tap(page, 'button[data-go="budget/current"]', '');
+      const box = (name) => `top_().querySelector('input[aria-label="${name} in the budget"]')`;
+      await page.until(`!!${box('Current account')} && !!${box('Holiday pocket')}`, 'the switches');
+      await page.run(`(() => {
+        const send = window.fetch;
+        let release;
+        const held = new Promise((done) => (release = done));
+        window.release = release;
+        window.fetch = async (url, options) => {
+          if (url === '/api/accounts' && options?.method === 'PUT') await held;
+          return send(url, options);
+        };
+      })()`);
+      await page.run(`${box('Current account')}.click(), ${box('Holiday pocket')}.click(), release()`);
+      await page.until(
+        `fetch('/api/accounts').then((r) => r.json()).then((l) => ['Current account', 'Holiday pocket'].every((n) => l.accounts.find((a) => a.name === n).counts))`,
+        'both in the budget',
+      );
+      await page.until(`${box('Current account')}.checked && ${box('Holiday pocket')}.checked`, 'both switches on');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('an account just put in says it is not read yet, and its figure follows the read', async () => {
+      const page = await open(dev.address, phone);
+      await shared(page, ['Budget']);
+      await bankPage(page, 'Example Bank');
+      // Until the read is let through, the server's answer says the account was not read.
+      await page.run(`(() => {
+        const send = window.fetch;
+        let release;
+        const held = new Promise((done) => (release = done));
+        window.reading = true;
+        window.release = () => ((window.reading = false), release());
+        window.fetch = async (url, options) => {
+          if (url === '/api/refresh') await held;
+          const answer = await send(url, options);
+          if (url !== '/api/accounts' || (options?.method || 'GET') !== 'GET' || !window.reading) return answer;
+          const body = await answer.json();
+          for (const one of body.accounts) if (one.name === 'Budget' && one.counts) Object.assign(one, { balance: null, why: 'not-read' });
+          return new Response(JSON.stringify(body), answer);
+        };
+      })()`);
+      await page.run(`${toggle('Budget')}.click()`);
+      await page.until(`${row('Budget')}.textContent.includes('Not read yet')`, 'the account saying it is not read');
+      await page.run(`release()`);
+      await page.until(`/€\\d/.test(${row('Budget')}.textContent)`, 'its figure, without a reload');
+      await finished(page);
+    });
+  });
+}
+
+// An account's kind, and a bank whose access has ended.
+async function whatIsShown({ withState, check, open, finished, phone, expect, tap, snap, quoted, inSettings, asJson }) {
+  await withState('swipe-edges', '', async (dev) => {
+    await check('a bank whose access ended says since when, in red, and dates its balances', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      const bank = (await asJson(page, '/api/settings')).banks.find((one) => !one.connected);
+      await tap(page, `button[data-go="bank/${bank.id}"]`, '');
+      await page.until(`!!top_().querySelector('.sw-acc .val small')`, 'the balances');
+      const text = await page.run(`top_().innerText`);
+      for (const said of ['Access has run out', 'Since 4 February', 'Reconnect']) expect(text.includes(said), `no ${said} in ${text}`);
+      expect((await page.run(`top_().querySelector('.sw-acc .val').textContent`)).includes('As of 4 Feb'), 'the balance has no day');
+      expect((await page.run(`top_().querySelector('.deck-card').dataset.tone`)) === 'fast', 'the card is not red');
+      await snap(page, 'bank-page-ended');
+      await finished(page);
+    });
+
+    await check('a pocket is called a pocket', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      const { banks } = await asJson(page, '/api/settings');
+      const bank = banks.find((one) => one.accounts.some((account) => account.kind === 'pocket'));
+      const pocket = bank.accounts.find((account) => account.kind === 'pocket');
+      await tap(page, `button[data-go="bank/${bank.id}"]`, '');
+      await page.until(`!!${row(pocket.name)}`, 'the bank');
+      expect((await says(page, pocket.name)).includes('Pocket') && !(await says(page, pocket.name)).includes('Savings'), await says(page, pocket.name));
+      expect(!(await page.run(`${row(pocket.name)}.querySelector('small').textContent.includes('account')`)), await says(page, pocket.name));
+      await finished(page);
     });
   });
 }

@@ -22,26 +22,79 @@
     return at < 0 ? [name || KINDS[kind] || 'Account'] : [name.slice(0, at), capital(name.slice(at + 2))];
   }
 
-  // on is what the switch was moved to. Gives whether it was saved.
-  async function countIt(account, on, confirm) {
-    const was = allAccounts().filter((one) => one.counts).map((one) => one.id);
-    await api('PUT', '/api/accounts', {
-      accounts: on ? [...was, account.id] : was.filter((id) => id !== account.id),
-      was,
-      confirm: confirm ? [account.id] : [],
+  // The switches pressed and not saved yet, by account, so that a page drawn meanwhile shows them as pressed.
+  const pending = new Map();
+  const isIn = (account) => (pending.has(account.id) ? pending.get(account.id).on : account.counts);
+
+  // Saves are made in turn, as each sends the whole list: the second starts from what the first one saved.
+  let turns = Promise.resolve();
+  const changed = new Set();
+  function countIt(account, on, confirm) {
+    const press = { on };
+    pending.set(account.id, press);
+    const saved = turns.then(async () => {
+      const was = allAccounts().filter((one) => one.counts).map((one) => one.id);
+      await api('PUT', '/api/accounts', {
+        accounts: on ? [...was, account.id] : was.filter((id) => id !== account.id),
+        was,
+        confirm: confirm ? [account.id] : [],
+      });
+      for (const one of allAccounts()) if (one.id === account.id) one.counts = on;
+      changed.add(account.id);
+      toast(`${account.name || 'The account'} is ${on ? 'in' : 'out of'} the budget`, true);
     });
-    for (const one of allAccounts()) if (one.id === account.id) one.counts = on;
-    toast(`${account.name || 'The account'} is ${on ? 'in' : 'out of'} the budget`, true);
-    // The switch has slid across before the lines are drawn anew.
+    const settled = () => {
+      if (pending.get(account.id) === press) pending.delete(account.id);
+    };
+    turns = saved.then(settled, settled).then(() => {
+      if (!pending.size) follow();
+    });
+    return saved;
+  }
+
+  // The bank is read again after a change, and the figures here and at home follow once that read is over. A
+  // bank with no account left in the budget is not waited for, so its accounts are asked about a few times.
+  let follows = 0;
+  async function follow() {
+    const mine = ++follows;
+    const newer = () => mine !== follows || pending.size > 0;
     readAgain();
+    // The switch has slid across before the lines are drawn anew.
     await wait(450);
-    for (const p of stack) if (['bank', 'budget', 'budgets'].includes(p.name) && !$('form[data-changed]', p.el)) redraw(p);
+    if (newer()) return;
+    drawSwitches();
+    for (let tries = 0; tries < 5 && changed.size; tries++) {
+      if (tries) await wait(2000);
+      let accounts;
+      try {
+        await api('POST', '/api/refresh');
+        if (newer()) return;
+        await readAgain();
+        ({ accounts } = await readAccounts());
+      } catch {
+        return; // What is not read says so where it stands.
+      }
+      if (newer()) return;
+      drawSwitches();
+      if (!accounts.some((one) => changed.has(one.id) && one.why === 'not-read' && one.trouble !== 'ended')) break;
+    }
+    changed.clear();
+  }
+
+  // Draws the pages with switches again, keeping the focus on the one it was on.
+  function drawSwitches() {
+    for (const p of stack) {
+      if (!['bank', 'budget', 'budgets'].includes(p.name) || $('form[data-changed]', p.el)) continue;
+      const on = p.el.contains(document.activeElement) && document.activeElement.name === 'account' && document.activeElement.value;
+      redraw(p);
+      if (on) $(`input[name=account][value="${CSS.escape(on)}"]`, p.el)?.focus({ preventScroll: true });
+    }
   }
 
   // full is for the bank's own page: every account, with what is in it and who sees it.
   function countRows(banks, full) {
     let seen = null;
-    const counting = () => allAccounts().filter((one) => one.counts);
+    const counting = () => allAccounts().filter(isIn);
     const rows = banks.flatMap((bank) => bank.accounts.map((account) => row(bank, account))).filter(Boolean);
 
     function why(account) {
@@ -53,14 +106,14 @@
     }
     function whose(account) {
       const name = house().people.find((one) => one.id === account.owner)?.name || 'Someone';
-      return `${name}’s${account.counts ? '' : ', not seen by everyone'}`;
+      return `${name}’s${isIn(account) ? '' : ', not seen by everyone'}`;
     }
 
     function row(bank, account) {
       const kind = KINDS[account.kind] || 'Account';
       // Of someone else's account only its name and whose it is are known here.
       const reason = account.owner ? whose(account) : why(account);
-      const able = account.counts || !reason;
+      const able = isIn(account) || !reason;
       if (!full && !able) return null;
       const ending = account.ending ? `Ending ${account.ending}` : kind;
       const [name] = account.owner ? nameApart(account) : [reason ? nameOfAccount(account, bank.accounts) : account.name || kind];
@@ -72,7 +125,7 @@
         role: 'switch',
         name: 'account',
         value: account.id,
-        checked: account.counts,
+        checked: isIn(account),
         disabled: !able,
         'aria-label': `${name} in the budget`,
         onchange: () => turn(account, name, input),
@@ -85,28 +138,36 @@
 
     async function turn(account, name, input) {
       const on = input.checked;
-      const put = (confirm) =>
-        countIt(account, on, confirm).catch((failure) => {
-          input.checked = !on;
-          if (failure.code === 'changed') readAgain();
-          throw failure;
-        });
-      const isPrivate = on && !account.owner && !sharedWithAll(seen?.get(account.id));
+      const known = seen?.get(account.id);
+      // Without the answer about who sees it, it counts as private.
+      const share = on && !account.owner && !(known && sharedWithAll(known));
+      const put = () =>
+        countIt(account, on, share).then(
+          () => {
+            // Counted or taken out, it is shared with nobody by name any more.
+            if (known) known.viewers = [];
+          },
+          (failure) => {
+            input.checked = !on;
+            throw failure;
+          },
+        );
       if (!on && counting().length < 2) {
         input.checked = true;
         return toast('The budget needs one account');
       }
-      if (on && !isPrivate) return put().catch((failure) => toast(`Not saved. ${words(failure)}`));
+      if (on && !share) return put().catch((failure) => toast(`Not saved. ${words(failure)}`));
       // It moves once the person has said yes.
       input.checked = !on;
-      const yes = async () => {
+      const yes = () => {
         input.checked = on;
-        await put(isPrivate);
+        return put();
       };
-      if (isPrivate) return askToShare(name, yes);
+      if (share) return askToShare(name, yes);
+      const owner = account.owner ? house().people.find((one) => one.id === account.owner)?.name || 'its owner' : 'you';
       budget.ask({
         heading: `Take ${name} out of the budget?`,
-        body: 'What is spent from it stops coming off what’s left.',
+        body: `What is spent from it stops coming off what’s left. Only ${owner} will see it then.`,
         yes: 'Take it out',
         no: 'Keep it in',
         act: yes,
@@ -125,7 +186,7 @@
             gap.replaceWith(input);
           }
           if (!full) continue;
-          if (known.balance != null) holds.textContent = kit.cash(known.balance, { code: known.currency, decimals: kit.decimalsOf(known.currency) });
+          holds.replaceChildren(...held(known));
           if (sees) sees.replaceChildren(...seenBy(known));
           // The name leads to the account's own page.
           const go = h('button.t', { type: 'button', 'data-go': `account/${account.id}`, onclick: () => budget.push('account', account.id) }, [...label.childNodes]);
@@ -137,6 +198,17 @@
       () => {},
     );
     return rows.map(({ line }) => line);
+  }
+
+  // What is in an account, with its day where that is old. What is owed is shown as a minus, and what a card
+  // holds in the person's favour as a plus, whichever sign the bank gave it.
+  function held(known) {
+    const { noFigure, warnings } = budget.accountWords;
+    const { balance, currency, owes } = known;
+    if (balance == null) return [h('small', noFigure(known))];
+    const signed = owes == null ? balance : owes ? 0 - Math.abs(balance) : Math.abs(balance);
+    const old = warnings({ ...known, rate_day: null });
+    return [kit.cash(signed, { code: currency, decimals: kit.decimalsOf(currency) }), ...old.map((day) => h('small', day))];
   }
 
   // Who else sees an account, as their small faces, or a lock where nobody does.
@@ -182,6 +254,9 @@
       if (at > 5) months.push(vars(h('span', day(first, { month: 'short' })), { '--at': `${at}%` }));
     }
     const wide = share(days) > 52;
+    // The bar fills as the page arrives, not each time it is drawn again.
+    const again = p.drawn;
+    p.drawn = true;
     const renew = h(
       'button.btn.white.wide',
       { type: 'button', onclick: (e) => budget.connect(e.currentTarget, { connection: bank.id }) },
@@ -192,8 +267,9 @@
       bank.connected
         ? h('p.sw-figure', days ? [h('b', days), days === 1 ? ' day left' : ' days left'] : h('b.sw-words', 'Ends today'))
         : h('p.sw-figure', h('b.sw-words', bank.accessEnds ? 'Access has run out' : 'Not approved yet')),
+      !bank.connected && bank.accessEnds && h('p.sw-since', `Since ${longDay(bank.accessEnds)}`),
       bank.connected && [
-        vars(h('.sw-ahead', h('i'), h(`b${wide ? '.inside' : ''}`, `Until ${longDay(bank.accessEnds)}`)), { '--v': `${share(days)}%` }),
+        vars(h('.sw-ahead', h(`i${again ? '.still' : ''}`), h(`b${wide ? '.inside' : ''}`, `Until ${longDay(bank.accessEnds)}`)), { '--v': `${share(days)}%` }),
         h('.sw-months', { 'aria-hidden': 'true' }, months),
       ],
       renew,

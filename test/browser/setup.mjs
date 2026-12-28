@@ -209,7 +209,7 @@ export default async function setup({ withState, check, open, finished, reload, 
       await page.settled();
       await page.run(`document.querySelector('button.me').click()`);
       await tap(page, '[role=menuitem]', 'Settings', 'document');
-      await tap(page, 'button.row', 'Connect another bank');
+      await tap(page, 'button[data-go="connect/"]', '');
       await has(page, `!!top_().querySelector('input[name=bank]')`, 'the banks');
       await page.run(`top_().querySelector('input[name=bank]').click()`);
       await has(page, inSight(GO), 'the button in sight');
@@ -231,7 +231,7 @@ export default async function setup({ withState, check, open, finished, reload, 
         await page.settled();
         await page.run(`document.querySelector('button.me').click()`);
         await tap(page, '[role=menuitem]', 'Settings', 'document');
-        await tap(page, 'button.row', 'Connect another bank');
+        await tap(page, 'button[data-go="connect/"]', '');
         await has(page, `!!top_().querySelector('input[name=bank]')`, 'the banks');
         const said = async (list) => {
           await page.run(`kit.toast('Not approved. Nothing has changed.')`);
