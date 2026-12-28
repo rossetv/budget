@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"modernc.org/sqlite"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -407,6 +410,34 @@ func TestDisconnectingDeletesTheBanksDataAndSessionOnly(t *testing.T) {
 	if bytes.Contains(data, []byte("uid-"+main)) || !bytes.Contains(data, []byte("uid-"+joint)) {
 		t.Errorf("the sessions left are %s", data)
 	}
+}
+
+func TestASecondReadOfTheDatabaseIsFromMemory(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	// 4 MB, twice what SQLite keeps of a file unless told.
+	_, err := s.db.Exec(`CREATE TABLE filler (b BLOB);
+		WITH RECURSIVE r(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM r WHERE i < 4000)
+		INSERT INTO filler SELECT zeroblob(1000) FROM r`)
+	must(t, err)
+	must(t, s.Close())
+	s = open(t, dir)
+	conn := get[*sql.Conn](t)(s.db.Conn(t.Context()))
+	defer func() { must(t, conn.Close()) }()
+	pagesFromTheFile := func() (n int) {
+		t.Helper()
+		var rows int
+		must(t, conn.QueryRowContext(t.Context(), `SELECT count(*) FROM filler WHERE b IS NOT NULL`).Scan(&rows))
+		must(t, conn.Raw(func(c any) (err error) {
+			n, _, err = c.(sqlite.DBStatus).Status(sqlite.DBStatusCacheMiss, true)
+			return err
+		}))
+		return n
+	}
+	if first := pagesFromTheFile(); first < 1000 {
+		t.Fatalf("the first read took %d pages from the file, so the table is not as large as meant", first)
+	}
+	equal(t, pagesFromTheFile(), 0)
 }
 
 // noKeys drops the new entries SaveRead names, for a test that needs only its error.
