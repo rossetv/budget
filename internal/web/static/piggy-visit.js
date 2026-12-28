@@ -279,8 +279,9 @@
     }
     rec.owed = owed;
     const marks = page.coach && marksOf(page.coach);
-    nod = !forgotten && !flesh && !trophy && !owed && !found.length &&
-      added.some((p) => spends(p) && !['bill', 'spared'].includes(marks?.get(p.id)));
+    // Without a coach there is no telling a bill or a health purchase from another.
+    nod = !!marks && !forgotten && !flesh && !trophy && !owed && !found.length &&
+      added.some((p) => spends(p) && !['bill', 'spared'].includes(marks.get(p.id)));
     save();
     todo = true;
     look();

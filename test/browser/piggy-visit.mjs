@@ -720,6 +720,8 @@ export default async function piggyVisit(helpers) {
 
     await check('piggy-visit an answer without a coach forgets nothing that waits', async () => {
       const page = await standing(dev);
+      await answer(page, `delete page.coach; const row = spend_(period)`);
+      same(await played(page), [], 'a purchase without a coach');
       await hide(page);
       await answer(page, huge);
       await answer(page, `delete page.coach`);
