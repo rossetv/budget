@@ -63,7 +63,9 @@
     const at = of.kind === 'pocket' ? place(of) : [of.bank, of.ending].filter(Boolean).join('\u00a0');
     // An old price says its day in the mark beside it.
     const held = () => (of.old ? `${unitsOf(of.units)} at ${priceOf(of.price, of.currency)}` : about(of) || own);
-    const words = row.account ? [of.counts && 'Budget', at].filter(Boolean).join(', ') : rich ? (of.units == null ? '' : unitsOf(of.units)) : held();
+    // A rich row leaves out a looked up price, but not one typed in: that one is as old as the day it was set.
+    const holds = () => (of.typed && !of.old ? about(of) : unitsOf(of.units));
+    const words = row.account ? [of.counts && 'Budget', at].filter(Boolean).join(', ') : rich ? (of.units == null ? '' : holds()) : held();
     const rateOf = of.rate_day && `Old rate of ${shortDay(of.rate_day)}`;
     const marks = [
       ...(row.account

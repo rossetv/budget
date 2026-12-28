@@ -1628,6 +1628,23 @@ export default async function accounts({
     }),
   );
 
+  await withState('swipe', '', (dev) =>
+    check('accounts an investment with a typed price says the day it was set on its row', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('.week:not(.blank, .wait) .lookup') && !!document.querySelector('.sw-list button')`, 'the home');
+      await page.settled();
+      const said = (name) =>
+        page.run(`[...document.querySelector('.sw-panel.here ul').closest('.sw-panel').querySelectorAll('button.sw-line')].find((r) => r.querySelector('.t b').textContent === ${quoted(name)}).querySelector('.dk-words').textContent`);
+      await page.run(`budget.deck.to('investments')`);
+      await page.until(`budget.deck.id === 'investments' && !budget.deck.moving`, 'the investments view');
+      const typed = await said('Samplecoin');
+      expect(typed === '0.085 units at €61,200.00, set on 15 Jan', `the typed one says ${quoted(typed)}`);
+      const looked = await said('Maple Bond Fund');
+      expect(looked === '42 units', `a looked up one says ${quoted(looked)}`);
+      await finished(page);
+    }),
+  );
+
   const bars = (page) => page.run(`[...top_().querySelectorAll('.am-bars button')].map((b) => b.getAttribute('aria-label'))`);
 
   await withState('swipe', '', (dev) =>
