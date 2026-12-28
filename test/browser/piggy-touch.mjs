@@ -248,6 +248,22 @@ export default async function piggyTouch(helpers) {
       await finished(page);
     });
 
+    await check('piggy-touch stroked slowly, the jump it began to store up gives way to the stroke', async () => {
+      const page = await standing(dev);
+      await page.run(`(() => { const { pet } = budget.piggy; const real = pet.love.bind(pet); pet.love = () => (told_.push('love'), real()); })()`);
+      const { x, y } = await page.run('pig_()');
+      await touch(page, 'touchStart', x, y - 20);
+      await page.until(`told_.includes('charge')`, 'it to store up a jump');
+      for (let i = 1; i <= 14; i++) {
+        await touch(page, 'touchMove', x + 12 * Math.sin(i), y - 20);
+        await pause(30);
+      }
+      const told = await page.run('told_');
+      await touch(page, 'touchEnd');
+      expect(told.includes('love') && !(await page.run('told_')).includes('release'), `stroked slowly, it is ${quoted(told)}`);
+      await finished(page);
+    });
+
     await check('piggy-touch a tap on what it holds up is answered, and a touch anywhere else makes it drop it', async () => {
       const page = await standing(dev);
       await page.run(`budget.piggy.play((pet) => pet.nears('cup', 0.9))`);

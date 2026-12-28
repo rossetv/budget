@@ -223,7 +223,8 @@
     if (!under()) return release(e);
     const far = Math.hypot(hand.x - hand.x0, hand.y - hand.y0);
     if (far > (hand.does === 'stroke' ? STRAY * 1.6 : STRAY)) hand.leg ? unleg() : lift(); // unleg
-    else if (hand.path > 90 && hand.does !== 'store' && pet.mood !== 'sleep') stroke();
+    // A slow stroke is one too, though it has begun to store up a jump by then.
+    else if (hand.path > 90 && pet.mood !== 'sleep') stroke();
   }
 
   // How fast the hand is going, by its last tenth of a second.
