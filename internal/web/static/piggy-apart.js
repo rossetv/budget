@@ -281,7 +281,7 @@
       const { pieces } = this;
       const names = Object.keys(pieces);
       const upright = Math.round(spin / 360) * 360;
-      // The heap keeps inside the app, however near its edge that is.
+      // The heap keeps inside the app, however near its edge that is: its tail reaches further out than the rest.
       let slides = 0;
       const stops = {
         d: 0.06,
@@ -297,7 +297,7 @@
         raw: true,
         on: () => {
           this.face = 'dizzy';
-          slides = clamp(this.x + dir * 40, low + 18, Math.max(low + 18, high - 18)) - this.x;
+          slides = clamp(this.x + dir * 40, low + 21, Math.max(low + 21, high - 29)) - this.x;
           for (const name of names) {
             const piece = pieces[name];
             // Picked up and thrown again before it was whole, it goes on from there.
