@@ -135,7 +135,11 @@
       return `${won}, with ${whole ? kit.cash(whole * unit, currency, true) : 'a little'} to spare.`;
     }
     if (kind === 'huge') return `${share(period, boughtFor(of, period)) >= 0.65 ? 'Most' : 'Half'} of what was left, in one bite.`;
-    if (kind === 'over') return `${catOf(of.category)?.name} has eaten its limit.`;
+    if (kind === 'over') {
+      // A longer name would stand three lines high on a narrow phone, over the sentence above the bar.
+      const name = [...(catOf(of.category)?.name ?? '')];
+      return `${name.length > 20 ? `${name.slice(0, 19).join('').trimEnd()}…` : name.join('')} has eaten its limit.`;
+    }
     return undefined;
   }
 
