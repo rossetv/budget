@@ -145,8 +145,8 @@ that; of a holding shared with them, its worth and price and never purchases or 
 ## Shares
 
 Open a holding in Investments or Accounts for its price over time and, if it is yours, how much it and each purchase
-grew. Where the price moved more than 40% in a day, probably a split, the line breaks, the page says the price
-**changed scale** on that day, and no percentage or gain is worked out across it.
+grew. Where the price moved more than 40% from one close to the next, probably a split, the line breaks, the page says
+the price **changed scale** on that day, and no percentage or gain is worked out across it.
 
 | To | Do this |
 |---|---|
