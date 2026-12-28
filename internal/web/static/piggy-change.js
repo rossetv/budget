@@ -43,13 +43,16 @@
   window.Piggy = class ChangePiggy extends Before {
     constructor(box) {
       super(box);
-      const { squash, chins, hull: own } = this.parts;
+      const { squash, chins, wrap, hull: own } = this.parts;
       const { id } = this.svg.dataset;
       const inside = document.createElementNS(NS, 'g');
       inside.setAttribute('clip-path', `url(#${id}w)`);
       chins[0].parentNode.after(inside);
+      // Over its clothes, which would otherwise hide it.
+      const over = inside.cloneNode();
+      wrap[0].after(over);
       this.rings_ = group(inside, `${line('', 2.2, '#fff', 'opacity="0"')}${line('', 1.6, '#c9446f', 'opacity="0"')}`);
-      this.band_ = group(inside, `${line('', 6.2, '#5b3218')}${line('', 4.8, '#8a5530')}${line('', 0.7, '#e0b070', 'stroke-dasharray="1.500 2"')}`);
+      this.band_ = group(over, `${line('', 6.2, '#5b3218')}${line('', 4.8, '#8a5530')}${line('', 0.7, '#e0b070', 'stroke-dasharray="1.500 2"')}`);
       this.buckle_ = group(squash[0], BUTTON);
       this.tongue_ = group(squash[0], `${line('', 4.6, '#5b3218')}${line('', 3.200, '#8a5530')}`);
       const bones = this.bones.own.parts;
