@@ -396,17 +396,24 @@ func TestRepeatsALineWithAPaymentOfItsOwnMakesNoOtherLookLikeIt(t *testing.T) {
 	}
 }
 
-func TestRepeatsAOneOffOrYearlyLineMakesNothingLookLikeIt(t *testing.T) {
+func TestRepeatsAOneOffLineMakesNothingLookLikeItAndAYearlyOneItsOwnPayee(t *testing.T) {
 	t.Parallel()
 	h := twoAccounts(t, slices.Concat(
 		repeating("main", "Corner Market", 14000, false, monthly...),
 		repeating("main", "Harbour Bakery", 9000, false, monthly...),
-	), nil)
+		repeating("main", "Sample Films", 1000, false, monthly...),
+	), repeating("own", "Harbour Bakery", 8000, false, monthly...))
+	yearly := func(name string, amount model.Cents) model.PlanLine {
+		return model.PlanLine{Name: name, Amount: amount, Currency: "EUR", Every: model.EveryYear, Start: "2027-03-01", Account: "main"}
+	}
 	h.planLines(h.alex,
 		model.PlanLine{Name: "Corner Market", Amount: 2500, Currency: "EUR", Every: model.EveryOnce, Start: "2027-03-01", Account: "main"},
-		model.PlanLine{Name: "Harbour Bakery", Amount: 2000, Currency: "EUR", Every: model.EveryYear, Start: "2027-03-01", Account: "main"})
+		yearly("Harbour Bakery", 108000),
+		// Neither the amount nor the day makes another payee the yearly sum's.
+		yearly("Cloud space", 1000))
 
-	want := []string{"corner market 14000 like=", "harbour bakery 9000 like="}
+	// The line stays offered, to be ticked by whoever knows it is another; another account's is left alone.
+	want := []string{"corner market 14000 like=", "harbour bakery 8000 like=", "harbour bakery 9000 like=Harbour Bakery", "sample films 1000 like="}
 	if got := h.liked(h.alex); !slices.Equal(got, want) {
 		t.Errorf("offered %q, want %q", got, want)
 	}

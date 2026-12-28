@@ -272,7 +272,7 @@
     }
   }
 
-  // value is an amount as written, such as -€1,234.56, ¥5,400 or CHF 12.50.
+  // value is an amount as written, such as −€1,234.56, ¥5,400 or CHF 12.50.
   function roll(el, value, still) {
     if (!el.firstChild) {
       el.append(h('span.sr', { 'aria-hidden': 'true' }), h('span.num', { 'aria-hidden': 'true' }, h('span.a'), h('small')));

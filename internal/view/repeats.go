@@ -145,15 +145,16 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 const lookalikeDays = 3
 
 // lookalikes names on the repeats, none of which a line covers, the line that may already be the payment. Only a line
-// that covers none of its own, by its index not in covering, and that falls due often enough to be one is named: one in
-// its account whose words tell the payee apart though the amount is another, or else one on another account with the
-// same amount and rhythm on about its day. A line answers for one repeat, its payee first and then the nearest day.
+// that covers none of its own, by its index not in covering, and that falls due more than once is named: one in its
+// account whose words tell the payee apart though the amount is another, or else one on another account with the same
+// amount and rhythm on about its day. A yearly line may be the sum of what the bank takes more often, so for it the
+// account and the payee alone count. A line answers for one repeat, its payee first and then the nearest day.
 // Nothing is left out for it, since it cannot be told.
 func lookalikes(repeats []model.Repeat, lines []model.PlanLine, covering map[int]bool) {
 	type pair struct{ line, repeat, elsewhere, days int }
 	var pairs []pair
 	for i, l := range lines {
-		if covering[i] || l.Every == model.EveryOnce || l.Every == model.EveryYear {
+		if covering[i] || l.Every == model.EveryOnce {
 			continue
 		}
 		line := planner.Line{Incoming: l.Incoming, Name: l.Name, Amount: l.Amount, Varies: l.Varies, Words: l.Words}
@@ -167,7 +168,7 @@ func lookalikes(repeats []model.Repeat, lines []model.PlanLine, covering map[int
 			}
 			switch _, apart := tellsApart(line, r); {
 			case l.Account == r.Account.ID:
-				if apart && !about(r.Amount, l.Amount) {
+				if apart && (l.Every == model.EveryYear || !about(r.Amount, l.Amount)) {
 					pairs = append(pairs, pair{i, j, 0, days})
 				}
 			case l.Every == r.Every && l.Amount == r.Amount && days <= lookalikeDays:

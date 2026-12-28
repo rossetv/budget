@@ -396,7 +396,7 @@ export default async function home(helpers) {
       const page = await open(dev.address, phone);
       await page.settled();
       const rows = await page.run(split);
-      const wanted = ['This week’s budget €27.00 over €135', 'Extra -€25.00', 'In goals €465.00'];
+      const wanted = ['This week’s budget €27.00 over €135', 'Extra −€25.00', 'In goals €465.00'];
       expect(quoted(rows) === quoted(wanted), `the figures read ${quoted(rows)}`);
       const sentence = `document.querySelector('.say').textContent.trim()`;
       const now = await page.run(sentence);

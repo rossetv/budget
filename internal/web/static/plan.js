@@ -166,6 +166,8 @@
     }
     // The buttons go with the answer, and a new question's must not take the focus: the line's name does.
     if (buttons.contains(document.activeElement)) buttons.closest('.reg, .plan-sub').querySelector('.plan-open').focus({ preventScroll: true });
+    // Folded before the page is drawn anew, which would jump the rows below.
+    await kit.fold(buttons.closest('.plan-ask'), false);
     budget.reread();
   }
 

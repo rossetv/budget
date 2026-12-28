@@ -738,3 +738,21 @@ func TestAHoldingsShownPartsAddUpToItsShownWorthAtAnyRate(t *testing.T) {
 		}
 	}
 }
+
+func TestAHoldingsShownRunningPeriodGrewWhatItsShownFiguresSay(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	h.with(dayRates{day: "2027-04-10"})
+	bought := buy("2027-01-05", 10*unit, 8_000_000)
+	// Paid and grown each end on a fraction of a cent in dollars.
+	bought.Fee = 33
+	h.addMoves(id, bought)
+	dollars := "USD"
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &dollars}))
+	got := h.page(h.alex, id)
+	// All that is held was bought this year, so what the year did is what has grown, in the dollars too.
+	this := got.Theirs.Years[0]
+	if this.Key != "2027" || this.Money == nil || *this.Money != *got.Theirs.Own.Grown {
+		t.Errorf("%s did %v, and the holding has grown %d", this.Key, *this.Money, *got.Theirs.Own.Grown)
+	}
+}

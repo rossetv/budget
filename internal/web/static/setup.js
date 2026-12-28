@@ -1061,16 +1061,20 @@
       },
       { value: 'day', title: 'Another day' },
     ];
-    const list = choices('tracking', items, 'month');
+    // What was answered is picked again; with no answer yet, this month.
+    const from = setup.step === 'tracking' ? month : setup.settings.trackFrom;
+    const answered = !from ? 'all' : from === month ? 'month' : 'day';
+    const list = choices('tracking', items, answered);
     list.setAttribute('aria-label', 'Track from');
     const date = kit.dateField({
       name: 'from',
       label: 'First day',
+      value: answered === 'day' ? from : '',
       say: (of) => day(of, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
       empty: 'Choose a day',
       about: () => ({ today, max: today, clear: false }),
     });
-    const other = h('.field.tall.other', { hidden: true }, date);
+    const other = h('.field.tall.other', { hidden: answered !== 'day' }, date);
     list.addEventListener('change', () => {
       other.hidden = $('[name=tracking]:checked', list).value !== 'day';
       if (!other.hidden) date.focus({ preventScroll: true });
@@ -1141,7 +1145,7 @@
     const status = budget();
     if (!status.looked && !unread) return waiting();
     const transfers = status.transfers;
-    const back = () => show(accountsStep(), -1);
+    const back = () => show(trackingStep(), -1);
     const myself = h(
       'button.quiet.ghost',
       { type: 'button', onclick: () => show(byHand()) },
@@ -1243,7 +1247,7 @@
     const screen = step(
       6,
       {
-        back: () => show(accountsStep(), -1),
+        back: () => show(trackingStep(), -1),
         heading: 'Looking for your budget',
         intro: 'The app is reading the accounts for a transfer that arrives regularly. This takes a moment.',
       },

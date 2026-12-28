@@ -697,6 +697,19 @@ export default async function accounts({
   });
 
   await withState('several-accounts', '', async (dev) => {
+    await check('accounts an account that does not load keeps the balance the list had shown', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await cutReads(page);
+      await page.run(`${row('Budget')}.click()`);
+      await page.until(`heading_() === 'Budget' && top_().innerText.includes('Try again')`, 'the account that did not load');
+      const card = await page.run(`top_().querySelector('.deck-in').innerText.replace(/\\s+/g, ' ')`);
+      expect(/Balance.*€\d/.test(card), `the card reads ${card}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
     await check('accounts a tick on a page that is out of date shares with nobody taken off since', async () => {
       const budget = await account(dev, 'Budget');
       await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [budget.sam], was: [], counted: false, counts: false });
