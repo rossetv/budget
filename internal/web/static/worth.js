@@ -85,7 +85,7 @@
             onclick: () => budget.push(row.account ? 'account' : 'asset', row.id),
           },
           h('i.sw-rule'),
-          h('span.t', h('b', row.name), h('small', seers(of), h('span', words)), marks.length > 0 && h('span.acc-marks', marks.map((text) => h('span.flag.down', text)))),
+          h('span.t', h('b', row.name), h('small', seers(of), h('span.dk-words', words)), marks.length > 0 && h('span.acc-marks', marks.map((text) => h('span.flag.down', text)))),
           rich && spark(closes, jumps),
           end,
         ),

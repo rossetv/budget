@@ -1600,6 +1600,34 @@ export default async function accounts({
     }),
   );
 
+  await withState('swipe', '', (dev) =>
+    check('accounts what a row says under its name is all there on a narrow phone, the day of an old figure with it', async () => {
+      // The rows on show that say less than they hold, and how many were looked at.
+      const cut = (page, rows) =>
+        page.run(`(() => {
+          const said = [...${rows}.querySelectorAll('.dk-words')];
+          return { seen: said.length, cut: said.filter((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight).map((el) => el.textContent) };
+        })()`);
+      const whole = async (page, rows, where) => {
+        const found = await cut(page, rows);
+        expect(found.seen > 1 && !found.cut.length, `${where} cuts ${quoted(found)}`);
+      };
+      for (const width of [320, 390]) {
+        const page = await open(dev.address, { ...phone, width });
+        await page.until(`!!document.querySelector('.week:not(.blank, .wait) .lookup') && !!document.querySelector('.sw-list button')`, 'the home');
+        await page.settled();
+        for (const view of ['worth', 'savings', 'investments']) {
+          await page.run(`budget.deck.to('${view}')`);
+          await page.until(`budget.deck.id === '${view}' && !budget.deck.moving`, `the ${view} view`);
+          await whole(page, `document.querySelector('.sw-panel.here ul').closest('.sw-panel')`, `${view} at ${width}`);
+        }
+        await openAccounts(page);
+        await whole(page, `top_()`, `Accounts at ${width}`);
+        await finished(page);
+      }
+    }),
+  );
+
   const bars = (page) => page.run(`[...top_().querySelectorAll('.am-bars button')].map((b) => b.getAttribute('aria-label'))`);
 
   await withState('swipe', '', (dev) =>

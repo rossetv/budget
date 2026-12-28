@@ -16,6 +16,20 @@
 .acc-list .reg .flag {
   margin-top: 0;
 }
+/* What a row says under its name runs on to another line: the day of an old figure must not be cut off. Who
+   sees it stays beside the first. */
+.sw-line .t small > span.dk-words:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.sw-line small:has(.dk-words) {
+  align-items: flex-start;
+}
+.sw-line small .dk-sees {
+  align-items: center;
+  height: 20px;
+}
 /* The marks of a row, under its words. */
 .acc-marks {
   display: flex;
