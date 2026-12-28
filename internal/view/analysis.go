@@ -291,7 +291,12 @@ func (f Filter) matches(p model.Purchase) bool {
 	if text == "" {
 		return true
 	}
-	for _, field := range []string{p.Name, p.Merchant, p.BankText, p.Note, p.Category} {
+	fields := []string{p.Name, p.Merchant, p.BankText, p.Note, p.Category}
+	// A number is looked for only in what a row shows: the bank's own text is full of references.
+	if _, ok := typedAmount(f.Text); ok {
+		fields = []string{cmp.Or(p.Name, p.Merchant), p.Note, p.Category}
+	}
+	for _, field := range fields {
 		if strings.Contains(strings.ToLower(field), text) {
 			return true
 		}
@@ -301,12 +306,13 @@ func (f Filter) matches(p model.Purchase) bool {
 
 // typedAmount reads what a person typed as a number, ignoring a currency sign and either decimal mark.
 func typedAmount(text string) (*big.Rat, bool) {
-	return readAmount(text, false)
+	want, _, ok := readAmount(text, false)
+	return want, ok
 }
 
 // readAmount is typedAmount, except that with decimal a single mark is always the decimal one, as in a currency
-// of three decimals, where "12.345" may be twelve and a third of a unit.
-func readAmount(text string, decimal bool) (*big.Rat, bool) {
+// of three decimals, where "12.345" may be twelve and a third of a unit. whole says that no decimals were typed.
+func readAmount(text string, decimal bool) (want *big.Rat, whole, ok bool) {
 	text = strings.Map(func(r rune) rune {
 		if strings.ContainsRune("€$£₸ \u00a0", r) {
 			return -1
@@ -320,9 +326,10 @@ func readAmount(text string, decimal bool) (*big.Rat, bool) {
 		text = withoutThousands(text)
 	}
 	if !amountText.MatchString(text) {
-		return nil, false
+		return nil, false, false
 	}
-	return new(big.Rat).SetString(text)
+	want, ok = new(big.Rat).SetString(text)
+	return want, !strings.Contains(text, "."), ok
 }
 
 // withoutThousands turns typed text into one with a dot for the decimal mark. With both marks, the last is the
@@ -347,15 +354,33 @@ func withoutThousands(text string) string {
 
 var amountText = regexp.MustCompile(`^\d+(\.\d+)?$`)
 
-// amountIs says whether the typed text is the purchase's amount as shown or as the account was charged.
+// amountIs says whether the typed text is the purchase's amount as shown or as the account was charged. A number
+// typed with no decimals need only be near: within one unit or 1% of it, whichever is more.
 func (f Filter) amountIs(p model.Purchase) bool {
 	is := func(a model.Cents, decimals int) bool {
 		if a < 0 {
 			a = -a
 		}
 		have := new(big.Rat).SetFrac(big.NewInt(int64(a)), pow10(decimals))
+		var wants []*big.Rat
+		near := true
 		for _, decimal := range []bool{false, decimals == 3} {
-			if want, ok := readAmount(f.Text, decimal); ok && have.Cmp(want) == 0 {
+			if want, whole, ok := readAmount(f.Text, decimal); ok {
+				wants = append(wants, want)
+				// Where one mark may be the decimal one, decimals may have been typed.
+				near = near && whole
+			}
+		}
+		for _, want := range wants {
+			within := new(big.Rat)
+			if near {
+				within.Quo(want, big.NewRat(100, 1))
+				if one := big.NewRat(1, 1); within.Cmp(one) < 0 {
+					within = one
+				}
+			}
+			off := new(big.Rat).Sub(have, want)
+			if off.Abs(off).Cmp(within) <= 0 {
 				return true
 			}
 		}

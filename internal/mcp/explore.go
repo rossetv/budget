@@ -186,7 +186,7 @@ type findIn struct {
 	Uncategorised bool   `json:"uncategorised,omitempty" jsonschema:"only transactions with no category"`
 	Merchant      string `json:"merchant,omitempty" jsonschema:"only transactions from this shop, by the bank's own name for it (as in list_merchants); case and spacing do not matter"`
 	NoMerchant    bool   `json:"no_merchant,omitempty" jsonschema:"only transactions that name no shop: the place without a name in spending_breakdown"`
-	Text          string `json:"text,omitempty" jsonschema:"only transactions with this text in the name, the shop, the bank's text, the note or the category name, or this amount; case does not matter"`
+	Text          string `json:"text,omitempty" jsonschema:"only transactions with this text in the name, the shop, the bank's text, the note or the category name, or this amount; a number is not looked for in the shop or the bank's text, and one without decimals also finds amounts within 1 or 1% of it; case does not matter"`
 	rowFilter
 	Min        *string  `json:"min,omitempty" jsonschema:"only transactions of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
 	Max        *string  `json:"max,omitempty" jsonschema:"only transactions of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`

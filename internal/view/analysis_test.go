@@ -561,3 +561,48 @@ func TestTypedAmountInAThreeDecimalCurrencyAlsoReadsTheMarkAsDecimal(t *testing.
 		}
 	}
 }
+
+func TestSearchingForAWholeNumberFindsAmountsNearIt(t *testing.T) {
+	t.Parallel()
+	of := func(cents model.Cents) model.Purchase { return model.Purchase{Name: "Plain Shop", Amount: cents} }
+	paid := model.Cents(1699)
+	tenge := model.Purchase{Name: "Plain Shop", Amount: 849500, Paid: &paid}
+	hidden := model.Purchase{Name: "The Corner", Merchant: "KIOSK 45", BankText: "REF 4512", Amount: 999900}
+	for _, c := range []struct {
+		text string
+		p    model.Purchase
+		want bool
+	}{
+		{"31", of(3150), true},
+		{"31", of(3200), true},
+		{"31", of(3201), false},
+		{"35", of(3485), true},
+		{"3000", of(303000), true},
+		{"3000", of(303001), false},
+		{"31", of(-3150), true},
+		{"31.5", of(3150), true},
+		{"31.00", of(3150), false},
+		{"31,49", of(3150), false},
+		{"8500", tenge, true},
+		{"8,495", tenge, true},
+		{"17", tenge, true},
+		{"17.00", tenge, false},
+		{"1,234", of(123450), true},
+		{"1.234", of(123450), true},
+		{"1.234", of(123), false},
+		{"0", of(50), true},
+		{"0", of(150), false},
+		{"24", model.Purchase{Name: "Shop 24", Amount: 999900}, true},
+		{"45", model.Purchase{Name: "Plain Shop", Note: "table 45", Amount: 999900}, true},
+		{"45", model.Purchase{Merchant: "Kiosk 45", Amount: 999900}, true},
+		{"45", hidden, false},
+		{"45.12", hidden, false},
+		{"ref", hidden, true},
+		{"kiosk", hidden, true},
+	} {
+		f := Filter{Text: c.text, shownDecimals: 2, ownDecimals: 2}
+		if got := f.matches(c.p); got != c.want {
+			t.Errorf("%q of %q %d: got %v, want %v", c.text, c.p.Name, c.p.Amount, got, c.want)
+		}
+	}
+}
