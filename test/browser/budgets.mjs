@@ -1319,6 +1319,7 @@ export default async function budgets({
     // another length changes the days periods begin on, and the count still says what the periods are
     await often(page, 'month');
     await page.until(`/A month|1st|Starts on the/.test(top_().innerText)`, 'the words about the new length');
+    await cell(page, Number(first.slice(8)));
     await noted(page);
     expect(/Changes \d+ weeks?/.test(await note(page)), `a month budget counts ${await note(page)}`);
     await often(page, 'week');
