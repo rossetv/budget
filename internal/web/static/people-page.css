@@ -1,0 +1,174 @@
+/* A person and one's own profile. */
+
+/* ---- a person: the page is in their own colour */
+.sw-person {
+  --say: light-dark(var(--letter), var(--card));
+  --floor: light-dark(var(--card), color-mix(in oklab, var(--letter), #12141a 40%));
+}
+/* From the ninth on the picture is dark and its letter light. */
+.sw-person:is(.c8, .c9, .c10, .c11, .c12, .c13) {
+  --say: light-dark(var(--card), var(--letter));
+  --floor: light-dark(var(--letter), color-mix(in oklab, var(--card), #12141a 40%));
+}
+.sw-person .deck-card {
+  color: var(--say);
+  text-align: center;
+  background: linear-gradient(150deg, light-dark(rgb(255 255 255/0.68), rgb(255 255 255/0.08)), light-dark(rgb(255 255 255/0.22), transparent))
+    var(--floor);
+}
+.sw-person .deck-card .sky {
+  display: none;
+}
+.sw-person .deck-card :focus-visible {
+  outline-color: var(--say);
+}
+@container app ((max-width: 759.9px) or (max-height: 559.9px)) {
+  .over .sw-person > .lead {
+    color: var(--say);
+  }
+  .sw-person > .lead::before {
+    background: color-mix(in oklab, var(--floor), light-dark(#fff, transparent) 45%);
+  }
+}
+.sw-person .pic {
+  padding: 0;
+  gap: 8px;
+}
+.sw-person .av.huge {
+  width: 112px;
+  height: 112px;
+  background-color: light-dark(rgb(255 255 255/0.55), rgb(255 255 255/0.14));
+}
+.sw-person span.av.huge {
+  background: light-dark(rgb(255 255 255/0.55), rgb(255 255 255/0.14));
+  color: var(--say);
+}
+.sw-person .face > .cam {
+  right: -6px;
+  bottom: -4px;
+  background: var(--say);
+  color: light-dark(#fff, #12141a);
+  box-shadow: none;
+}
+.sw-person .halo {
+  border-color: var(--say);
+}
+.sw-person .pic .quiet {
+  margin: 0;
+  color: inherit;
+}
+.sw-mail {
+  margin: 12px 0 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.sw-reach-said {
+  margin: 18px 0 0;
+  font: 500 20px/1.3 var(--head);
+}
+.sw-reach-said b {
+  font-weight: 600;
+}
+.sw-reach {
+  --at: 3;
+  position: relative;
+  height: 64px;
+  margin-top: 12px;
+  border-radius: 18px;
+  background: light-dark(rgb(255 255 255/0.5), rgb(255 255 255/0.14));
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.sw-reach i {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: calc((5 - var(--at)) * 20%);
+  border-radius: 18px;
+  background: var(--say);
+  transition: width 0.4s var(--ease);
+}
+.sw-reach b {
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: calc(var(--at) * 20% + 11px);
+  width: 4px;
+  border-radius: 2px;
+  background: light-dark(rgb(255 255 255/0.8), rgb(18 20 26/0.7));
+  transition: left 0.4s var(--ease);
+}
+.sw-marks {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+}
+.sw-marks label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: 12px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sw-marks input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sw-marks label:has(:checked) {
+  font-weight: 600;
+}
+.sw-marks label:has(:focus-visible) {
+  outline: 3px solid var(--say);
+  outline-offset: -4px;
+}
+.sw-tick input[type='checkbox'] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sw-tick input:disabled {
+  cursor: default;
+}
+.sw-tick:has(:focus-visible) {
+  outline: 3px solid var(--blue);
+  outline-offset: -3px;
+}
+.sw-tick :checked ~ .tickbox {
+  background: #1d3fd1;
+  color: #fff;
+  box-shadow: none;
+}
+.sw-tick :disabled ~ .tickbox {
+  opacity: 0.45;
+}
+.sw-about {
+  margin-top: 0;
+}
+.sw .sw-sees-list + .sw-about {
+  margin-top: 22px;
+}
+.over .sw-about .row > .cards-tile {
+  margin-right: 2px;
+}
+.over .sw-about .row.edit > .pencil {
+  margin-right: -11px;
+}
+
+/* ---- alerts and weather, in Your profile */
+.sw-person .alerts-row {
+  min-height: 60px;
+}
+.sw-person .alerts-push {
+  border-radius: 20px;
+}

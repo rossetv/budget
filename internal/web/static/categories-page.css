@@ -1,0 +1,53 @@
+/* The categories, as a page of Settings. */
+
+/* ---- categories */
+.sw-cat {
+  position: relative;
+  margin: 0 -10px;
+  padding: 0 10px;
+  border-radius: 20px;
+  transition: background 0.25s;
+}
+.sw-cat.open {
+  background: var(--tint);
+}
+.sw-cat.new:not(.open) {
+  height: 0;
+}
+.over .sw-cat > .row {
+  gap: 13px;
+}
+.over .facts > .sw-cat > .row::before {
+  left: 59px;
+}
+.over .facts > .sw-cat.open > .row::before,
+.over .facts > .sw-cat.open + .sw-cat > .row::before {
+  opacity: 0;
+}
+.over .sw-cat > .row > svg {
+  rotate: 0deg;
+  translate: 0 0;
+  transition: rotate 0.35s var(--ease);
+}
+.over .sw-cat.open > .row > svg {
+  rotate: 180deg;
+}
+.sw-caticon {
+  color: var(--blue);
+}
+.sw-cat.open .sw-caticon {
+  background: var(--lift);
+}
+.sw-cat-fold input[type='text'].catname {
+  width: 100%;
+}
+.sw-cat-name {
+  display: block;
+  padding: 2px 0 6px;
+}
+.sw-cat-fold .ico:not(:has(:checked)) {
+  background: var(--lift);
+}
+.sw-cat-fold .icongrid {
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+}
