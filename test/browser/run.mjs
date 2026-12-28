@@ -2898,8 +2898,10 @@ try {
       await page.until(`!!document.querySelector('button.me')`, 'the page');
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
-      const items = await page.run(`[...document.querySelectorAll('.menu [role=menuitem]')].map((i) => i.textContent.trim()).join('|')`);
-      expect(items === 'Accounts|Plan|Goals|Limits|Trends|Regular payments|Category rules|Your profile', `a member’s menu reads ${items}`);
+      // The entry for the profile also shows who is signed in, so its own words are its small line.
+      const items = await page.run(`[...document.querySelectorAll('.menu [role=menuitem]')]
+        .map((i) => (i.querySelector('small') ?? i).textContent.trim()).join('|')`);
+      expect(items === 'Your profile|Plan|Goals|Limits|Trends|Accounts|Regular payments|Category rules', `a member’s menu reads ${items}`);
       expect(!(await page.run(`!!byText_('[role=menuitem], button', 'Settings')`)), 'a member is offered Settings');
       // Sent from here, as the page would log the refusal; the program signs it in as Sam all the same.
       const answer = await fetch(dev.site + '/api/settings');
