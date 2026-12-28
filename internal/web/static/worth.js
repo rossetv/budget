@@ -35,6 +35,9 @@
 
   // ---- one row, and who sees it
 
+  // With what is owed not known, a zero would read as nothing owed: no amount stands there.
+  const bare = (of) => of.balance === 0 && budget.accountWords.warnings(of).includes('Owed not known');
+
   const people = () => budget.view.page.people || [];
   const lock = drawing('<svg class="dk-lock" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="9" width="11" height="7.5" rx="2"></rect><path d="M7 9V6.6a3 3 0 0 1 6 0V9"></path></svg>');
   // Who else sees it, quietly: a lock where nobody does.
@@ -73,11 +76,10 @@
         : [of.old && `Price of ${shortDay(of.price_day)}`, rateOf]),
     ].filter(Boolean);
     const missing = row.account ? noFigure(of) : WHY[of.why] || 'No figure';
-    // With what is owed not known, a zero would read as nothing owed: no amount stands there.
-    const bare = row.account && of.balance === 0 && warnings(of).includes('Owed not known');
-    const end = h('span.sw-end', !bare && (figure ? h('em', figure) : h('small', missing)));
+    const empty = row.account && bare(of);
+    const end = h('span.sw-end', !empty && (figure ? h('em', figure) : h('small', missing)));
     if (rich && of.growth != null) end.append(h(`small.${tone(of.growth)}`, percent(of.growth)));
-    else if (!bare && own && own !== words) end.append(h('small', own));
+    else if (!empty && own && own !== words) end.append(h('small', own));
     return h(
       'li',
       vars(
@@ -127,5 +129,5 @@
     return words.length > 0 && h('p.sw-left', words.join(' '));
   }
 
-  budget.worth = { groups, line, seers, left };
+  budget.worth = { groups, line, seers, left, bare };
 }

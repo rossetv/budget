@@ -57,6 +57,30 @@ async function banksInSettings({
       await snap(page, 'bank-page');
       await finished(page);
     });
+
+    await check('settings a card whose debt is not known shows no amount on its bank’s page', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      await tap(page, 'button.row', 'Sample Bank');
+      await page.until(`!!${row('Credit card')}?.querySelector('.val small')`, 'what the card holds');
+      const card = await says(page, 'Credit card');
+      expect(card.includes('Owed not known') && !/\d[.,]\d\d/.test(card), `the card reads ${card}`);
+      // A nothing that is known to be nothing is still said.
+      expect((await says(page, 'Dollar savings')).includes('$0.00'), await says(page, 'Dollar savings'));
+      await finished(page);
+    });
+  });
+
+  await withState('reconnect-admin', '', async (dev) => {
+    await check('settings a bank whose access ran out early names no day still to come', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      await tap(page, 'button.row', 'Sample Savings');
+      await page.until(`!!top_().querySelector('.sw-acc .val:not(:empty)')`, 'the balance');
+      const text = await page.run(`top_().innerText`);
+      expect(text.includes('Access has run out') && !text.includes('Since'), `the page reads ${text}`);
+      await finished(page);
+    });
   });
 
   await withState('several-accounts', '', async (dev) => {

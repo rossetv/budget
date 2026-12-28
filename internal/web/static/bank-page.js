@@ -237,7 +237,8 @@
     if (balance == null) return [h('small', noFigure(known))];
     const signed = owes == null ? balance : owes ? 0 - Math.abs(balance) : Math.abs(balance);
     const old = warnings({ ...known, rate_day: null });
-    return [kit.cash(signed, { code: currency, decimals: kit.decimalsOf(currency) }), ...old.map((day) => h('small', day))];
+    const figure = !budget.worth.bare(known) && kit.cash(signed, { code: currency, decimals: kit.decimalsOf(currency) });
+    return [figure, ...old.map((day) => h('small', day))].filter(Boolean);
   }
 
   // Who else sees an account, as their small faces, or a lock where nobody does.
@@ -296,7 +297,8 @@
       bank.connected
         ? h('p.sw-figure', days ? [h('b', days), days === 1 ? ' day left' : ' days left'] : h('b.sw-words', 'Ends today'))
         : h('p.sw-figure', h('b.sw-words', bank.accessEnds ? 'Access has run out' : 'Not approved yet')),
-      !bank.connected && bank.accessEnds && h('p.sw-since', `Since ${longDay(bank.accessEnds)}`),
+      // A bank can end access early: the day it was due to end is then still to come.
+      !bank.connected && bank.accessEnds && bank.accessEnds <= today && h('p.sw-since', `Since ${longDay(bank.accessEnds)}`),
       bank.connected && [
         vars(h('.sw-ahead', h(`i${again ? '.still' : ''}`), h(`b${wide ? '.inside' : ''}`, `Until ${longDay(bank.accessEnds)}`)), { '--v': `${share(days)}%` }),
         h('.sw-months', { 'aria-hidden': 'true' }, months),
