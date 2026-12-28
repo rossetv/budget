@@ -57,9 +57,9 @@
 
   // Long enough for the largest receipt, 3 MB, to get through a poor phone connection.
   const LIMIT = 3 * 60 * 1000;
-  function inTime(answer) {
+  function inTime(answer, limit = LIMIT) {
     let timer;
-    const late = new Promise((_, fail) => (timer = setTimeout(() => fail({ code: 'offline' }), LIMIT)));
+    const late = new Promise((_, fail) => (timer = setTimeout(() => fail({ code: 'offline' }), limit)));
     return Promise.race([answer, late]).finally(() => clearTimeout(timer));
   }
 
@@ -95,8 +95,9 @@
     let me = u.person;
     holding.setAttribute('data-changed', '');
     try {
-      if (u.saved) kept = !!(await store.has(u.key));
-      me = await signedIn();
+      // A press waits on these, so a few seconds of nothing is no answer.
+      if (u.saved) kept = !!(await inTime(store.has(u.key), 3000));
+      me = await inTime(signedIn(), 3000);
     } catch {
       // No answer: the server checks whose a file is as it takes it.
     }
@@ -183,10 +184,10 @@
     u.offered = true;
     offered = u;
     const done = async () => {
+      // Closed at once. Another sheet may be up by the time the share sheet is done with.
+      if (save.isConnected && !save.closest('[data-leaving]')) budget.shut();
       if (await still(u)) drop(u);
       else u.offered = false;
-      // Another sheet may be up by the time the share sheet is done with.
-      if (save.isConnected && !save.closest('[data-leaving]')) budget.shut();
     };
     const save = h(
       'button.btn.wide.main',
@@ -249,11 +250,9 @@
       const answered = !['offline', 'signed-out'].includes(failure.code);
       const lost = !!refused || ['not-found', 'out-of-reach'].includes(failure.code) || (answered && tooOld(u));
       u.failure = failure;
-      if (lost) u.lost = true;
-      else {
-        if (auto && failure.code !== 'offline') u.retried = true;
-        u.tried = true;
-      }
+      u.lost = lost;
+      u.tried ||= !lost;
+      u.retried ||= !lost && auto && failure.code !== 'offline';
       holdPage();
       const shown = partFor(u);
       shown?.draw(lost ? undefined : u);
@@ -274,21 +273,23 @@
   // One set aside because another was in comes back once the server says its own person is.
   async function comeBack() {
     if (![...uploads].some((u) => u.away)) return;
-    try {
-      const me = await signedIn();
-      for (const u of uploads) {
-        if (!u.away || u.person !== me) continue;
-        u.away = false;
-        partFor(u)?.draw();
-      }
-    } catch {
-      // No answer yet: asked again when the app is next back.
+    const me = await inTime(signedIn(), 3000).catch(() => null);
+    for (const u of [...uploads].filter((u) => u.away && u.person === me)) {
+      u.away = false;
+      partFor(u)?.draw();
     }
   }
 
   // A press answers the message: with the file safe, it leads to the sign-in, taking any unsaved note along.
   async function tryAgain(u) {
-    if (!(await still(u)) || !u.failure) return;
+    const { failure } = u;
+    if (!failure) return;
+    // It says "Adding…" from the press; nothing goes until still() has answered.
+    u.failure = null;
+    partFor(u)?.draw();
+    const mine = await still(u);
+    u.failure = failure;
+    if (!mine) return holdPage();
     await send(u);
     if (u.failure?.code !== 'signed-out' || !u.saved) return;
     if (!(await budget.signIn())) kit.toast(kit.words(u.failure));
@@ -303,9 +304,8 @@
       offered.offered = false;
       budget.shut();
     }
-    const due = () => [...uploads].filter((u) => u.failure && !u.retried && !u.lost && !u.away && !theirs(u));
-    // Asked again after the wait, as another return may have sent it meanwhile.
-    for (const u of due()) if ((await still(u)) && u.failure) send(u, true);
+    const due = [...uploads].filter((u) => u.failure && !u.retried && !u.lost && !u.away && !theirs(u));
+    for (const u of due) if ((await still(u)) && u.failure) send(u, true);
     restore();
     offer();
   }
@@ -320,8 +320,6 @@
   // refused says why a change did not happen, as the rest of the sheet does.
   // followed takes the id an answer carries, which a purchase booked since it was opened has changed.
   budget.receiptsPart = (p, refused, followed) => {
-    // Asked each time, as the id can change under an open sheet.
-    const address = () => addressOf(p);
     let list = [...(p.receipts || [])];
     // A pending purchase can book under an open sheet, which changes the id of this one object.
     const has = (u) => u.p === p || u.p.id === p.id;
@@ -342,8 +340,10 @@
       const { code } = u.failure;
       const reason = code === 'bad-request' || (code === 'signed-out' && !u.saved) ? `. ${kit.words(u.failure)}` : '';
       const discard = async () => {
-        if (await still(u)) drop(u);
+        // Out of sight from the press, where it stays if still() finds it is another's.
+        u.away = true;
         repaint(() => addRow() || $('button', box));
+        if (await still(u)) drop(u);
       };
       return h(
         '.unsaved',
@@ -599,7 +599,7 @@
         if (removing) return;
         removing = true;
         try {
-          await kit.api('DELETE', `${address()}/${gone.id}`);
+          await kit.api('DELETE', `${addressOf(p)}/${gone.id}`);
         } catch (failure) {
           // Somebody else may have removed it first, which leaves nothing to keep on show.
           if (failure.code !== 'not-found') {

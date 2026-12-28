@@ -607,7 +607,7 @@ export default async function receipts(helpers) {
       await pick(page, 'b.pdf', 'application/pdf', pdf('let go'));
       await lineSays(page, 'Not added');
       await inLine(page, 'Discard');
-      await page.until(`!${line}`, 'the discarded file to go');
+      expect(await page.run(`!${line}`), 'a discarded file is still there');
       await waitsOnDevice(page, 0);
       expect((await pantry(page)) === before + 1, 'a discarded file was stored');
       await finished(page);
@@ -943,7 +943,9 @@ export default async function receipts(helpers) {
       await whoIsIn(page);
       await page.run(`window.other_ = true`);
       await inLine(page, 'Discard');
-      await page.until(`!${line}`, 'the line to go');
+      expect(await page.run(`!${line}`), 'the line is still there');
+      // Kept is only known once who is in has been asked.
+      await page.settled();
       await waitsOnDevice(page, 1);
       await page.run(`new Promise((done) => (indexedDB.deleteDatabase('budget-receipts').onsuccess = () => done()))`);
       await finished(page);
@@ -979,6 +981,41 @@ export default async function receipts(helpers) {
       await offered(page);
       await answer(page, 'Discard');
       await shut(page);
+      await finished(page, ['404']);
+    });
+
+    // From here on nothing the server is asked is answered.
+    const hang = (page) =>
+      page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = (url, options) => (String(url).startsWith('/api/') ? new Promise(() => {}) : real(url, options));
+      })()`);
+
+    await check('receipts Try again and Discard answer the press while the server hangs', async () => {
+      const { page } = await wired('offline');
+      await pick(page, 't.pdf', 'application/pdf', pdf('server hangs'));
+      await lineSays(page, 'Not added');
+      await waitsOnDevice(page, 1);
+      await hang(page);
+      // The limit on an upload, gone by at once.
+      await page.run(`{ const wait = window.setTimeout; window.setTimeout = (act, ms, ...rest) => wait(act, ms === 180000 ? 300 : ms, ...rest); }`);
+      await inLine(page, 'Try again');
+      expect(await page.run(`!${line} && ${addRow}.textContent.includes('Adding')`), 'Try again shows nothing');
+      await lineSays(page, 'Not added');
+      await inLine(page, 'Discard');
+      expect(await page.run(`!${line}`), 'a discarded file is still there');
+      await waitsOnDevice(page, 0);
+      await finished(page);
+    });
+
+    await check('receipts Discard in the offer closes it at once while the server hangs', async () => {
+      await left('offered while hanging', unknown);
+      const page = await open(dev.address, phone);
+      await offered(page);
+      await hang(page);
+      await answer(page, 'Discard');
+      expect(await page.run(`!${offer} || !!${offer}.closest('[data-leaving]')`), 'the offer stays up');
+      await waitsOnDevice(page, 0);
       await finished(page, ['404']);
     });
 
