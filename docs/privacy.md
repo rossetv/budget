@@ -41,8 +41,8 @@ name or an amount by trying values. The piggy's size, whether it is a skeleton a
 of it is started afresh when another person opens the app there, when the currency or the length of the period changes,
 or on the first opening after 5 weeks away. While weather is on, the device also keeps your place rounded to about
 10 km. That belongs to the device, not to a person, and stays until weather is switched off, or the app finds location
-blocked for it. Only resetting the permission, so that the browser would ask again, does not remove it: the last place
-stays in use and weather is still asked for it. Switching weather off removes it.
+blocked for it. Resetting the permission, so that the browser would ask again, does not by itself remove it: the last
+place stays in use and weather is still asked for it. Switching weather off removes it.
 
 Claude makes two kinds of receipt link:
 
