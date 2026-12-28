@@ -632,6 +632,58 @@ export default async function settings({
     });
   }, '2026-10-14');
 
+  // The answer about a change takes longer than the page waits for it, every time.
+  await withState('usual', '', async (dev) => {
+    await check('settings Save on today’s budget uses an answer that came after the wait for it', async () => {
+      const page = await open(dev.address, phone);
+      await put(page, '', 30000);
+      await put(page, '2026-09-28', 40000);
+      await openBudgets(page);
+      await openCurrent(page);
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          if (String(url).endsWith('/preview')) await new Promise((go) => later(go, 1500));
+          return send(url, options);
+        };
+        const later = window.setTimeout;
+        window.setTimeout = (run, ms, ...rest) => later(run, ms === 8000 ? 500 : ms, ...rest);
+      })()`);
+      await pickDay(page, 'button[name=first]', '2026-09-21');
+      await save(page);
+      await pause(2500);
+      await save(page);
+      await saved(page);
+      expect((await stored(page)).some((entry) => entry.first === '2026-09-21'), `stored ${quoted(await stored(page))}`);
+      await finished(page, ['status of 404']);
+    });
+  }, '2026-10-14');
+
+  // The first answer asked for never comes, the next one does.
+  await withState('usual', '', async (dev) => {
+    await check('settings a note that is up is not replaced when Save’s own wait ends', async () => {
+      const page = await open(dev.address, phone);
+      await byHand(page);
+      await openBudgets(page);
+      await openCurrent(page);
+      await page.run(`(() => {
+        let asked = 0;
+        const send = window.fetch;
+        window.fetch = (url, options) => (String(url).endsWith('/preview') && !asked++ ? new Promise(() => {}) : send(url, options));
+        const later = window.setTimeout;
+        window.setTimeout = (run, ms, ...rest) => later(run, ms === 8000 ? 1500 : ms, ...rest);
+        const amount = top_().querySelector('input[name=amount]');
+        amount.value = '300';
+        amount.dispatchEvent(new Event('input', { bubbles: true }));
+        top_().querySelector('button.save').click();
+      })()`);
+      expect((await answers(page))[0] === 'From this week', `the answers are ${await answers(page)}`);
+      const said = await page.run(`top_().querySelector('.note').textContent`);
+      expect(/^Changes/.test(said), `it says ${quoted(said)}`);
+      await finished(page, ['status of 404']);
+    });
+  }, '2026-10-14');
+
   await withState('usual', '', async (dev) => {
     await check('settings a budget from now on does not begin after the one planned next', async () => {
       const page = await open(dev.address, phone);

@@ -1594,9 +1594,13 @@
       // Read at the press: the note can arrive while this waits for its own answer.
       const read = heard === told;
       const asked = JSON.stringify(change());
+      const answered = () => (known?.values === asked ? known.outlook : undefined);
       let outlook;
       try {
-        outlook = await Promise.race([api('POST', `/api/budgets/${p.id}/preview`, change()), wait(8000)]);
+        // An answer for these very values serves, however late it came.
+        outlook = await (answered() ||
+          Promise.race([api('POST', `/api/budgets/${p.id}/preview`, change()).then((o) => learn(asked, o)), wait(8000)]));
+        outlook ||= answered();
       } catch (failure) {
         return refuse(failure, form);
       } finally {
@@ -1692,6 +1696,9 @@
     // The values the note has answered, and those a press of Save is waiting for it to answer.
     let heard = '';
     let waiting = '';
+    // The last answer about a change, and the values it was about.
+    let known;
+    const learn = (values, outlook) => (known = { values, outlook }).outlook;
     function hold() {
       const mine = asked;
       const values = told;
@@ -1725,7 +1732,7 @@
       timer = setTimeout(async () => {
         try {
           const path = isNew ? '/api/budgets/preview' : `/api/budgets/${p.id}/preview`;
-          const outlook = await api('POST', path, change());
+          const outlook = learn(values, await api('POST', path, change()));
           if (mine !== asked) return;
           $('.wrong', first.closest('.field'))?.remove();
           const words = outlookWords(outlook);
