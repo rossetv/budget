@@ -899,16 +899,17 @@ export default async function purchase({
       await pressKey(page, 'Enter');
       await pause(800);
     };
-    const stored = async () => (await named(page, 'Corner Grocer')).note || '';
     await type('Milk', true);
     await says(page, '#sheet .unsaved', 'Not saved');
     await type('Milk and eggs', false);
     expect(!(await text(page, '#sheet .unsaved')), `it asks: ${await text(page, '#sheet .unsaved')}`);
-    expect((await stored()) === 'Milk and eggs', `stored: ${await stored()}`);
+    await noteSaved(page, 'Milk and eggs');
     // Typed back to what it was before the lost one, it is still sent.
     await type('Bread', true);
+    await noteSaved(page, 'Bread');
+    await says(page, '#sheet .unsaved', 'Not saved');
     await type('Milk and eggs', false);
-    expect((await stored()) === 'Milk and eggs', `the note taken back is stored as ${await stored()}`);
+    await noteSaved(page, 'Milk and eggs');
     await finished(page, ['409']);
   });
 
