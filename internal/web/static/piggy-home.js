@@ -472,6 +472,7 @@
   function follow() {
     if (!ready) return false;
     const time = performance.now();
+    const looked = [pet.full, pet.build].join();
     if (view.page?.period && !view.ago) {
       pet.full = filled();
       // Anywhere but on the bar there is little room beside it.
@@ -512,8 +513,10 @@
       }
       here = at;
       if (calm()) {
-        if (pet.x !== at.x) pet.x = at.x;
-        pet.wake();
+        if (moved || pet.x !== at.x || [pet.full, pet.build].join() !== looked) {
+          pet.x = at.x;
+          pet.wake();
+        }
       } else if (!playing && !entering && !pet.busy && Math.abs(pet.x - at.x) > 1.5) {
         // The bar says where it will end up, so one walk does; elsewhere it is waited for.
         if (at.name !== 'bar' && time - still <= 100) chase();

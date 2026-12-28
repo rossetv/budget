@@ -194,7 +194,7 @@
         this.each?.(dt);
         // A tick takes at most 0.034 seconds, so the longer wait after a rest is caught up in several.
         for (let left = Math.min(dt, 0.1); left > 0.001 && this.running; left -= 0.034) this.tick(Math.min(left, 0.034));
-      }
+      } else if (calm()) this.tick(0);
       this.schedule();
     };
 
