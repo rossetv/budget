@@ -422,6 +422,47 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page, ['403']);
   });
 
+  // The question about removing Kim, who by then has what with(kim, admin) adds to what the server says.
+  async function removing(dev, goals, accounts) {
+    const page = await open(dev.address, phone);
+    await tap(page, 'button.row', 'Add a person');
+    await type(page, 'input[name=name]', 'Kim');
+    await type(page, 'input[name=email]', 'kim@example.com');
+    await page.run(`top_().querySelector('form .btn.main').click()`);
+    await has(page, `document.querySelectorAll('#app .screen').length === 1 && !!byText_('button.row', 'Kim')`, 'Kim listed');
+    await tap(page, 'button.row', 'Kim');
+    await page.run(`{
+      const real = window.fetch;
+      let kim, admin;
+      window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        const json = (body) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+        if (String(url).endsWith('/api/goals')) return json({ goals: ${goals} });
+        if (!String(url).endsWith('/api/setup')) return answer;
+        const body = await answer.json();
+        kim = body.settings.people.find((person) => person.name === 'Kim').id;
+        admin = body.settings.people.find((person) => person.admin).id;
+        body.settings.banks = [{ name: 'Sample Bank', accounts: (${accounts}).map((counts) => ({ owner: kim, counts })) }];
+        return json(body);
+      };
+    }`);
+    await tap(page, 'button.quiet', 'Remove Kim');
+    await has(page, `!!top_().querySelector('.sure:not([hidden])')`, 'the question');
+    const text = await page.run(`top_().querySelector('.sure:not([hidden])').textContent`);
+    await finished(page);
+    return text;
+  }
+
+  await inState('setup-people', 'removing says that goals only theirs become yours', async (dev) => {
+    const text = await removing(dev, '[{ owners: [kim] }, { owners: [admin, kim] }]', '[]');
+    expect(text === 'Remove Kim? Goals that are only theirs become yours.KeepRemove', text);
+  });
+
+  await inState('setup-people', 'removing says nothing of goals shared with another', async (dev) => {
+    const text = await removing(dev, '[{ owners: [admin, kim] }]', '[]');
+    expect(text === 'Remove Kim? KeepRemove' || text === 'Remove Kim?KeepRemove', text);
+  });
+
   await inState('setup-tracking', 'another bank given up on leads back to the accounts and their ticks', async (dev) => {
     const page = await open(dev.address, phone);
     const first = `top_().querySelector('input[type=checkbox]')`;

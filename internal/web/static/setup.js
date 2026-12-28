@@ -609,12 +609,14 @@
     const sure = h('.note.sure', { hidden: true });
     const leave = h('button.quiet.leave', { type: 'button', onclick: ask }, `Remove ${person.name}`);
 
-    function losses(now) {
+    function losses(now, goals) {
       const held = cards(person).length;
       const theirs = accounts().filter((account) => account.owner === person.id);
       return [
         now.keeps && ' Their plan and what they keep by hand are deleted.',
         held > 0 && ` Their ${held > 1 ? 'cards become' : 'card becomes'} yours.`,
+        goals.some((goal) => goal.owners.length === 1 && goal.owners[0] === person.id) &&
+          ' Goals that are only theirs become yours.',
         ...[true, false].map((counts) => {
           const n = theirs.filter((account) => account.counts === counts).length;
           const without = counts ? '' : `, without ${n > 1 ? 'their' : 'its'} notes, receipts and categories`;
@@ -625,8 +627,10 @@
     // They may have signed in and added something since the page was drawn, so it is read again first.
     async function ask() {
       await busy(leave, async () => {
+        let goals;
         try {
           await reread();
+          ({ goals } = await api('GET', '/api/goals'));
         } catch (failure) {
           return toast(say(failure));
         }
@@ -637,7 +641,7 @@
         leave.hidden = true;
         sure.replaceChildren(
           h('b', `Remove ${person.name}?`),
-          ...losses(now),
+          ...losses(now, goals),
           h(
             '.pair',
             h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep')),
