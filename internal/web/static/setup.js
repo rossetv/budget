@@ -920,8 +920,9 @@
         const other = usable(account) && currency && account.currency !== currency;
         input.disabled = !usable(account) || (other && !input.checked);
         input.closest('.way').classList.toggle('off', input.disabled);
+        // Someone else's account that does not count yet says so itself.
         hint.textContent = input.checked
-          ? `${base} · Shared`
+          ? account.owner && !account.counts ? base : `${base} · Shared`
           : other
             ? `In ${account.currency}. Those ticked are in ${currency}.`
             : base;

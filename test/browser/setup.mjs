@@ -274,6 +274,26 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
+  await inState('setup-accounts', 'a ticked account that cannot count yet is not called shared', async (dev) => {
+    const page = await open(dev.address, phone, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `const real = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await real(url, options);
+          if (!String(url).endsWith('/api/setup')) return answer;
+          const body = await answer.json();
+          const account = body.settings.banks[0].accounts[0];
+          body.settings.people.push({ ...body.settings.people[0], id: 100, name: 'Sam', admin: false });
+          Object.assign(account, { owner: 100, counts: false });
+          return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+        };`,
+    }));
+    await has(page, `!!top_().querySelector('input[type=checkbox]')`, 'the accounts');
+    await page.run(`top_().querySelector('input[type=checkbox]').click()`);
+    const hint = await page.run(`top_().querySelector('.way .hint').textContent`);
+    expect(hint.includes('It can count once everyone sees it.') && !hint.includes('Shared'), hint);
+    await finished(page);
+  });
+
   await inState('setup-tracking', 'an account that has come to count is not called private for an earlier Not yet', async (dev) => {
     const page = await open(dev.address, phone, false, (page) =>
       page.send('Page.addScriptToEvaluateOnNewDocument', {
