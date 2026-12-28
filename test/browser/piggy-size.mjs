@@ -65,11 +65,14 @@ export default async function piggySize({ withState, check, open, finished, phon
       for (const [what, slip] of Object.entries(slips)) expect(slip < 0.15, `${what}: a hoof on the ground slips ${slip}`);
     });
 
-    await check('piggy, the fattest, never leaves the ground at a run, and news makes a heavy or weak one quicker', async () => {
-      const [off, slow] = await inPage(`
+    await check('piggy, the fattest, never leaves the ground at a run or after a thing, and news makes a heavy or weak one quicker', async () => {
+      const [off, chasing, slow] = await inPage(`
         const fat = sized(1);
         let off = 0;
         runs(fat, fat.go(700), () => (off = Math.max(off, fat.h + fat.up)));
+        let chasing = 0, left = 500;
+        const after = sized(1);
+        runs(after, after.pursue(() => (left-- > 0 ? [250, 0] : null), [-300, 300]), () => (chasing = Math.max(chasing, after.h + after.up)));
         const slow = [];
         for (const size of [-1, 1]) {
           const p = sized(size);
@@ -78,8 +81,9 @@ export default async function piggySize({ withState, check, open, finished, phon
           p.hurry = true;
           if (!(lasts() < own * 0.8)) slow.push(size);
         }
-        return [off, slow];`);
+        return [off, chasing, slow];`);
       expect(off < 0.5, `at a run it is ${off} off the ground`);
+      expect(chasing < 0.5, `after a thing it is ${chasing} off the ground`);
       expect(slow.length === 0, `with news it is no quicker at ${slow}`);
     });
 

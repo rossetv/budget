@@ -1076,6 +1076,9 @@
       let [vx, vy, h, paces, pause, before, stood, asleep] = [0, 0, 0, 0, 0, 0, 0, 0];
       let gait = 'walk';
       let trod = 0;
+      // Fat, it is as slow and heavy after a thing as anywhere else.
+      let fat = 0;
+      let slowed = 1;
       let act;
       const f = (u) => {
         const t = u * 600;
@@ -1092,7 +1095,7 @@
         const to = clamp(gx, near, far);
         const off = to - this.x;
         // Quick to start, and it skids when it has to turn round.
-        const wish = clamp(off * 9, -330, 330);
+        const wish = clamp(off * 9, -330, 330) * slowed;
         const grip = h > 0 ? 3 : 13;
         const was = vx;
         vx += (wish - vx) * Math.min(1, dt * grip);
@@ -1150,27 +1153,30 @@
           return;
         }
         const dir = Math.sign(vx);
-        const faster = speed > 190 ? 'run' : speed > 80 ? 'trot' : 'walk';
+        const usual = speed > 190 * slowed ? 'run' : speed > 80 * slowed ? 'trot' : 'walk';
+        const [faster, size] = (fat && this.gaitAt?.(usual, fat, 0)) || [usual];
         if (faster !== gait) {
           // Into the new gait where the old one was in its cycle.
           paces = (paces / Piggy.GAITS[gait].way) * Piggy.GAITS[faster].way;
           gait = faster;
         }
-        const before_ = Math.floor(paces / Piggy.GAITS[gait].way);
+        const before_ = Math.floor(paces / (size?.measures.way || Piggy.GAITS[gait].way));
         paces += speed * dt;
-        const cycle = this.stride(paces, gait, dir, clamp(speed / 60, 0, 1));
+        const cycle = this.stride(paces, gait, dir, clamp(speed / 60, 0, 1), size);
         const step = Math.floor(cycle);
-        if (step !== before_ && gait === 'run') this.dust(-dir);
+        if (step !== before_ && usual === 'run') this.dust(-dir);
         const beat = Math.floor(cycle * (gait === 'run' ? 1 : 2));
         if (beat !== trod) {
           trod = beat;
-          this.treads?.(gait === 'run');
+          this.treads?.(usual === 'run');
         }
       };
       act = {
         d: 600,
         on: () => {
           [vx, vy, h, pause, before] = [0, 0, this.h, 0.1, 0];
+          fat = this.fat || 0;
+          slowed = 1 - 0.52 * fat;
         },
         f,
       };

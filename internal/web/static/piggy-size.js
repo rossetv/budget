@@ -66,11 +66,8 @@
       const quick = pace || far / clamp(far / 178, 0.1, 1.6);
       const usual = quick < 85 ? 'walk' : quick < 172 || far < 90 ? 'trot' : 'run';
       const runs = usual === 'run';
-      // Fat, it never leaves the ground: its run is a trot of very many, very short steps.
-      const gait = runs && fat > 0.35 ? 'trot' : usual;
-      const { at, down, way, lift } = GAITS[gait];
+      const [gait, size] = this.gaitAt(usual, fat, thin);
       const speed = clamp(quick, 0, 210) * (hurry ? 1 - 0.2 * fat - 0.15 * thin : 1 - 0.52 * fat - 0.5 * thin);
-      const size = { fat, thin, measures: { at, down: Math.min(0.72, down + 0.13 * fat + 0.12 * thin), way: way * (1 - 0.4 * fat - 0.22 * thin), lift: lift * (1 - 0.45 * fat - 0.6 * thin) } };
       const dir = Math.sign(to - this.x);
       // Heavy, it is slow to start and slower to stop.
       let [starts, stops] = [0.25 + 0.3 * fat, 0.25 + 0.45 * fat];
@@ -111,6 +108,15 @@
       };
       const after = runs && far > 120 ? (fat > 0.45 ? this.pant(fat * (hurry ? 0.5 : 1)) : thin > 0.5 ? this.spent(thin) : []) : [];
       return [...(fat > 0.6 && !pace && !hurry && far > 60 ? [this.heaveUp(fat)] : []), walks, ...after];
+    }
+
+    // The gait it goes in where one of its usual size would go in this one, and what stride needs for it. Fat, it never
+    // leaves the ground: its run is a trot of very many, very short steps.
+    gaitAt(usual, fat, thin) {
+      const gait = usual === 'run' && fat > 0.35 ? 'trot' : usual;
+      const { at, down, way, lift } = GAITS[gait];
+      const measures = { at, down: Math.min(0.72, down + 0.13 * fat + 0.12 * thin), way: way * (1 - 0.4 * fat - 0.22 * thin), lift: lift * (1 - 0.45 * fat - 0.6 * thin) };
+      return [gait, { fat, thin, measures }];
     }
 
     // size: how fat and thin it was as it set off, and the measures of its gait then.
