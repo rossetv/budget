@@ -20,7 +20,7 @@ const HELD = `(() => {
 })()`;
 
 export default async function smooth({
-  withState, check, open, finished, expect, tap, quoted, fromMenu, phone, pressKey, openNewestPurchaseSheet, settleSheet, asJson,
+  withState, check, open, finished, expect, tap, quoted, fromMenu, phone, pressKey, pause, openNewestPurchaseSheet, settleSheet, asJson,
 }) {
   async function start(dev, size = phone) {
     const page = await open(dev.address, size, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', { source: HELD }));
@@ -443,6 +443,38 @@ export default async function smooth({
       await settleSheet(page);
       await see(page);
       expect((await shutAndLook(page))[0] === 0, 'the receipt stayed');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', 'alex', async (dev) => {
+    await check('smooth: going back to this week from a scrolled week moves the list sideways only', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await pressKey(page, 'ArrowLeft');
+      await page.settled();
+      await page.run(`(() => {
+        let at = document.querySelector('.pager');
+        while (!/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement;
+        at.scrollTop = 700;
+      })()`);
+      await pause(400);
+      await page.run(`(() => {
+        const pager = document.querySelector('.pager');
+        const seen = (window.seen_ = []);
+        const look = () => {
+          seen.push([pager.lastElementChild.getBoundingClientRect().top, pager.childElementCount]);
+          requestAnimationFrame(look);
+        };
+        document.querySelector('.now').click();
+        look();
+      })()`);
+      await page.until(`window.seen_.at(-1)[1] === 1`, 'the slide to end');
+      await pause(400);
+      const seen = await page.run(`window.seen_`);
+      const tops = seen.map(([top]) => top);
+      const strayed = Math.max(...tops) - Math.min(...tops);
+      expect(strayed < 2, `the list moved ${strayed}px up or down`);
       await finished(page);
     });
   });
