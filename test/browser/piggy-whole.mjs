@@ -72,6 +72,36 @@ export default async function piggyWhole(helpers) {
       await finished(page);
     });
 
+    await check('piggy-whole a pile lies in deep snow and not under it, whichever came first', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.until(`budget.piggy.at === 'bar' && !budget.piggy.entering && !budget.piggy.pet.busy`, 'the piggy on the bar');
+      const snow = `budget.sky.set({ weather: 'snow', night: '', level: 1 })`;
+      const pile = `budget.piggy.pile.lies('eating', 2)`;
+      for (const [first, then] of [[snow, pile], [pile, snow]]) {
+        const [things, under] = await page.run(`(async () => {
+          budget.sky.set(null);
+          budget.piggy.pile.goes();
+          const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          ${first};
+          await frame();
+          ${then};
+          await frame();
+          const canvas = document.querySelector('.wx-ground');
+          const outer = canvas.getBoundingClientRect();
+          const k = canvas.width / outer.width;
+          const { things } = PiggyPiles.Heap;
+          // What of the snow lies over the middle of each.
+          return [things.length, things.filter(({ el }) => {
+            const { x, y } = new DOMPoint().matrixTransform(el.getScreenCTM());
+            return canvas.getContext('2d').getImageData((x - outer.left) * k, (y - outer.top) * k, 1, 1).data[3] > 60;
+          }).map(({ name }) => name)];
+        })()`);
+        expect(things > 4 && !under.length, `of ${things} things, under the snow: ${under}`);
+      }
+      await finished(page);
+    });
+
     await check('piggy-whole snow that is yet to melt lies there from the start, and what was swept of it stays swept', async () => {
       const page = await open(dev.address, phone);
       await page.settled();

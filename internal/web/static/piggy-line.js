@@ -14,10 +14,9 @@
     if (gone) move(gone, [{ opacity: 1 }, { opacity: 0, transform: 'scale(.9)' }], { duration: 160, easing: 'ease-in', fill: 'both' }).onfinish = () => gone.remove();
   }
 
-  // Whether the bubble, as laid, lies over any of the sentence above the bar.
-  function covers(foot) {
-    const box = bubble.getBoundingClientRect();
-    const walk = document.createTreeWalker(foot.parentElement.querySelector('.say'), NodeFilter.SHOW_TEXT);
+  // Whether what is in that box of the screen lies over any of the sentence above the bar.
+  function covers(box) {
+    const walk = document.createTreeWalker(document.querySelector('.foot').parentElement.querySelector('.say'), NodeFilter.SHOW_TEXT);
     const range = document.createRange();
     while (walk.nextNode()) {
       range.selectNodeContents(walk.currentNode);
@@ -52,7 +51,7 @@
     // piggy. So: lower, then on the other side, then closer to it and further into the margin, and last in smaller type.
     const sides = to ? [to] : [side, side === 'left' ? 'right' : 'left'];
     const ways = [[34, 14], [22, 22], [22, 22, true]].flatMap((room) => sides.flatMap((at) => [8, 3].map((over) => [at, over, ...room])));
-    if (!ways.some((way) => (lay(foot, ...way), !covers(foot)))) lay(foot, side);
+    if (!ways.some((way) => (lay(foot, ...way), !covers(bubble.getBoundingClientRect())))) lay(foot, side);
     move(bubble, [{ opacity: 0, transform: 'scale(.5)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: POP });
     timer = setTimeout(hush, seconds * 1000);
   }
@@ -65,5 +64,5 @@
     return seize.apply(pet, acts);
   };
 
-  budget.piggy.line = { say, hush };
+  budget.piggy.line = { say, hush, covers };
 }

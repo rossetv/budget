@@ -16,6 +16,8 @@
   // Milliseconds: a press this long is a hold, a tap this soon after another is one more of the same.
   const HOLD = 260;
   const AGAIN = 700;
+  // Rubbing counts for as long as this, which leaves a slow stroke one and a trembling hold none.
+  const RUBS = 1200;
   // Pixels a second: no throw is harder than this.
   const HARDEST = 2600;
   const clamp = Piggy.clamp;
@@ -155,7 +157,7 @@
     const place = under();
     if (!place || place === 'sheet' || place === 'sun') return;
     const [x, y] = from(e);
-    hand = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, path: 0, at: e.timeStamp, does: 'touch', seen: [], grip: [x, y] };
+    hand = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, at: e.timeStamp, does: 'touch', seen: [], grip: [x, y] };
     note(e);
     hands.stir();
     pet.touch = [x, y];
@@ -168,20 +170,23 @@
 
   function note(e) {
     hand.seen.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
-    if (hand.seen.length > 12) hand.seen.shift();
+    while (e.timeStamp - hand.seen[0].t > RUBS) hand.seen.shift();
   }
+
+  // How far it has gone to and fro of late. All the way since the press would make a stroke of a hand that trembles.
+  const path = () => hand.seen.reduce((sum, { x, y }, i, all) => (i ? sum + Math.hypot(x - all[i - 1].x, y - all[i - 1].y) : 0), 0);
 
   // Held down where it is, it stores up a jump.
   function store() {
     if (hand?.does !== 'touch' || !under() || pet.mood === 'sleep') return;
     // A finger already rubbing is on its way to a stroke, which 260 ms leave it no time for.
-    if (hand.path > 16) return;
+    if (path() > 16) return;
     hand.does = 'store';
     pet.now(...pet.charge());
   }
 
   function stroke() {
-    hand.path = 0;
+    hand.seen.splice(0, hand.seen.length - 1);
     hand.does = 'stroke';
     clearTimeout(hand.timer);
     pet.now(...pet.love(), pet.do(hands.settle));
@@ -213,7 +218,6 @@
 
   function drag(e) {
     if (!hand || e.pointerId !== hand.id) return;
-    hand.path += Math.hypot(e.clientX - hand.x, e.clientY - hand.y);
     Object.assign(hand, { x: e.clientX, y: e.clientY });
     note(e);
     if (hand.does === 'hold' || hand.does === 'leg') return;
@@ -224,7 +228,7 @@
     const far = Math.hypot(hand.x - hand.x0, hand.y - hand.y0);
     if (far > (hand.does === 'stroke' ? STRAY * 1.6 : STRAY)) hand.leg ? unleg() : lift(); // unleg
     // A slow stroke is one too, though it has begun to store up a jump by then.
-    else if (hand.path > 90 && pet.mood !== 'sleep') stroke();
+    else if (path() > 90 && pet.mood !== 'sleep') stroke();
   }
 
   // How fast the hand is going, by its last tenth of a second.

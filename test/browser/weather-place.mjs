@@ -29,6 +29,7 @@ const DEVICE = `{
   window.fetch = (url, options) => {
     if (String(url) !== '/api/weather') return ask(url, options);
     window.sent_.push(options.body);
+    if (window.answers_ === 'never') return new Promise(() => {});
     if (window.answers_) return Promise.resolve(new Response('{"code":"' + window.answers_[1] + '","message":""}', { status: window.answers_[0] }));
     return ask(url, options);
   };
@@ -257,6 +258,35 @@ export default async function weatherPlace(helpers) {
       expect(quoted(await away(31, [429, 'weather-often'])) === quoted([2, 'sun']), 'too many places took the weather away');
       expect(quoted(await away(31, [502, 'weather-source'])) === quoted([3, '']), 'weather that cannot be had stayed');
       expect((await on(page)) === true, 'the switch went off');
+      await finished(page, ['429', '502']);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('weather that cannot be reached is said under the switch, which stays on with its place', async () => {
+      // Nothing answers, and the wait for it is cut short.
+      const page = await device(
+        dev,
+        `localStorage.weather = ${quoted(ROUNDED)}; window.answers_ = [502, 'weather-source'];
+        const wait = window.setTimeout;
+        window.setTimeout = (run, ms, ...args) => wait(run, ms === 20 * 1000 ? 50 : ms, ...args);`,
+      );
+      const says = (words) => page.until(`top_().querySelector('.weather small').textContent === ${quoted(words)}`, words);
+      const unreached = 'The weather can’t be reached right now';
+      await profile(page);
+      await says(unreached);
+      expect((await on(page)) === true && (await state(page))[0] === ROUNDED, quoted(await state(page)));
+      for (const [answer, words] of [
+        [[429, 'weather-often'], 'For about where this phone is'],
+        [[502, 'weather-source'], unreached],
+        ['never', unreached],
+      ]) {
+        await flip(page);
+        await says('Asks for this phone’s location');
+        await page.run(`window.answers_ = ${JSON.stringify(answer)}`);
+        await flip(page);
+        await says(words);
+      }
       await finished(page, ['429', '502']);
     });
   });

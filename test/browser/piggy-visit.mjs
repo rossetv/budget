@@ -51,7 +51,7 @@ const PAGE = `
 // The answer about this period is the one kept for the check, if there is one. A new tab starts with nothing kept,
 // and what a check wants forgotten goes before the app reads it, when the page that wrote it is gone.
 const OVERRIDE = `{
-  if (!sessionStorage.seen_) localStorage.removeItem('over_');
+  if (!sessionStorage.seen_) for (const name of ['over_', 'weather']) localStorage.removeItem(name);
   if (!sessionStorage.seen_ || localStorage.forget_) localStorage.removeItem('piggy-visit');
   localStorage.removeItem('forget_');
   // Every act that is called for, by what it is for.
@@ -425,6 +425,173 @@ export default async function piggyVisit(helpers) {
       await page.until(`noted_.includes('huge')`, 'what waited');
       await finished(page);
     });
+
+    await check('piggy-visit a scene put away with its tab leaves no timer, and plays on when it is back', async () => {
+      const page = await standing(dev);
+      await page.run('void budget.piggy.pet.stop()');
+      await answer(page, `used_(period); limit_(coach, 'over', 1)`);
+      await begun(page, 'kept_().bones');
+      await hide(page);
+      const timers = await page.run(`(async () => {
+        await new Promise((done) => setTimeout(done, 400));
+        const own = setTimeout;
+        let timers = 0;
+        window.setTimeout = (...args) => (timers++, own(...args));
+        await new Promise((done) => own(done, 700));
+        window.setTimeout = own;
+        return timers;
+      })()`);
+      expect(!timers, `it looked again ${timers} times`);
+      await unhide(page);
+      const got = await played(page);
+      expect(got.includes('lies') && (await flesh(page)) === 0, `back in sight it played ${quoted(got)}`);
+      await finished(page);
+    });
+
+    await check('piggy-visit a record of a pile with no such name is started afresh', async () => {
+      const page = await standing(dev);
+      await page.run(`localStorage.setItem('piggy-visit', JSON.stringify({ ...kept_(), pile: { what: 'nonesuch', step: 1, week: budget.view.page.coach.week } }))`);
+      await again(page);
+      await page.until(`kept_()?.pile?.what !== 'nonesuch'`, 'the broken record to go');
+      await answer(page, '');
+      await played(page);
+      await answer(page, huge);
+      same(await played(page), ['huge'], 'after a broken record');
+      await page.close();
+    });
+
+    await check('piggy-visit the morning after it is the weather of that day that plays, once, whichever answers first', async () => {
+      const page = await standing(dev);
+      // Each morning is a day on. The answer about the weather is let in by the check.
+      await page.run(`(() => {
+        const Real = Date;
+        let on = 0;
+        window.Date = class extends Real {
+          constructor(...args) {
+            super(...(args.length ? args : [Real.now() + on]));
+          }
+          static now() {
+            return Real.now() + on;
+          }
+        };
+        const ask = window.fetch;
+        window.fetch = (url, options) => (String(url) === '/api/weather' ? new Promise((done) => (window.letIn_ = done)) : ask(url, options));
+        window.said_ = (code, status = 200, why = '') => {
+          const all = (v) => Array(24).fill(v);
+          const hourly = { weather_code: all(3), rain: all(0), showers: all(0), snowfall: all(0), snow_depth: all(0), wind_speed_10m: all(8) };
+          const current = { time: Real.UTC(2027, 4, 15, 12) / 1000, weather_code: code, is_day: 1, temperature_2m: 9, wind_speed_10m: 8, wind_gusts_10m: 12 };
+          letIn_(new Response(JSON.stringify(status === 200 ? { current, hourly } : { code: why, message: '' }), { status }));
+        };
+        window.morning_ = () => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+          document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+          on += 24 * 3600e3;
+          delete document.hidden;
+          document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+        };
+        const { plays } = budget.sky;
+        window.skies_ = [];
+        budget.sky.plays = (...args) => (skies_.push(budget.sky.kind), plays(...args));
+        budget.whereabouts.keep({ latitude: 50, longitude: -35 });
+        budget.whereabouts.look();
+      })()`);
+      const skies = async (want, what) => {
+        await played(page);
+        const got = await page.run('skies_.splice(0)');
+        same(got, want, what);
+      };
+      const says = (...args) => page.run(`said_(${args.map(quoted).join()})`);
+      await says(0);
+      await skies(['sun'], 'the first day');
+
+      await page.run('morning_()');
+      await answer(page, '');
+      await skies([], 'before the answer about the weather');
+      await says(61);
+      await skies(['rain'], 'another weather, after the figures');
+      await answer(page, '');
+      await skies([], 'later that day');
+
+      await page.run('morning_()');
+      await says(0);
+      await answer(page, '');
+      await skies(['sun'], 'another weather, before the figures');
+
+      await page.run('morning_()');
+      await answer(page, '');
+      await skies([], 'before the same weather');
+      await says(0);
+      await skies(['sun'], 'the same weather');
+
+      await page.run('morning_()');
+      await answer(page, '');
+      await says(0, 429, 'weather-often');
+      await skies(['sun'], 'too many places, which leaves what is there');
+
+      await page.run('morning_()');
+      await answer(page, '');
+      await says(0, 502, 'weather-source');
+      await skies([], 'no weather to be had');
+
+      // No answer for long, on a clock that runs faster: what stood there goes, and an answer that comes after all plays.
+      await page.run('morning_()');
+      await says(0);
+      await skies(['sun'], 'the day after');
+      await page.run(`{ const own = setTimeout; window.setTimeout = (work, ms, ...args) => own(work, ms > 5000 ? 50 : ms, ...args); morning_(); window.setTimeout = own; }`);
+      await answer(page, '');
+      await page.until('!budget.whereabouts.asking && !budget.sky.kind', 'it to wait no longer');
+      await skies([], 'no answer');
+      await says(61);
+      await skies(['rain'], 'an answer at last');
+      await finished(page, ['429', '502']);
+    });
+
+    for (const width of [390, 320]) {
+      await check(`piggy-visit at ${width} wide a trophy at the left end covers none of the sentence above it`, async () => {
+        for (const calm of [false, true]) {
+          const page = await standing(dev, {
+            size: { width, height: helpers.phone.height },
+            before: (p) => calm && p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+          });
+          for (const left of [0, 600]) {
+            await answer(page, `period.now.budgetLeft = ${left}; period.now.extra = 0`);
+            await played(page);
+            await page.until('!budget.piggy.pet.stand', 'it to have done');
+            await page.run(`later_(130 + ${left}); void budget.piggy.pet.stop(); budget.piggy.pet.start(budget.piggy.pet.each)`);
+            await answer(page, `
+              period.first = kit.addDays(period.first, 1);
+              page.today = coach.week = period.first;
+              coach.before = { first: kit.addDays(period.first, -7), every: 'week', leftOver: 4100 };`);
+            const [shown, over] = await page.run(`(async () => {
+              const { pet } = budget.piggy;
+              const say = document.querySelector('.say');
+              say.classList.remove('empty');
+              const said = say.querySelector('span') || say;
+              said.textContent = 'Nothing is left of this week, so go easy until Friday.';
+              const range = document.createRange();
+              range.selectNodeContents(said.firstChild);
+              let [shown, over] = [0, 0];
+              for (let i = 0; i < 400 && (!shown || pet.pose.cup); i++) {
+                for (let n = 0; n < 6; n++) {
+                  pet.tick(0.034);
+                  const cup = pet.pose.cup > 0.5 && pet.has.cup.getBoundingClientRect();
+                  if (!cup) continue;
+                  shown++;
+                  over = Math.max(over, ...[...range.getClientRects()].map((r) => (cup.left < r.right && cup.right > r.left ? r.bottom - Math.max(r.top, cup.top) : 0)));
+                }
+                await new Promise((done) => setTimeout(done, 20));
+                if (${calm} && shown > 9) break;
+              }
+              return [shown, over];
+            })()`);
+            const what = `${left ? 'starving' : 'bones'}${calm ? ', with less motion' : ''}`;
+            expect(shown > 5, `${what}: no trophy`);
+            expect(over < 2, `${what}: it covers ${over} pixels of the words`);
+          }
+          await finished(page);
+        }
+      });
+    }
 
     await check('piggy-visit a record with a part missing is started afresh', async () => {
       const page = await standing(dev);

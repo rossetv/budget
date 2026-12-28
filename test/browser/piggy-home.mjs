@@ -773,14 +773,22 @@ export default async function piggyHome(helpers) {
       for (const [left, size] of [[7200, spare], [5760, -0.3], [4800, -0.5], [2400, -1], [0, -1]]) {
         const got = await sized(page, week(left, 'runs-out'));
         expect(near(got, size), `with ${left} of 14000 left it is ${got}, not ${size}`);
-        if (!left) continue;
+        if (!left) {
+          // The bones are drawn thin, whatever the forecast and the Extra say.
+          const boned = await sized(page, week(left, 'left', 180000));
+          expect(boned === -1, `with nothing left that is said to last it is ${boned}`);
+          continue;
+        }
         const lasting = await sized(page, week(left, 'left'));
         expect(near(lasting, spare), `where ${left} will last it is ${lasting}, not ${spare}`);
         const bare = await sized(page, week(left, 'left', 0));
         expect(bare === 0, `where ${left} will last, with no Extra, it is ${bare}`);
       }
+      // A new week counts in full; with no forecast at all, only a little.
       const soon = await sized(page, week(2400, 'new-period'));
-      expect(near(soon, -0.35), `too soon to say, it is ${soon}`);
+      expect(near(soon, -1), `on the first day of a new week it is ${soon}`);
+      const unsaid = await sized(page, `${week(2400, 'runs-out')}; n.pace = null`);
+      expect(near(unsaid, -0.35), `with no forecast it is ${unsaid}`);
       const fattest = await sized(page, week(12000, 'left', 180000));
       expect(near(fattest, 1), `with 90 days of Extra it is ${fattest}`);
       await finished(page);

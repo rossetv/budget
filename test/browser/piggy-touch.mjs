@@ -264,6 +264,32 @@ export default async function piggyTouch(helpers) {
       await finished(page);
     });
 
+    await check('piggy-touch held by a hand that trembles it still stores up its jump, for as long as it is held', async () => {
+      const page = await standing(dev);
+      await page.run(`(() => {
+        const { pet } = budget.piggy;
+        const real = pet.love.bind(pet);
+        pet.love = () => (told_.push('love'), real());
+        const { x, y } = pig_();
+        const start = performance.now();
+        // In the hand's own time, whatever the machine takes for it.
+        window.hand_ = (type, dx, ms) => {
+          const e = new PointerEvent(type, { bubbles: true, composed: true, isPrimary: true, pointerId: 7, button: 0, clientX: x + dx, clientY: y - 20 });
+          Object.defineProperty(e, 'timeStamp', { value: start + ms });
+          document.querySelector('.pet').dispatchEvent(e);
+        };
+        hand_('pointerdown', 0, 0);
+      })()`);
+      await page.until(`told_.includes('charge')`, 'it to store up a jump');
+      const told = await page.run(`(() => {
+        for (let i = 1; i <= 240; i++) hand_('pointermove', i % 2, 300 + i * 16);
+        hand_('pointerup', 0, 4200);
+        return told_;
+      })()`);
+      expect(told.includes('release') && !told.includes('love'), `held, it is ${quoted(told)}`);
+      await finished(page);
+    });
+
     await check('piggy-touch a tap on what it holds up is answered, and a touch anywhere else makes it drop it', async () => {
       const page = await standing(dev);
       await page.run(`budget.piggy.play((pet) => pet.nears('cup', 0.9))`);

@@ -71,6 +71,7 @@
   const running = () => !!last && (pet.act === last || pet.queue.includes(last));
   const today = () => new Date().toLocaleDateString('en-CA');
   const skyDue = () => !!rec && rec.weather !== today();
+  const skyKnown = () => !!budget.sky?.has && !budget.whereabouts?.asking;
 
   // ---- what the figures say
 
@@ -405,7 +406,7 @@
       }
     }
 
-    if (budget.sky?.has && skyDue()) then.push(item('weather', () => !!budget.sky?.has, () => (rec.weather = today())));
+    if (skyKnown() && skyDue()) then.push(item('weather', skyKnown, () => (rec.weather = today())));
     return [...first.map((i) => ({ ...i, before: true })), ...then];
   }
 
@@ -424,6 +425,13 @@
   }
   // It stands where its bar ends, and holds things up on the side away from its words.
   const turned = () => (pet.hand = budget.piggy.x > $('.foot').clientWidth / 2 ? 1 : -1);
+
+  // Whether the sentence hangs where a trophy over its head would be.
+  function hangs() {
+    const bar = $('.foot .bar').getBoundingClientRect();
+    const x = bar.left + pet.x;
+    return line.covers({ left: x - 27, right: x + 27, top: bar.top - 81 + pet.crest, bottom: bar.top });
+  }
 
   const PILE = {
     sweep: () => budget.piggy.pile.sweeps(),
@@ -452,7 +460,7 @@
       pet.asked = undefined;
       return money.revives();
     },
-    trophy: (i) => pet.lifts(says(i, 2.2)),
+    trophy: (i) => pet.lifts(says(i, 2.2), hangs()),
     huge: (i) => pet.reckon(shares(i), says(i, 1.9)),
     over: (i) => pet.fouls(icon(i), says(i, 2.1), full(i)),
     torn: (i) => pet.takesBack(icon(i)),
@@ -504,7 +512,7 @@
             Object.assign(pet.pose, { board: 1, left, roll: hand * -4 });
             pet.raise(1, 13, -11, 96);
           }
-        : pet.stillOf(kind);
+        : pet.stillOf(kind, i.name === 'trophy' && hangs());
     const worn = pet.outfit;
     pet.stand = () => {
       pet.face = face;
@@ -620,7 +628,13 @@
     clearTimeout(timer);
     timer = 0;
     waits = false;
-    if (running()) return schedule();
+    if (running()) {
+      if (!document.hidden) return schedule();
+      // Put away in the middle, the scene stands still: the piggy's clock looks again once it goes on.
+      waits = true;
+      waited = 0;
+      return;
+    }
     tidy();
     lay();
     if (!todo || standing) return look();
@@ -655,9 +669,10 @@
         const period = view.page?.period;
         if (rec && period?.now && !late(period)) Object.assign(rec, { bones: broke(period), size: undefined });
         look();
-        // A record it cannot read would fail at every opening: the next figures start another.
-        if (work === figures) {
+        // A record it cannot read would fail at every opening: the next figures start another, with its pile.
+        if (work === figures || work === pump) {
           rec = null;
+          laid = false;
           localStorage.removeItem(KEPT);
         }
         console.error(error);

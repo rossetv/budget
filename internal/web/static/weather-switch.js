@@ -19,18 +19,23 @@
       on: `For about where this ${phone} is`,
       lost: `This ${phone} could not say where it is`,
     };
+    // Also called as each look ends; only the line is written, so that the switch keeps the focus.
+    function tell() {
+      detail.textContent = state === 'on' && budget.whereabouts.failed ? 'The weather can’t be reached right now' : DETAILS[state] || '';
+    }
+    budget.whereabouts.ended = tell;
 
     function draw() {
       box.checked = state === 'on' || state === 'asking';
       row.inert = state === 'asking';
       row.setAttribute('aria-busy', String(state === 'asking'));
-      detail.textContent = DETAILS[state] || '';
+      tell();
       holder.replaceChildren(
         h('h2.sec', `Weather on this ${phone}`),
         state === 'refused'
           ? h('.alerts-guide', h('b', 'Location is blocked'), h('p', `Allow it for budget in this ${phone}’s settings, then come back here.`))
           : h('.alerts-rows', row),
-        h('p.hint', 'Weather by ', h('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noreferrer' }, 'Open-Meteo'), ', which is told a place rounded to about 10 km.'),
+        h('p.hint', 'Weather by ', h('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noreferrer' }, 'Open-Meteo'), ' (', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noreferrer' }, 'CC BY 4.0'), ', simplified), which is told a place rounded to about 10 km.'),
       );
     }
     function ask() {
