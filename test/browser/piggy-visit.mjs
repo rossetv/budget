@@ -399,6 +399,24 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
 
+    await check('piggy-visit a card that waits outlives its purchase booked under another name and amount, and a huge one does not', async () => {
+      const page = await standing(dev);
+      await hide(page);
+      const dinner = `spend_(period, { name: 'Dinner', amount: 300, categoryId: eating_(), pending: true }); limit_(coach, 'over', 1)`;
+      await answer(page, dinner);
+      const booked = `Object.assign(period.days[0].purchases[0], { id: 'booked', name: 'Dinner and tip', amount: 345, pending: false })`;
+      await answer(page, booked);
+      await unhide(page);
+      same(await played(page), ['over', 'comes'], 'booked with a tip');
+      await page.run('later_(130)');
+      await hide(page);
+      await answer(page, huge);
+      await answer(page, `Object.assign(period.days[0].purchases[0], { id: 'other', name: 'Other', amount: 345 })`);
+      await unhide(page);
+      expect(!(await played(page)).includes('huge'), 'a huge purchase that is gone is spoken of');
+      await finished(page);
+    });
+
     await check('piggy-visit bones in the snow keep their hat and scarf on while new life waits', async () => {
       const page = await standing(dev);
       await answer(page, 'used_(period)');

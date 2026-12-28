@@ -143,8 +143,8 @@
     const { period, coach } = page;
     if (!owed || !coach) return owed;
     const p = owed.id && boughtFor(owed, period);
-    // Set to Ignore, its purchase is not spoken of.
-    if (owed.id && (!p || p.excluded)) return null;
+    // Set to Ignore, its purchase is not spoken of. One not found may be booked with a tip: a card goes by its limit.
+    if (owed.id && (p ? p.excluded : !['over', 'near'].includes(owed.kind))) return null;
     if (owed.kind === 'quiet') return coach.quiet > 0 && coach.since === owed.since ? owed : null;
     if (owed.kind === 'over' || owed.kind === 'near' || owed.kind === 'torn') {
       const l = lineOf(coach, owed.category);
