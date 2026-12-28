@@ -849,4 +849,33 @@ export default async function home(helpers) {
       await finished(page);
     });
   });
+
+  // Back from an earlier week: the long title fades out as "Balance" arrives, and the age line returns.
+  await withState('usual', '', async (dev) => {
+    for (const [size, motion] of [[phone, 'no-preference'], [computer, 'no-preference'], [phone, 'reduce']]) {
+      await check(`home back from a week, the title fades whole and the age line waits for it, at ${size.width}, motion ${motion}`, async () => {
+        const page = await open(dev.address, size);
+        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] });
+        await page.settled();
+        await page.run(`document.querySelector('.week .step button').click()`);
+        await page.until(`document.querySelector('.sync').hidden`, 'the week before');
+        await page.settled();
+        const [spill, opacity] = await page.run(`new Promise((done) => {
+          const cap = document.querySelector('.cap');
+          const age = cap.querySelector('.sync');
+          const seen = [0];
+          new MutationObserver((_, all) => {
+            const was = cap.querySelector('h1 > .was');
+            if (was) seen[0] = was.scrollWidth - was.clientWidth;
+            if (!age.hidden && seen.length === 1) seen.push(Number(getComputedStyle(age).opacity));
+            if (seen.length === 2 && cap.querySelector('h1 > span').textContent === 'Balance') (all.disconnect(), done(seen));
+          }).observe(cap, { childList: true, subtree: true, attributes: true });
+          document.querySelector('.week .step button:last-of-type').click();
+        })`);
+        expect(spill <= 0, `the old title is cut by ${spill} px`);
+        expect(motion === 'reduce' ? opacity > 0.5 : opacity < 0.1, `the age line shows at opacity ${opacity}`);
+        await finished(page);
+      });
+    }
+  });
 }

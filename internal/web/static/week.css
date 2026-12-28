@@ -76,6 +76,15 @@
   color: var(--extra);
   opacity: calc(1 - 4 * var(--p));
 }
+/* Coming back after an earlier week, it waits for the title above it to move up and make room. */
+.sync {
+  animation: sync-in 0.25s 0.25s backwards;
+}
+@keyframes sync-in {
+  from {
+    opacity: 0;
+  }
+}
 .cap.tight .sync {
   visibility: hidden;
 }
@@ -325,7 +334,9 @@
 .step h2 > span {
   display: block;
 }
-/* The age line is as wide as its words, and a longer one fading out would break to fit the shorter one after it. */
+/* The title and the age line are as wide as their words, and longer ones fading out would be cut or broken to fit
+   the shorter ones after them. */
+.cap h1 > .was,
 .sync > .was {
   right: auto;
   width: max-content;
