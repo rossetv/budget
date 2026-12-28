@@ -228,8 +228,11 @@ export default async function piggyVisit(helpers) {
         })()`,
         'the scene begun',
       );
+      await page.run(`{ const { line } = budget.piggy; const say = line.say; window.said_ = []; line.say = (words, ...args) => (said_.push(words), say(words, ...args)); }`);
       await page.run('void budget.piggy.pet.now()');
       await page.run('played_()');
+      const said = await page.run('said_.join()');
+      expect(/^Down to the bones until [^,]+\.$/.test(said), `cut short, it said ${quoted(said)}`);
       expect((await flesh(page)) === 0, 'cut short, it is not the skeleton');
       expect(await page.run(`!budget.piggy.pet.keeps && budget.piggy.pet.asked === undefined`), 'something is held still');
       expect(
