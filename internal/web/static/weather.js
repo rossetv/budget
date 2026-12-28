@@ -1463,6 +1463,16 @@
     cap.append(caps);
   }
 
+  // A copy of a picture as it is now, over the picture itself, which goes.
+  function fades(canvas) {
+    if (!canvas.width || !canvas.height) return;
+    const old = canvas.cloneNode();
+    old.getContext('2d').drawImage(canvas, 0, 0);
+    canvas.after(old);
+    const gone = () => old.remove();
+    old.animate({ opacity: 0 }, { duration: 500, easing: 'ease-out', fill: 'forwards' }).finished.then(gone, gone);
+  }
+
   function show(name, playing) {
     const first = !kind;
     // A dry sky finds what the last weather left.
@@ -1479,13 +1489,14 @@
     [bits, ripples, owed, shower, flash, shot] = [[], [], 0, 0, null, null];
     pet.wind = 0;
     pet.laden = '';
+    // What stood there goes over into the new picture; without it, both would be gone for a moment.
+    if (!first && !calm()) [still, moving, ground, edge, caps].forEach(fades);
     redraw(calm() || !playing);
     // Flakes that already hang in the air as it begins.
     if (kind === 'snow') {
       const r = seeded(21);
       for (let i = 0; i < 120; i++) bits.push(MAKES.snow({}, r() * (barY - 12)));
     }
-    if (!first) [still, moving, ground, edge, caps].forEach((c) => !calm() && c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'ease-out' }));
     dirty = true;
     draw();
     // What it measured may still be on its way into place.

@@ -30,5 +30,26 @@ export default async function piggyWhole(helpers) {
       expect(frames <= 4, `it went from ${from} to ${to} only after ${frames} frames`);
       await finished(page);
     });
+
+    await check('piggy-whole snow that lies there stays in sight as it begins to fall', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.until('budget.piggy.x !== undefined', 'the piggy');
+      await page.run(`budget.sky.set({ weather: 'snow', night: '', level: 0.8 })`);
+      await page.until(`document.querySelector('.wx-ground')?.width > 0 && !budget.sky.state.moving`, 'the snow to lie there');
+      // The most that any one picture of it shows, looked at while the old one makes way.
+      const least = await page.run(`(async () => {
+        budget.sky.plays();
+        let least = 1;
+        for (let i = 0; i < 12; i++) {
+          await new Promise((done) => requestAnimationFrame(done));
+          least = Math.min(least, Math.max(...[...document.querySelectorAll('.wx-ground')].map((c) => +getComputedStyle(c).opacity)));
+        }
+        return least;
+      })()`);
+      expect(least === 1, `the snow shows by ${least} at the least`);
+      await page.until(`document.querySelectorAll('.wx-ground').length === 1`, 'the old picture to go');
+      await finished(page);
+    });
   });
 }
