@@ -73,9 +73,11 @@
         : [of.old && `Price of ${shortDay(of.price_day)}`, rateOf]),
     ].filter(Boolean);
     const missing = row.account ? noFigure(of) : WHY[of.why] || 'No figure';
-    const end = h('span.sw-end', figure ? h('em', figure) : h('small', missing));
+    // With what is owed not known, a zero would read as nothing owed: no amount stands there.
+    const bare = row.account && of.balance === 0 && warnings(of).includes('Owed not known');
+    const end = h('span.sw-end', !bare && (figure ? h('em', figure) : h('small', missing)));
     if (rich && of.growth != null) end.append(h(`small.${tone(of.growth)}`, percent(of.growth)));
-    else if (own && own !== words) end.append(h('small', own));
+    else if (!bare && own && own !== words) end.append(h('small', own));
     return h(
       'li',
       vars(

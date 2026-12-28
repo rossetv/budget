@@ -309,7 +309,8 @@ export default async function accounts({
       expect(card.includes(sign) && (code === 'EUR' || !card.includes('€')), `in ${code} the card reads ${card}`);
       await fits(page);
       const credit = (await rows(page)).find((r) => r.startsWith('Credit card'));
-      expect(credit.includes('Owed not known') && credit.includes({ KZT: '₸0', USD: '$0.00', EUR: '€0.00' }[code]), `in ${code} the credit card reads ${credit}`);
+      // No amount beside it: a zero would read as nothing owed.
+      expect(credit.includes('Owed not known') && !/[₸$€]/.test(credit), `in ${code} the credit card reads ${credit}`);
       if (code === 'KZT') await snap(page, 'accounts-tenge');
       await openAccount(page, 'Credit card');
       // The person's own currency large, the bank's under it only where it is another.
