@@ -193,6 +193,17 @@ func TestCoachJudgesPurchasesAndNotBills(t *testing.T) {
 		if got == nil || got.State != c.state || got.Step != c.step || got.Spent != c.spent {
 			t.Errorf("%s: %+v, want state %q, step %d, spent %v", c.name, got, c.state, c.step, c.spent)
 		}
+		if c.limit == 0 {
+			continue
+		}
+		h.spendIn("Tidewater Cafe", model.CategoryHealth)
+		h.spendIn("Harbour Insurance", model.CategoryHealth)
+		h.spendIn("Harbour Gym", model.CategoryHealth)
+		h.setLimit(model.CategoryHealth, c.limit, model.LimitMonth)
+		got = lineFor(h.coachFor(h.alex), model.CategoryHealth)
+		if got == nil || got.State != c.state || got.Step != c.step || got.Spent != c.spent {
+			t.Errorf("%s, in health: %+v, want state %q, step %d, spent %v", c.name, got, c.state, c.step, c.spent)
+		}
 	}
 }
 

@@ -226,15 +226,10 @@ func toldPart(part, own, told model.Cents) model.Cents {
 	return model.Cents(math.Round(float64(part) * float64(told) / float64(own)))
 }
 
-// judgesBills says that a category is judged by all that was spent there, bills included.
-func judgesBills(category int64) bool {
-	return category == model.CategoryBills || category == model.CategoryHealth
-}
-
-// limitLine judges a limit's row by its purchases, and says whether its state can be told.
+// limitLine judges a limit's row by its purchases, or by everything where all are bills, and says whether its state can be told.
 func (s goalSight) limitLine(r model.LimitRow, bills map[string]bool) (coachLine, bool) {
 	l := coachLine{CoachLine: model.CoachLine{Category: r.Category, Set: true, First: r.First, State: r.State}, spent: 2 * r.Spent, line: 2 * r.Limit}
-	if judgesBills(r.Category) {
+	if r.Category == model.CategoryBills {
 		return l.graded(r.State == model.LimitOver), r.State != ""
 	}
 	own, limit := r.Spent, r.Limit
@@ -270,7 +265,7 @@ func (v *View) coachLines(ctx context.Context, s goalSight, sum model.PeriodSum,
 	spentSince := map[int64]bool{}
 	for _, b := range s.money.spending() {
 		if paidFor(b) && b.Day() >= week {
-			if id := s.categoryID(b); !bills[b.ID()] || judgesBills(id) {
+			if id := s.categoryID(b); !bills[b.ID()] || id == model.CategoryBills {
 				spentSince[id] = true
 			}
 		}
