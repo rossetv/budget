@@ -130,7 +130,7 @@ const STUCK = `((size, bony) => {
 
 // From the first to the last, as index.html loads them.
 const LAYERS = [
-  'Piggy', 'BonesPiggy', 'CoachPiggy', 'SizePiggy', 'ApartPiggy', 'ChangePiggy', 'ActsPiggy', 'PilesPiggy', 'PileActsPiggy', 'WeatherPiggy', 'EasePiggy',
+  'Piggy', 'BonesPiggy', 'CoachPiggy', 'SizePiggy', 'ApartPiggy', 'ChangePiggy', 'ActsPiggy', 'PilesPiggy', 'WeatherPiggy', 'EasePiggy',
 ];
 
 const SIZES = [['starving', -1], ['usual', 0], ['fattest', 1], ['a skeleton', -1, true]];
