@@ -247,7 +247,7 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 	var out []model.Purchase
 	for _, k := range parts {
 		l := ledgers[k]
-		r := rules.NewWith(*l, s.at, v.rateDays(ctx, *l, s.at))
+		r := rules.NewWith(*l, s.at, v.rateDays(ctx, s.rateDays, *l, s.at))
 		narrow.money.rules, narrow.me.Currency = r, to
 		for _, b := range r.Spending() {
 			if e, ok := ahead[[2]string{b.Account, b.Key}]; ok {
