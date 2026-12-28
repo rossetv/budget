@@ -796,8 +796,9 @@
 
     // ---- pets: somebody has to play
 
-    // Off its snout, and off it again. balances: and at the end it stays there.
-    heads(times = 4, what = 'ball') {
+    // Off its snout, and off it again, and at the end it stays there. given: it is out of the heap already.
+    heads(times = 4, given = false) {
+      const what = 'ball';
       const beat = 0.44;
       let struck = 0;
       const plays = this.act_(times * beat, 'happy', (u) => {
@@ -827,7 +828,7 @@
       });
       const drops = this.do(() => {
         this.S.x = -0.1;
-        heap().toss(what, this.x, 46, this.hand * 95, 60);
+        heap().toss(what, this.x, 46, this.hand * 95, 60, given ? null : undefined);
       });
       return [plays, holds, drops, this.wait(0.6, 'happy', [this.hand * 3, 2]), this.plain()];
     }
@@ -976,7 +977,7 @@
         car: () => this.motors([this.x > (near + far) / 2 ? near + 18 : far - 18, at()]),
         bus: () => this.motors([this.x > (near + far) / 2 ? near + 18 : far - 18, at()], { speed: 120 }),
         signal: () => this.waits(),
-        ball: () => this.heads(3),
+        ball: () => this.heads(3, true),
         yarn: () => this.tangles(),
         mouse: () => [this.wait(0.12, 'wow'), ...this.leap(0, 34), this.wait(0.4, 'worry', [this.hand * 3, 3]), this.wait(0.5, 'blep', [0, 0]), this.plain()],
       }[what]();

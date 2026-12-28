@@ -233,22 +233,32 @@ export default async function piggyPiles({ withState, check, open, finished, pho
       await finished(page);
     });
 
-    await check('piggy piles: a ball it brings back is put down, and the others lie still', async () => {
+    await check('piggy piles: a ball it plays with is put down after, and none is lost or stirred for it', async () => {
       const page = await home();
-      const [before, after, moved] = await page.run(`(() => {
+      const played = await page.run(`(() => {
         const { Heap } = PiggyPiles;
-        budget.piggy.pile.lies('pets', 3);
-        pass_(1);
         const balls = () => Heap.things.filter((thing) => thing.name === 'ball');
-        const [ball, ...others] = balls();
-        const spots = others.map(({ x, y }) => [x, y]);
-        pet.now(...pet.fetches(ball));
-        let after = 0;
-        pass_(12, () => (after = balls().length));
-        return [others.length + 1, after, others.filter((other, i) => other.x !== spots[i][0] || other.y !== spots[i][1]).length];
+        const plays = {
+          fetched: (ball) => pet.fetches(ball),
+          // As a hand gives it: out of the heap first.
+          given: (ball) => (Heap.lose(ball), pet.gets('ball')),
+          picked: () => pet.heads(2),
+        };
+        return Object.entries(plays).map(([how, acts]) => {
+          budget.piggy.pile.goes();
+          budget.piggy.pile.lies('pets', 3);
+          pass_(1);
+          const all = balls();
+          const spots = all.map(({ x, y }) => [x, y]);
+          pet.now(...acts(all[0]));
+          pass_(12);
+          return [how, all.length, balls().length, all.slice(1).filter((ball, i) => ball.x !== spots[i + 1][0] || ball.y !== spots[i + 1][1]).length];
+        });
       })()`);
-      expect(before > 1 && after === before, `of ${before} balls there are ${after}`);
-      expect(!moved, `${moved} of the others moved`);
+      for (const [how, before, after, stirred] of played) {
+        expect(before > 1 && after === before, `${how}: of ${before} balls there are ${after}`);
+        expect(!stirred, `${how}: ${stirred} of the others moved`);
+      }
       await finished(page);
     });
 
