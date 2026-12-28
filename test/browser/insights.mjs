@@ -534,6 +534,24 @@ export default async function insights({ everyLook, withState, check, open, fini
     await finished(page);
   });
 
+  await once('trends keep the piggy under the header while the page scrolls', 'trends', async (dev) => {
+    const page = await open(dev.address, phone);
+    await intoTrends(page);
+    await page.until(`!!document.querySelector('.pet[data-at=trends]')`, 'the piggy');
+    await page.settled();
+    const top = await page.run(`(() => {
+      const pet = document.querySelector('.pet[data-at=trends]');
+      const lead = top_().querySelector('.lead');
+      let scroller = pet.parentElement;
+      while (scroller.scrollHeight <= scroller.clientHeight || getComputedStyle(scroller).overflowY === 'visible') scroller = scroller.parentElement;
+      scroller.scrollTop += pet.getBoundingClientRect().top - lead.getBoundingClientRect().top - 30;
+      const over = [...lead.parentElement.querySelectorAll('.pet')];
+      return over.map((p) => [getComputedStyle(p).zIndex, getComputedStyle(lead).zIndex].map(Number));
+    })()`);
+    expect(top.length && top.every(([pet, lead]) => pet < lead), `the piggy and the header stack as ${quoted(top)}`);
+    await finished(page);
+  });
+
   // ---- Search
 
   const opened = async (dev) => {

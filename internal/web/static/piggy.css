@@ -28,6 +28,14 @@
 .pet[data-at='notice'] {
   color: var(--mute);
 }
+/* On a page that scrolls under its header, it goes under it with the rest. */
+.pet[data-at='trends'],
+.pet[data-at='goals'] {
+  z-index: 3;
+}
+.pet[data-at='notice'] {
+  z-index: 2;
+}
 /* It comes in round the right edge, which must not make the page wider. */
 .hero {
   overflow-x: clip;
