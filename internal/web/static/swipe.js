@@ -254,7 +254,8 @@
     width = bar.clientWidth;
     marks.forEach((mark) => (mark.need = mark.el.offsetWidth));
     const room = strip.clientWidth - 24 - 38;
-    const most = Math.max(0, names.scrollWidth - room);
+    // In a computer's window all the names are in reach at once, and none moves.
+    const most = wide() ? 0 : Math.max(0, names.scrollWidth - room);
     ways = [...names.children].map((el, i, all) => (i ? clamp(el.offsetLeft - (all[i - 1].offsetWidth + 18), 0, most) : 0));
     if (names.lastElementChild && ways.length) ways[ways.length - 1] = most;
   }

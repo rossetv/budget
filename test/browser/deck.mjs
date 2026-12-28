@@ -216,6 +216,18 @@ async function swiping(helpers) {
       });
     }
 
+    await check('deck in a computer’s window a click on any view’s name goes there', async () => {
+      const page = await home(dev.address, computer);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      await to(page, 'investments');
+      for (const id of ['budget', 'investments', 'worth', 'savings']) {
+        const [x, y] = await page.run(`(() => { const r = document.querySelector('.sw-list button[data-view="${id}"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+        await there(page, id);
+      }
+      await finished(page);
+    });
+
     await check('deck with less motion a view is there at once', async () => {
       const page = await home(dev.address, phone, (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }));
       await page.until(`!!document.querySelector('.sw-list button')`, 'the names');

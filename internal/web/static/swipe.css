@@ -516,8 +516,15 @@
 @container app (min-width: 760px) and (min-height: 560px) {
   .sw-names {
     top: 4px;
-    width: calc(100% - 82px);
+    width: calc(100% - 70px);
     padding-left: 28px;
+    mask: none;
+  }
+  .sw-list {
+    gap: 12px;
+  }
+  .sw-list button {
+    font-size: 14.5px;
   }
   .decked .cap h1:not(.plain),
   .sw-age {
