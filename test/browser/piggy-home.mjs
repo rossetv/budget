@@ -1043,6 +1043,8 @@ export default async function piggyHome(helpers) {
 
     // A finger's tap on what a selector finds on the screen on top, or in the document.
     const touch = async (page, find, what) => {
+      // A page still sliding in or out is somewhere else by the time the finger lands.
+      await page.until(`top_() === (budget.stack.at(-1)?.el ?? budget.home) && !budget.stack.at(-1)?.x`, 'the page to be in its place');
       await page.until(`!!(${find}) && !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity)`, what);
       const [x, y] = await page.run(`(() => { const b = (${find}).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
       await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -1057,10 +1059,14 @@ export default async function piggyHome(helpers) {
       await touch(page, `top_().querySelector('.backto')`, 'the way back');
       await page.until('!budget.stack.length', 'the home');
     };
-    // In its own time, with nothing here stepping it: a drawing that fails stops its clock for good.
+    // In its own time, with nothing here stepping it: a drawing that fails stops its clock for good. Under a page
+    // that hides it, it rests once it has done what it was at, and only its clock goes on.
     const lives = async (page, bones, where) => {
-      const from = await page.run('budget.piggy.pet.t');
-      await page.until(`budget.piggy.pet.t > ${from} + 0.5`, `it to move ${where}`);
+      const [from, last] = await page.run('[budget.piggy.pet.t, performance.now()]');
+      await page.until(
+        `(({ t, covered, last, frame, timer }) => t > ${from} + 0.5 || (covered && last > ${last} && !!(frame || timer)))(budget.piggy.pet)`,
+        `it to move ${where}`,
+      );
       const outfit = bones ? 'bare' : 'pyjamas';
       await page.until(`budget.piggy.pet.bony === ${bones} && budget.piggy.pet.outfit === '${outfit}'`, `it ${bones ? 'in bones' : 'whole and dressed'} ${where}`);
     };
