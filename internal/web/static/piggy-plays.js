@@ -1075,6 +1075,7 @@
     pursue(target, [near, far], { reach = 100, got } = {}) {
       let [vx, vy, h, paces, pause, before, stood, asleep] = [0, 0, 0, 0, 0, 0, 0, 0];
       let gait = 'walk';
+      let trod = 0;
       let act;
       const f = (u) => {
         const t = u * 600;
@@ -1112,7 +1113,9 @@
           vy -= GRAVITY * dt;
           h += vy * dt;
           if (h <= 0) {
-            this.land(Math.min(20, (vy * vy) / (2 * GRAVITY)));
+            const fell = (vy * vy) / (2 * GRAVITY);
+            this.land(Math.min(20, fell));
+            this.thuds?.(Math.min(20, fell));
             [h, vy] = [0, 0];
             pause = 0.24;
           }
@@ -1155,8 +1158,14 @@
         }
         const before_ = Math.floor(paces / Piggy.GAITS[gait].way);
         paces += speed * dt;
-        const step = Math.floor(this.stride(paces, gait, dir, clamp(speed / 60, 0, 1)));
+        const cycle = this.stride(paces, gait, dir, clamp(speed / 60, 0, 1));
+        const step = Math.floor(cycle);
         if (step !== before_ && gait === 'run') this.dust(-dir);
+        const beat = Math.floor(cycle * (gait === 'run' ? 1 : 2));
+        if (beat !== trod) {
+          trod = beat;
+          this.treads?.(gait === 'run');
+        }
       };
       act = {
         d: 600,

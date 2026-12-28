@@ -402,9 +402,10 @@
     }
 
     // Its feet and the rock of its body, by the way it has made. A hoof that is down stays where it is on the ground
-    // until it is lifted, rolled over its toe and swung forward. much: 0 standing to 1 in full stride.
-    stride(made, gait, dir, much) {
-      const { at, down, way, lift } = GAITS[gait];
+    // until it is lifted, rolled over its toe and swung forward. much: 0 standing to 1 in full stride. measures:
+    // those of the gait, where it walks by its own.
+    stride(made, gait, dir, much, measures = GAITS[gait]) {
+      const { at, down, way, lift } = measures;
       const cycle = made / way;
       const reach = way * down;
       const legs = at.map((from) => {

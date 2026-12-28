@@ -24,12 +24,6 @@
       ${line('M-3.600 1.900Q0-.900 3.600 1.900', 1.3, INK)}${line(side < 0 ? 'M-3-2.600Q-3.900-3.200-4.500-3' : 'M3-2.600Q3.900-3.200 4.500-3', 0.9, INK)}`;
   const GRIN = `${line('M-4.600-1.300Q0 3.600 4.600-1.300', 1.8, INK)}${line('M-5.400-1.900Q-4.700-1.800-4.300-1M5.400-1.900Q4.700-1.800 4.300-1', 1.1, INK)}`;
 
-  // The numbers of its outline, as piggy-art.js draws it: half its width, where that is, and so on round to its feet.
-  function hullOf(build) {
-    const [, , uw, uy, tw, top, , , , , w, y, lw, ly, bw, low] = PiggyArt.hull(build).d.match(/-?[\d.]+/g).map(Number);
-    return [w, y, 0, -uw, uy, -tw, top, lw, ly, bw, low];
-  }
-
   const Before = Piggy;
   window.Piggy = class SizePiggy extends Before {
     constructor(box) {
@@ -76,7 +70,7 @@
       const gait = runs && fat > 0.35 ? 'trot' : usual;
       const { at, down, way, lift } = GAITS[gait];
       const speed = clamp(quick, 0, 210) * (hurry ? 1 - 0.2 * fat - 0.15 * thin : 1 - 0.52 * fat - 0.5 * thin);
-      const size = { fat, thin, much: { at, down: Math.min(0.72, down + 0.13 * fat + 0.12 * thin), way: way * (1 - 0.4 * fat - 0.22 * thin), lift: lift * (1 - 0.45 * fat - 0.6 * thin) } };
+      const size = { fat, thin, measures: { at, down: Math.min(0.72, down + 0.13 * fat + 0.12 * thin), way: way * (1 - 0.4 * fat - 0.22 * thin), lift: lift * (1 - 0.45 * fat - 0.6 * thin) } };
       const dir = Math.sign(to - this.x);
       // Heavy, it is slow to start and slower to stop.
       let [starts, stops] = [0.25 + 0.3 * fat, 0.25 + 0.45 * fat];
@@ -97,9 +91,7 @@
         f: (u) => {
           const gone = along(u * d) * far;
           this.x = x0 + dir * gone;
-          this.size = size;
-          const cycle = this.stride(gone, gait, dir, clamp(Math.min(gone, far - gone) / Math.min(9, far / 3), 0, 1));
-          this.size = null;
+          const cycle = this.stride(gone, gait, dir, clamp(Math.min(gone, far - gone) / Math.min(9, far / 3), 0, 1), size);
           // Each step lands with all its weight.
           const step = Math.floor(cycle * (gait === 'run' ? 1 : 2));
           if (step !== trod) {
@@ -107,7 +99,7 @@
             this.S.v -= 0.9 * fat;
             this.EV.v -= 60 * fat;
             this.R.v += 26 * fat;
-            if (fat > 0.25) this.trod?.(fat * (runs ? 1.3 : 1.6), runs ? 170 : 210);
+            this.treads(runs, fat);
             if (runs && step % 2) this.dust(-dir);
           }
           if (u >= 1) {
@@ -121,17 +113,11 @@
       return [...(fat > 0.6 && !pace && !hurry && far > 60 ? [this.heaveUp(fat)] : []), walks, ...after];
     }
 
-    stride(made, gait, dir, much) {
-      if (!this.size) return super.stride(made, gait, dir, much);
-      const { fat, thin, much: own } = this.size;
-      const kept = GAITS[gait];
-      GAITS[gait] = own;
-      let cycle;
-      try {
-        cycle = super.stride(made, gait, dir, much);
-      } finally {
-        GAITS[gait] = kept;
-      }
+    // size: how fat and thin it was as it set off, and the measures of its gait then.
+    stride(made, gait, dir, much, size) {
+      if (!size) return super.stride(made, gait, dir, much);
+      const { fat, thin, measures } = size;
+      const cycle = super.stride(made, gait, dir, much, measures);
       const beat = cycle * TAU;
       const { pose } = this;
       this.up *= (1 - 0.92 * fat) * (1 - 0.5 * thin);
@@ -148,6 +134,15 @@
       const lazy = pose.legs[dir > 0 ? 2 : 3];
       lazy[1] *= 1 - 0.85 * thin;
       return cycle;
+    }
+
+    // The ground gives under a heavy one: at each step, and most at the end of a jump from that high.
+    treads(runs, fat = this.fat) {
+      if (fat > 0.25) this.trod?.(fat * (runs ? 1.3 : 1.6), runs ? 170 : 210);
+    }
+
+    thuds(high, fat = this.fat) {
+      if (fat > 0.25) this.trod?.(fat * (2.5 + Math.min(3, high * 0.25)), 480);
     }
 
     // It takes a moment to get that much piggy going.
@@ -191,7 +186,16 @@
     // sure: it has something to reach, so it jumps as high as asked, and at the first try.
     leap(dx, high, from = 0, turns = 0, sure = false) {
       const { fat, thin } = this;
-      if (from || sure || fat + thin < 0.05) return super.leap(dx, high, from, turns);
+      if (from || sure || fat + thin < 0.05) {
+        const acts = super.leap(dx, high, from, turns);
+        const landing = acts.at(-1);
+        const lands = landing.on;
+        landing.on = () => {
+          lands();
+          this.thuds(high);
+        };
+        return acts;
+      }
       const low = high * (1 - 0.66 * fat - 0.55 * thin);
       // Not high enough to go over in, it stays the right way up.
       const [crouch, flight, landing] = super.leap(dx, Math.max(2.5, low), 0, low > 24 ? turns : 0);
@@ -213,7 +217,7 @@
           this.EV.v -= 260 * fat;
           this.face = fat > 0.6 ? 'wow' : null;
           // The ground gives under it, and springs back.
-          this.trod?.(fat * (2.5 + Math.min(3, low * 0.25)), 480);
+          this.thuds(low, fat);
           this.puff(1 + Math.round(fat * 2));
           if (fat > 0.5) this.bit(BITS.wave, { y: 0, life: 0.55, s0: 0.9, s1: 1.4 + fat * 1.8 });
         }
@@ -325,10 +329,8 @@
       const at = still ? `${this.shaped}` : `${this.shaped} ${this.Q.x.toFixed(1)} ${this.R.x.toFixed(1)}`;
       if (at === this.slid) return;
       this.slid = at;
-      const [, w, y, , uw, uy, tw, top, lw, ly, bw, low] = [0, ...hullOf(this.shaped)];
       const [x, down] = still ? [0, 0] : [this.Q.x, this.R.x];
-      const [wide, bottom] = [lw + down * 0.7, ly + down * 0.5];
-      const d = `M${n(-w + x * 0.3)} ${n(y + down * 0.4)}C${n(-uw)} ${uy} ${n(-tw)} ${top} 0 ${top}S${n(uw)} ${uy} ${n(w + x * 0.3)} ${n(y + down * 0.4)}C${n(wide + x)} ${n(bottom)} ${n(bw + x)} ${low} ${n(x * 0.6)} ${low}S${n(-wide + x)} ${n(bottom)} ${n(-w + x * 0.3)} ${n(y + down * 0.4)}Z`;
+      const { d, wide: w } = PiggyArt.hull(this.shaped, x, down);
       for (const outline of this.parts.hull) set(outline, 'd', d);
       // At rest, as piggy.js writes it, so that the two never take turns.
       const slid = x || down ? `translate(${n(x * 0.8)} ${n(down * 0.4)}) ` : '';
@@ -339,7 +341,7 @@
     // ---- how it feels
 
     paintFace() {
-      const band = this.thin > 0.68 ? 'glum' : this.thin > 0.34 ? 'lean' : this.fat > 0.4 ? 'smug' : '';
+      const band = this.thin > 0.5 ? 'glum' : this.thin > 0.34 ? 'lean' : this.fat > 0.4 ? 'smug' : '';
       if (this.face || !band || this.bony || this.mood === 'sleep' || !this.faces.some((el) => el.dataset.f === 'glum')) return super.paintFace();
       const worn = `size ${band} ${this.perch}`;
       if (worn === this.worn) return;
