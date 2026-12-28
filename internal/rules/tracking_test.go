@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -65,5 +66,28 @@ func TestAnOutlookCountsPeriodsBeforeTheTrackingStartAndSaysHowManyAreHidden(t *
 	o, err = h.asOf(now).Outlook(change)
 	if err != nil || o.Changes != 2 || o.Hidden != 1 || *o.Span != (model.Span{From: "2026-10-25", To: "2026-11-29"}) {
 		t.Errorf("outlook with a start %+v, %v", o, err)
+	}
+}
+
+func TestTheRowsBeforeADayAreThoseAnAppWithoutAStartLists(t *testing.T) {
+	h := mondays(t, 7)
+	card := func(at, last4, network string, amount model.Cents, credit bool) {
+		h.add(h.clock(at), model.Entry{Kind: model.EntryCard, Amount: amount, Credit: credit, Creditor: model.Party{Name: "Corner Grocer"}, Card: model.Card{Last4: last4, Network: network}})
+	}
+	card("2026-09-08 12:00", "1111", "visa", 900, false)
+	card("2026-09-09 12:00", "2222", "mastercard", 700, false)
+	card("2026-09-15 12:00", "1111", "", 45000, false) // the size of a top-up, from a network not said
+	card("2026-09-16 12:00", "2222", "", 700, true)
+	card("2026-09-23 12:00", "3333", "", 300, false)
+	card("2026-10-13 12:00", "1111", "visa", 500, false)
+	card("2026-11-20 12:00", "4444", "visa", 500, false) // dated after the period of today
+	const now = "2026-10-21 12:00"
+	whole := h.asOf(now).Spending()
+	for _, from := range []model.Date{"2026-09-01", "2026-09-16", "2026-10-05", "2026-10-21", "2026-12-01"} {
+		h.Installation.TrackFrom = from
+		want := slices.DeleteFunc(slices.Clone(whole), func(s model.Spending) bool { return s.Day() >= from })
+		if got := h.asOf(now).Before(from); len(got)+len(want) > 0 && !reflect.DeepEqual(got, want) {
+			t.Errorf("before %s: %d rows, want %d:\n%+v\n%+v", from, len(got), len(want), got, want)
+		}
 	}
 }

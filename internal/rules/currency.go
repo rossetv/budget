@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"math"
 	"math/big"
 	"sort"
 	"strings"
@@ -41,11 +42,22 @@ func nameCurrency(days []model.DayRates, day model.Date, rate string) string {
 		off.Sub(off, one).Abs(off)
 		return off.Cmp(margin) <= 0
 	}
+	// Exact sums cost far more than these, which rule out most currencies first. A number of full precision is
+	// out by far less than the margin; a smaller or larger one is left to the exact sums.
+	near, _ := r.Float64()
+	plain := func(x float64) bool { return x >= 0x1p-1022 && x <= math.MaxFloat64 }
+	far := func(perEuro float64) bool {
+		off := near / perEuro
+		return plain(near) && plain(perEuro) && (off < 0.97 || off > 1.03)
+	}
 	var found []string
 	if fits(euro) {
 		found = append(found, "KZT")
 	}
 	for code, tenge := range d.PerUnit {
+		if far(d.PerUnit["EUR"] / tenge) {
+			continue
+		}
 		t := new(big.Rat)
 		if code == "XDR" || code == "EUR" || code == "KZT" || t.SetFloat64(tenge) == nil || t.Sign() <= 0 {
 			continue
