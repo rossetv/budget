@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,12 +21,14 @@ import (
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/rules"
+	"github.com/rossetv/budget/internal/store"
 )
 
 const site = "http://127.0.0.1:8080"
 
+// The key is the shortest Go takes, since every request to the pretend banks is signed with it.
 var key = sync.OnceValue(func() *rsa.PrivateKey {
-	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	k, err := rsa.GenerateKey(rand.Reader, 1024)
 	if err != nil {
 		panic(err)
 	}
@@ -33,7 +37,7 @@ var key = sync.OnceValue(func() *rsa.PrivateKey {
 
 func open(t *testing.T, start time.Time) *household {
 	t.Helper()
-	h, err := newHousehold(t.Context(), t.TempDir(), site, start, key(), slog.New(slog.DiscardHandler))
+	h, err := prepared(t.Context(), t.TempDir(), start, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +47,62 @@ func open(t *testing.T, start time.Time) *household {
 		}
 	})
 	return h
+}
+
+// blank is a new database with its tables made and in write-ahead mode, which the file remembers. Made
+// once and copied, it saves each household, and its twin, making the tables and then a journal file for
+// every write.
+var blank = sync.OnceValues(func() (data []byte, err error) {
+	dir, err := os.MkdirTemp("", "budget-dev-blank-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	s, err := store.Open(context.Background(), dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Close(); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "budget.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		return nil, err
+	}
+	_, err = db.Exec("PRAGMA journal_mode=WAL")
+	if err := errors.Join(err, db.Close()); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
+// prepared is newHousehold over a copy of the blank database.
+func prepared(ctx context.Context, dir string, start time.Time, log *slog.Logger) (*household, error) {
+	data, err := blank()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "budget.db"), data, 0o600); err != nil {
+		return nil, err
+	}
+	h, err := newHousehold(ctx, dir, site, start, key(), log)
+	if err != nil {
+		return nil, err
+	}
+	h.twin = func(ctx context.Context) (*household, error) {
+		spare, err := os.MkdirTemp("", "budget-dev-twin-")
+		if err != nil {
+			return nil, err
+		}
+		t, err := prepared(ctx, spare, start, log)
+		if err != nil {
+			return nil, errors.Join(err, os.RemoveAll(spare))
+		}
+		t.spare = spare
+		return t, nil
+	}
+	return h, nil
 }
 
 // shown is what the app has stored, and what its rules make of it.
