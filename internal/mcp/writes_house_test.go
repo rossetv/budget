@@ -290,6 +290,50 @@ func TestClaudeCountsOnlyAnAccountEveryoneSeesAndLeavesItSeen(t *testing.T) {
 	}
 }
 
+func TestClaudeIsToldWhenTheBudgetLosesItsTransfer(t *testing.T) {
+	h, _ := houseWith(t)
+	alex := h.claude("alex@example.com")
+	count := func(ids ...string) string {
+		said, failed := call(t, alex, "set_counted_accounts", map[string]any{"accounts": ids}, &countedChanged{})
+		if failed {
+			t.Fatalf("counting %v: %s", ids, said)
+		}
+		return said
+	}
+	const lost = "followed a regular transfer"
+	if said := count("main", "second"); strings.Contains(said, lost) {
+		t.Errorf("with a budget set by hand: %q", said)
+	}
+	count("main")
+	l, err := h.store.Ledger(t.Context())
+	h.must(err)
+	i := slices.IndexFunc(l.Accounts, func(a model.Account) bool { return a.Hash == "main" })
+	main := l.Accounts[i]
+	var paid []model.Entry
+	for _, day := range []model.Date{"2027-04-14", "2027-04-21", "2027-04-28", "2027-05-05"} {
+		e := bought(day, "", 45000)
+		e.Kind, e.Card, e.Credit, e.Creditor = model.EntryTransfer, model.Card{}, true, model.Party{}
+		e.Debtor = model.Party{Name: "Sample Studio", IBAN: rentIBAN}
+		paid = append(paid, e)
+	}
+	h.must(noKeys(h.store.SaveRead(t.Context(), model.Read{Connection: main.Connection, At: noon, Accounts: []model.AccountRead{{
+		Account: "main", Ticks: main.Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 50000}, Entries: paid}}})))
+	s, err := h.view.Settings(t.Context())
+	h.must(err)
+	if len(s.Budget.Transfers) != 1 {
+		t.Fatalf("transfers %+v", s.Budget.Transfers)
+	}
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Matched: true, Pick: s.Budget.Transfers[0].ID}}}}, nil
+	}))
+	if said := count("main", "second"); strings.Contains(said, lost) {
+		t.Errorf("another account beside it: %q", said)
+	}
+	if said := count("second"); !strings.Contains(said, lost) {
+		t.Errorf("without the account it comes into: %q", said)
+	}
+}
+
 func TestAnyoneChangesTheirOwnProfile(t *testing.T) {
 	h, w := houseWith(t)
 	sam := h.claude("sam@example.com")
