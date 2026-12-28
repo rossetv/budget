@@ -399,6 +399,30 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
 
+    await check('piggy-visit bones in the snow keep their hat and scarf on while new life waits', async () => {
+      const page = await standing(dev);
+      await answer(page, 'used_(period)');
+      await played(page);
+      await page.run(`budget.sky.set({ weather: 'snow', night: '', level: 0.6 })`);
+      await page.until(`(play_(), budget.piggy.pet.outfit === 'w-bones')`, 'the hat and scarf');
+      await page.run('budget.home.scrollTo(0, 500)');
+      await played(page);
+      await answer(page, 'period.now.budgetLeft = 70000');
+      const worn = await page.run(`(async () => {
+        const { pet } = budget.piggy;
+        const worn = [pet.outfit];
+        const own = pet.wear;
+        pet.wear = (name) => (own.call(pet, name), pet.outfit !== worn.at(-1) && worn.push(pet.outfit));
+        for (let i = 0; i < 5; i++) {
+          play_();
+          await new Promise((done) => setTimeout(done, 340));
+        }
+        return worn;
+      })()`);
+      same(worn, ['w-bones'], 'while it waited');
+      await finished(page);
+    });
+
     await check('piggy-visit with the start of the period moved back, what is older is not new', async () => {
       const page = await standing(dev);
       await answer(page, `

@@ -295,7 +295,8 @@
       // Turning back into a pig, the meat comes with the coins.
       pet.reviving = flesh && rec.bones;
       if (pet.reviving) pet.sent = 0;
-      if (rec.bones) pet.wear('bare');
+      // In snow it has a hat and a scarf on, which would go and come back at each look.
+      if (rec.bones && pet.outfit !== 'w-bones') pet.wear('bare');
     } else if (held) {
       held = false;
       pet.keeps = false;
