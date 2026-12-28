@@ -1,0 +1,397 @@
+'use strict';
+// The accounts that count, one bank's page, and connecting another.
+{
+  const { $, $$, h, vars, wait, move, day, both, capital } = kit;
+  const { face, api, words, choices, toast } = kit;
+  const { tile, KINDS, addDays } = kit;
+  const { view, when } = budget;
+  const { stack, pop, screen, readHouse, readAgain, getHouse: house } = budget;
+  const { plainPage, section } = budget;
+  const { top, fill, redraw, longDay, connectTitle, allAccounts, readAccounts } = budget.pageWords;
+
+  // ---- the accounts that count, on the budget's page and on their bank's: each a switch, asked about and saved at once
+
+  const sharedWithAll = (row) =>
+    house().people.every((one) => one.id === view.page.me || row?.viewers?.includes(one.id));
+  // The row ends in the account's number, so its name needs it only beside a reason.
+  const nameOfAccount = (account, all) => toldApart(account, all) || KINDS[account.kind] || 'Account';
+
+  // Someone else's account has its kind, currency and number in its name.
+  function nameApart({ name, kind }) {
+    const at = (name || '').indexOf(', ');
+    return at < 0 ? [name || KINDS[kind] || 'Account'] : [name.slice(0, at), capital(name.slice(at + 2))];
+  }
+
+  // on is what the switch was moved to. Gives whether it was saved.
+  async function countIt(account, on, confirm) {
+    const was = allAccounts().filter((one) => one.counts).map((one) => one.id);
+    await api('PUT', '/api/accounts', {
+      accounts: on ? [...was, account.id] : was.filter((id) => id !== account.id),
+      was,
+      confirm: confirm ? [account.id] : [],
+    });
+    for (const one of allAccounts()) if (one.id === account.id) one.counts = on;
+    toast(`${account.name || 'The account'} is ${on ? 'in' : 'out of'} the budget`, true);
+    // The switch has slid across before the lines are drawn anew.
+    readAgain();
+    await wait(450);
+    for (const p of stack) if (['bank', 'budget', 'budgets'].includes(p.name) && !$('form[data-changed]', p.el)) redraw(p);
+  }
+
+  // full is for the bank's own page: every account, with what is in it and who sees it.
+  function countRows(banks, full) {
+    let seen = null;
+    const counting = () => allAccounts().filter((one) => one.counts);
+    const rows = banks.flatMap((bank) => bank.accounts.map((account) => row(bank, account))).filter(Boolean);
+
+    function why(account) {
+      if (!account.currency) return 'In several currencies, so it can’t count';
+      if (account.state !== 'open') return 'Can’t be read';
+      const theirs = counting().find((one) => one !== account && one.currency)?.currency;
+      if (theirs && account.currency !== theirs) return `In ${account.currency}, the budget is in ${theirs}`;
+      return '';
+    }
+    function whose(account) {
+      const name = house().people.find((one) => one.id === account.owner)?.name || 'Someone';
+      return `${name}’s${account.counts ? '' : ', not seen by everyone'}`;
+    }
+
+    function row(bank, account) {
+      const kind = KINDS[account.kind] || 'Account';
+      // Of someone else's account only its name and whose it is are known here.
+      const reason = account.owner ? whose(account) : why(account);
+      const able = account.counts || !reason;
+      if (!full && !able) return null;
+      const ending = account.ending ? `Ending ${account.ending}` : kind;
+      const [name] = account.owner ? nameApart(account) : [reason ? nameOfAccount(account, bank.accounts) : account.name || kind];
+      const sees = full && !account.owner && h('span.sw-sees');
+      const small = h('small', sees, reason || (full ? ending : `${bank.name}${account.ending ? ` ${account.ending}` : ''}`));
+      const holds = full && h('span.val');
+      const input = h('input.switch', {
+        type: 'checkbox',
+        role: 'switch',
+        name: 'account',
+        value: account.id,
+        checked: account.counts,
+        disabled: !able,
+        'aria-label': `${name} in the budget`,
+        onchange: () => turn(account, name, input),
+      });
+      const gap = h('i.sw-noswitch');
+      const label = h('span.t', h('b', name), small);
+      const line = full ? h('.row.fact.sw-acc', label, holds, able ? input : gap) : h('label.row.fact', label, input);
+      return { account, line, label, sees, holds, input, gap };
+    }
+
+    async function turn(account, name, input) {
+      const on = input.checked;
+      const put = (confirm) =>
+        countIt(account, on, confirm).catch((failure) => {
+          input.checked = !on;
+          if (failure.code === 'changed') readAgain();
+          throw failure;
+        });
+      const isPrivate = on && !account.owner && !sharedWithAll(seen?.get(account.id));
+      if (!on && counting().length < 2) {
+        input.checked = true;
+        return toast('The budget needs one account');
+      }
+      if (on && !isPrivate) return put().catch((failure) => toast(`Not saved. ${words(failure)}`));
+      // It moves once the person has said yes.
+      input.checked = !on;
+      const yes = async () => {
+        input.checked = on;
+        await put(isPrivate);
+      };
+      if (isPrivate) return askToShare(name, yes);
+      budget.ask({
+        heading: `Take ${name} out of the budget?`,
+        body: 'What is spent from it stops coming off what’s left.',
+        yes: 'Take it out',
+        no: 'Keep it in',
+        act: yes,
+      });
+    }
+
+    // One of another's that the admin may see can be put in; the server refuses it unless everyone does.
+    readAccounts().then(
+      ({ accounts }) => {
+        seen = new Map(accounts.map((account) => [account.id, account]));
+        for (const { account, line, label, sees, holds, input, gap } of rows) {
+          const known = seen.get(account.id);
+          if (!known) continue;
+          if (account.owner && gap.isConnected) {
+            input.disabled = false;
+            gap.replaceWith(input);
+          }
+          if (!full) continue;
+          if (known.balance != null) holds.textContent = kit.cash(known.balance, { code: known.currency, decimals: kit.decimalsOf(known.currency) });
+          if (sees) sees.replaceChildren(...seenBy(known));
+          // The name leads to the account's own page.
+          const go = h('button.t', { type: 'button', 'data-go': `account/${account.id}`, onclick: () => budget.push('account', account.id) }, [...label.childNodes]);
+          label.replaceWith(go);
+          line.classList.add('leads');
+        }
+      },
+      // Without it each of the admin's own is asked about.
+      () => {},
+    );
+    return rows.map(({ line }) => line);
+  }
+
+  // Who else sees an account, as their small faces, or a lock where nobody does.
+  function seenBy({ counts, viewers }) {
+    const others = house().people.filter((one) => one.id !== view.page.me && (counts || viewers?.includes(one.id)));
+    if (!others.length) return [house().people.length > 1 && LOCK(), house().people.length > 1 && h('span.sr', 'Only you see it. ')].filter(Boolean);
+    return [...others.map((one) => face(one, 'tiny')), h('span.sr', `${both(others.map((one) => one.name))} ${others.length > 1 ? 'see' : 'sees'} it. `)];
+  }
+  const LOCK = kit.drawing(
+    '<svg class="sw-lock" aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="12" height="8" rx="2.4"></rect><path d="M6.7 9V6.6a3.3 3.3 0 0 1 6.6 0V9"></path></svg>',
+  );
+
+  function askToShare(name, share) {
+    budget.ask({
+      heading: `Share ${name} with everyone?`,
+      body: `Everyone in the household will see its balance and transactions, people added later too.`,
+      yes: 'Share it and put it in',
+      no: 'Keep it private',
+      plain: true,
+      act: share,
+    });
+  }
+
+  // ---- one bank: how long its access lasts, which of its accounts count, and disconnecting it
+
+  const HALF_YEAR = 180;
+  const daysLeft = (bank) => (bank.connected ? Math.max(0, kit.daysBetween(view.page.today, bank.accessEnds)) : 0);
+  const leftSaid = (n) => (n ? `${n} ${n === 1 ? 'day' : 'days'} left` : 'Ends today');
+  // The bar is the half year ahead, filled up to the day the access ends.
+  const room = (days) => Math.max(HALF_YEAR, days);
+
+  function bankPage(p) {
+    const bank = house().banks.find((one) => one.id === p.id);
+    if (!bank) return plainPage('Bank', h('.none', h('h3', 'This bank is no longer connected')));
+    const days = daysLeft(bank);
+    const { today } = view.page;
+    const share = (n) => (n / room(days)) * 100;
+    const months = [];
+    for (let first = addDays(today.slice(0, 8) + '01', 32); ; first = addDays(first, 31)) {
+      first = `${first.slice(0, 8)}01`;
+      const at = share(kit.daysBetween(today, first));
+      if (at > 97) break;
+      if (at > 5) months.push(vars(h('span', day(first, { month: 'short' })), { '--at': `${at}%` }));
+    }
+    const wide = share(days) > 52;
+    const renew = h(
+      'button.btn.white.wide',
+      { type: 'button', onclick: (e) => budget.connect(e.currentTarget, { connection: bank.id }) },
+      h('span', bank.connected ? 'Renew' : bank.accessEnds ? 'Reconnect' : 'Connect'),
+    );
+    const card = [
+      h('p.sw-note', bank.updated ? `Updated ${when(bank.updated)}` : 'Not read yet'),
+      bank.connected
+        ? h('p.sw-figure', days ? [h('b', days), days === 1 ? ' day left' : ' days left'] : h('b.sw-words', 'Ends today'))
+        : h('p.sw-figure', h('b.sw-words', bank.accessEnds ? 'Access has run out' : 'Not approved yet')),
+      bank.connected && [
+        vars(h('.sw-ahead', h('i'), h(`b${wide ? '.inside' : ''}`, `Until ${longDay(bank.accessEnds)}`)), { '--v': `${share(days)}%` }),
+        h('.sw-months', { 'aria-hidden': 'true' }, months),
+      ],
+      renew,
+    ];
+    const page = screen({
+      title: bank.name,
+      look: '.sw',
+      card,
+      body: [
+        bank.accounts.length > 0 && section('In the budget'),
+        bank.accounts.length > 0 && h('.facts', countRows([bank], true)),
+        h('button.quiet.leave', { type: 'button', onclick: (e) => disconnect(p, e.currentTarget) }, 'Disconnect'),
+      ],
+    });
+    if (!bank.connected) $('.deck-card', page).dataset.tone = 'fast';
+    return page;
+  }
+  // Two the bank labels alike are told apart by their endings. Another's name holds its own.
+  const toldApart = (account, all) =>
+    account.ending && all.some((one) => one !== account && one.name === account.name)
+      ? `${account.name} ending ${account.ending}`
+      : account.name;
+
+  // What disconnecting takes with it that is someone else's: of those accounts only the name and whose it is.
+  function othersAt(bank) {
+    const theirs = [...bank.accounts.filter((account) => account.owner), ...(bank.gone || [])].map(
+      (account) => `${account.name}, which is ${house().people.find((one) => one.id === account.owner)?.name || 'someone'}’s,`,
+    );
+    if (!theirs.length) return '';
+    return ` ${both(theirs)} ${theirs.length === 1 ? 'goes' : 'go'} too.`;
+  }
+
+  // Settings is read again first, as an account may have been given away on another device.
+  async function disconnect(p, button) {
+    button.disabled = true;
+    let bank;
+    let plan;
+    try {
+      // Without the plan read, the question keeps its words about it.
+      [, plan] = await Promise.all([readHouse(), api('GET', '/api/plan').catch(() => null)]);
+      bank = house().banks.find((one) => one.id === p.id);
+    } catch (failure) {
+      return toast(words(failure));
+    } finally {
+      button.disabled = false;
+      button.focus({ preventScroll: true });
+    }
+    if (top() !== p) return;
+    if (!bank) return fill(p);
+    // The page behind the question shows what was just read.
+    const { scrollTop } = p.el;
+    fill(p);
+    p.el.scrollTop = scrollTop;
+    $('.leave', p.el).focus({ preventScroll: true });
+    const planned = !plan || plan.lines.some((line) => bank.accounts.some((one) => one.id === line.account?.id));
+    const counts = (one) => one.accounts.some((account) => account.counts);
+    // The budget's setting is kept, but shows nothing while no account counts.
+    const stops = counts(bank) && !house().banks.some((one) => one !== bank && counts(one)) && house().budgets.current;
+    budget.ask({
+      heading: `Disconnect ${bank.name}?`,
+      body: `Its purchases are deleted, with their notes, receipts and categories, yours included.${othersAt(bank)}${stops ? ' The budget stops until another account counts.' : ''} ${bank.name} may not give older entries again.${planned ? ` If your plan has lines paid through ${bank.name}, they are then ticked off by hand.` : ''}`,
+      yes: `Disconnect ${bank.name}`,
+      no: 'Keep it',
+      act: async () => {
+        await api('DELETE', `/api/banks/${bank.id}`);
+        await readAgain();
+        setTimeout(pop, 420);
+      },
+    });
+  }
+
+  // ---- another bank, chosen from Enable Banking's list for a country
+
+  function connectPage() {
+    const countries = h('span');
+    const search = h('input.search', {
+      type: 'text',
+      placeholder: 'Search banks',
+      autocomplete: 'off',
+      'aria-label': 'Search banks',
+      oninput: () => filter(),
+      onkeydown: (e) => e.key === 'Enter' && e.preventDefault(),
+    });
+    const list = h('div');
+    const none = h('p.hint.empty', { hidden: true }, 'No bank by that name');
+    // The chosen bank stays in sight whatever is searched for, as the button names it.
+    function filter() {
+      const wanted = search.value.trim().toLowerCase();
+      const rows = $$('.way', list);
+      let found = false;
+      for (const row of rows) {
+        const match = row.querySelector('b').textContent.toLowerCase().includes(wanted);
+        found ||= match;
+        row.hidden = !match && !row.querySelector('input').checked;
+      }
+      none.hidden = found || !rows.length;
+    }
+    const go = h('button.btn.main.wide', { type: 'submit', disabled: true }, h('span', 'Choose a bank'));
+    const searching = kit.field('Bank', search);
+    const foot = h('.foot', go);
+    const form = h('form', { novalidate: true }, countries, searching, list, none, foot);
+    const named = new Intl.DisplayNames(['en-IE'], { type: 'region' });
+    let country = '';
+
+    async function load(wanted) {
+      country = wanted;
+      none.hidden = true;
+      go.disabled = true;
+      go.firstChild.textContent = 'Choose a bank';
+      list.replaceChildren(
+        ...[60, 44, 52].map((width) =>
+          h(
+            '.bones',
+            vars(h('i.bone'), { width: '42px', height: '42px', 'border-radius': '12px' }),
+            h('span', vars(h('i.bone'), { display: 'block', height: '15px', width: `${width}%` })),
+          ),
+        ),
+      );
+      try {
+        const answer = await api('GET', `/api/banks?country=${encodeURIComponent(wanted)}`);
+        if (wanted !== country) return;
+        const better = kit.bankCountry(answer.countries, wanted);
+        if (better !== wanted) return load(better);
+        const first = !countries.firstChild;
+        const fill = () => {
+          countries.replaceChildren(
+            kit.field(
+              'Country',
+              kit.select(
+                { name: 'country', onchange: (e) => load(e.target.value) },
+                [
+                  ...(wanted ? [] : [['', 'Choose a country']]),
+                  ...answer.countries
+                    .map((code) => [code, named.of(code)])
+                    .sort((a, b) => a[1].localeCompare(b[1])),
+                ],
+                wanted,
+              ),
+            ),
+          );
+          if (!wanted) return list.replaceChildren();
+          list.replaceChildren(
+            answer.banks.length
+              ? choices(
+                  'bank',
+                  answer.banks.map((one) => ({
+                    value: one.name,
+                    title: one.name,
+                    hint: `Access lasts up to ${one.days} days`,
+                    lead: tile(one.name),
+                  })),
+                )
+              : h('.none', h('h3', 'No banks here'), 'Enable Banking lists none for this country.'),
+          );
+        };
+        // The first answer puts the country's field above the search, which glides down with the button.
+        if (first) kit.swap(() => [...countries.children, searching, foot], fill);
+        else fill();
+        filter();
+        $$('.way', list).forEach((row, i) =>
+          move(
+            row,
+            [
+              { opacity: 0, translate: '0 10px' },
+              { opacity: 1, translate: '0 0' },
+            ],
+            {
+              duration: 460,
+              delay: i * 30,
+            },
+          ),
+        );
+      } catch (failure) {
+        if (wanted !== country) return;
+        list.replaceChildren(
+          h(
+            '.none',
+            h('h3', 'The banks didn’t load'),
+            words(failure),
+            h('button.btn', { type: 'button', onclick: () => load(country) }, h('span', 'Try again')),
+          ),
+        );
+      }
+    }
+    form.addEventListener('change', (e) => {
+      if (e.target.name !== 'bank') return;
+      go.disabled = false;
+      go.firstChild.textContent = `Go to ${e.target.value}`;
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = form.elements.bank?.value;
+      if (name) budget.connect(go, { country, name });
+    });
+    load(house().banks.at(-1)?.country || '');
+    return plainPage(connectTitle(), form);
+  }
+
+  budget.bankWords = { countRows, nameApart, daysLeft, leftSaid, room };
+  Object.assign(budget.views, { bank: bankPage, connect: connectPage });
+}
