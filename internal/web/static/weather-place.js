@@ -55,6 +55,7 @@
   let turn = 0; // what was asked before the latest look no longer counts
   let asking = false; // while it is, what is on show may be yesterday's, and is not to play
   let late = 0;
+  let failed = false; // the latest look that ended could not reach the weather
 
   function show(scene) {
     const text = scene ? JSON.stringify(scene) : '';
@@ -64,9 +65,11 @@
   }
 
   // What stands now is today's, the same as before or not. No scene given: what is on show stays.
-  function ends(scene) {
+  function ends(scene, missed = false) {
     clearTimeout(late);
     asking = false;
+    failed = missed;
+    budget.whereabouts.ended?.();
     if (scene !== undefined) show(scene);
     if (budget.sky.has) budget.piggy?.weathered?.();
   }
@@ -78,16 +81,21 @@
     if (!place) return ends(null);
     asking = true;
     clearTimeout(late);
-    late = setTimeout(ends, LATE, null);
+    let missed = true; // until an answer comes
+    late = setTimeout(() => ends(null, missed), LATE);
     let scene = null;
     try {
       scene = budget.sceneOf(await api('POST', '/api/weather', place), place.latitude);
+      missed = false;
     } catch (failure) {
       // Too many new places today: what is on show stays.
-      if (failure.code === 'weather-often') scene = undefined;
+      if (failure.code === 'weather-often') {
+        scene = undefined;
+        missed = false;
+      }
     }
     await figures();
-    if (mine === turn) ends(scene);
+    if (mine === turn) ends(scene, missed);
   }
 
   // As the app opens the kept place is renewed, but only where that raises no question.
@@ -119,6 +127,9 @@
     kept, keep, find, look,
     get asking() {
       return asking;
+    },
+    get failed() {
+      return failed;
     },
   };
   open();
