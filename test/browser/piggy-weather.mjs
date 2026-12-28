@@ -66,22 +66,18 @@ export default async function piggyWeather({ withState, check, open, finished, p
       await finished(page);
     });
 
-    await check('piggy weather: on a windy day the wind has its ears, and left to itself it holds its hat', async () => {
+    await check('piggy weather: on a windy day, left to itself, it holds its hat', async () => {
       const page = await standing();
-      const [calmEar, windyEar, held] = await page.run(`(() => {
+      const held = await page.run(`(() => {
         ${IN({ weather: 'cloud' })}
-        const ear = () => pet.springs()[5][1];
-        const calmEar = ear();
         Object.defineProperty(budget.sky, 'windy', { configurable: true, get: () => true });
-        const windyEar = ear();
         let held = 0;
         pet.holdHat = () => (held++, [pet.wait(0.1)]);
         Math.random = () => 0;
         Object.assign(pet, { fidget: 0, mood: 'fine' });
         steps(2);
-        return [calmEar, windyEar, held];
+        return held;
       })()`);
-      expect(windyEar > calmEar, `its ear heads for ${windyEar} in the wind, ${calmEar} without`);
       expect(held === 1, `it held its hat ${held} times`);
       await finished(page);
     });

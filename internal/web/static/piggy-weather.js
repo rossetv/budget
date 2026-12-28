@@ -209,8 +209,7 @@
     // What the wind has hold of: its ears and its scarf.
     springs() {
       const all = super.springs();
-      const blows = this.wind || (budget.sky?.windy && !kit.calm() ? 0.25 : 0);
-      const wind = blows * (this.gust || 1);
+      const wind = (this.wind || 0) * (this.gust || 1);
       all[5][1] = clamp(all[5][1] + wind * 17, -24, 24);
       all[7][1] += wind * 30;
       return all;
