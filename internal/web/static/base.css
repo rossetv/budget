@@ -1051,12 +1051,12 @@ input.switch:checked::after {
 #app:has(> #home.new):not(:has(> .over)) > #toast {
   bottom: calc(96px + env(safe-area-inset-bottom));
 }
-/* The button at the foot of a list stands higher under a short one, so a message comes in from the top, under the way back. */
-#app:has(> .over .foot) > #toast {
+/* A button at the foot of a list or a card stands higher under a short one, so a message comes in from the top, under the way back. */
+#app:has(> .over:nth-last-child(1 of .over) :is(.foot, .row.add, .plan-starts)) > #toast {
   top: calc(70px + env(safe-area-inset-top));
   bottom: auto;
 }
-#app:has(> .over .foot) > #toast:not(.on) {
+#app:has(> .over:nth-last-child(1 of .over) :is(.foot, .row.add, .plan-starts)) > #toast:not(.on) {
   transform: translate(-50%, -40px) scale(0.92);
 }
 /* On a computer the blue screen's button stands in the middle of the window, so a message comes in from the top. */
@@ -1069,7 +1069,7 @@ input.switch:checked::after {
     transform: translate(-50%, -40px) scale(0.92);
   }
   /* a page stands further down on a computer, its way back with it */
-  #app:has(> .over .foot) > #toast {
+  #app:has(> .over:nth-last-child(1 of .over) :is(.foot, .row.add, .plan-starts)) > #toast {
     top: calc(92px + env(safe-area-inset-top));
   }
 }

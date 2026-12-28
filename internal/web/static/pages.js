@@ -1066,6 +1066,7 @@
     const lines = [
       [icons.calendar(), 'Their plan and what they keep by hand are deleted'],
       held.length > 0 && [icons.check(), `${capital(both(held))} ${one ? 'becomes' : 'become'} yours`],
+      [kit.accIcon('piggy'), 'Goals that are only theirs become yours'],
       ...[true, false].map((counts) => {
         const some = accounts.filter((account) => account.counts === counts);
         const [come, their] = some.length > 1 ? [`${some.length} accounts come`, 'their'] : ['An account comes', 'its'];
@@ -1126,6 +1127,8 @@
         shutOff(false);
         p.changed();
         focused?.focus({ preventScroll: true });
+        // The question about leaving would have the message lie over its answers.
+        if (p.asked?.isConnected) budget.shut();
         refuse(failure, form);
         // What the page was drawn from is no longer so.
         if (failure.code === 'changed') {
@@ -1521,8 +1524,11 @@
     let deciding = false;
     const reachesBack = () => entry?.phase === 'now' && isChanged();
     // With none before it, a budget moved later leaves the weeks it had with none. The list is newest first.
-    const movesFirst = () =>
-      !isNew && entries.at(-1) === entry && draft.first > entry.first && (!entry.last || draft.first <= entry.last);
+    const movesFirst = () => !isNew && entries.at(-1) === entry && draft.first > entry.first;
+    // The day there is a budget again: the one picked, or the next budget's where the pick is past its start.
+    const budgetAgain = () => (entry.last && draft.first > entry.last ? addDays(entry.last, 1) : draft.first);
+    // Unless no week that can be seen would be left without a budget.
+    const leavesWithout = (o) => movesFirst() && budgetAgain() > view.page.trackFrom && o.span?.from < budgetAgain();
     // The first day of the present period, which the figures give cut where tracking began inside it.
     function periodStart() {
       const { first: start } = view.page.period;
@@ -1550,6 +1556,40 @@
       const t = draft.matched && transfer();
       return { ...change(), ...(t && { first: nearest(draft.first, t.every, t.day, 1) }) };
     }
+    // Whether the budget kept from that day is this one over again.
+    function isTwin() {
+      const kept = afterKeeping();
+      return (
+        draft.matched === entry.matched &&
+        kept.every === entry.every &&
+        (draft.matched ? draft.pick === (entry.pick || usual) : draft.amount === entry.amount && kept.day === entry.day)
+      );
+    }
+    function askEarlier(go) {
+      const heading = `What about earlier ${entry.every}s?`;
+      const none = `No budget before ${shortDay(budgetAgain())}`;
+      // Past the next budget's start, there are no weeks left for this one to be kept before.
+      if (budgetAgain() < draft.first) {
+        return budget.ask({ heading, yes: none, no: 'Keep editing', act: async () => go('all') });
+      }
+      const twin = isTwin();
+      const { first: begins } = afterKeeping();
+      budget.ask({
+        heading,
+        yes:
+          twin || begins === draft.first
+            ? `Keep it for earlier ${entry.every}s`
+            : `Start on ${shortDay(begins)}, keep earlier ${entry.every}s`,
+        no: none,
+        plain: true,
+        // A second budget like this one would change nothing, so there is nothing to save.
+        act: async () => {
+          if (twin) return void setTimeout(() => top() === p && pop(), 420);
+          if (!cutsNext(afterKeeping().first)) go('keep');
+        },
+        other: () => go('all'),
+      });
+    }
     // Begun after the next budget does, it would cut that one short and leave this one as it is.
     function cutsNext(begins) {
       if (!entry.last || begins <= entry.last) return false;
@@ -1563,9 +1603,13 @@
       // Read at the press: the note can arrive while this waits for its own answer.
       const read = heard === told;
       const asked = JSON.stringify(change());
+      const answered = () => (known?.values === asked ? known.outlook : undefined);
       let outlook;
       try {
-        outlook = await Promise.race([api('POST', `/api/budgets/${p.id}/preview`, change()), wait(8000)]);
+        // An answer for these very values serves, however late it came.
+        outlook = await (answered() ||
+          Promise.race([api('POST', `/api/budgets/${p.id}/preview`, change()).then((o) => learn(asked, o)), wait(8000)]));
+        outlook ||= answered();
       } catch (failure) {
         return refuse(failure, form);
       } finally {
@@ -1578,17 +1622,7 @@
         choice = chosen;
         form.requestSubmit();
       };
-      // Unless no week that can be seen would be left without a budget.
-      if (movesFirst() && draft.first > view.page.trackFrom && outlook.span?.from < draft.first) {
-        return budget.ask({
-          heading: `What about earlier ${entry.every}s?`,
-          yes: `Keep it for earlier ${entry.every}s`,
-          no: `No budget before ${shortDay(draft.first)}`,
-          plain: true,
-          act: async () => void (cutsNext(afterKeeping().first) || go('keep')),
-          other: () => go('all'),
-        });
-      }
+      if (leavesWithout(outlook)) return askEarlier(go);
       // Saved with no question, it is the note that says what changes.
       // A note that came only since the press is left up to be read, and the next press saves.
       const quietly = (chosen) => {
@@ -1671,6 +1705,9 @@
     // The values the note has answered, and those a press of Save is waiting for it to answer.
     let heard = '';
     let waiting = '';
+    // The last answer about a change, and the values it was about.
+    let known;
+    const learn = (values, outlook) => (known = { values, outlook }).outlook;
     function hold() {
       const mine = asked;
       const values = told;
@@ -1704,7 +1741,7 @@
       timer = setTimeout(async () => {
         try {
           const path = isNew ? '/api/budgets/preview' : `/api/budgets/${p.id}/preview`;
-          const outlook = await api('POST', path, change());
+          const outlook = learn(values, await api('POST', path, change()));
           if (mine !== asked) return;
           $('.wrong', first.closest('.field'))?.remove();
           const words = outlookWords(outlook);
@@ -1742,7 +1779,9 @@
         .at(-1);
     function outlookWords(o) {
       const words = [];
-      if (o.changes) {
+      // Where one of two answers is still to be chosen, what changes is not yet known.
+      const either = leavesWithout(o) && budgetAgain() === draft.first;
+      if (o.changes && !either) {
         const unit = o.length || 'period';
         const today = view.page.today;
         const present = o.changes === 1 && o.span && o.span.from <= today && !(o.span.to < today);
@@ -1783,7 +1822,8 @@
       if (o.before && !(was && was.amount === null)) {
         words.push(`${was && was.amount !== null ? entryTitle(was) : 'The budget before it'} ends on ${weekdayDay(o.before)}. `);
       }
-      if (o.opens) {
+      // Only one of two answers may open with a short period.
+      if (o.opens && !either) {
         words.push(
           `It opens with a short period until ${weekdayDay(addDays(o.opens, -1))}, and its first whole one begins on ${weekdayDay(o.opens)}. `,
         );
@@ -1958,7 +1998,8 @@
               : 'Type a plain number, such as 300.';
         unfit.textContent = said;
         unfit.hidden = !said;
-        const line = past ? past.rate : house.rate;
+        // An earlier budget with no saved rate has none: today’s is not its own.
+        const line = entry?.phase === 'earlier' ? (past?.rate ?? null) : house.rate;
         const shown = !over && value > 0 && inOwn(value, currency, line);
         translated.textContent = shown ? `${past ? '~' : ''}${shown}${rateDay(line)}` : '';
       };

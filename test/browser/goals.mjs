@@ -2227,6 +2227,28 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a save is said once the goal’s sheet takes the next press', async () => {
+      const page = await goalsPage(dev);
+      await openGoal(page, await named(dev, 'Standing desk'));
+      await noteToasts(page);
+      await page.run(`(() => {
+        window.busy_ = [];
+        const box = document.getElementById('toast');
+        new MutationObserver(() => box.textContent && busy_.push(!!document.querySelector('#sheet [aria-busy=true]'))).observe(box, { childList: true });
+      })()`);
+      await stub(page, 'GET', '/api/goals', 'hold');
+      await typeInto(page, EACH, '12');
+      await press(page, KEEP);
+      await page.until('held_.length === 1', 'the read after the save');
+      await new Promise((done) => setTimeout(done, 500));
+      await page.run('held_.pop().go()');
+      await page.until('said_.length === 1', 'the save to be said');
+      expect((await page.run('busy_')).join() === 'false', 'it was said while the sheet refused a press');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals a saving in doubt can be asked for again though the page shows it by now', async () => {
       const page = await goalsPage(dev);
       const desk = await named(dev, 'Standing desk');
@@ -2705,6 +2727,78 @@ export default async function goals(helpers) {
       expect(held.saved === sofa.price, `it holds ${held.saved}, not ${sofa.price}`);
       await openGoal(page, sofa);
       expect((await text(page, '#sheet .gl-dfig')) === '₸60,250 of ₸60,250', `it reads ${await text(page, '#sheet .gl-dfig')}`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-kzt', async (dev) => {
+    await check('goals the amounts to start from read in tenge as the price and the field beside them do', async () => {
+      const page = await goalsPage(dev);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Lamp');
+      // A price that does not come back from the bank's cents as it was typed, at whatever rate this household has.
+      const price = await page.run(`(() => {
+        const cent = budget.goals.data().rate.rate / 100;
+        for (let at = 1000; ; at += 10) if (Math.round(Math.round(at / cent) * cent) !== at) return at;
+      })()`);
+      const told = `₸${price.toLocaleString('en-IE')}`;
+      await typeInto(page, '#sheet input[name=price]', String(price));
+      await press(page, '#sheet .gl-ways label', 'Each week');
+      const chips = () => page.run(`[...document.querySelectorAll('#sheet .gl-presets button b')].map((b) => b.textContent)`);
+      // Those of this price, which the server works out.
+      await page.until(`document.querySelector('#sheet .gl-presets').textContent.endsWith('Fast${told}')`, 'the amounts for the price');
+      expect((await chips()).at(-1) === told, `the amounts to start from are ${await chips()}`);
+      await press(page, '#sheet .gl-presets button', 'Fast');
+      const easy = (await chips()).at(-1);
+      expect(`₸${await value(page, EACH)}` === easy, `the field holds ${await value(page, EACH)}, beside ${easy}`);
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      await openGoal(page, await named(dev, 'Lamp'));
+      const pressed = await page.run(`document.querySelector('#sheet .gl-presets button[aria-pressed=true] b')?.textContent`);
+      expect(`₸${await value(page, EACH)}` === pressed, `the field holds ${await value(page, EACH)}, beside ${pressed}`);
+      expect((await chips()).at(-1) === told, `the amounts to start from are ${await chips()}`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-kzt', async (dev) => {
+    await check('goals a new goal’s button names the amount the field holds, and that is what is saved', async () => {
+      const page = await goalsPage(dev);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Kettle');
+      const differ = [];
+      const compare = async (at) => {
+        const field = `₸${await value(page, EACH)}`;
+        const button = await text(page, SUBMIT);
+        if (!button.includes(`save ${field} a `)) differ.push(`${at}: the field holds ${field}, the button says ${button}`);
+      };
+      for (const price of [5010, 9990, 1000]) {
+        await typeInto(page, '#sheet input[name=price]', String(price));
+        if (price === 5010) await press(page, '#sheet .gl-ways label', 'Each week');
+        // The server works out the amounts for a price, and the last is all of so small a one.
+        const told = `Fast₸${price.toLocaleString('en-IE')}`;
+        await page.until(`document.querySelector('#sheet .gl-presets').textContent.endsWith('${told}')`, told);
+        for (const place of [200, 500, 800]) {
+          await page.run(`(() => {
+            const range = document.querySelector('#sheet .gl-range');
+            range.value = ${place};
+            range.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          await compare(`${price} at ${place}`);
+        }
+        for (const kind of ['Easy', 'Fast']) {
+          await press(page, '#sheet .gl-presets button', kind);
+          await compare(`${price}, ${kind}`);
+        }
+      }
+      expect(!differ.length, differ.join('; '));
+      const shown = await value(page, EACH);
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      const kettle = await named(dev, 'Kettle');
+      expect(kettle.saving === kettle.price, `it saves ${kettle.saving} of ${kettle.price} each week`);
+      await openGoal(page, kettle);
+      expect((await value(page, EACH)) === shown, `saved, the field holds ${await value(page, EACH)}, and held ${shown}`);
       await finished(page);
     });
   });
