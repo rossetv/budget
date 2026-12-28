@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -412,7 +413,7 @@ type walk struct {
 
 // apart stands where http.DefaultTransport does for the whole run, so that the test that signs people in
 // can run beside the others: the team's host and that test's own banks are answered by its sign-in, which
-// reaches nothing, and everything else goes out as before.
+// reaches nothing, and everything else may reach this machine only.
 type apart struct {
 	rest   http.RoundTripper
 	signed atomic.Pointer[signedIn]
@@ -429,12 +430,30 @@ func (a *apart) RoundTrip(r *http.Request) (*http.Response, error) {
 	if s := a.signed.Load(); s != nil && (r.URL.Host == team || r.URL.Host == s.banks) {
 		return s.signIn.RoundTrip(r)
 	}
+	if ip := net.ParseIP(r.URL.Hostname()); ip == nil || !ip.IsLoopback() {
+		if r.Body != nil {
+			_ = r.Body.Close()
+		}
+		return nil, fmt.Errorf("a test calls nobody outside this machine, and this was for %s", r.URL.Host)
+	}
 	return a.rest.RoundTrip(r)
 }
 
 func TestMain(m *testing.M) {
 	http.DefaultTransport = transport
 	os.Exit(m.Run())
+}
+
+func TestNoTestCallsOutOfThisMachine(t *testing.T) {
+	t.Parallel()
+	// A name that never resolves, so that a call let through reaches nobody either.
+	resp, err := http.Get("http://elsewhere.invalid/")
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "calls nobody outside this machine") {
+		t.Errorf("a call to another host was not refused: %v", err)
+	}
 }
 
 func TestNothingPrivateReachesAnyoneElse(t *testing.T) {
