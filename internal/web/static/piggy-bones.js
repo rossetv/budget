@@ -194,6 +194,11 @@
       super.wear(this.bones && this.bony ? 'bare' : name);
     }
 
+    // Whether a new week's money is due and not in: until it comes, what is held stays held.
+    get moneyLate() {
+      return !!window.budget?.view.page?.period?.now?.expected;
+    }
+
     // Whether it stands on the bar with nothing to do, where a scene that waits for it would begin.
     get atLeisure() {
       const { piggy, view } = window.budget || {};
@@ -211,13 +216,13 @@
       // No tick for a while means that nobody was looking.
       const unbroken = now - this.ticked < 1500;
       this.ticked = now;
-      if (!unbroken || !this.atLeisure) this.since_ = now;
+      if (!unbroken || this.moneyLate || !this.atLeisure) this.since_ = now;
       else if (now - this.since_ >= 6000) this.keeps = this.reviving = false;
     }
 
     look_() {
-      // Held as it is while a scene about it waits to begin, though not where nothing may move.
-      if (this.reviving || (this.keeps && !kit.calm())) return;
+      // Held as it is while a scene about it waits to begin, though not where nothing may move; for late money even there.
+      if (this.reviving || (this.keeps && (this.moneyLate || !kit.calm()))) return;
       const flesh = this.broke ? 0 : 1;
       if (flesh === this.flesh) return;
       this.flesh = flesh;

@@ -194,23 +194,34 @@ export default async function piggyBones({ withState, check, open, phone, finish
         time += 7200000;
         seen.awayForHours = passes(5);
         seen.left = passes(1.5);
+        // A new week's money that is late is what it waits for, however long.
+        budget.view.page.period.now.expected = { date: budget.view.page.today };
+        Object.assign(pet, { keeps: true, flesh: 1 });
+        pet.paint();
+        seen.late = passes(60);
         performance.now = real;
         return seen;
       })()`);
-      expect(quoted(seen) === quoted({ covered: false, held: false, soon: false, awayForHours: false, left: true }), quoted(seen));
+      expect(quoted(seen) === quoted({ covered: false, held: false, soon: false, awayForHours: false, left: true, late: false }), quoted(seen));
       await finished(page);
     });
 
     await check('piggy-bones with motion turned down it is never held', async () => {
       const page = await standing(dev);
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-      const bony = await page.run(`(() => {
+      const [bony, late] = await page.run(`(() => {
         const { pet } = budget.piggy;
-        Object.assign(pet, { keeps: true, flesh: 1 });
-        pet.paint();
-        return pet.bony;
+        const held = () => {
+          Object.assign(pet, { keeps: true, flesh: 1 });
+          pet.paint();
+          return pet.bony;
+        };
+        const bony = held();
+        budget.view.page.period.now.expected = { date: budget.view.page.today };
+        return [bony, held()];
       })()`);
       expect(bony, 'it is still a pig');
+      expect(!late, 'it turns to bones though the money is only late');
       await finished(page);
     });
   });
