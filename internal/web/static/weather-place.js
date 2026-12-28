@@ -57,7 +57,7 @@
     const text = scene ? JSON.stringify(scene) : '';
     if (text === shown) return;
     shown = text;
-    budget.sky.set(scene);
+    budget.sky.set(scene, budget.piggy?.skyDue?.());
     if (scene) budget.piggy?.weathered?.();
   }
 

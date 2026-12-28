@@ -58,6 +58,7 @@
   let frame = 0;
   let last = null;
   let bits = []; // whatever falls or flies
+  let begins = false; // whether it stands as its scene begins, which is still to play
   let owed = 0;
   let dirty = false; // what lies on the bar has changed
 
@@ -1425,8 +1426,10 @@
   }
 
   // The weather there is, or none. It stands there as it came to rest.
-  function set(next) {
+  // begin: it is to play soon, and lies there until then as it does at the start of that.
+  function set(next, begin = false) {
     scene = next || {};
+    begins = begin && !calm();
     if (!scene.weather) return clear();
     mount();
     show(scene.weather, false);
@@ -1436,7 +1439,11 @@
   function plays(seconds) {
     if (!kind || calm()) return;
     if (pending !== null) pending = true;
-    else if (seconds === undefined) show(kind, true);
+    else if (seconds === undefined && begins) {
+      begins = false;
+      start(PLAYS[kind]);
+      perform();
+    } else if (seconds === undefined) show(kind, true);
     else start(seconds, true);
   }
 
@@ -1491,7 +1498,8 @@
     pet.laden = '';
     // What stood there goes over into the new picture; without it, both would be gone for a moment.
     if (!first && !calm()) [still, moving, ground, edge, caps].forEach(fades);
-    redraw(calm() || !playing);
+    if (playing) begins = false;
+    redraw(calm() || !(playing || begins));
     // Flakes that already hang in the air as it begins.
     if (kind === 'snow') {
       const r = seeded(21);
@@ -1542,7 +1550,7 @@
     if (shape() === drawn) return;
     // On another width what lies there is laid again.
     if (Math.abs(bar.getBoundingClientRect().width - barW) < 0.5) return recut();
-    redraw(true);
+    redraw(!begins);
     go();
   }
   const anew = () => {
@@ -1762,7 +1770,7 @@
     get level() {
       return level;
     },
-    recut, stats, relay: () => redraw(true), felt: feel, perform,
+    recut, stats, relay: () => redraw(!begins), felt: feel, perform,
     ball: () => ball?.x,
     kick(dir) {
       if (ball) Object.assign(ball, { v: dir * 230, vu: 150 });

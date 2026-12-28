@@ -71,5 +71,40 @@ export default async function piggyWhole(helpers) {
       expect(outside[0] > 9 && !outside[1].length && !outside[2].length, `of ${outside[0]} things, outside: ${outside[1]}; in the air: ${outside[2]}`);
       await finished(page);
     });
+
+    await check('piggy-whole snow that is yet to melt lies there from the start, and what was swept of it stays swept', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.until('budget.piggy.x !== undefined', 'the piggy');
+      const lies = await page.run(`(() => {
+        const ground = document.querySelector('.foot');
+        const bar = ground.querySelector('.bar').getBoundingClientRect();
+        budget.sky.set({ weather: 'sun', night: '', level: 0, wet: { kind: 'snow', level: 0.6 }, thaw: 0 }, true);
+        const before = budget.sky.level;
+        // How much is drawn over the left end of the bar.
+        window.snow_ = () => {
+          const c = document.querySelector('.wx-ground');
+          const k = c.width / c.clientWidth;
+          const { data } = c.getContext('2d').getImageData((24 + 30) * k, 0, 40 * k, c.height);
+          return data.filter((a, i) => i % 4 === 3 && a > 200).length;
+        };
+        const fire = (type, x) => ground.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: bar.top - 4 }));
+        const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return frame().then(async () => {
+          const full = snow_();
+          fire('pointerdown', bar.left + 4);
+          for (let x = 10; x < 110; x += 10) fire('pointermove', bar.left + x);
+          fire('pointerup', bar.left + 110);
+          await frame();
+          const swept = snow_();
+          budget.sky.plays();
+          await frame();
+          return { before, full, swept, playing: snow_() };
+        });
+      })()`);
+      expect(lies.before === 0.6 && lies.full > 0, `it lies there as ${JSON.stringify(lies)}`);
+      expect(lies.swept < lies.full / 2 && lies.playing < lies.full / 2, `swept, it lies there as ${JSON.stringify(lies)}`);
+      await finished(page);
+    });
   });
 }

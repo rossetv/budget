@@ -70,6 +70,7 @@
   // Its own closing act is gone from the queue once something else has taken the piggy over.
   const running = () => !!last && (pet.act === last || pet.queue.includes(last));
   const today = () => new Date().toLocaleDateString('en-CA');
+  const skyDue = () => !!rec && rec.weather !== today();
 
   // ---- what the figures say
 
@@ -404,7 +405,7 @@
       }
     }
 
-    if (budget.sky?.has && rec.weather !== today()) then.push(item('weather', () => !!budget.sky?.has, () => (rec.weather = today())));
+    if (budget.sky?.has && skyDue()) then.push(item('weather', () => !!budget.sky?.has, () => (rec.weather = today())));
     return [...first.map((i) => ({ ...i, before: true })), ...then];
   }
 
@@ -686,6 +687,8 @@
 
   Object.assign(budget.piggy, {
     figures: safely(figures),
+    // Whether the weather has yet to play today.
+    skyDue,
     weathered: safely(() => {
       todo = true;
       schedule(0);
