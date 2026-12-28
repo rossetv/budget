@@ -514,7 +514,7 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
         await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
       };
       const private_ = await asks('Current account', 'Share Current account with everyone?');
-      expect(private_.includes('budget follows a regular transfer'), private_);
+      expect(private_.includes('budget follows a regular transfer') && private_.includes('set the budget again'), private_);
       await keep();
       const other = await asks('Holiday pocket', 'Share Holiday pocket with everyone?');
       expect(!other.includes('budget follows'), other);

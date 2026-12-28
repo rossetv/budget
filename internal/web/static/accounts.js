@@ -384,7 +384,7 @@
   }
 
   // What is said before a change of the accounts that count that takes from the budget the transfer it follows.
-  const LOSES = 'The budget follows a regular transfer and no longer can after this. Check the budget then.';
+  const LOSES = 'The budget follows a regular transfer. After this you may have to set the budget again.';
 
   // For the home's own lists, which open the same pages.
   budget.accountWords = {
