@@ -630,14 +630,13 @@
     timer ||= setTimeout(safely(pump), time);
   }
 
-  // Something else took over the scene under way: what it had yet to tell of money has been seen since, and what had
-  // not begun is still due.
+  // Something else took over the scene under way: what had not begun is still due, and so is the news of money that
+  // the scene was holding back.
   function tidy() {
     if (!last || running()) return;
     last = null;
     onStage = false;
     pet.hurry = false;
-    money.drop();
     walk = null;
   }
 
@@ -662,9 +661,16 @@
     }
     tidy();
     lay();
+    // News still waiting is told once the piggy is out of the hand.
+    if (money.waiting()) {
+      const handled = hands.free || 'held' in hands.holder.dataset || budget.piggy.carrying || (pet.busy && !pet.idling);
+      if (handled) schedule();
+      else play(scene);
+      return look();
+    }
     if (!todo || standing) return look();
     const hidden = !seen();
-    if (hidden || money.waiting() || walk || (pet.busy && !pet.idling)) {
+    if (hidden || walk || (pet.busy && !pet.idling)) {
       if (hidden) nod = false;
       look();
       if (!hidden) return schedule();

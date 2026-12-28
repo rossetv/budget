@@ -850,8 +850,11 @@ export default async function piggyVisit(helpers) {
       await answer(page, `spend_(period, { categoryId: eating_() }); limit_(coach, 'over', 1); coach.lines[0].share = 1.11`);
       await until(page, 'budget.piggy.pet.coaching?.ready', 'the card up');
       expect((await page.run('budget.piggy.pet.filled')) === 1.11, 'the card shows another share than that of the limit');
+      // A purchase's news waits behind the card, and the tap cuts the scene that holds it back.
+      await page.run(`{ const { pet } = budget.piggy; const own = pet.hiccup; pet.hiccup = () => (noted_.push('coin'), own.call(pet)); }`);
+      await answer(page, `spend_(period, { categoryId: eating_() })`);
       expect(await page.run(`budget.piggy.pet.touched('prop')`), 'its card feels nothing');
-      same(await played(page), ['over', 'comes'], 'after the tap');
+      same(await played(page), ['over', 'coin', 'nod', 'comes'], 'after the tap');
       await finished(page);
     });
 
