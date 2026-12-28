@@ -21,9 +21,9 @@ import (
 
 const databaseFile = "budget.db"
 
-// The default of 2 MB is smaller than the file, which would then be read anew, off what may be a slow
-// disk, at every request.
-const cacheKiB = 32 << 10
+// SQLite's 2 MB is smaller than the file, read anew at every request; more costs about twice its size in
+// memory, and a copy of the database as much again.
+const cacheKiB = 16 << 10
 
 // Store implements model.Store. Several processes may have the same folder open.
 type Store struct {
