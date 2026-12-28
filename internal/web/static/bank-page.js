@@ -177,6 +177,8 @@
         try {
           loses = await losesTransfer(account, on);
         } catch (failure) {
+          // What the page shows can be out of date.
+          follow();
           return failed(failure);
         } finally {
           asking = false;

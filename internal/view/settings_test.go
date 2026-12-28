@@ -133,6 +133,48 @@ func TestTheAdminIsNotToldThatTheTransferComesFromAnAccountTheyCannotSee(t *test
 	}
 }
 
+func TestAnAccountThePickedPayOnceCameIntoIsAskedAboutBeforeItGoesIn(t *testing.T) {
+	t.Parallel()
+	pay := func(account string, days ...model.Date) (out []model.Entry) {
+		for i, day := range days {
+			out = append(out, model.Entry{Account: account, Reference: fmt.Sprintf("%s-%d", account, i), Status: model.StatusBooked, Credit: true, Amount: 45000,
+				Currency: "EUR", Kind: model.EntryTransfer, BookingDate: day, Debtor: model.Party{Name: "Sample Studio", IBAN: "DE89370400440532013000"}})
+		}
+		return out
+	}
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 1000, pay("main", "2027-04-12", "2027-04-19", "2027-04-26", "2027-05-03")...)
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("old", "Old", "IE29AIBK93115212340000"), account("other", "Other", "IE29AIBK93115212340001"))
+	old := pay("old", "2027-03-01", "2027-03-08", "2027-03-15", "2027-03-22")
+	h.read(conn, counted("old", 500, old...), counted("other", 500))
+	inUse := func() bool {
+		s, err := h.Settings(t.Context())
+		h.must(err)
+		return slices.ContainsFunc(s.Budget.Transfers, func(r model.RegularTransfer) bool { return r.InUse })
+	}
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	if len(s.Budget.Transfers) != 1 {
+		t.Fatalf("transfers %+v", s.Budget.Transfers)
+	}
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Matched: true, Pick: s.Budget.Transfers[0].ID}}}}, nil
+	}))
+	if !inUse() {
+		t.Fatal("the budget does not follow the pay")
+	}
+	for account, want := range map[string]bool{"old": true, "other": false} {
+		if got, err := h.LosesTransfer(t.Context(), []string{"main", account}); err != nil || got != want {
+			t.Errorf("putting in %s loses it: %v, %v, want %v", account, got, err, want)
+		}
+	}
+	// And so it is, once it is in and read.
+	h.count("main", "old")
+	h.read(conn, counted("old", 500, old...))
+	if inUse() {
+		t.Error("the budget still follows the pay, so the question was for nothing")
+	}
+}
+
 func TestMoneyFromAnAccountCarriesTheOwnersNameForWhoMaySeeIt(t *testing.T) {
 	t.Parallel()
 	ibans := map[string]string{"one": "IE29AIBK93115212340001", "two": "IE29AIBK93115212340002"}

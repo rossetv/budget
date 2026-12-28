@@ -50,16 +50,14 @@ func LosesTransfer(l model.Ledger, now time.Time, counting []string) bool {
 func (r *Rules) counting(l model.Ledger, now time.Time, counting []string) *Rules {
 	l.Accounts = slices.Clone(l.Accounts)
 	accounts, unread := map[string]model.Account{}, map[string]bool{}
-	currency := ""
 	for i := range l.Accounts {
 		a := &l.Accounts[i]
+		// One that does not count has been read too, but only its traces are here.
+		hadEntries := a.InFigures()
 		a.Counts = slices.Contains(counting, a.Hash)
-		if a.Counts {
-			currency = a.Currency
-			if !a.InFigures() {
-				unread[a.Hash] = true
-				a.LastRead, a.BalanceRead = now, now
-			}
+		if a.Counts && !hadEntries {
+			unread[a.Hash] = true
+			a.LastRead, a.BalanceRead = now, now
 		}
 		accounts[a.Hash] = *a
 	}
@@ -90,7 +88,7 @@ func (r *Rules) counting(l model.Ledger, now time.Time, counting []string) *Rule
 	}
 	l.Traces = traces
 	then := *r
-	then.sorter = newSorter(l, model.CurrencyOf(currency).Code)
+	then.sorter = newSorter(l, r.currency.Code)
 	all, _ := then.sorter.sort(l, now.Location())
 	then.payments = newPayments(then.sorter.arrivals(all, r.today), r.today)
 	return &then
@@ -102,11 +100,11 @@ func entryOf(t model.Trace, holder, number string) model.Entry {
 		Amount: t.Amount, Currency: t.Currency, Kind: model.EntryTransfer, BookingDate: t.BookingDate, TransactionDate: t.Day}
 	party := model.Party{IBAN: number}
 	switch {
+	case number == "" && (t.Named == model.NamedSomeone || t.Other != ""):
+		// Whom it does not tell is still another than the owner's accounts and the payers known.
+		party.Name = strings.TrimSpace("unknown " + t.Other)
 	case t.Named == model.NamedOwner:
 		party.Name = holder
-	case number == "" && (t.Named == model.NamedSomeone || t.Other != ""):
-		// Somebody it does not name is still not the owner.
-		party.Name = strings.TrimSpace("unknown " + t.Other)
 	}
 	if t.Credit {
 		e.Debtor = party

@@ -559,7 +559,9 @@
             return what.change((ids) => ids, true).catch(notSaved);
           }
           e.preventDefault();
-          takeOut(ticked, `What is spent from ${a.name} stops coming off what’s left. The people ticked still see it.`).catch(notSaved);
+          takeOut(ticked, `What is spent from ${a.name} stops coming off what’s left. The people ticked still see it.`).catch((failure) =>
+            ['changed', 'not-found'].includes(failure.code) ? changedUnder() : notSaved(failure),
+          );
         });
         const hint = h('span.hint');
         settle(

@@ -591,6 +591,47 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
   });
 
   await withState('several-accounts', '', async (dev) => {
+    await check('a switch refused before its question, as things changed elsewhere, is read again', async () => {
+      const page = await open(dev.address, phone);
+      const send = async (method, path, body) => {
+        const status = await page.run(`fetch(${quoted(path)}, { method: ${quoted(method)}, headers: { 'Content-Type': 'application/json' }, body: ${quoted(JSON.stringify(body))} }).then((r) => r.status)`);
+        expect(status < 300, `${method} ${path} answered ${status}`);
+      };
+      const { accounts } = await asJson(page, '/api/accounts');
+      const [main, savings] = ['Main account', 'Savings'].map((name) => accounts.find((a) => a.name === name).id);
+      const { banks } = await asJson(page, '/api/settings');
+      const sample = banks.find((bank) => bank.accounts.some((a) => a.id === savings)).id;
+      await send('PUT', '/api/accounts', { accounts: [main, savings], confirm: [savings], was: [main], agreed: true });
+      await page.run(`budget.reread()`);
+
+      // On who sees it, the switch of an account that stopped counting elsewhere.
+      await page.run(`budget.push('account', ${quoted(savings)})`);
+      await page.until(`!!top_().querySelector('[data-go="sees/"]')`, 'the account');
+      await page.run(`top_().querySelector('[data-go="sees/"]').click()`);
+      const box = `top_().querySelector('input.switch')`;
+      await page.until(`heading_() === 'Who sees this account' && ${box}.checked`, 'who sees it');
+      await page.settled();
+      await send('PUT', '/api/accounts', { accounts: [main], confirm: [], was: [main, savings], agreed: true });
+      await page.run(`${box}.click()`);
+      await page.until(`!${box}.checked`, 'the switch as it is now');
+      expect(await page.run(`document.getElementById('sheet').hidden`), 'it was asked about all the same');
+      await finished(page, ['409']);
+
+      // On the bank's page, with another bank gone whose account counted.
+      const bank = await open(dev.address, phone);
+      await bank.run(`fetch('/api/accounts', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: ${quoted(JSON.stringify({ accounts: [main, savings], confirm: [savings], was: [main], agreed: true }))} }).then((r) => r.status)`);
+      await bank.run(`budget.reread()`);
+      await bankPage(bank, 'Example Bank');
+      const gone = await bank.run(`fetch('/api/banks/${sample}', { method: 'DELETE' }).then((r) => r.status)`);
+      expect(gone < 300, `disconnecting answered ${gone}`);
+      await bank.run(`${toggle('Budget')}.click()`);
+      await bank.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'the refusal');
+      await bank.until(`(${toggle('Budget')}.click(), ${heading('Share Budget with everyone?')})`, 'the question on a later press');
+      await finished(bank, ['409']);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
     await check('an account just put in says it is not read yet, and its figure follows the read', async () => {
       const page = await open(dev.address, phone);
       await shared(page, ['Savings']);

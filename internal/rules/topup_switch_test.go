@@ -14,7 +14,12 @@ func TestAChoiceOfAccountsSaysWhenItEndsTheTransferTheBudgetFollows(t *testing.T
 		joint, spare := h.Accounts[0], h.Accounts[1]
 		joint.Hash, joint.Name, joint.IBAN = "joint", "Joint", "DE75512108001245126199"
 		spare.Hash, spare.Name, spare.OtherID = "spare", "Spare", "S-3"
-		h.Accounts = append(h.Accounts, joint, spare)
+		// One that does not count has been read all the same, and what it holds is still traces.
+		spare.LastRead, spare.BalanceRead = joint.LastRead, joint.BalanceRead
+		h.Accounts[1].LastRead, h.Accounts[1].BalanceRead = joint.LastRead, joint.BalanceRead
+		dollars := spare
+		dollars.Hash, dollars.Name, dollars.OtherID, dollars.Currency = "dollars", "Dollars", "S-4", "USD"
+		h.Accounts = append(h.Accounts, joint, spare, dollars)
 		h.weekly(firstWednesday, "07:10", e, e, e, e, e, e, e)
 		return h
 	}
@@ -56,6 +61,7 @@ func TestAChoiceOfAccountsSaysWhenItEndsTheTransferTheBudgetFollows(t *testing.T
 		{"where it comes from goes in", nil, []string{"main", "joint", "savings"}, true},
 		{"where it comes into goes out", nil, []string{"joint"}, true},
 		{"an account it does not touch goes in", nil, []string{"main", "joint", "holidays"}, false},
+		{"an account in another currency, which the save refuses", nil, []string{"main", "joint", "dollars"}, false},
 		{"an account it does not touch goes out", nil, []string{"main"}, false},
 		{"picked, and another it came into first goes out", []func(h *history){early("joint"), pick}, []string{"main"}, true},
 		{"picked, and another it came into first goes in", []func(h *history){pick, early("spare")}, []string{"main", "joint", "spare"}, true},
