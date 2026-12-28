@@ -170,6 +170,30 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather that changes or goes while a finger holds the ball or the cloud is let go of', async () => {
+      const page = await home(dev);
+      const touch = (type, points) => page.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+      for (const next of [scene('fog'), 'null']) for (const kind of ['sun', 'cloud']) {
+        await page.run(`budget.sky.set(${scene(kind)})`);
+        await atRest(page);
+        const at = await page.run(`(() => {
+          const outer = document.querySelector('.hero').getBoundingClientRect();
+          const bar = document.querySelector('.bar').getBoundingClientRect();
+          const [x, y] = ${kind === 'sun'} ? [budget.sky.ball(), bar.top - outer.top - 11] : budget.sky.cloud();
+          return { x: bar.left + x, y: outer.top + y };
+        })()`);
+        await touch('touchStart', [at]);
+        await touch('touchMove', [{ x: at.x + 12, y: at.y }]);
+        const held = await page.run(kind === 'sun' ? 'budget.sky.ball()' : 'budget.sky.cloud()[0]');
+        await touch('touchMove', [{ x: at.x + 24, y: at.y }]);
+        expect((await page.run(kind === 'sun' ? 'budget.sky.ball()' : 'budget.sky.cloud()[0]')) > held, `the finger does not hold it in ${kind}`);
+        await page.run(`budget.sky.set(${next})`);
+        await touch('touchMove', [{ x: at.x + 36, y: at.y }]);
+        await touch('touchEnd', []);
+      }
+      await finished(page);
+    });
+
     await check('weather with less motion it does its work in one step', async () => {
       const page = await home(dev, { calm: true });
       await page.run(`budget.sky.set(${scene('thunder')})`);

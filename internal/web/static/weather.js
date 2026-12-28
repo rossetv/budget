@@ -548,7 +548,7 @@
 
   function lay(full) {
     const r = seeded(3);
-    [snow, pile, puddle, ball, cloud, blown] = [[], [], null, null, null, []];
+    [snow, pile, puddle, ball, cloud, blown, hand] = [[], [], null, null, null, [], null];
     const at = felt ? felt.x : spotOf();
     level = scene.level;
     const lies = lying();
@@ -1450,7 +1450,7 @@
     frame = 0;
     rest();
     for (const canvas of [still, moving, ground, edge, caps]) canvas.remove();
-    [snow, pile, puddle, ball, cloud, blown, holes, level, wet, dirty] = [[], [], null, null, null, [], [], 0, null, false];
+    [snow, pile, puddle, ball, cloud, blown, hand, holes, level, wet, dirty] = [[], [], null, null, null, [], null, [], 0, null, false];
     Object.assign(pet, { wind: 0, load: 0, laden: '' });
     pet.wake();
   }
