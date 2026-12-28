@@ -369,7 +369,8 @@ export default async function piggy(helpers) {
         for (const { name, prototype } of layers) {
           for (const [method, own] of Object.entries(Object.getOwnPropertyDescriptors(prototype))) {
             if (method === 'constructor') continue;
-            const calls = [own.value, own.get, own.set].filter((one) => typeof one === 'function').every((one) => one.toString().includes('super.' + method));
+            // Without its comments, and by the whole name: super.waits is no call of wait.
+            const calls = [own.value, own.get, own.set].filter((one) => typeof one === 'function').every((one) => new RegExp('super\\\\.' + method + '\\\\b').test(one.toString().replace(/\\/\\*[^]*?\\*\\/|\\/\\/.*/g, '')));
             if (from.has(method) && !calls) hidden.push(name + '.' + method + ' over ' + from.get(method));
             from.set(method, name);
           }
