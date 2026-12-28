@@ -82,6 +82,7 @@
   function drop(u) {
     uploads.delete(u);
     holdPage();
+    if (u.url) URL.revokeObjectURL(u.url);
     // Asked for even where the file is still being stored: the store takes the two in turn.
     store.drop(u.key).catch(() => {});
   }
@@ -129,20 +130,21 @@
     else kit.toast(words);
   }
 
-  // The share sheet where there is one, else a download. Says whether the file is known to have gone: what becomes of
-  // a download is not told.
+  // The share sheet where there is one, else a download.
   async function give(u) {
-    const ending = u.body.type === 'application/pdf' ? 'pdf' : 'jpg';
+    const ending = isPDF(u) ? 'pdf' : 'jpg';
     const copy = new File([u.body], `${decodeURIComponent(u.name)}.${ending}`, { type: u.body.type });
-    if (navigator.canShare?.({ files: [copy] })) {
-      await navigator.share({ files: [copy] });
-      return true;
-    }
+    if (navigator.canShare?.({ files: [copy] })) return navigator.share({ files: [copy] });
     const link = h('a', { href: URL.createObjectURL(copy), download: copy.name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    return false;
   }
+
+  // Which file it is: the photo itself, or a PDF's name.
+  const isPDF = (u) => u.body.type === 'application/pdf';
+  const picture = (u) =>
+    h('span.rx-mini', { 'aria-hidden': 'true' }, isPDF(u) ? 'PDF' : h('img', { src: (u.url ||= URL.createObjectURL(u.body)), alt: '' }));
+  const called = (u) => isPDF(u) && h('b.rx-file', decodeURIComponent(u.name));
 
   // A file that cannot be added may be the only copy, so it is handed to the person. Never over a sheet that is up: it
   // comes once that has closed. And never to another than whose it is.
@@ -177,13 +179,15 @@
     };
     const save = h(
       'button.btn.wide.main',
-      { onclick: () => (theirs(u) ? done() : give(u).then((gone) => gone && done(), () => {})) },
-      h('span', u.body.type === 'application/pdf' ? 'Save the PDF' : 'Save the photo'),
+      // A share sheet that is dismissed takes nothing, and the offer stays.
+      { onclick: () => (theirs(u) ? done() : give(u).then(done, () => {})) },
+      h('span', isPDF(u) ? 'Save the PDF' : 'Save the photo'),
     );
     budget.raise(
       [
         h('h2', { id: 'sheet-title' }, 'Not added'),
         h('p.ask', `The receipt for ${u.merchant}.`),
+        h('p.rx-which', picture(u), called(u)),
         save,
         h('button.btn.wide.keep', { onclick: done }, h('span', 'Discard')),
       ],
@@ -328,7 +332,8 @@
       return h(
         '.unsaved',
         { role: 'status' },
-        h('p', h('span', `Not added${reason}`), act('Try again', own(() => tryAgain(u))), act('Discard', discard)),
+        picture(u),
+        h('div', called(u), h('p', h('span', `Not added${reason}`), act('Try again', own(() => tryAgain(u))), act('Discard', discard))),
       );
     }
 

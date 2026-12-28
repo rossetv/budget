@@ -85,8 +85,34 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
-.receipts .unsaved p {
-  padding-left: 48px;
+.receipts .unsaved:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+}
+.receipts .unsaved div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rx-file {
+  font-size: 14px;
+}
+.rx-which .rx-mini {
+  outline: 1px solid color-mix(in srgb, var(--mute) 35%, transparent);
+}
+.rx-which {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  overflow-wrap: anywhere;
+}
+.rx-which .rx-mini,
+.rx-which .rx-mini img {
+  width: 72px;
+  height: 88px;
 }
 .rx-full {
   margin: 6px 0 4px 48px;

@@ -743,22 +743,47 @@ export default async function receipts(helpers) {
       await finished(page, ['404']);
     });
 
-    await check('receipts a file not found stays after a download, which may not have saved it, until discarded', async () => {
+    await check('receipts an offer closes once its file is downloaded, and does not come back', async () => {
       await left('downloaded', unknown);
-      const page = await open(dev.address, phone);
+      let page = await open(dev.address, phone);
       await offered(page);
       await page.run(`navigator.canShare = undefined;
         window.saved_ = '';
         HTMLAnchorElement.prototype.click = function () { saved_ = this.download; }`);
       await answer(page, 'Save the PDF');
-      await page.settled();
-      expect((await page.run('saved_')) === 'downloaded.pdf', `it downloaded “${await page.run('saved_')}”`);
-      await offered(page);
-      await waitsOnDevice(page, 1);
-      await answer(page, 'Discard');
       await shut(page);
+      expect((await page.run('saved_')) === 'downloaded.pdf', `it downloaded “${await page.run('saved_')}”`);
       await waitsOnDevice(page, 0);
       await finished(page, ['404']);
+      page = await opened();
+      expect(await page.run(`!${offer}`), 'it is offered again');
+      await finished(page);
+    });
+
+    await check('receipts a file not added shows which it is, in its row and in the offer', async () => {
+      const { page } = await wired('offline');
+      const shown = (at) => `(() => {
+        const picture = ${at}.querySelector('img');
+        return picture ? picture.complete && picture.naturalWidth > 0 : ${at}.textContent.includes('which one');
+      })()`;
+      for (const [name, type] of [['which one.pdf', 'application/pdf'], ['IMG_2.png', 'image/png']]) {
+        await pick(page, name, type, type === 'application/pdf' && pdf('which'));
+        await lineSays(page, 'Not added');
+        await page.until(shown(line), `the row to show ${name}`);
+        await snap(page, `which-${type.split('/')[1]}`);
+        await page.run(`net_ = 'gone'`);
+        await inLine(page, 'Try again');
+        await page.until(`!${line}`, 'the line to go');
+        await page.run(`document.querySelector('#sheet button.shut').click()`);
+        await offered(page);
+        await page.until(shown(offer), `the offer to show ${name}`);
+        await snap(page, `offer-${type.split('/')[1]}`);
+        await answer(page, 'Discard');
+        await shut(page);
+        await reopen(page);
+        await page.run(`net_ = 'offline'`);
+      }
+      await finished(page);
     });
 
     // The app opened where every upload is refused, counting how often the page is loaded.
