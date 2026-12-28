@@ -471,11 +471,11 @@
     weather: () => (budget.sky.plays(), []),
   };
 
-  // Each is asked again as its turn comes: figures may have come since the scene was made.
+  // Each is asked again as its turn comes: figures, or a page over the piggy, may have come since the scene was made.
   const actsOf = (items) =>
     items.map((i) =>
       pet.do(() => {
-        if (!i.holds()) return;
+        if (!seen() || !i.holds()) return;
         i.begin();
         turned();
         pet.next(...ACTS[i.name](i));

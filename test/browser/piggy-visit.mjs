@@ -375,6 +375,33 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
 
+    await check('piggy-visit what has not begun when Settings opens over it waits whole, and plays back home', async () => {
+      const page = await standing(dev);
+      const full = `period.now.budgetLeft = 100000; period.now.extra = 5000000`;
+      for (const [what, change, want, look] of [
+        ['a red card', `spend_(period, { categoryId: eating_() }); limit_(coach, 'over', 1)`, ['over', 'comes'], [1, 0]],
+        ['another size', full, ['resize'], [1, 0]],
+        ['bones', `period.now.extra = 0; used_(period)`, ['usedUp'], [1, 1]],
+        ['new life', full, ['newLife'], [0, null]],
+      ]) {
+        await page.run('void budget.piggy.pet.stop()');
+        await answer(page, change);
+        await made(page);
+        await page.run(`void budget.push('settings')`);
+        await page.until('budget.stack.length === 1', 'Settings');
+        same(await played(page), [], `${what} under Settings`);
+        const got = await page.run('(({ pet }) => [pet.flesh, pet.build])(budget.piggy)');
+        expect(got[0] === look[0] && (look[1] === null || Math.abs(got[1] - look[1]) < 0.3), `${what} under Settings: it looks like ${quoted(got)}`);
+        expect(await page.run(`![...budget.pager.querySelectorAll('li')].some((li) => li.getAnimations().length)`), `${what}: a row is kept unseen`);
+        await page.run('history.back()');
+        await page.until('!budget.stack.length', 'home');
+        same(await played(page), want, `${what} back home`);
+        same(await played(page), [], `${what} once more`);
+        await page.run('{ const now = Date.now(); Date.now = () => now + 130 * 60000; }');
+      }
+      await finished(page);
+    });
+
     await check('piggy-visit another person, and five weeks, remove the record though there are no figures', async () => {
       const page = await standing(dev);
       for (const [what, run] of [
