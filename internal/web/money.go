@@ -90,10 +90,9 @@ func (s *server) count(w http.ResponseWriter, r *http.Request, me model.Person) 
 // askTransfer refuses a choice of accounts that takes from the budget the transfer it follows, until the admin has
 // agreed to that. Where they only check, it answers and is done.
 func (s *server) askTransfer(w http.ResponseWriter, r *http.Request, counting []string, answer model.TransferAnswer) (done bool, err error) {
-	// The app's view knows it; a narrower one serves every other path.
 	loses := false
-	if v, ok := s.view.(model.CountView); ok && (answer.Check || !answer.Agreed) {
-		if loses, err = v.LosesTransfer(r.Context(), counting); err != nil {
+	if answer.Check || !answer.Agreed {
+		if loses, err = s.view.LosesTransfer(r.Context(), counting); err != nil {
 			return false, err
 		}
 	}

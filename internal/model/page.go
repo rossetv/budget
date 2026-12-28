@@ -1,9 +1,6 @@
 package model
 
-import (
-	"context"
-	"time"
-)
+import "time"
 
 // Everything the page receives is always present: null, "" or an empty list means there is none.
 // Instants are sent in UTC and shown in the person's time zone; Date fields are calendar days with no zone.
@@ -490,13 +487,6 @@ type TransferCheck struct {
 
 // ProblemLosesTransfer is a 409.
 const ProblemLosesTransfer ProblemCode = "loses-transfer"
-
-// CountView is the part of the view that knows what a choice of accounts does to the budget.
-type CountView interface {
-	// LosesTransfer says whether the budget, or a later one, could no longer follow its transfer if these
-	// accounts, by Account.Hash, were those that count. It is the admin's; the caller checks that.
-	LosesTransfer(ctx context.Context, counting []string) (bool, error)
-}
 
 // BudgetInput is a budget as the admin gives it, to add or to put in place of another.
 type BudgetInput struct {

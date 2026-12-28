@@ -504,6 +504,7 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
       await page.run(`${box('Rainy day')}.click()`);
       await page.until(`document.getElementById('toast').textContent.includes('in the budget')`, 'another account in');
       const out = await asks('Main account', 'Take Main account out of the budget?');
+      await snap(page, 'bank-page-loses-transfer');
       expect(out.includes('budget follows a regular transfer'), out);
       await keep();
       // The account just put in is still being read, which draws the switches again.

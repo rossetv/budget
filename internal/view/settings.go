@@ -118,8 +118,6 @@ func (s *sight) settings() model.Settings {
 	return out
 }
 
-var _ model.CountView = (*View)(nil)
-
 // LosesTransfer says nothing of a choice that the save refuses for an account not everyone sees, so that nobody
 // learns from it what goes on in one.
 func (v *View) LosesTransfer(ctx context.Context, counting []string) (bool, error) {

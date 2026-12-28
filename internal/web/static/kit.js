@@ -844,6 +844,7 @@
     'not-shared': 'Not everyone sees that account yet. It has to be shown to everyone before it can count.',
     counts: 'This account counts in the shared budget, so everyone sees it. The admin can stop it counting first.',
     changed: 'This had changed since, so look at it again.',
+    'loses-transfer': 'Things changed meanwhile: the budget would now lose the regular transfer it follows. Close this and try again.',
     'no-price-key': 'Share prices aren’t being looked up. The admin can set that up in Settings, under Share prices.',
     'key-refused': 'Alpha Vantage refused the key. Check it in Settings, under Share prices.',
     'no-lookups': 'No more prices can be looked up today. Try again tomorrow.',
