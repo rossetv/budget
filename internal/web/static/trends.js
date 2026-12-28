@@ -216,6 +216,15 @@
       return row(up ? 'Over budget' : 'Under budget', by(up ? 'up' : 'down', amount));
     }
 
+    // With one category the line under the chart leads to the purchases behind it.
+    function head(bar, text) {
+      if (!data.category) return h('b.tr-head', text);
+      const month = calendarMonth(bar) && kit.day(bar.first, { month: 'long', ...kit.yearOf(bar.first, budget.view.page.today) });
+      const arg = { category: data.category, first: bar.first, last: bar.last, name: month || when(bar) };
+      const press = (e) => budget.busy(e.currentTarget, budget.insightsSheets.purchases(arg));
+      return h('button.tr-head', { type: 'button', 'data-go': 'trends-line/', onclick: press }, h('span', text), kit.icons.arrow());
+    }
+
     function drawCompare() {
       const bar = data.bars[picked];
       if (!bar) {
@@ -228,7 +237,7 @@
       const largest = found.top || [];
       const name = [`${when(bar)}${bar.soFar ? ', so far' : ''}`, data.category && what(), cash(found.total, data.currency, true)];
       compare.replaceChildren(
-        h('b.tr-head', name.filter(Boolean).join(' · ')),
+        head(bar, name.filter(Boolean).join(' · ')),
         ...(versus ? [h('ul.tr-top.tr-vs', versus)] : []),
         ...(largest.length
           ? [

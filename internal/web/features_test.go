@@ -147,6 +147,10 @@ func TestTrendsAndSearchTakeOnlyValidAsking(t *testing.T) {
 			answer[model.Trends](t, s.do(t, "GET", "/api/trends"+q, who, ""), http.StatusOK)
 		}
 	}
+	days := "/api/insights/purchases?category=" + itoa(spending) + "&first="
+	answer[model.InsightsPurchases](t, s.do(t, "GET", days+"2027-04-01&last=2027-04-30", alex, ""), http.StatusOK)
+	wantField(t, s.do(t, "GET", days+"April&last=2027-04-30", alex, ""), "first")
+	wantField(t, s.do(t, "GET", days+"2027-04-01", alex, ""), "last")
 	wantField(t, s.do(t, "GET", "/api/trends?by=year", alex, ""), "by")
 	wantField(t, s.do(t, "GET", "/api/trends?category=abc", alex, ""), "category")
 

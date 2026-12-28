@@ -300,7 +300,8 @@
     );
   }
 
-  // arg is { range, category: id }, { range, place: key } or { day: 'YYYY-MM-DD' }.
+  // arg is { range, category: id }, { range, place: key }, { day: 'YYYY-MM-DD' } or, for one bar of the chart over
+  // time, { category: id, first, last, name }.
   function listOf(arg) {
     if (arg.day) {
       return {
@@ -322,7 +323,8 @@
         },
       };
     }
-    const query = arg.category != null ? { range: arg.range, category: arg.category } : { range: arg.range, place: arg.place };
+    const of = arg.category != null ? { category: arg.category } : { place: arg.place };
+    const query = arg.first ? { ...of, first: arg.first, last: arg.last } : { range: arg.range, ...of };
     return {
       load: () => get('purchases', query),
       build: (d, level) => {
@@ -331,7 +333,7 @@
           title(placeName(d.name)),
           hero(
             amount(d.total, d.currency, d.exact),
-            d.kind === 'place' ? [visited(d.visits, d.total), d.category && ` · ${d.category}`] : periodName(d.range, d.period),
+            d.kind === 'place' ? [visited(d.visits, d.total), d.category && ` · ${d.category}`] : arg.name || periodName(d.range, d.period),
           ),
           strip(d.weeks, d.currency),
           (d.days || []).map((g) => group(level, dayName(g.date), g, d.currency, d.exact)),

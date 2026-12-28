@@ -155,6 +155,26 @@ func TestInsightsListsLeakNothingBeyondTheLookBack(t *testing.T) {
 	}
 }
 
+func TestInsightsListsACategoryOfAnyStretchOfDaysAddsUpToItsBarInTheTrends(t *testing.T) {
+	t.Parallel()
+	h := listsHome(t)
+	bar := h.trends(h.alex, model.TrendWeek, model.CategoryGroceries).Bars
+	before := bar[len(bar)-2]
+	got, err := h.InsightsCategoryBetween(t.Context(), h.alex, model.InsightsSpan{First: before.First, Last: before.Last}, model.CategoryGroceries)
+	h.must(err)
+	if got.Name != "Groceries" || got.Total != before.Total || got.Total != 1000 || len(got.Days) != 1 || got.Days[0].Date != "2027-04-26" || len(got.Weeks) != 0 {
+		t.Errorf("%+v against the bar %d", got, before.Total)
+	}
+	h.limit(h.sam, model.LookBackPeriod)
+	var beyond *OutOfReachError
+	if _, err := h.InsightsCategoryBetween(t.Context(), h.sam, model.InsightsSpan{First: before.First, Last: before.Last}, model.CategoryGroceries); !errors.As(err, &beyond) {
+		t.Errorf("days before the look-back: %v", err)
+	}
+	if _, err := h.InsightsCategoryBetween(t.Context(), h.alex, model.InsightsSpan{First: "2027-01-01", Last: "2027-04-30"}, model.CategoryGroceries); err == nil {
+		t.Error("a stretch longer than any bar is answered")
+	}
+}
+
 func TestInsightsListsPurchasesByDayCarryNoPayer(t *testing.T) {
 	t.Parallel()
 	h := listsHome(t)

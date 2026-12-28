@@ -477,6 +477,62 @@ func (v *View) InsightsCategoryPurchases(ctx context.Context, p model.Person, r 
 	return out, nil
 }
 
+// longestBar is more days than any bar of the trends holds: a month, or a budget period of one.
+const longestBar = 62
+
+// InsightsCategoryBetween gives what a category took on the days of one bar of the trends, by day. Days the person
+// may not see are refused as InsightsDay refuses them.
+func (v *View) InsightsCategoryBetween(ctx context.Context, p model.Person, days model.InsightsSpan, id int64) (model.InsightsPurchases, error) {
+	if days.Last < days.First || days.First.DaysTo(days.Last) >= longestBar {
+		return model.InsightsPurchases{}, &model.FieldError{Field: "last", Message: "Choose a week or a month."}
+	}
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return model.InsightsPurchases{}, err
+	}
+	c, ok := s.categories[id]
+	if id != 0 && !ok {
+		return model.InsightsPurchases{}, model.ErrNotFound
+	}
+	if err := s.reaches(days.First); err != nil {
+		return model.InsightsPurchases{}, err
+	}
+	g := s.glance()
+	rate, err := g.translation(ctx, days)
+	if err != nil {
+		return model.InsightsPurchases{}, err
+	}
+	var mine []model.Purchase
+	visits := 0
+	for _, b := range s.money.spending() {
+		if !inSpan(days, b.Day()) || !inSpending(b) {
+			continue
+		}
+		p := s.purchase(b)
+		if p.CategoryID != id {
+			continue
+		}
+		if g.shown {
+			c, err := g.rateOf(ctx, p.Date)
+			if err != nil {
+				return model.InsightsPurchases{}, err
+			}
+			p = c.purchase(p)
+			p.Rate = c.line
+		}
+		if p.Amount > 0 {
+			visits++
+		}
+		mine = append(mine, p)
+	}
+	out := model.InsightsPurchases{Period: days, Kind: "category", Key: strconv.FormatInt(id, 10), Name: uncategorised, Icon: uncategorisedIcon,
+		Total: s.once(mine), Visits: visits, Currency: g.currency(rate), Exact: !g.shown, Rate: rate, Weeks: []model.InsightsBar{}, Days: group(mine)}
+	if id != 0 {
+		out.Name, out.Icon = c.Name, c.Icon
+	}
+	return out, nil
+}
+
 // InsightsPlacePurchases gives what a place took in the range, by day; ErrNotFound when nothing was bought there.
 func (v *View) InsightsPlacePurchases(ctx context.Context, p model.Person, r model.InsightsRange, key string) (model.InsightsPurchases, error) {
 	in, err := v.insights(ctx, p, r)
@@ -544,6 +600,18 @@ func (in insights) sheet(r model.InsightsRange, kind, key string, by func(model.
 	return out
 }
 
+// reaches refuses a day the person may not see, as the week page refuses it.
+func (s *sight) reaches(day model.Date) error {
+	from := s.money.from()
+	if day >= from {
+		return nil
+	}
+	if s.money.track > s.money.since {
+		return &model.NotTrackedError{From: s.money.track}
+	}
+	return &OutOfReachError{Since: from}
+}
+
 // InsightsDay gives one day's purchases, and how far it was from its share of the budget. A day the person may
 // not see is refused as the week page refuses it, a day after the current week is ErrNotFound. A day with no period stored,
 // before the oldest, is an empty day. The amounts are in the currency the week that holds the day has as an
@@ -558,11 +626,8 @@ func (v *View) InsightsDay(ctx context.Context, p model.Person, day model.Date) 
 	if day > g.span(model.InsightsWeek).Last {
 		return model.InsightsDay{}, model.ErrNotFound
 	}
-	if from := s.money.from(); day < from {
-		if s.money.track > s.money.since {
-			return model.InsightsDay{}, &model.NotTrackedError{From: s.money.track}
-		}
-		return model.InsightsDay{}, &OutOfReachError{Since: from}
+	if err := s.reaches(day); err != nil {
+		return model.InsightsDay{}, err
 	}
 	// The day is in the currency its week has on the page.
 	rate, err := g.translation(ctx, g.week(day))
