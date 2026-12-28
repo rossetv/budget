@@ -90,8 +90,11 @@
     const day = planned / days;
     const left = Math.max(1, kit.daysBetween(view.page.today, last) + 1);
     const enough = now.budgetLeft / (day * left);
-    // Where the pace says that some will be left, it does not slim; while it is too soon to say, only a little.
-    const worst = { left: 0, 'new-period': 0.35 }[now.pace?.kind] ?? (now.pace ? 1 : 0.35);
+    // With nothing left it is a skeleton, which is drawn thin, whatever is said to come.
+    if (now.budgetLeft <= 0) return -1;
+    // Where the pace says that some will be left, it does not slim. With no pace (a daily budget, or a bank no longer
+    // connected) there is no forecast to go by, so only a little.
+    const worst = now.pace ? (now.pace.kind === 'left' ? 0 : 1) : 0.35;
     const slim = Math.min(worst, clamp((0.9 - enough) / 0.6, 0, 1));
     if (slim > 0) return -slim;
     return clamp(Math.log2(1 + Math.max(0, now.extra || 0) / day / 7) / Math.log2(1 + 90 / 7), 0, 1);
