@@ -801,4 +801,27 @@ export default async function home(helpers) {
       });
     });
   }
+
+  // Six hours old on waking, then read again: the line it gives way to is shorter than the one that fades.
+  await withState('usual', '', async (dev) => {
+    await check('home old figures give way on one line', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.run(`(() => { const now = Date.now.bind(Date); window.ahead_ = 6 * 3600e3; Date.now = () => now() + window.ahead_; })()`);
+      await page.until(`/^6 hours old/.test(document.querySelector('.sync > span').textContent)`, 'the age');
+      const faded = await page.run(`new Promise((done) => {
+        const age = document.querySelector('.sync');
+        new MutationObserver((_, seen) => {
+          const was = age.querySelector(':scope > .was');
+          if (!was) return;
+          seen.disconnect();
+          done([was.scrollHeight, was.textContent]);
+        }).observe(age, { childList: true });
+        window.ahead_ = 0;
+        budget.reread();
+      })`);
+      expect(faded[0] <= 24, `“${faded[1]}” fades ${faded[0]} px tall`);
+      await finished(page);
+    });
+  });
 }

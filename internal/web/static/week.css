@@ -325,6 +325,11 @@
 .step h2 > span {
   display: block;
 }
+/* The age line is as wide as its words, and a longer one fading out would break to fit the shorter one after it. */
+.sync > .was {
+  right: auto;
+  width: max-content;
+}
 .step h2 > .was {
   display: flex;
   justify-content: center;
