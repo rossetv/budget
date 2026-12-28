@@ -433,7 +433,8 @@
               'button',
               { type: 'button', value: cut, onclick: () => pick(cut) },
               h('span', KINDS[kind]),
-              h('b', money(cut)),
+              // Worked out in the bank's cents, it can come back a digit off the price it stands beside.
+              h('b', money(G.even(cut))),
             ),
           ),
         );
@@ -470,8 +471,8 @@
       each.textContent = `Each ${every}`;
       for (const one of [input, range]) one.setAttribute('aria-label', each.textContent);
       const amount = used();
-      // What the goal keeps reads as it was typed.
-      const figured = held() ? G.even(amount) : amount;
+      // One figure for one amount, here, on the buttons above and as the goal reads once saved.
+      const figured = G.even(amount);
       let plan = held() || (remaining > 0 && amount > 0 ? G.finishFor(amount, remaining, goal) : null);
       if (!plan?.periods) plan = null; // too little to count, or nothing saves it as things stand
       if (from !== input && !isWrong(input)) input.value = amount ? written(figured) : '';
@@ -480,11 +481,11 @@
       range.disabled = !remaining || !most();
       date.disabled = dateless;
       vars(range, { '--v': `${(range.value / TOP) * 100}%` });
-      range.setAttribute('aria-valuetext', plan ? `${money(amount)}, ${planDate(plan.date)}` : '–');
+      range.setAttribute('aria-valuetext', plan ? `${money(figured)}, ${planDate(plan.date)}` : '–');
       paintFinish(plan);
       // More was chosen than there is room for by now.
       const cut = chosen > room && amount === room;
-      part.textContent = cut ? upTo(room) : amount > 0 && whole ? `${share(amount / whole)} of budget` : '';
+      part.textContent = cut ? upTo(G.even(room)) : amount > 0 && whole ? `${share(amount / whole)} of budget` : '';
       paintChips(amount);
       // Without a date to show, an amount is still offered where it turns off or lowers what a goal saves.
       const offered = !held() && !isWrong(input) && (plan || (kept && (!amount || dateless)));
@@ -504,7 +505,7 @@
       if (typed <= most()) return pick(typed, input);
       pick(most());
       input.dataset.cut = input.value;
-      part.textContent = upTo(most()); // until the next change, or the field is left
+      part.textContent = upTo(G.even(most())); // until the next change, or the field is left
     });
     selectOnFocus(input);
     input.addEventListener('blur', () => paint());
@@ -1323,7 +1324,7 @@
           keep.hidden = !x || same || (!x.amount && !goal.saving);
           if (x) {
             keep.firstChild.textContent = x.amount
-              ? `Save ${money(x.amount)} a ${d.every} from ${G.date(d.first)}`
+              ? `Save ${money(G.even(x.amount))} a ${d.every} from ${G.date(d.first)}`
               : `Stop saving from ${G.date(d.first)}`;
           }
           box.toggleAttribute('data-changed', !keep.hidden && !!plan.draft());

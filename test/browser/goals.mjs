@@ -2732,6 +2732,36 @@ export default async function goals(helpers) {
   });
 
   await household('goals-kzt', async (dev) => {
+    await check('goals the amounts to start from read in tenge as the price and the field beside them do', async () => {
+      const page = await goalsPage(dev);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Lamp');
+      // A price that does not come back from the bank's cents as it was typed, at whatever rate this household has.
+      const price = await page.run(`(() => {
+        const cent = budget.goals.data().rate.rate / 100;
+        for (let at = 1000; ; at += 10) if (Math.round(Math.round(at / cent) * cent) !== at) return at;
+      })()`);
+      const told = `₸${price.toLocaleString('en-IE')}`;
+      await typeInto(page, '#sheet input[name=price]', String(price));
+      await press(page, '#sheet .gl-ways label', 'Each week');
+      const chips = () => page.run(`[...document.querySelectorAll('#sheet .gl-presets button b')].map((b) => b.textContent)`);
+      // Those of this price, which the server works out.
+      await page.until(`document.querySelector('#sheet .gl-presets').textContent.endsWith('Fast${told}')`, 'the amounts for the price');
+      expect((await chips()).at(-1) === told, `the amounts to start from are ${await chips()}`);
+      await press(page, '#sheet .gl-presets button', 'Fast');
+      const easy = (await chips()).at(-1);
+      expect(`₸${await value(page, EACH)}` === easy, `the field holds ${await value(page, EACH)}, beside ${easy}`);
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      await openGoal(page, await named(dev, 'Lamp'));
+      const pressed = await page.run(`document.querySelector('#sheet .gl-presets button[aria-pressed=true] b')?.textContent`);
+      expect(`₸${await value(page, EACH)}` === pressed, `the field holds ${await value(page, EACH)}, beside ${pressed}`);
+      expect((await chips()).at(-1) === told, `the amounts to start from are ${await chips()}`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-kzt', async (dev) => {
     await check('goals money put in reads in tenge as it was typed, on the chips and in the history too', async () => {
       const page = await goalsPage(dev);
       const goal = (await server(dev)).goals.find((g) => g.state !== 'bought' && !g.saved);
