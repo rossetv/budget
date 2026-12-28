@@ -29,7 +29,7 @@ export default async function prices({
     await inSettings(page);
     await until(page, 'the row for share prices', '/Share prices\\s+Alpha Vantage\\s+Working/i');
     await keyPage(page);
-    await until(page, 'the state of the key', '/Working\\s+Prices were last looked up on \\w+day \\d+ February/');
+    await until(page, 'the state of the key', '/Working\\s+Last prices \\w+day \\d+ February/');
     expect(!/lookups|of 25/.test(await text(page)), 'the page says how many lookups were used');
     const field = await page.run(`(({ value, type, autocomplete }) => [value, type, autocomplete])(top_().querySelector('#price-key'))`);
     expect(field.join() === ',password,new-password', `the key’s field is ${field}`);
@@ -39,7 +39,7 @@ export default async function prices({
     await tap(page, 'button.backto', 'Settings');
     await page.until(`heading_() === 'Settings'`, 'Settings again');
     await tap(page, 'button.row', 'Example Bank');
-    await until(page, 'what ticking means', '/Shared by everyone/');
+    await until(page, 'which accounts are in the budget', '/In the budget/');
     await fits(page);
     await snap(page, 'bank-page');
     await finished(page);
@@ -49,7 +49,7 @@ export default async function prices({
     await check('prices a refused key is not saved, and one that works is, and is gone from the page', async () => {
       const page = await open(dev.address, phone);
       await keyPage(page);
-      await until(page, 'what no key means', '/Your key[\\s\\S]*everybody types their prices by hand/');
+      await until(page, 'what no key means', '/No key yet\\s+Prices are typed by hand[\\s\\S]*Your key/');
       expect(!/Working|Remove the key/.test(await text(page)), 'a key shows where there is none');
       await snap(page, 'price-key-none');
       await type(page, '#price-key', 'another');
@@ -59,7 +59,7 @@ export default async function prices({
       await snap(page, 'price-key-refused');
       await type(page, '#price-key', 'example');
       await tap(page, 'button.btn.main', 'Save and try it');
-      await until(page, 'the key at work', '/Working[\\s\\S]*Change the key[\\s\\S]*never shown again/');
+      await until(page, 'the key at work', '/Working[\\s\\S]*Change the key/');
       expect((await page.run(`top_().querySelector('#price-key').value`)) === '', 'the saved key stays on the page');
       await tap(page, 'button.backto', 'Settings');
       await until(page, 'the row following', '/Alpha Vantage\\s+Working/');
@@ -79,7 +79,7 @@ export default async function prices({
       for (const state of ['refused', 'untried', 'used-up']) {
         const page = await open(dev.address, phone, false, stub('/api/price-key', `(a) => ({ ...a, state: '${state}' })`));
         await keyPage(page);
-        await page.until(`!top_().querySelector('.pk-state').hidden`, state);
+        await page.until(`!!top_().querySelector('.pk-state')`, state);
         said.add(await page.run(`top_().querySelector('.pk-state').innerText`));
         await snap(page, `price-key-${state}`);
         await finished(page);

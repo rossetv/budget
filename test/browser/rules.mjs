@@ -416,9 +416,11 @@ async function listAndPreview({
   await everyLook('limits rules are listed, a draft shows its matches, and a rule is saved, changed, moved and deleted', 'rules', '', async (dev, size, dark) => {
     const page = await onRules(await open(dev.address, size, dark));
     const text = await page.run(`top_().innerText`);
-    for (const word of ['New rule', 'Name contains', 'Category', 'Amount', 'Past purchases too', 'Save rule', 'Rules, first match wins', '“cafe”', 'under €10', '€40 or more', 'Eating out', 'Transport']) {
+    for (const word of ['New rule', 'Name contains', 'Rules, first match wins', '“cafe”', 'under €10', '€40 or more', 'Eating out', 'Transport']) {
       expect(text.includes(word), `Category rules lacks “${word}”: ${text.slice(0, 300)}`);
     }
+    // On a phone what else a rule has comes once there is a name to match; a computer has room for it from the start.
+    expect(/Save rule|Past purchases too/.test(text) === size.width >= 760, `an empty draft at ${size.width} offers: ${text.slice(0, 300)}`);
     expect((await names(page)) === '“cafe”,“fuel”,“deli”', `the rules read in the order ${await names(page)}`);
     expect(await page.run(`top_().querySelector('.rl-rule [data-go$="/-1"]').disabled`), 'the first rule can move up');
     expect(await page.run(`top_().querySelector('.rl-rule:last-child [data-go$="/1"]').disabled`), 'the last rule can move down');
@@ -431,6 +433,7 @@ async function listAndPreview({
     await counting(page);
     await fill(page, 'afe');
     await page.until(`/past purchases match\\.$/.test(top_().querySelector('.rl-host .rl-sum').textContent)`, 'the matches');
+    await page.until(`['Category', 'Amount', 'Past purchases too', 'Save rule'].every((word) => top_().innerText.includes(word))`, 'the rest of the draft');
     await save(page);
     await page.until(`!!top_().querySelector('.rl-host [data-field=category] .wrong')`, 'a word on the category');
     await pause(500);
