@@ -112,7 +112,7 @@ async function firstPage({
 }
 
 // Every category is added, renamed, given a picture and deleted on its page, as from a purchase's own list.
-async function categories({ withState, check, open, finished, phone, fits, expect, asJson, inSettings, type, quoted }) {
+async function categories({ withState, check, open, finished, phone, fits, expect, asJson, inSettings, type, quoted, pressKey }) {
   await withState('rules', '', async (dev) => {
     await check('settings categories are added, renamed, given a picture and deleted with their rules named', async () => {
       const page = await open(dev.address, phone);
@@ -142,15 +142,30 @@ async function categories({ withState, check, open, finished, phone, fits, expec
       await page.until(`!top_().querySelector('.sw-cat.open')`, 'it to close once a picture is chosen');
       expect((await named('Crafts'))?.icon === 'paw', 'the picture was not saved');
 
+      // Escape drops what was typed, and leaving the field after it saves nothing.
+      await open_('Crafts');
+      await page.until(`top_().querySelector('.sw-cat.open .catname')?.value === 'Crafts'`, 'it opened again');
+      await page.run(`top_().querySelector('.sw-cat.open .catname').focus()`);
+      await type(page, '.sw-cat.open .catname', 'Half typ');
+      await pressKey(page, 'Escape');
+      await page.run(`document.activeElement.blur()`);
+      await page.until(`!top_().querySelector('.sw-cat.open')`, 'it to close');
+      await page.settled();
+      expect(!!(await named('Crafts')) && !(await named('Half typ')), 'the name half typed was saved');
+
       await open_('Eating out');
       await page.until(`!!top_().querySelector('.sw-cat.open .catdel')`, 'it opened');
+      // Renamed and deleted without the row being folded.
+      await type(page, '.sw-cat.open .catname', 'Dining');
+      await page.run(`top_().querySelector('.sw-cat.open .catname').dispatchEvent(new Event('blur'))`);
+      await page.until(`!!${row('Dining')}`, 'the new name');
       await page.run(`top_().querySelector('.sw-cat.open .catdel').click()`);
       await page.until(`!top_().querySelector('.sw-cat.open .catsure').hidden`, 'the question');
       const asked = await page.run(`top_().querySelector('.sw-cat.open .catsure').innerText`);
-      expect(/Delete Eating out\?/.test(asked) && /\d+ rules? (is|are) deleted too/.test(asked), `it asks “${asked}”`);
+      expect(/Delete Dining\?/.test(asked) && /\d+ rules? (is|are) deleted too/.test(asked), `it asks “${asked}”`);
       await page.run(`top_().querySelector('.sw-cat.open .catgone').click()`);
-      await page.until(`!${row('Eating out')}`, 'it to go');
-      expect(!(await named('Eating out')), 'it was not deleted');
+      await page.until(`!${row('Dining')}`, 'it to go');
+      expect(!(await named('Dining')), 'it was not deleted');
       await finished(page);
     });
   });

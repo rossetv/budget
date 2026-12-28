@@ -46,6 +46,8 @@
         value: category.name,
         'aria-label': 'Name',
         onkeydown: (e) => {
+          // What was typed is dropped, and the key goes on to fold the row.
+          if (e.key === 'Escape') return void (name.value = category.name);
           if (e.key !== 'Enter') return;
           e.preventDefault();
           name.blur();
@@ -58,6 +60,7 @@
         if (typed === category.name) return;
         const was = category.name;
         category.name = typed;
+        called(typed);
         try {
           await api('PATCH', `/api/categories/${category.id}`, { name: typed, icon: category.icon });
           $('b', button).textContent = typed;
@@ -65,9 +68,19 @@
           budget.reread();
         } catch (failure) {
           category.name = was;
+          called(was);
           if (failure.code === 'name-taken') shake(name);
           refused(failure);
         }
+      };
+      // The form under the name was made with the old one. Its words change where they stand, as a press may be
+      // on its way to the button.
+      const called = (now) => {
+        $('.catdel', made.form).firstChild.data = `Delete ${now}`;
+        const sure = $('.catsure', made.form);
+        $('b', sure).textContent = `Delete ${now}?`;
+        sure.setAttribute('aria-label', `Delete ${now}?`);
+        made.form.setAttribute('aria-label', `Edit ${now}`);
       };
       name.addEventListener('blur', rename);
       const show = (icon) => $('.caticon', button).replaceChildren(catIcon(icon));
