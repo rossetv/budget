@@ -25,6 +25,12 @@
     el.setAttribute('aria-hidden', 'true');
     return el;
   };
+  // Its 0 0 stands at x, y of what it is in. It is as large as all that is in it: Safari finds nothing under a finger
+  // that lies outside the svg.
+  function spread(el, x, y, left, top, width, height) {
+    el.setAttribute('viewBox', [left, top, width, height].join(' '));
+    Object.assign(el.style, { left: `${x + left}px`, top: `${y + top}px`, width: `${width}px`, height: `${height}px` });
+  }
   const sizes = {};
 
   const Heap = {
@@ -47,10 +53,10 @@
         const into = name === 'loose' ? budget.app : foot;
         if (el.parentNode !== into) into.append(el);
       }
-      const y = bar.offsetTop;
-      for (const el of [this.layers.behind, this.layers.before]) Object.assign(el.style, { left: '0px', top: `${y}px` });
+      for (const el of [this.layers.behind, this.layers.before]) spread(el, 0, bar.offsetTop, -24, -110, this.width + 48, 140);
       const [own, outer] = [bar.getBoundingClientRect(), budget.app.getBoundingClientRect()];
-      Object.assign(this.layers.loose.style, { left: `${own.left - outer.left}px`, top: `${own.top - outer.top}px` });
+      const [x, y] = [own.left - outer.left, own.top - outer.top];
+      spread(this.layers.loose, x, y, -x, -y, outer.width, outer.height);
       this.wall = [outer.left - own.left, outer.right - own.left, own.top - outer.top, outer.bottom - own.top];
     },
 

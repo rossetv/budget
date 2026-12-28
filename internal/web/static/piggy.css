@@ -131,13 +131,7 @@
 .petheap.before {
   z-index: 7;
 }
-/* The heap as things that can be taken hold of. Its svg has no size of its own: 0 0 is the left end of the bar's top. */
-.petheap.behind,
-.petheap.before,
-.petheap.loose {
-  width: 1px;
-  height: 1px;
-}
+/* The heap as things that can be taken hold of. */
 .petheap.loose {
   z-index: 8;
 }

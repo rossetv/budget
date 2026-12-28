@@ -51,5 +51,25 @@ export default async function piggyWhole(helpers) {
       await page.until(`document.querySelectorAll('.wx-ground').length === 1`, 'the old picture to go');
       await finished(page);
     });
+
+    // Safari finds nothing under a finger that is drawn outside its svg, and Chrome does.
+    await check('piggy-whole every thing of a pile lies inside the drawing that a finger can find it in', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.until(`budget.piggy.at === 'bar' && !budget.piggy.entering && !budget.piggy.pet.busy`, 'the piggy on the bar');
+      const outside = await page.run(`(() => {
+        const { Heap } = PiggyPiles;
+        budget.piggy.pile.lies('eating', 3);
+        const out = () => Heap.things.filter(({ el }) => {
+          const [own, svg] = [el.getBoundingClientRect(), el.ownerSVGElement.getBoundingClientRect()];
+          return own.left < svg.left || own.right > svg.right || own.top < svg.top || own.bottom > svg.bottom;
+        }).map(({ name }) => name);
+        const lying = [Heap.things.length, out()];
+        for (const thing of Heap.things) Heap.into(thing, 'loose');
+        return [...lying, out()];
+      })()`);
+      expect(outside[0] > 9 && !outside[1].length && !outside[2].length, `of ${outside[0]} things, outside: ${outside[1]}; in the air: ${outside[2]}`);
+      await finished(page);
+    });
   });
 }
