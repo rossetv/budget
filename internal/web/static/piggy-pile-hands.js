@@ -22,6 +22,13 @@
     budget.piggy.carrying = false;
   }
 
+  // The pile went, and what the finger was on with it.
+  function lost() {
+    const { on } = hand;
+    letGo();
+    if (on) calmDown();
+  }
+
   function press(e) {
     const thing = budget.piggy.thingAt(e)?.thing;
     if (!thing || e.button || !e.isPrimary || hand || thing.slot !== undefined || thing.flung) return;
@@ -57,6 +64,7 @@
 
   function drag(e) {
     if (e.pointerId !== hand?.id) return;
+    if (hand.thing.gone) return lost();
     // The finger was held still first: it leads the piggy, and takes nothing.
     if (!hand.on && budget.piggy.led) return void letGo();
     Object.assign(hand, { x: e.clientX, y: e.clientY });
@@ -84,6 +92,7 @@
   function carry() {
     frame = 0;
     if (!hand?.on) return;
+    if (hand.thing.gone) return lost();
     const { thing } = hand;
     const [x, y] = goal();
     const dx = x - thing.x;
@@ -176,6 +185,7 @@
   function release(e) {
     if (e.pointerId !== hand?.id) return;
     const { thing, on } = hand;
+    if (thing.gone) return lost();
     if (!on) return void letGo();
     const [vx, vy] = e.type === 'pointercancel' ? [0, 0] : speed(e.timeStamp);
     const fast = Math.hypot(vx, vy);

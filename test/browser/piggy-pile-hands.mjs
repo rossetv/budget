@@ -205,6 +205,23 @@ export default async function piggyPileHands({ withState, check, open, finished,
       await finished(page);
     });
 
+    await check('pile hands: a thing whose pile goes while a finger is on it is gone', async () => {
+      for (const before of [undefined, calm]) {
+        for (const taken of [false, true]) {
+          const page = await among('eating', { before });
+          const [x, y] = await page.run('find_()');
+          await touch(page, 'touchStart', x, y);
+          if (taken) await move(page, [x, y], [x, y - 40]);
+          await page.run('PiggyPiles.Heap.clear()');
+          await move(page, [x, y - 40], [x, y - 80]);
+          await touch(page, 'touchEnd');
+          const got = await page.run('({ drawn: had_.el.isConnected, carrying: budget.piggy.carrying })');
+          expect(!got.drawn && !got.carrying, `${taken ? 'held' : 'touched'}${before ? ' with less motion' : ''}: ${quoted(got)}`);
+          await finished(page);
+        }
+      }
+    });
+
     await check('pile hands: with less motion one put to it is taken and one flicked is gone, with no animation', async () => {
       const page = await among('eating', { before: calm });
       await take(page, 'burger', await page.run('snout_()'));
