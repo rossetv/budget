@@ -647,6 +647,11 @@ export default async function insights({ everyLook, withState, check, open, fini
     await page.until(found, 'purchases');
     const said = await page.run(`top_().querySelector('.srch-line').textContent`);
     expect(/ spent · \d+ transactions/.test(said), `the line reads ${said}`);
+    const since = await page.run(`top_().querySelector('.deck-head small').textContent`);
+    expect(since.startsWith('Every transaction'), `the card says ${since}`);
+    await finished(page);
+  });
+
   await once('search that finds nothing offers to clear the search, in no sentence', 'search', async (dev) => {
     const page = await opened(dev);
     await page.until(found, 'purchases');

@@ -130,7 +130,7 @@
     line.hidden = true;
     const trackDay = (long) =>
       day(page.trackFrom, { day: 'numeric', month: long ? 'long' : 'short', ...yearOf(page.trackFrom, page.today) });
-    const since = h('small', page.trackFrom ? `Every purchase since ${trackDay(true)}` : 'Every purchase');
+    const since = h('small', page.trackFrom ? `Every transaction since ${trackDay(true)}` : 'Every transaction');
     const list = h('ul.srch-list');
     const status = h('.none');
     status.hidden = true;
