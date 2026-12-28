@@ -1668,18 +1668,34 @@ export default async function accounts({
   );
 
   await withState('swipe', '', (dev) =>
-    check('accounts an account with no months from the server, or one, draws none', async () => {
+    check('accounts an account with no months from the server draws none, and one month draws its pair and its two sums', async () => {
       const page = await open(dev.address, phone);
       await openAccounts(page);
-      await answered(page, /\/entries$/, `if (window.one) data.months = [{ month: '2027-02', in: 100, out: 0 }]; else delete data.months;`);
+      await answered(page, /\/entries$/, `if (window.one) data.months = [{ month: '2027-02', in: 100, out: 700 }]; else delete data.months;`);
       for (const one of [false, true]) {
         await page.run(`window.one = ${one}`);
         await openAccount(page, 'Rainy day');
-        expect(await page.run(`!!top_().querySelector('.list button.buy') && !top_().querySelector('.am')`), `bars are drawn from ${one ? 'one month' : 'no months'}`);
+        expect(await page.run(`!!top_().querySelector('.list button.buy')`), 'the rows are not there');
+        if (one) {
+          expect((await bars(page)).join('|') === 'February: in €1.00, out €7.00', `the bars of one month read ${await bars(page)}`);
+          const said = await page.run(`top_().querySelector('.am-said').innerText.replace(/\\s+/g, ' ')`);
+          expect(said.includes('February') && said.includes('€1.00') && said.includes('€7.00'), `beside the one pair it reads ${said}`);
+        } else expect(await page.run(`!top_().querySelector('.am')`), 'bars are drawn from no months');
         await back(page);
         await page.until(`heading_() === 'Accounts'`, 'Accounts');
         await page.settled();
       }
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', 'sam', (dev) =>
+    check('accounts a member who sees back a month is shown the bars of the month on show', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Main account');
+      const got = await bars(page);
+      expect(got.length === 1 && got[0].startsWith('February:'), `the bars read ${quoted(got)}`);
       await finished(page);
     }),
   );

@@ -732,7 +732,7 @@
 
   // What came in and went out, month by month, as the server counted it.
   function monthBars(p, months = [], code) {
-    if (months.length < 2 || !months.some((month) => month.in || month.out)) return null;
+    if (!months.some((month) => month.in || month.out)) return null;
     const most = Math.max(...months.flatMap((month) => [month.in, month.out]));
     const said = h('.am-said', { 'aria-live': 'polite' });
     const named = (key, how) => day(`${key}-01`, { month: how });
