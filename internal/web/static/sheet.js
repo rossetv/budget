@@ -425,10 +425,14 @@
 
   // ---- what was typed and is not stored, kept for as long as the app is open
 
-  // By field: note:<purchase id>, shop:<bank name>, category:<id>, new:<purchase id>. text is what was typed, was
+  // By field and the person typing: note:<purchase id>, shop:<bank name>, category:<id>, new:<purchase id>. text is what was typed, was
   // what it was typed over, on the purchase it was typed on, and problem why it is not stored: 'failed', 'changed'
   // to theirs elsewhere, or 'moved' when a pending purchase has booked under another entry.
   const drafts = new Map();
+  // What one person typed is not shown to, sent as or forgotten by another who signs in while the app is open.
+  const keyOf = (kind, id, person = view.page.me) => `${kind}:${id}:${person}`;
+  const mine = (d) => d.person === view.page.me;
+  const whoIsIn = async () => (await kit.api('GET', '/api/period?ago=0')).me;
   // Passes for a form with changes, so that a sign-in run out does not reload the page over what is kept.
   const holding = app.appendChild(h('form', { hidden: true }));
   // A note or a name counts from its first letter, before leaving its field makes a draft of it.
@@ -447,7 +451,7 @@
   const isOpen = (el) => el.isConnected && !el.closest('[data-leaving]');
 
   function draft(key, about) {
-    const d = { key, problem: '', ...about };
+    const d = { key, problem: '', person: view.page?.me, ...about };
     drafts.set(key, d);
     holdPage();
     return d;
@@ -460,7 +464,7 @@
   // where it was changed elsewhere the server holds that one, and there is nothing to send.
   function takeBack(d) {
     if (d.sending) return;
-    if (d.unanswered?.size && !['changed', 'moved'].includes(d.problem)) send(d);
+    if (d.unanswered?.size && d.failure?.code === 'offline' && !['changed', 'moved'].includes(d.problem)) send(d);
     else forget(d);
   }
 
@@ -487,6 +491,8 @@
       await null;
       let text;
       try {
+        // One that has waited goes only while its own person is still the one signed in, as the page may not have heard.
+        if (d.failure && (await whoIsIn()) !== d.person) throw Object.assign(new Error(), { code: 'another-person' });
         // After a lost answer even the text there was is sent: what is stored is not known.
         while (d.text !== d.was || d.unanswered?.size) {
           text = d.text;
@@ -498,7 +504,8 @@
         }
       } catch (failure) {
         d.sending = null;
-        if (failure.code !== 'changed') (d.unanswered ||= new Set()).add(text);
+        if (failure.code === 'another-person') budget.reread();
+        else if (failure.code !== 'changed') (d.unanswered ||= new Set()).add(text);
         return (await unstored(d, failure)) === true;
       }
       d.sending = null;
@@ -585,6 +592,7 @@
   function catchUp() {
     if (document.visibilityState !== 'visible') return;
     for (const d of drafts.values()) {
+      if (!mine(d)) continue;
       if (d.problem === 'failed' && d.put && !d.retried) {
         d.retried = true;
         send(d);
@@ -607,7 +615,7 @@
   // whatever else is typed would be lost, and where the tab takes them. A note's field still open is a note too.
   function canCarry() {
     if (typing?.isConnected && !typing.matches('.notefield')) return false;
-    if (![...drafts.values()].every((d) => d.key.startsWith('note:') && d.problem === 'failed')) return false;
+    if (![...drafts.values()].every((d) => mine(d) && d.key.startsWith('note:') && d.problem === 'failed')) return false;
     if ($$('form[data-changed], .titleedit[data-unsaved]').some((el) => el !== holding)) return false;
     try {
       sessionStorage.setItem(`${CARRIED}-probe`, '');
@@ -634,7 +642,7 @@
   // Written only as the page goes, so that nothing old is left behind where it stays.
   addEventListener('pagehide', () => {
     const notes = [...drafts.values()]
-      .filter((d) => d.key.startsWith('note:'))
+      .filter((d) => mine(d) && d.key.startsWith('note:'))
       .map(({ id, was, text, about, pending }) => ({ id, was, text, about, pending }));
     if (!leaving || !notes.length) return;
     try {
@@ -646,11 +654,11 @@
   async function sendCarried() {
     const left = JSON.parse(sessionStorage.getItem(CARRIED));
     if (!left) return;
-    const { me } = await kit.api('GET', '/api/period?ago=0');
+    const me = await whoIsIn();
     sessionStorage.removeItem(CARRIED);
     if (me !== left.person) return;
     for (const { id, ...note } of left.notes) {
-      const d = draft(`note:${id}`, { ...note, id, on: id, what: 'Your note', stored: () => budget.reread() });
+      const d = draft(keyOf('note', id, me), { ...note, person: me, id, on: id, what: 'Your note', stored: () => budget.reread() });
       send(Object.assign(d, noteWrites(d)));
     }
   }
@@ -706,10 +714,10 @@
   function renamedTo(p, id) {
     if (!id || id === p.id) return;
     for (const kind of ['note', 'new']) {
-      const d = drafts.get(`${kind}:${p.id}`);
+      const d = drafts.get(keyOf(kind, p.id));
       if (!d) continue;
       drafts.delete(d.key);
-      drafts.set(Object.assign(d, { key: `${kind}:${id}`, id }).key, d);
+      drafts.set(Object.assign(d, { key: keyOf(kind, id), id }).key, d);
     }
     for (const kept of drafts.values()) if (kept.on === p.id) kept.on = id;
     p.id = id;
@@ -799,7 +807,7 @@
     });
     let editing = false;
     const nameLine = unsavedLine();
-    const shopKey = `shop:${state.merchant}`;
+    const shopKey = keyOf('shop', state.merchant);
     // The name the server holds for the shop: empty for the bank's own.
     // A move's name from its other account is not the shop's: the field starts from the bank's own, as for any shop.
     const customName = () => (state.name === state.merchant || state.name === p.moveName ? '' : state.name);
@@ -1051,7 +1059,7 @@
       return () => fold(holder, false).then((done) => done && holder.remove());
     }
 
-    const newKey = () => `new:${p.id}`;
+    const newKey = () => keyOf('new', p.id);
     // Given up on before it was tried, a new category's name is not kept.
     function dropNew() {
       const d = drafts.get(newKey());
@@ -1171,7 +1179,7 @@
         'aria-label': 'Name',
         value: category.name,
       });
-      const key = `category:${id}`;
+      const key = keyOf('category', id);
       const why = unsavedLine();
       let open = true;
       let seen = category.name; // what the field was filled with: what is typed over it, and only that, is sent
@@ -1335,7 +1343,7 @@
       // A name not stored comes back in its form.
       if (again) addHere(again, again.firstChild, true);
       else {
-        const at = opened.find((at) => drafts.has(`category:${at.category.id}`));
+        const at = opened.find((at) => drafts.has(keyOf('category', at.category.id)));
         if (at) editCategory(at, true);
       }
     }
@@ -1507,7 +1515,7 @@
     };
     note.addEventListener('input', fit);
     const noteLine = unsavedLine();
-    const noteKey = () => `note:${p.id}`;
+    const noteKey = () => keyOf('note', p.id);
     function watchNote(d) {
       return Object.assign(d, noteWrites(d), {
         on: p.id,
@@ -1610,7 +1618,7 @@
       saveName();
       saveNote();
       for (const d of drafts.values()) {
-        if (d.on !== p.id) continue;
+        if (d.on !== p.id || !mine(d)) continue;
         if (!d.put) {
           // A new category never sent has not failed, and one on its way has not yet.
           if (d.tried && !d.adding) {
@@ -1640,10 +1648,10 @@
       const [kind, id] = d.key.split(':');
       if (kind === 'category' && !d.sending && !categoryOf(Number(id))) forget(d);
     }
-    if ([...drafts.values()].some((d) => d.on === p.id && /^(category|new):/.test(d.key))) showPicker(true);
+    if ([...drafts.values()].some((d) => d.on === p.id && mine(d) && /^(category|new):/.test(d.key))) showPicker(true);
     // One typed while this was pending may have booked as this one.
     for (const d of drafts.values()) {
-      if (!d.pending || d.on === p.id) continue;
+      if (!d.pending || d.on === p.id || !mine(d)) continue;
       kit.api('GET', `/api/purchases/${encodeURIComponent(d.id)}`).then(
         ({ purchases }) => {
           if (purchases[0].id !== p.id || drafts.has(noteKey()) || shown !== p) return;

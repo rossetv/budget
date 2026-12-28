@@ -843,6 +843,46 @@ export default async function purchase({
     await finished(page);
   });
 
+  await alone('an unsaved note is sent and shown only as the person who typed it', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await answer(page, 'PUT', '/note$', 500);
+    await setField(page, NOTE, 'Mine alone');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Not saved');
+    await letThrough(page);
+    // Someone else has signed in from another tab, and the page has not heard.
+    await page.run(`(() => {
+      const real = window.fetch;
+      window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        if (!window.other_ || !String(url).startsWith('/api/period')) return answer;
+        const read = await answer.json();
+        return new Response(JSON.stringify({ ...read, me: read.people.find((one) => one.id !== read.me).id }));
+      };
+    })()`);
+    const own = await page.run('budget.view.page.me');
+    await page.run('window.other_ = true');
+    await page.run(`dispatchEvent(new Event('online'))`);
+    await pause(800);
+    expect((await sent(page, 'PUT', '/note')) === 1, 'it was sent as whoever is in now');
+    // Once the page has been read for them, the field is as the server has it.
+    await close(page);
+    await page.run('void budget.reread()');
+    await page.until(`budget.view.page.me !== ${own}`, 'the page to be read again');
+    await openPurchaseSheet(page, 'Corner Grocer');
+    expect((await value(page, NOTE)) === '', `another person is shown “${await value(page, NOTE)}”`);
+    await close(page);
+    await page.run('window.other_ = false; void budget.reread()');
+    await page.until(`budget.view.page.me === ${own}`, 'the page to be read again');
+    await openPurchaseSheet(page, 'Corner Grocer');
+    expect((await value(page, NOTE)) === 'Mine alone', 'the note is gone');
+    await press(page, '#sheet .edits > .unsaved button', 'Try again');
+    await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+    expect((await named(page, 'Corner Grocer')).note === 'Mine alone', 'the note was not stored');
+    // Read for a member, the page is refused what is the admin's.
+    await finished(page, ['403']);
+  });
+
   await alone('a note stored whose answer was lost is typed over without a question', async (dev) => {
     const page = await up(dev, 'Corner Grocer');
     await page.run(`(() => {
