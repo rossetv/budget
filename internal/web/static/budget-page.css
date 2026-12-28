@@ -201,6 +201,12 @@
 .sw .deck-card .seg label:has(:checked) {
   color: #14205a;
 }
+/* The three rhythms are whole words, which need smaller letters on the narrowest phones. */
+@container app (max-width: 359px) {
+  .sw .deck-card .seg label {
+    font-size: 13px;
+  }
+}
 .sw .deck-card .seg label:has(:focus-visible) {
   outline-color: #fff;
 }

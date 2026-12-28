@@ -81,6 +81,8 @@
     // How many purchases the day would hide, from the server, which is the one that knows.
     async function preview() {
       const mine = ++asked;
+      // What the note says is of the day before.
+      note.hidden = true;
       // The day that is saved hides what it hides already.
       if (input.value === was) return;
       try {
@@ -294,11 +296,15 @@
     function target(chosen = byWhen() ? from : 'all') {
       if (isNew) return ['POST', '', change()];
       if (chosen === 'keep') return ['POST', '', afterKeeping()];
-      if (chosen === 'all' || (chosen === 'now' && byWhen() && !covers)) return ['PUT', `/${key}`, change()];
+      if (chosen === 'all' || (chosen === 'now' && byWhen() && inPlace())) return ['PUT', `/${key}`, change()];
       const added = fromNow(chosen);
       // Where this budget began on that very day, it is the one to change.
       return added.first === entry.first ? ['PUT', `/${key}`, added] : ['POST', '', added];
     }
+    // Changed where it stands, unless that would take its first day back over days that have passed.
+    const inPlace = () => !covers && (change().first === entry.first || change().first >= periodStart());
+    // Whether what a save sends begins later than the time chosen says it does.
+    const startsLater = ({ first: begins }) => begins > (from === 'next' ? addDays(present.last, 1) : periodStart());
     // The budget that stays on for the earlier weeks hands over on its transfer's day, or one would count twice.
     function afterKeeping() {
       const t = draft.matched && transfer();
@@ -515,7 +521,7 @@
           heard = values;
           waiting = '';
           // What Save would do besides what its page already says is read first, and saved with the next press.
-          const more = byWhen() ? from === 'all' || outlook.opens || outlook.until : !said.plain;
+          const more = byWhen() ? from === 'all' || outlook.opens || outlook.until || startsLater(body) : !said.plain;
           if (pressed && !more && top() === p) form.requestSubmit();
         } catch (failure) {
           if (mine !== asked) return;
@@ -530,17 +536,13 @@
     }
 
     const weekdayShort = (date) => day(date, { weekday: 'long', day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
-    // For the budget of now, the one thing that matters about when: what is left, the day it begins, or how much of the
-    // past it changes.
+    // For the budget of now, the one thing that matters about when: the day it begins, or how much of the past it
+    // changes.
     function shortly(o, body) {
       const words = [];
-      const same = o.every === entry.every && o.day === entry.day;
       if (from === 'all') {
         words.push('Changes ', h('b', `${o.changes || 'no'} ${o.changes === 1 ? unit : `${unit}s`}`), o.span ? `, since ${shortDay(o.span.from)}` : '');
         if (o.hidden) words.push(`, ${o.hidden} of them hidden`);
-      } else if (from === 'now' && same && !draft.matched && !entry.matched && !house().rate && present.budget != null) {
-        const left = present.budget - present.spent - (present.now?.saved || 0) + draft.amount - entry.amount;
-        words.push(h('b', wholeCash(Math.abs(left), currency)), left < 0 ? ' over' : ' left', unit === 'day' ? ' today' : ` this ${unit}`);
       } else words.push('From ', h('b', weekdayShort(body.first || present.first)));
       if (o.opens) words.push(`, with a short ${unit} until ${shortDay(addDays(o.opens, -1))}`);
       if (o.until) words.push(`, until ${shortDay(o.until)}`);
@@ -562,13 +564,18 @@
         words.push('Changes ', h('b', `${o.changes} ${o.changes === 1 ? each : `${each}s`}`), o.span ? ` from ${shortDay(o.span.from)}. ` : '. ');
         if (o.hidden) words.push(`${o.hidden === o.changes ? 'All' : o.hidden} of them hidden. `);
       }
-      const was = earlier();
-      if (o.before && !(was && was.amount === null)) {
-        words.push(`${was && was.amount !== null ? entryTitle(was) : 'The budget before it'} ends on ${shortDay(o.before)}. `);
+      // A budget that keeps its days moves nothing about the ones around it.
+      const same =
+        !isNew && draft.first === entry.first && draft.matched === entry.matched && o.every === entry.every && o.day === entry.day;
+      if (!same) {
+        const was = earlier();
+        if (o.before && !(was && was.amount === null)) {
+          words.push(`${was && was.amount !== null ? entryTitle(was) : 'The budget before it'} ends on ${shortDay(o.before)}. `);
+        }
+        // Only one of two answers may open with a short period.
+        if (o.opens && !either) words.push(`The first whole ${o.every} begins on ${shortDay(o.opens)}. `);
+        if (o.until) words.push(`Runs until ${shortDay(o.until)}.`);
       }
-      // Only one of two answers may open with a short period.
-      if (o.opens && !either) words.push(`The first whole ${o.every} begins on ${shortDay(o.opens)}. `);
-      if (o.until) words.push(`Runs until ${shortDay(o.until)}.`);
       if (!words.length) return Object.assign(['From ', h('b', draft.first ? weekdayShort(draft.first) : 'the beginning')], { plain: true });
       return words;
     }
