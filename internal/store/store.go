@@ -21,6 +21,10 @@ import (
 
 const databaseFile = "budget.db"
 
+// The default of 2 MB is smaller than the file, which would then be read anew, off what may be a slow
+// disk, at every request.
+const cacheKiB = 32 << 10
+
 // Store implements model.Store. Several processes may have the same folder open.
 type Store struct {
 	dir    string
@@ -53,7 +57,9 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 		"_txlock": {"immediate"},
 		// Temporary files would land outside the data folder, and a disconnected bank's entries would
 		// stay readable in the file.
-		"_pragma": {"busy_timeout(10000)", "foreign_keys(1)", "temp_store(memory)", "secure_delete(1)"},
+		"_pragma": {"busy_timeout(10000)", "foreign_keys(1)", "temp_store(memory)", "secure_delete(1)",
+			// A negative size is in KiB, a positive one in pages.
+			fmt.Sprintf("cache_size(%d)", -cacheKiB)},
 	}
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}).String())
 	if err != nil {
