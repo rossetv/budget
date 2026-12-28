@@ -441,21 +441,24 @@
     };
   }
 
-  // The payments that repeat, each to tick, and the buttons that add the ticked ones. A move between own accounts
-  // starts unticked and is not counted. left holds the names of those the person ticked otherwise, so that the list
+  // A move between own accounts, and a payment like a line already in the plan, are offered unticked and not counted.
+  const unticked = (r) => r.own || !!r.like;
+
+  // The payments that repeat, each to tick, and the buttons that add the ticked ones. left holds the names of those the person ticked otherwise, so that the list
   // drawn again keeps them. added is called once they are in the plan.
   function finder(repeats, currency, left, added, reload) {
-    const keyOf = (r) => [r.account.id, r.name, r.amount, r.every, r.weekday, r.monthday, r.incoming, r.own].join('|');
-    const ticked = (r) => left.has(keyOf(r)) === r.own;
+    const shown = (r) => [r.account.id, r.name, r.amount, r.every, r.weekday, r.monthday, r.incoming, unticked(r)].join('|');
+    // Two that read alike are told apart by their order, so that a tap stays on the one tapped.
+    const keyOf = (r) => `${shown(r)}|${repeats.filter((x) => shown(x) === shown(r)).indexOf(r)}`;
+    const ticked = (r) => left.has(keyOf(r)) === unticked(r);
     const picked = () => repeats.filter(ticked);
-    const count = repeats.filter((r) => !r.own).length;
+    const count = repeats.filter((r) => !unticked(r)).length;
     const buttons = [];
     let adding = false;
     const say = () => {
       const n = picked().length;
-      const all = n === repeats.length || (n > 0 && n === count && !picked().some((r) => r.own));
       for (const button of buttons) {
-        button.firstChild.textContent = repeats.length === 1 ? 'Add it' : all && n > 1 ? `Add all ${n}` : `Add ${n}`;
+        button.firstChild.textContent = repeats.length === 1 ? 'Add it' : n > 1 && n === repeats.length ? `Add all ${n}` : `Add ${n}`;
         button.disabled = adding || !n;
       }
     };
@@ -464,7 +467,7 @@
       adding = true;
       say();
       // What was worked out for the page is no part of a line.
-      const lines = picked().map(({ account, amount_now, rate_day, own: move, ...repeat }) => ({ ...repeat, account: account.id }));
+      const lines = picked().map(({ account, amount_now, rate_day, own: move, like, title, ...repeat }) => ({ ...repeat, account: account.id }));
       try {
         await write('POST', '/api/plan/lines', lines);
       } catch (failure) {
@@ -485,16 +488,16 @@
           'data-key': `found/${repeats.indexOf(repeat)}`,
           checked: ticked(repeat),
           onchange: (e) => {
-            left[e.target.checked === repeat.own ? 'add' : 'delete'](keyOf(repeat));
+            left[e.target.checked === unticked(repeat) ? 'add' : 'delete'](keyOf(repeat));
             say();
           },
         }),
         h(
           'span.t',
-          h('b', repeat.name),
+          h('b', repeat.title || repeat.name),
           h(
             'span.hint',
-            [rhythm(repeat), repeat.account.name, repeat.own && 'between your accounts', repeat.rate_day && `rate of ${shortDay(repeat.rate_day)}`]
+            [rhythm(repeat), repeat.account.name, repeat.own && 'between your accounts', repeat.like && `like ${repeat.like} in your plan`, repeat.rate_day && `rate of ${shortDay(repeat.rate_day)}`]
               .filter(Boolean)
               .join(', '),
           ),
@@ -524,7 +527,9 @@
     if (!month.mine) return month.lines.length ? sections(month) : [];
     // The card holds the buttons; under a long list on a phone there is one more.
     if (!month.lines.length) return [found && [found.rows(), h('.plan-add', found.button('main'))], sharing(month, open)];
-    const n = repeats.filter((r) => !r.own).length;
+    const n = repeats.filter((r) => !unticked(r)).length;
+    // With none to add, those like a line are still to be looked at.
+    const likes = repeats.filter((r) => r.like).length;
     return [
       sections(month),
       n > 0 &&
@@ -536,6 +541,15 @@
             { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') },
             h('span', 'Look'),
           ),
+        ),
+      !n &&
+        likes > 0 &&
+        h(
+          'button.row.add',
+          { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') },
+          h('span.av.plus', icons.plus()),
+          h('span.t', h('b', likes === 1 ? '1 payment like one in your plan' : `${likes} payments like ones in your plan`)),
+          icons.arrow(),
         ),
       h(
         'button.row.add',
@@ -681,6 +695,8 @@
     }
 
     load();
-    return budget.page('Payments that repeat', list);
+    // The name of Regular payments leaves the title no room on the narrowest phones.
+    const long = budget.stack[budget.stack.indexOf(p) - 1]?.title === 'Regular payments';
+    return budget.page('Payments that repeat', list, null, long ? 'Back' : undefined);
   });
 }

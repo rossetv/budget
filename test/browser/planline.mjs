@@ -160,6 +160,19 @@ export default async function planline(helpers) {
       await page.run(`top_().querySelector('[data-k="pay twin"]').click()`);
       await page.until(`sent_.length === 1`, 'the other to be picked');
       expect((await page.run(`sent_[0].payment`)) === 'twin', 'another payment was picked');
+      // The server cannot tell which of the two it kept, so the tick stays where the finger was.
+      await page.until(`!top_().querySelector('.plan-line-picks')`, 'the payments to close');
+      await tap(page, '.plan-line-time button', 'Pick payment');
+      await page.until(`top_().querySelectorAll('.plan-line-picks button').length === 2`, 'both payments again');
+      const then = await page.run(`[...top_().querySelectorAll('.plan-line-picks button')].map((b) => !!b.querySelector('[aria-label="This one now"]'))`);
+      expect(quoted(then) === quoted([false, true]), `after the tap, in use are ${quoted(then)}`);
+      // Unticked, the time is paid by whatever the server finds next, and the tap is forgotten.
+      await tap(page, '.plan-line-time button', 'Untick');
+      await page.until(`sent_.length === 2 && !top_().querySelector('.plan-line-picks')`, 'the time to be unticked');
+      await tap(page, '.plan-line-time button', 'Pick payment');
+      await page.until(`top_().querySelectorAll('.plan-line-picks button').length === 2`, 'both payments once more');
+      const found = await page.run(`[...top_().querySelectorAll('.plan-line-picks button')].map((b) => !!b.querySelector('[aria-label="This one now"]'))`);
+      expect(quoted(found) === quoted([true, false]), `after unticking, in use are ${quoted(found)}`);
       await finished(page);
     });
 
@@ -247,6 +260,39 @@ export default async function planline(helpers) {
       await page.run(`${save}.click()`);
       await gone(page);
       expect((await lineNamed(page, 'Tram pass')).section === 'GETTING AROUND', 'the capitals were not kept');
+      await finished(page);
+    });
+
+    await check('planline the tick stays on the one tapped of two alike taken from another line', async () => {
+      const page = await openLine(dev, 'Rent');
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.sent_ = [];
+        window.fetch = async (...args) => {
+          if (args[1]?.method === 'PUT') {
+            sent_.push(JSON.parse(args[1].body));
+            return new Response(null, { status: 204 });
+          }
+          const answer = await real(...args);
+          if (!String(args[0]).includes('/payments?')) return answer;
+          const rent = (await answer.json()).find((x) => x.amount === 98000);
+          const both = [rent, { ...rent, id: 'twin' }];
+          return new Response(JSON.stringify(sent_.length ? both : both.map((x) => ({ ...x, ticks_off: 'Heating' }))), answer);
+        };
+      })()`);
+      const picks = () => page.until(`top_().querySelectorAll('.plan-line-picks button.row').length === 2`, 'both payments');
+      await tap(page, '.plan-line-time button', 'Pick payment');
+      await page.until(`!!top_().querySelector('.plan-line-picks button.row')`, 'the payments');
+      await page.run(`top_().querySelector('.plan-line-others')?.click()`);
+      await picks();
+      await page.run(`top_().querySelector('[data-k="pay twin"]').click()`);
+      await tap(page, '#sheet button', 'Use it for Rent', 'document');
+      await page.until(`sent_.length === 1 && !document.querySelector('#sheet[open]') && !top_().querySelector('.plan-line-picks')`, 'the pick to be kept');
+      await page.settled();
+      await tap(page, '.plan-line-time button', 'Pick payment');
+      await picks();
+      const now = await page.run(`[...top_().querySelectorAll('.plan-line-picks button.row')].map((b) => !!b.querySelector('[aria-label="This one now"]'))`);
+      expect(quoted(now) === quoted([false, true]), `in use are ${quoted(now)}`);
       await finished(page);
     });
 

@@ -131,7 +131,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/plan/lines/{id}/payments?due=…` | site | the maker | | the `PlanPayment`s that can be picked for that due time; 400 with field `due` for a day the line does not fall due on; 404 |
 | `PUT /api/plan/lines/{id}/tick` | site | the maker | `{due, paid, amount, payment}` | 204; `paid` left out takes back what was said; `payment` is one of the list above, with no `amount`: with `paid` true the one that paid, with `paid` false one that did not, after whose day another still ticks the time off; 400 with field `due`, `paid` or `amount` (the last two only beside a `payment`); 409 with a sentence for an `amount` of 0 or less, one too large or one sent without `paid` true; 404 |
 | `PUT /api/plan/viewers` | site | the maker | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404 for an unknown person or oneself; 409 `changed` |
-| `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers; `own` marks a move between accounts of one person |
+| `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers; `own` marks a move between accounts of one person, `like` names the line that may already be the payment |
 | `GET /api/goals` | site | person | | `GoalsPage` |
 | `POST /api/goals` | site | person | `NewGoal` | `GoalChange`; 400 with field `name`, `price`, `target`, `category`, `note`, `owners`, `saving`, `first` or `token`; 409, also `used` or `void` for its `token` |
 | `POST /api/goals/plan` | site | person | `GoalPlanAsk` | `GoalSuggestion`: the category the name says, and ways to save for it; nothing changes. 400 with field `name`, `price`, `target` or `amount` |
@@ -432,6 +432,17 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A `Repeat` has `own` where most of its payments move money between two accounts of one person. It is never offered
   as money in; on the page it starts unticked and is in no count. A person who cannot see the account the money came
   from is offered such a move as money in, as saying otherwise would tell them the hidden account exists.
+- Where the other account of such a move is known and seen, a `PlanPayment` is named `To <account>` (`From <account>`
+  for money in), as the account's list has it, and a `maybe` by the account alone. A `Repeat` has that as its `title`,
+  which the page shows; its `name`, which a line made of it takes and Claude is given, stays the bank's words, as those
+  a plan is shared with read line names and may not see the account. A name the person gave the payee stays.
+- A `Repeat` that no line covers may have `like`, the name of a line that may already be that payment. Only a line that
+  covers no repeat of its own, nor takes one as parts, and is not a one-off or yearly is named: one of its
+  direction and currency which is in its account and tells its payee apart by name or taught words though the amount
+  is another, or else one of its amount and rhythm on another account, on its day or within 3 days. A line is named
+  on one `Repeat` at most: its payee first, then the nearest day. Such a `Repeat` is offered, and on the page it starts
+  unticked and is in no count. Where only such ones are left to add, a plain row in the plan, and on a Regular
+  payments with none to show, leads to them.
 - A payment counts for a due time from 3 days before it to 4 after it (weekly, whose windows share a day: a payment
   on it goes to the nearer due day), or from 4 days before it (2 or 4 weeks) or 10 (monthly; 14 for money in) until the
   day before the next one's window opens; for one due in a month, from 10 days before the month to 45 days after it.
@@ -641,7 +652,7 @@ No tool changes who sees anything or whose an account is, or reads or sets the p
 `set_counted_accounts` counts only an account everyone sees already.
 `list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `tickedBefore`, `doneBefore`,
 `amountNow`, `overNow` and a time's `part` and `maybe` (its id as `payment`), as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `done_before`, `amount_now` and `over_now` above.
-`list_repeating_payments_for_plan` gives `own` too, and leaves those out of the number it says.
+`list_repeating_payments_for_plan` gives `own` and `like` too, and leaves those out of the number it says.
 
 ## Time zones
 

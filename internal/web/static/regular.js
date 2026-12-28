@@ -113,7 +113,25 @@
       );
     }
 
-    function draw(next, focus) {
+    // In place of saying there are none, where the plan has payments that repeat to offer, or some like its lines.
+    function offer({ n, likes }) {
+      const go = { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') };
+      if (n)
+        return h(
+          '.acc-picked',
+          h('span.t', h('b', `${n} repeating ${n === 1 ? 'payment' : 'payments'} not in your plan`)),
+          h('button.btn', go, h('span', 'Look')),
+        );
+      return h(
+        'button.row.add',
+        go,
+        h('span.av.plus', icons.plus()),
+        h('span.t', h('b', likes === 1 ? '1 payment like one in your plan' : `${likes} payments like ones in your plan`)),
+        icons.arrow(),
+      );
+    }
+
+    function draw(next, offered, focus) {
       const first = !page;
       page = next;
       const { period } = budget.view.page;
@@ -139,10 +157,10 @@
                 // In no sum, since nothing says it comes again.
                 group('Stopped?', page.stopped),
               ].filter(Boolean)
-            : [h('.none', h('h3', 'No regular payments yet'), 'They show up once a payment has come three times.')]),
+            : [offered ? offer(offered) : h('.none', h('h3', 'No regular payments yet'))]),
         );
       };
-      const moving = () => [body.parentElement, ...body.querySelectorAll('.reg-head, .reg, .none'), ...figure.children, wide, ...legend.children];
+      const moving = () => [body.parentElement, ...body.querySelectorAll('.reg-head, .reg, .none, .acc-picked, .row'), ...figure.children, wide, ...legend.children];
       if (first) kit.swap(moving, fill, figure.closest('.deck-card'));
       else fill();
       if (focus) body.querySelector(`[data-stream="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
@@ -155,7 +173,15 @@
     async function read(focus) {
       const mine = ++asked;
       const answer = await api('GET', '/api/regular');
-      if (mine === asked && !inflight) draw(answer, focus);
+      let offered = null;
+      if (!answer.coming.length && !answer.later.length && !answer.stopped.length) {
+        // Counted as the plan's banner counts them. Unread, there is nothing to lead to.
+        const repeats = await api('GET', '/api/plan/repeats').catch(() => []);
+        const n = repeats.filter((r) => !r.own && !r.like).length;
+        const likes = repeats.filter((r) => r.like).length;
+        if (n || likes) offered = { n, likes };
+      }
+      if (mine === asked && !inflight) draw(answer, offered, focus);
     }
 
     // Each tap keeps its own button busy until its own answer; the page is redrawn from a fresh read only once

@@ -4,7 +4,11 @@ import "context"
 
 // Repeat is a payment that comes at the same rhythm in one account, in the shape of a line of a plan.
 type Repeat struct {
-	Name     string `json:"name"`
+	// Name is what a line made of it is called.
+	Name string `json:"name"`
+	// Title is what a list of repeats calls it instead, or empty. Others read a line's name, who may not see the
+	// account a title names.
+	Title    string `json:"title,omitempty"`
 	Incoming bool   `json:"incoming"`
 	Amount   Cents  `json:"amount"` // above 0 in either direction, in the currency of the payments
 	Currency string `json:"currency"`
@@ -18,6 +22,8 @@ type Repeat struct {
 	Words     string        `json:"words"`    // the merchant key, which a line keeps to find later payments
 	// Own says that the payments move money between two accounts of one person, which only money out is offered for.
 	Own bool `json:"own"`
+	// Like is the name of the plan's line that may already be this payment, or empty.
+	Like string `json:"like,omitempty"`
 }
 
 // RepeatAccount is the account the payments of a Repeat are in.

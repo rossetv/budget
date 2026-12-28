@@ -34,7 +34,8 @@ func (t *tools) planRegister(s *sdk.Server) {
 	read(s, "list_repeating_payments_for_plan", "The payments that repeat in the accounts this person may see and that no line of their plan covers yet "+
 		"(one line covers one of them, or several of one payee that make its amount), "+
 		"each ready to add with add_plan_lines: give its account and keep its words. One with own moves money between "+
-		"accounts of one person: add it only if they ask.", t.planRepeating)
+		"accounts of one person: add it only if they ask. One with like may already be in the plan as the line of that name: "+
+		"add it only if they say it is another payment.", t.planRepeating)
 	read(s, "list_plan_line_payments", "The bank payments that can be picked as one due time of a line of this person's plan, "+
 		"by the line's id and the due day as get_plan gives it, to tick it with tick_plan_line. "+
 		"ticksOff names another line the payment ticks off now: picking it takes it from that line, so say so first.", t.linePayments)
@@ -347,6 +348,8 @@ type planRepeat struct {
 }
 
 type repeatText struct {
+	// Like is the name of the plan's line that may already be this payment.
+	Like    string `json:"like,omitempty"`
 	Name    string `json:"name"`
 	Account string `json:"account"`
 	Words   string `json:"words"`
@@ -360,12 +363,12 @@ func (t *tools) planRepeating(ctx context.Context, _ struct{}) (any, string, err
 	out := planRepeats{Payments: []planRepeat{}}
 	missing := 0
 	for _, r := range found {
-		if !r.Own {
+		if !r.Own && r.Like == "" {
 			missing++
 		}
 		out.Payments = append(out.Payments, planRepeat{Incoming: r.Incoming, Amount: amount(r.Amount, model.CurrencyOf(r.Currency)),
 			Every: string(r.Every), Weekday: r.Weekday, Monthday: r.Monthday, Account: r.Account.ID, Own: r.Own,
-			Untrusted: repeatText{Name: shortened(r.Name), Account: shortened(r.Account.Name), Words: r.Words}})
+			Untrusted: repeatText{Like: shortened(r.Like), Name: shortened(r.Name), Account: shortened(r.Account.Name), Words: r.Words}})
 	}
 	return out, "Repeating payments not in the plan yet: " + plural(missing, "payment") + ".", nil
 }

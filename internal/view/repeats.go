@@ -34,11 +34,11 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		return nil, err
 	}
 	today := s.money.rules.Today()
-	parts := map[string]bool{} // by Purchase.ID, the payments that a line takes as part of its amount
+	parts := map[string]int{} // by Purchase.ID, the line that takes the payment as part of its amount
 	for i, times := range plan.plan.Match(today.AddDays(-92), today.AddDays(31)) {
 		for _, t := range times {
 			for _, part := range t.Parts {
-				parts[plan.ids[plan.plan.Lines[i].Account+"\x00"+part.ID]] = true
+				parts[plan.ids[plan.plan.Lines[i].Account+"\x00"+part.ID]] = i
 			}
 		}
 	}
@@ -73,7 +73,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	}
 
 	out := []model.Repeat{}
-	inParts := map[model.Repeat]bool{} // those whose payments are parts of a line
+	inParts := map[model.Repeat]int{} // those whose payments are parts of a line, and that line
 	// No id of a stream is given out, so there is nothing to key with a secret.
 	for _, g := range rules.FindRegular(payments, today, nil) {
 		if g.Flag == model.RegularStopped {
@@ -81,14 +81,18 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		}
 		r := found[g.Key]
 		// One payment paired by chance does not make a payee an account of one's own.
-		moves := 0
+		moves, to := 0, ""
 		for _, paid := range g.Taken {
-			if own[paid.ID] {
+			if other, is := own[paid.ID]; is {
 				moves++
+				to = cmp.Or(names[other], to)
 			}
 		}
 		if r.Own = 2*moves > len(g.Taken); r.Own && r.Incoming {
 			continue
+		}
+		if r.Own && to != "" && s.merchants[r.Words].Custom == "" {
+			r.Title = transferWords + to
 		}
 		name := []rune(g.Name)
 		r.Name = strings.TrimSpace(string(name[:min(len(name), maxRepeatName)]))
@@ -104,9 +108,21 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		}
 		out = append(out, r)
 		// The latest may still wait for the rest of its bill.
-		inParts[r] = slices.ContainsFunc(g.Taken[max(0, len(g.Taken)-2):], func(paid rules.Purchase) bool { return parts[paid.ID] })
+		for _, paid := range g.Taken[max(0, len(g.Taken)-2):] {
+			if line, is := parts[paid.ID]; is {
+				inParts[r] = line
+			}
+		}
 	}
-	out = slices.DeleteFunc(uncovered(out, plan.stored.Lines), func(r model.Repeat) bool { return inParts[r] })
+	out, covering := uncovered(out, plan.stored.Lines)
+	out = slices.DeleteFunc(out, func(r model.Repeat) bool {
+		line, is := inParts[r]
+		if is {
+			covering[line] = true
+		}
+		return is
+	})
+	lookalikes(out, plan.stored.Lines, covering)
 	_, convert, old, failed := s.planConverter(ctx, plan.stored.Lines, today)
 	for i := range out {
 		if out[i].AmountNow = worthNow(convert, out[i].Amount, out[i].Currency); out[i].AmountNow != nil {
@@ -125,19 +141,74 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	return out, failed()
 }
 
-// movesOfOnesOwn gives, by id, the entries that move money between two accounts of one person. owner has whose each of the
-// accounts is.
-func movesOfOnesOwn(entries []model.SeenEntry, accounts []model.Account, owner map[string]int64) map[string]bool {
+// lookalikeDays is how far from a line's day a payment may come and still look like the line's own.
+const lookalikeDays = 3
+
+// lookalikes names on the repeats, none of which a line covers, the line that may already be the payment. Only a line
+// that covers none of its own, by its index not in covering, and that falls due often enough to be one is named: one in
+// its account whose words tell the payee apart though the amount is another, or else one on another account with the
+// same amount and rhythm on about its day. A line answers for one repeat, its payee first and then the nearest day.
+// Nothing is left out for it, since it cannot be told.
+func lookalikes(repeats []model.Repeat, lines []model.PlanLine, covering map[int]bool) {
+	type pair struct{ line, repeat, elsewhere, days int }
+	var pairs []pair
+	for i, l := range lines {
+		if covering[i] || l.Every == model.EveryOnce || l.Every == model.EveryYear {
+			continue
+		}
+		line := planner.Line{Incoming: l.Incoming, Name: l.Name, Amount: l.Amount, Varies: l.Varies, Words: l.Words}
+		for j, r := range repeats {
+			if r.Own || l.Incoming != r.Incoming || l.Currency != r.Currency {
+				continue
+			}
+			days := 31
+			if l.Every == r.Every {
+				days = daysApart(l, r)
+			}
+			switch _, apart := tellsApart(line, r); {
+			case l.Account == r.Account.ID:
+				if apart && !about(r.Amount, l.Amount) {
+					pairs = append(pairs, pair{i, j, 0, days})
+				}
+			case l.Every == r.Every && l.Amount == r.Amount && days <= lookalikeDays:
+				pairs = append(pairs, pair{i, j, 1, days})
+			}
+		}
+	}
+	slices.SortStableFunc(pairs, func(a, b pair) int {
+		return cmp.Or(cmp.Compare(a.elsewhere, b.elsewhere), cmp.Compare(a.days, b.days))
+	})
+	used := map[int]bool{}
+	for _, x := range pairs {
+		if !used[x.line] && repeats[x.repeat].Like == "" {
+			used[x.line], repeats[x.repeat].Like = true, lines[x.line].Name
+		}
+	}
+}
+
+// daysApart counts the days between a line's and a repeat's, round the week or the month.
+func daysApart(l model.PlanLine, r model.Repeat) int {
+	a, b, round := l.Monthday, r.Monthday, 31
+	if l.Every == model.EveryWeek {
+		a, b, round = l.Weekday, r.Weekday, 7
+	}
+	d := max(a-b, b-a)
+	return min(d, round-d)
+}
+
+// movesOfOnesOwn gives, by id, the entries that move money between two accounts of one person, each with the account
+// to name it by, as Account.Hash, or "" where that is not known. owner has whose each of the accounts is.
+func movesOfOnesOwn(entries []model.SeenEntry, accounts []model.Account, owner map[string]int64) map[string]string {
 	all := model.Ledger{Accounts: accounts}
 	for _, e := range entries {
 		all.Entries = append(all.Entries, e.Entry)
 	}
-	moved := rules.Moves(all)
-	own := map[string]bool{}
+	moved, named := rules.Moves(all), rules.MoveNamer(all)
+	own := map[string]string{}
 	for _, e := range entries {
 		// With no other side told, only the bank's own words for a move say it is one.
 		if other, is := moved[[2]string{e.Account, e.Key}]; is && (other == "" || owner[other] == owner[e.Account]) {
-			own[e.ID()] = true
+			own[e.ID()] = named(e.Entry, other)
 		}
 	}
 	return own
@@ -153,9 +224,9 @@ func paidAs(g rules.Regular, p rules.Purchase) bool {
 	return len(day.Due(p.Day.AddDays(-4), p.Day.AddDays(4))) > 0
 }
 
-// uncovered leaves out the repeats that the plan covers. A line covers all the repeats of a payee that together make
+// uncovered leaves out the repeats that the plan covers, and tells by their index the lines that cover one. A line covers all the repeats of a payee that together make
 // its amount, as a rent in halves or by the week, and else one at most, the best match first, by words, then amount, account and day.
-func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
+func uncovered(repeats []model.Repeat, lines []model.PlanLine) ([]model.Repeat, map[int]bool) {
 	type pair struct {
 		line, repeat, words, elsewhere, days int
 		off                                  model.Cents
@@ -177,15 +248,7 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 			words, fits := line.Fit(r.Account.ID, payment)
 			// The payee the line was taught stays its own, however it is now ticked off and however often.
 			kept := line.Learned(r.Words) && (l.ByHand || l.Account == "" || l.Account == r.Account.ID)
-			// Only words that tell a line apart let it take double its amount, so this asks for them in any account.
-			there := line
-			there.Account = r.Account.ID
-			double := payment
-			double.Amount = 2 * l.Amount
-			if !r.Incoming {
-				double.Amount = -double.Amount
-			}
-			apartWords, apart := there.Fit(r.Account.ID, double)
+			apartWords, apart := tellsApart(line, r)
 			if apart {
 				if payees[r.Words] == nil {
 					order = append(order, r.Words)
@@ -245,7 +308,18 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 			out = append(out, r)
 		}
 	}
-	return out
+	return out, used
+}
+
+// tellsApart says that the line's words tell the repeat's payee apart, in whatever account it is, and how well.
+// Only such words let a line take double its amount, so that is what it is asked.
+func tellsApart(line planner.Line, r model.Repeat) (words int, apart bool) {
+	line.Account = r.Account.ID
+	double := planner.Payment{Amount: 2 * line.Amount, Words: r.Words}
+	if !r.Incoming {
+		double.Amount = -double.Amount
+	}
+	return line.Fit(r.Account.ID, double)
 }
 
 // makeUp says that the repeats are parts of the amount: several, none taken yet and none the whole of it by itself,

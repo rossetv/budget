@@ -220,6 +220,86 @@ export default async function regular({ withState, check, open, finished, fits, 
     });
   }, DAY);
 
+  await withState('several-no-plan', '', (dev) => check('regular payments with none to show leads to what the plan offers', async () => {
+    const page = await open(dev.address, small, false, (p) =>
+      p.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const real = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await real(...args);
+            if (!String(args[0]?.url || args[0]).endsWith('/api/regular')) return answer;
+            return new Response(JSON.stringify({ ...(await answer.json()), coming: [], later: [], stopped: [] }), answer);
+          };
+        })()`,
+      }));
+    await fromMenu(page, 'Regular payments', 'Regular payments');
+    await page.until(`!!top_().querySelector('.acc-picked')`, 'the offer');
+    await page.settled();
+    const said = await page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
+    expect(said.includes('9 repeating payments not in your plan') && !said.includes('No regular payments'), `it says ${quoted(said)}`);
+    await fits(page);
+    await snap(page, 'regular-offer');
+    await page.run(`top_().querySelector('.acc-picked button').click()`);
+    await page.until(`heading_() === 'Payments that repeat' && top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
+    await page.settled();
+    const bar = await page.run(`(() => {
+      const [back, title] = [top_().querySelector('.backto span'), top_().querySelector('.lead h1')];
+      return { back: back.textContent, cut: back.scrollWidth > back.clientWidth, lines: Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight)) };
+    })()`);
+    expect(bar.back === 'Back' && !bar.cut && bar.lines === 1, `the bar reads ${quoted(bar)}`);
+    await finished(page);
+  }));
+
+  await withState('several-no-plan', '', (dev) => check('regular payments with none to show leads to a payment that is like one in the plan', async () => {
+    const page = await open(dev.address, small, false, (p) =>
+      p.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const real = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await real(...args);
+            const address = String(args[0]?.url || args[0]);
+            if (address === '/api/plan/repeats') {
+              const one = (await answer.json()).find((r) => !r.own);
+              return new Response(JSON.stringify([{ ...one, like: 'Gym' }]), answer);
+            }
+            if (!address.endsWith('/api/regular')) return answer;
+            return new Response(JSON.stringify({ ...(await answer.json()), coming: [], later: [], stopped: [] }), answer);
+          };
+        })()`,
+      }));
+    await fromMenu(page, 'Regular payments', 'Regular payments');
+    await page.until(`!!top_().querySelector('.row, .none')`, 'the page');
+    await page.settled();
+    const said = await page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
+    expect(said.includes('1 payment like one in your plan') && !said.includes('No regular payments'), `it says ${quoted(said)}`);
+    await fits(page);
+    await snap(page, 'regular-like-row');
+    await page.run(`top_().querySelector('.row.add').click()`);
+    await page.until(`heading_() === 'Payments that repeat'`, 'the payments that repeat');
+    await finished(page);
+  }));
+
+  await withState('several-no-plan', '', (dev) => check('regular payments with none to show and nothing to offer says only that', async () => {
+    const page = await open(dev.address, small, false, (p) =>
+      p.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const real = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await real(...args);
+            const address = String(args[0]?.url || args[0]);
+            if (address === '/api/plan/repeats') return new Response('[]', answer);
+            if (!address.endsWith('/api/regular')) return answer;
+            return new Response(JSON.stringify({ ...(await answer.json()), coming: [], later: [], stopped: [] }), answer);
+          };
+        })()`,
+      }));
+    await fromMenu(page, 'Regular payments', 'Regular payments');
+    await page.until(`!!top_().querySelector('.none')`, 'the page');
+    const said = await page.run(`top_().querySelector('.none').innerText.trim()`);
+    expect(said === 'No regular payments yet', `it says ${quoted(said)}`);
+    await finished(page);
+  }));
+
   // With no budget all the money is outside one, and the figure is still there.
   await withState('no-budget', 'sam', (dev) => check('regular payments with no budget gives the balance less what is to come', async () => {
     const page = await open(dev.address, small);

@@ -295,6 +295,28 @@ func TestARepeatingPaymentAddedToThePlanIsNotOfferedAgain(t *testing.T) {
 	}
 }
 
+func TestTheRepeatingPaymentsNameTheLineThatMayAlreadyBeThem(t *testing.T) {
+	t.Parallel()
+	var past []model.Entry
+	for _, day := range []model.Date{"2027-02-04", "2027-03-04", "2027-04-04", "2027-05-04"} {
+		past = append(past, shop(bought(day, "1111", 1299), "Example Streaming"))
+	}
+	h := newHome(t, past...)
+	alex := h.claude("alex@example.com")
+	var added planAdded
+	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{map[string]any{"name": "Films", "amount": "12.99",
+		"every": "month", "monthday": 4, "by_hand": true}}}, &added)
+
+	var found planRepeats
+	said, _ := call(t, alex, "list_repeating_payments_for_plan", nil, &found)
+	if len(found.Payments) != 1 || found.Payments[0].Untrusted.Like != "Films" {
+		t.Errorf("found %+v", found)
+	}
+	if said != "Repeating payments not in the plan yet: 0 payments." {
+		t.Errorf("said %q", said)
+	}
+}
+
 func TestThePlanSaysAPastOneOffIsStillUnpaid(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
