@@ -992,6 +992,57 @@ export default async function limits({
     });
   });
 
+  const escape = (page, selector) =>
+    page.run(`top_().querySelector(${quoted(selector)}).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits opened again during their save take no typing, and a second save stays so when the first is answered', async () => {
+      const page = await limitsPage(dev);
+      await holdAll(page);
+      const state = () => page.run(`[top_().querySelector('.lim.open form').inert, top_().querySelector(${quoted(saveButton)}).textContent.trim()].join(' ')`);
+      for (const name of ['Groceries', 'Eating out']) {
+        await openRow(page, name);
+        await press(page, '.lim.open .lim-amount > button:last-child');
+        await press(page, saveButton);
+      }
+      await page.until(`window.held_.length === 2`, 'both answers to be held');
+      await tap(page, '.lim-row', 'Eating out');
+      await shut(page);
+      await openRow(page, 'Eating out');
+      expect((await state()) === 'true Saving…', `opened again it is ${await state()}`);
+      await letOne(page);
+      await page.until(`byText_('.lim-row', 'Groceries', top_()).innerText.includes('€310')`, 'the first answer');
+      await pause(600);
+      expect((await state()) === 'true Saving…', `after the first answer it is ${await state()}`);
+      await letOne(page);
+      await shut(page);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits keep what was typed when Escape is pressed during a save that then fails', async () => {
+      const page = await limitsPage(dev);
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = async (url, init) => {
+          if (init?.method !== 'PUT') return real(url, init);
+          await new Promise((go) => (window.release_ = go));
+          return new Response('{}', { status: 500 });
+        };
+      })()`);
+      await openRow(page, 'Groceries');
+      await type(page, field, '321');
+      await press(page, saveButton);
+      await page.until(`!!window.release_`, 'the answer to be held');
+      await escape(page, '.lim.open .lim-row');
+      await page.run(`window.release_()`);
+      await page.until(`!!top_().querySelector('.lim.open .wrong:not([hidden])')`, 'the word that it was not saved');
+      expect((await value(page)) === '321', `the field reads ${await value(page)}`);
+      await finished(page);
+    });
+  });
+
   await withState('limits', 'alex', async (dev) => {
     await check('limits leave one row open when a save is refused as out of date after another row was opened', async () => {
       const page = await open(dev.address, narrow);

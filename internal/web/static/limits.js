@@ -14,6 +14,7 @@
     let page = null;
     let open = null; // the row being edited: { id, li, box, form }
     let saving = 0; // the saves that are out
+    const out = new Map(); // category id -> the fields of a save or a removal that is out
     // The requests that answer with the limits, numbered as they are sent.
     let sent = 0;
     let latest = 0;
@@ -31,7 +32,8 @@
       if (e.key !== 'Escape' || !open) return;
       e.preventDefault();
       e.stopPropagation();
-      open.box.querySelector('.cancel').click();
+      // Cancelling would forget what a save that is out may still give back.
+      if (!out.has(open.id)) open.box.querySelector('.cancel').click();
     });
 
     const unit = () => 10 ** page.currency.decimals;
@@ -206,7 +208,8 @@
       const row = list.querySelector(`[data-go="limits-row/${id}"]`);
       if (!row) return null;
       const li = row.closest('li');
-      const box = h('.lim-fold', { id: 'limit-edit' }, editor(id, said));
+      // While its save is out a row has the fields it was left with, so that the answer lands on what is on show.
+      const box = out.get(id) || h('.lim-fold', { id: 'limit-edit' }, editor(id, said));
       li.append(box);
       li.classList.add('open');
       row.setAttribute('aria-expanded', 'true');
@@ -324,6 +327,7 @@
 
       async function send(method, body, done) {
         form.inert = true;
+        out.set(id, form.parentElement);
         label.textContent = method === 'PUT' ? 'Saving…' : label.textContent;
         let counted = method === 'PUT';
         if (counted) {
@@ -332,6 +336,7 @@
         }
         // A failure after the answer comes through here a second time.
         const settled = () => {
+          out.delete(id);
           if (counted && !--saving) p.isSaving = false;
           counted = false;
         };
