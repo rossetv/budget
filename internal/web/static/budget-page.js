@@ -831,7 +831,7 @@
       }
       size();
       vars(often, { '--i': Math.max(0, EVERY.findIndex(([value]) => value === every)) });
-      often.classList.toggle('none', !every);
+      often.classList.toggle('unset', !every);
       for (const radio of $$('input', often)) radio.checked = radio.value === every;
       if (drawn !== every) {
         drawn = every;

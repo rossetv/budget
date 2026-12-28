@@ -191,7 +191,7 @@
 .sw .deck-card .seg:before {
   background: #fff;
 }
-.sw .deck-card .seg.none:before {
+.sw .deck-card .seg.unset:before {
   opacity: 0;
 }
 .sw .deck-card .seg label {
