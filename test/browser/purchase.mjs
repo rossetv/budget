@@ -481,6 +481,65 @@ export default async function purchase({
     await finished(page);
   });
 
+  const noteSaved = (page, words) =>
+    page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === ${quoted(words)})))`,
+      'the note to be saved after signing in',
+    );
+
+  await alone('one press of Try again leads to the sign-in from a note still being typed in', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await page.run(`void (window.fetch = () => Promise.resolve(new Response('', { status: 403 })))`);
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out');
+    await page.run(`document.querySelector(${quoted(NOTE)}).focus()`);
+    await setField(page, NOTE, 'Milk and eggs');
+    await page.run(`document.querySelector(${quoted(NOTE)}).focus()`);
+    await pause(600);
+    const loads = page.loads;
+    // A press as a finger or a mouse makes it, which takes the field's focus with it.
+    const [x, y] = await page.run(`(() => {
+      const button = byText_('#sheet .edits > .unsaved button', 'Try again', document);
+      button.scrollIntoView({ block: 'center' });
+      const r = button.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    })()`);
+    for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) {
+      await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 });
+      await pause(400);
+    }
+    await page.until(() => page.loads > loads, 'the page to load again, to sign in');
+    await noteSaved(page, 'Milk and eggs');
+    await finished(page);
+  });
+
+  await alone('Try again on a receipt beside an unsaved note leads to the sign-in, and both are kept', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await page.run(`void (window.fetch = () => Promise.resolve(new Response('', { status: 403 })))`);
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out');
+    await page.run(`(() => {
+      const files = new DataTransfer();
+      files.items.add(new File(['%PDF-1.4\\n% milk\\n%%EOF\\n'], 'milk.pdf', { type: 'application/pdf' }));
+      const input = document.querySelector('#sheet input[type=file]');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await says(page, '#sheet .receipts .unsaved', 'Not added');
+    await pause(500);
+    const loads = page.loads;
+    await press(page, '#sheet .receipts .unsaved button', 'Try again');
+    await page.until(() => page.loads > loads, 'the page to load again, to sign in');
+    await noteSaved(page, 'Milk');
+    await page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === 'Milk' && p.receipts?.length)))`,
+      'the receipt to be added after signing in',
+    );
+    await finished(page);
+  });
+
   await alone('a note carried over the sign-in is not lost where the page is slow to load', async (dev) => {
     const page = await up(dev, 'Corner Grocer');
     // Signed out until the page is loaded again, which loses this.
@@ -784,6 +843,46 @@ export default async function purchase({
     await finished(page);
   });
 
+  await alone('an unsaved note is sent and shown only as the person who typed it', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await answer(page, 'PUT', '/note$', 500);
+    await setField(page, NOTE, 'Mine alone');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Not saved');
+    await letThrough(page);
+    // Someone else has signed in from another tab, and the page has not heard.
+    await page.run(`(() => {
+      const real = window.fetch;
+      window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        if (!window.other_ || !String(url).startsWith('/api/period')) return answer;
+        const read = await answer.json();
+        return new Response(JSON.stringify({ ...read, me: read.people.find((one) => one.id !== read.me).id }));
+      };
+    })()`);
+    const own = await page.run('budget.view.page.me');
+    await page.run('window.other_ = true');
+    await page.run(`dispatchEvent(new Event('online'))`);
+    await pause(800);
+    expect((await sent(page, 'PUT', '/note')) === 1, 'it was sent as whoever is in now');
+    // Once the page has been read for them, the field is as the server has it.
+    await close(page);
+    await page.run('void budget.reread()');
+    await page.until(`budget.view.page.me !== ${own}`, 'the page to be read again');
+    await openPurchaseSheet(page, 'Corner Grocer');
+    expect((await value(page, NOTE)) === '', `another person is shown “${await value(page, NOTE)}”`);
+    await close(page);
+    await page.run('window.other_ = false; void budget.reread()');
+    await page.until(`budget.view.page.me === ${own}`, 'the page to be read again');
+    await openPurchaseSheet(page, 'Corner Grocer');
+    expect((await value(page, NOTE)) === 'Mine alone', 'the note is gone');
+    await press(page, '#sheet .edits > .unsaved button', 'Try again');
+    await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+    expect((await named(page, 'Corner Grocer')).note === 'Mine alone', 'the note was not stored');
+    // Read for a member, the page is refused what is the admin's.
+    await finished(page, ['403']);
+  });
+
   await alone('a note stored whose answer was lost is typed over without a question', async (dev) => {
     const page = await up(dev, 'Corner Grocer');
     await page.run(`(() => {
@@ -800,44 +899,79 @@ export default async function purchase({
       await pressKey(page, 'Enter');
       await pause(800);
     };
-    const stored = async () => (await named(page, 'Corner Grocer')).note || '';
     await type('Milk', true);
     await says(page, '#sheet .unsaved', 'Not saved');
     await type('Milk and eggs', false);
     expect(!(await text(page, '#sheet .unsaved')), `it asks: ${await text(page, '#sheet .unsaved')}`);
-    expect((await stored()) === 'Milk and eggs', `stored: ${await stored()}`);
+    await noteSaved(page, 'Milk and eggs');
     // Typed back to what it was before the lost one, it is still sent.
     await type('Bread', true);
+    await noteSaved(page, 'Bread');
+    await says(page, '#sheet .unsaved', 'Not saved');
     await type('Milk and eggs', false);
-    expect((await stored()) === 'Milk and eggs', `the note taken back is stored as ${await stored()}`);
+    await noteSaved(page, 'Milk and eggs');
     await finished(page, ['409']);
   });
 
-  await alone('a note or a name taken back after a lost answer is still sent once the sheet was closed', async (dev) => {
+  // The fields that hold typed text, over a network that can lose an answer or be gone.
+  async function written(dev) {
     const page = await up(dev, 'Corner Grocer');
     await page.run(`(() => {
       const send = window.fetch;
       window.fetch = async (url, options) => {
         const write = options?.method === 'PUT' || options?.method === 'PATCH';
-        if (write && window.net_ === 'off') throw new TypeError('offline');
+        if (window.net_ === 'off') throw new TypeError('offline');
         const answer = await send(url, options);
         if (write && window.net_ === 'lost') throw new TypeError('lost');
         return answer;
       };
     })()`);
     const noteStored = async () => (await listed(page)).find((p) => p.note)?.note;
+    const categories = async () => (await asJson(page, '/api/period?ago=0')).categories.map((c) => c.name);
     const fields = [
       { field: NOTE, open: async () => {}, was: 'Milk', lost: 'Bread', stored: noteStored },
       { field: '#sheet input.titleedit', open: () => page.run(`document.querySelector('#sheet .titlebtn')?.click()`), was: 'Corner Shop', lost: 'The Corner', stored: async () => (await listed(page)).find((p) => p.merchant === 'Corner Grocer' && p.name !== p.merchant)?.name },
+      {
+        field: '#sheet input.catrename',
+        open: async () => {
+          if (await page.run(`!!document.querySelector('#sheet input.catrename')?.checkVisibility()`)) return;
+          if (await page.run(`document.querySelector('#sheet .catbox .catbtn').getAttribute('aria-expanded') !== 'true'`)) await openList(page);
+          await page.run(`document.querySelector('#sheet button.catpic[aria-label="Edit Transport"], #sheet button.catpic[aria-label="Edit Getting about"]').click()`);
+          await page.until(`!!document.querySelector('#sheet input.catrename')?.checkVisibility()`, 'the name field');
+        },
+        was: 'Transport',
+        lost: 'Getting about',
+        stored: async () => (await categories()).find((name) => name === 'Transport' || name === 'Getting about'),
+      },
     ];
+    const typing = ({ field, open }) => async (words, net) => {
+      await page.run(`window.net_ = '${net}'`);
+      await open();
+      await setField(page, field, words);
+      await pressKey(page, 'Enter');
+      await pause(800);
+    };
+    return { page, fields, typing };
+  }
+
+  await alone('Escape after a lost answer puts the old text back on the server too', async (dev) => {
+    const { page, fields, typing } = await written(dev);
     for (const { field, open, was, lost, stored } of fields) {
-      const type = async (words, net) => {
-        await page.run(`window.net_ = '${net}'`);
-        await open();
-        await setField(page, field, words);
-        await pressKey(page, 'Enter');
-        await pause(800);
-      };
+      const type = typing({ field, open });
+      await type(was, '');
+      await type(lost, 'lost');
+      await page.run(`window.net_ = ''; document.querySelector(${quoted(field)}).focus()`);
+      await pressKey(page, 'Escape');
+      await pause(800);
+      expect((await stored()) === was, `“${lost}” taken back with Escape, it is stored as “${await stored()}”`);
+    }
+    await finished(page, ['409']);
+  });
+
+  await alone('a note or a name taken back after a lost answer is still sent once the sheet was closed', async (dev) => {
+    const { page, fields, typing } = await written(dev);
+    for (const { field, open, was, lost, stored } of fields) {
+      const type = typing({ field, open });
       if (was !== 'Milk') await openPurchaseSheet(page, 'Corner');
       await type(was, '');
       await type(lost, 'lost');

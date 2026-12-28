@@ -50,9 +50,18 @@
       all: () => run('readonly', (files) => files.getAll()),
       put: (record) => run('readwrite', (files) => files.put(record)),
       drop: (key) => run('readwrite', (files) => files.delete(key)),
+      has: (key) => run('readonly', (files) => files.count(key)),
     };
   })();
   const tooOld = (u) => Date.now() - u.at > 14 * 24 * 60 * 60 * 1000;
+
+  // Long enough for the largest receipt, 3 MB, to get through a poor phone connection.
+  const LIMIT = 3 * 60 * 1000;
+  function inTime(answer, limit = LIMIT) {
+    let timer;
+    const late = new Promise((_, fail) => (timer = setTimeout(() => fail({ code: 'offline' }), limit)));
+    return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+  }
 
   // ---- the files picked and not stored
 
@@ -65,8 +74,8 @@
   const holdPage = () => holding.toggleAttribute('data-changed', [...uploads].some((u) => !u.saved || !u.failure));
   // The page's own idea of who is signed in may be old.
   const signedIn = async () => (await kit.api('GET', '/api/period?ago=0')).me;
-  // As the page last read it. A file shows, and is sent, offered or discarded, for the person it was picked under alone.
-  const theirs = (u) => u.person !== budget.view.page?.me;
+  // As the page last read it, where it has. A file shows for the person it was picked under alone.
+  const theirs = (u) => !!budget.view.page && u.person !== budget.view.page.me;
   const addressOf = (p) => `/api/purchases/${encodeURIComponent(p.id)}/receipts`;
   let part = null; // the receipts of the latest purchase sheet
   const partFor = (u) => (part?.isOpen() && part.has(u) ? part : null);
@@ -74,7 +83,29 @@
   function drop(u) {
     uploads.delete(u);
     holdPage();
-    if (u.saved) store.drop(u.key).catch(() => {});
+    if (u.url) URL.revokeObjectURL(u.url);
+    // Asked for even where the file is still being stored: the store takes the two in turn.
+    store.drop(u.key).catch(() => {});
+  }
+
+  // Asked just before a held file is sent, offered or dropped: another tab may have let it go, or someone else
+  // signed in since. The page is held meanwhile, so that no reload takes the press with it.
+  async function still(u) {
+    let kept = true;
+    let me = u.person;
+    holding.setAttribute('data-changed', '');
+    try {
+      // A press waits on these, so a few seconds of nothing is no answer.
+      if (u.saved) kept = !!(await inTime(store.has(u.key), 3000));
+      me = await inTime(signedIn(), 3000);
+    } catch {
+      // No answer: the server checks whose a file is as it takes it.
+    }
+    holdPage();
+    if (!kept) drop(u);
+    u.away = me !== u.person;
+    if (!kept || u.away) partFor(u)?.draw();
+    return kept && !u.away;
   }
 
   // Says whether the device took it: private browsing or a full disk may not.
@@ -120,59 +151,55 @@
     else kit.toast(words);
   }
 
-  // The share sheet where there is one, else a download. Says whether the file is known to have gone: what becomes of
-  // a download is not told.
+  // The share sheet where there is one, else a download.
   async function give(u) {
-    const ending = u.body.type === 'application/pdf' ? 'pdf' : 'jpg';
+    const ending = isPDF(u) ? 'pdf' : 'jpg';
     const copy = new File([u.body], `${decodeURIComponent(u.name)}.${ending}`, { type: u.body.type });
-    if (navigator.canShare?.({ files: [copy] })) {
-      await navigator.share({ files: [copy] });
-      return true;
-    }
+    if (navigator.canShare?.({ files: [copy] })) return navigator.share({ files: [copy] });
     const link = h('a', { href: URL.createObjectURL(copy), download: copy.name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    return false;
   }
+
+  // Which file it is: the photo itself, or a PDF's name.
+  const isPDF = (u) => u.body.type === 'application/pdf';
+  const picture = (u) =>
+    h('span.rx-mini', { 'aria-hidden': 'true' }, isPDF(u) ? 'PDF' : h('img', { src: (u.url ||= URL.createObjectURL(u.body)), alt: '' }));
+  const called = (u) => isPDF(u) && h('b.rx-file', decodeURIComponent(u.name));
 
   // A file that cannot be added may be the only copy, so it is handed to the person. Never over a sheet that is up: it
   // comes once that has closed. And never to another than whose it is.
   let asking = false;
+  let offered = null; // the file of the latest offer
   async function offer() {
     const next = () => [...uploads].find((u) => u.lost && !u.offered && !u.away && !theirs(u));
     const u = next();
     if (!u || asking || !budget.sheet.hidden) return;
     asking = true;
-    let me;
-    try {
-      me = await signedIn();
-    } catch {
-      return; // asked again when the app is next back
-    } finally {
-      asking = false;
-    }
-    if (u.person !== me) {
-      u.away = true;
-      return offer();
-    }
-    if (next() !== u || !budget.sheet.hidden) return;
+    const mine = await still(u);
+    asking = false;
+    // This one gone or another's, or another turned away while it was asked about: looked for again.
+    if (!mine || next() !== u) return offer();
+    if (!budget.sheet.hidden) return;
     u.offered = true;
-    const done = () => {
-      // The page may have been read for someone else while this was up: the file then waits for its own person.
-      if (theirs(u)) u.offered = false;
-      else drop(u);
-      // Another sheet may be up by the time the share sheet is done with.
+    offered = u;
+    const done = async () => {
+      // Closed at once. Another sheet may be up by the time the share sheet is done with.
       if (save.isConnected && !save.closest('[data-leaving]')) budget.shut();
+      if (await still(u)) drop(u);
+      else u.offered = false;
     };
     const save = h(
       'button.btn.wide.main',
-      { onclick: () => (theirs(u) ? done() : give(u).then((gone) => gone && done(), () => {})) },
-      h('span', u.body.type === 'application/pdf' ? 'Save the PDF' : 'Save the photo'),
+      // Shared straight from the press, as a share sheet asks. One dismissed takes nothing, and the offer stays.
+      { onclick: () => give(u).then(done, () => {}) },
+      h('span', isPDF(u) ? 'Save the PDF' : 'Save the photo'),
     );
     budget.raise(
       [
         h('h2', { id: 'sheet-title' }, 'Not added'),
         h('p.ask', `The receipt for ${u.merchant}.`),
+        h('p.rx-which', picture(u), called(u)),
         save,
         h('button.btn.wide.keep', { onclick: done }, h('span', 'Discard')),
       ],
@@ -194,7 +221,7 @@
     partFor(u)?.draw();
     try {
       const headers = { 'X-Receipt-Name': u.name, 'X-Receipt-Person': String(u.person) };
-      const { receipt, already } = await kit.api('POST', addressOf(u.p), u.body, headers);
+      const { receipt, already } = await inTime(kit.api('POST', addressOf(u.p), u.body, headers));
       drop(u);
       u.p.receipts = [...(u.p.receipts || []).filter((r) => r.id !== receipt.id), receipt];
       const shown = partFor(u);
@@ -219,59 +246,66 @@
         if (failure.code === 'receipts-full') await partFor(u)?.refill();
         return;
       }
-      u.saved ||= await save(u);
       // Out of reach is gone from sight, or a pending purchase booked before the server restarted and forgot its old id.
       const answered = !['offline', 'signed-out'].includes(failure.code);
-      if (refused || ['not-found', 'out-of-reach'].includes(failure.code) || (answered && tooOld(u))) {
-        Object.assign(u, { failure, lost: true });
-        holdPage();
-        partFor(u)?.draw();
-        budget.reread();
-        if (budget.sheet.hidden) offer();
-        else if (!theirs(u)) tell(`The receipt for ${u.merchant} is not added`);
-        if (failure.code === 'receipts-full') await partFor(u)?.refill();
-        return;
-      }
-      if (auto && failure.code !== 'offline') u.retried = true;
+      const lost = !!refused || ['not-found', 'out-of-reach'].includes(failure.code) || (answered && tooOld(u));
       u.failure = failure;
-      u.tried = true;
+      u.lost = lost;
+      u.tried ||= !lost;
+      u.retried ||= !lost && auto && failure.code !== 'offline';
       holdPage();
       const shown = partFor(u);
-      if (shown) shown.draw(u);
-      else if (!theirs(u)) tell(`The receipt for ${u.merchant} is not added`);
-      // With the file safe, a read may now load the page again to sign in.
-      if (failure.code === 'signed-out' && u.saved) budget.reread();
+      shown?.draw(lost ? undefined : u);
+      if (lost) budget.reread();
+      if (lost && budget.sheet.hidden) offer();
+      else if ((lost || !shown) && !theirs(u)) tell(`The receipt for ${u.merchant} is not added`);
+      if (lost && failure.code === 'receipts-full') await partFor(u)?.refill();
+      // Waited for only now, as a device may never answer. With the file safe, a read may load the page again to sign in.
+      if (!u.saved && (await u.saving)) {
+        u.saved = true;
+        holdPage();
+        partFor(u)?.draw();
+      }
+      if (!lost && failure.code === 'signed-out' && u.saved) budget.reread();
     }
   }
 
   // One set aside because another was in comes back once the server says its own person is.
   async function comeBack() {
     if (![...uploads].some((u) => u.away)) return;
-    try {
-      const me = await signedIn();
-      for (const u of uploads) {
-        if (!u.away || u.person !== me) continue;
-        u.away = false;
-        partFor(u)?.draw();
-      }
-    } catch {
-      // No answer yet: asked again when the app is next back.
+    const me = await inTime(signedIn(), 3000).catch(() => null);
+    for (const u of [...uploads].filter((u) => u.away && u.person === me)) {
+      u.away = false;
+      partFor(u)?.draw();
     }
   }
 
-  // A press answers the message: with the file safe, a read may load the page at once, to sign in.
+  // A press answers the message: with the file safe, it leads to the sign-in, taking any unsaved note along.
   async function tryAgain(u) {
+    const { failure } = u;
+    if (!failure) return;
+    // It says "Adding…" from the press; nothing goes until still() has answered.
+    u.failure = null;
+    partFor(u)?.draw();
+    const mine = await still(u);
+    u.failure = failure;
+    if (!mine) return holdPage();
     await send(u);
     if (u.failure?.code !== 'signed-out' || !u.saved) return;
-    kit.readNow();
-    budget.reread();
+    if (!(await budget.signIn())) kit.toast(kit.words(u.failure));
   }
 
   // Once by itself, when the app is next online or back in view.
   async function catchUp() {
     if (document.visibilityState !== 'visible') return;
     await comeBack();
-    for (const u of uploads) if (u.failure && !u.retried && !u.lost && !u.away && !theirs(u)) send(u, true);
+    // An offer left open would hand its file to whoever has signed in since: it closes instead.
+    if (offered && uploads.has(offered) && $('.rx-which', budget.sheet) && !(await still(offered))) {
+      offered.offered = false;
+      budget.shut();
+    }
+    const due = [...uploads].filter((u) => u.failure && !u.retried && !u.lost && !u.away && !theirs(u));
+    for (const u of due) if ((await still(u)) && u.failure) send(u, true);
     restore();
     offer();
   }
@@ -286,8 +320,6 @@
   // refused says why a change did not happen, as the rest of the sheet does.
   // followed takes the id an answer carries, which a purchase booked since it was opened has changed.
   budget.receiptsPart = (p, refused, followed) => {
-    // Asked each time, as the id can change under an open sheet.
-    const address = () => addressOf(p);
     let list = [...(p.receipts || [])];
     // A pending purchase can book under an open sheet, which changes the id of this one object.
     const has = (u) => u.p === p || u.p.id === p.id;
@@ -307,16 +339,17 @@
       // reload by hand: the next request signs in again.
       const { code } = u.failure;
       const reason = code === 'bad-request' || (code === 'signed-out' && !u.saved) ? `. ${kit.words(u.failure)}` : '';
-      // A sheet left open while the page is read for someone else still has the line.
-      const own = (act) => () => {
-        if (!theirs(u)) act();
+      const discard = async () => {
+        // Out of sight from the press, where it stays if still() finds it is another's.
+        u.away = true;
         repaint(() => addRow() || $('button', box));
+        if (await still(u)) drop(u);
       };
-      const discard = own(() => drop(u));
       return h(
         '.unsaved',
         { role: 'status' },
-        h('p', h('span', `Not added${reason}`), act('Try again', own(() => tryAgain(u))), act('Discard', discard)),
+        picture(u),
+        h('div', called(u), h('p', h('span', `Not added${reason}`), act('Try again', () => tryAgain(u)), act('Discard', discard))),
       );
     }
 
@@ -432,10 +465,10 @@
     for (const u of uploads) {
       if (!u.p.pending || u.lost || theirs(u) || has(u)) continue;
       kit.api('GET', `/api/purchases/${encodeURIComponent(u.p.id)}`).then(
-        ({ purchases }) => {
+        async ({ purchases }) => {
           if (purchases[0].id !== p.id || !uploads.has(u)) return;
           u.p = p;
-          if (u.saved) save(u);
+          if (u.saved && (await still(u))) save(u);
           partFor(u)?.draw();
         },
         () => {},
@@ -462,7 +495,7 @@
         return turnedAway(u, failure);
       }
       // Before it goes, as an app put away while it sends may never come back to hear the answer.
-      u.saved = await save(u);
+      u.saving = save(u).then((ok) => (u.saved = ok));
       send(u);
     });
 
@@ -566,7 +599,7 @@
         if (removing) return;
         removing = true;
         try {
-          await kit.api('DELETE', `${address()}/${gone.id}`);
+          await kit.api('DELETE', `${addressOf(p)}/${gone.id}`);
         } catch (failure) {
           // Somebody else may have removed it first, which leaves nothing to keep on show.
           if (failure.code !== 'not-found') {
