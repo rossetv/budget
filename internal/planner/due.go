@@ -81,7 +81,7 @@ func (l Line) Window(due model.Date) (from, to model.Date, ok bool) {
 
 func steps(first, to model.Date, days int) []model.Date {
 	var out []model.Date
-	for d := first; d <= to; d = d.AddDays(days) {
+	for d := first; written(d) && d <= to; d = d.AddDays(days) {
 		out = append(out, d)
 	}
 	return out
@@ -93,7 +93,7 @@ func monthly(start, from, to model.Date, step, day int) []model.Date {
 		return nil
 	}
 	var out []model.Date
-	for m := firstOfMonth(start); m <= to; m = monthsOn(m, step) {
+	for m := firstOfMonth(start); written(m) && m <= to; m = monthsOn(m, step) {
 		d := m.AddDays(min(day, m.DaysTo(lastOfMonth(m))+1) - 1)
 		if d >= from && d <= to {
 			out = append(out, d)
@@ -101,6 +101,9 @@ func monthly(start, from, to model.Date, step, day int) []model.Date {
 	}
 	return out
 }
+
+// written says that d is not past 9999-12-31, the last day that can be written.
+func written(d model.Date) bool { return len(d) == len(time.DateOnly) }
 
 // firstOfMonth leans on a day being written 2006-01-02.
 func firstOfMonth(d model.Date) model.Date {
