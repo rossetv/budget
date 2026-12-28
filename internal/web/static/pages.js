@@ -1120,6 +1120,8 @@
         shutOff(false);
         p.changed();
         focused?.focus({ preventScroll: true });
+        // The question about leaving would have the message lie over its answers.
+        if (p.asked?.isConnected) budget.shut();
         refuse(failure, form);
         // What the page was drawn from is no longer so.
         if (failure.code === 'changed') {

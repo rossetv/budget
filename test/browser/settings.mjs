@@ -383,6 +383,35 @@ export default async function settings({
   });
 
   await withState('usual', '', async (dev) => {
+    await check('settings the question about leaving goes before a failed save says so', async () => {
+      const page = await open(dev.address, phone);
+      await openBudgets(page);
+      await tap(page, 'button', 'Add a budget');
+      await page.until(`heading_() === 'New budget'`, 'the new budget');
+      await type(page, 'input[name=amount]', '300');
+      await noted(page);
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          if (!(options?.method === 'POST' && String(url).endsWith('/api/budgets'))) return send(url, options);
+          await new Promise((go) => (window.letGo_ = go));
+          return new Response('{"error":"refused"}', { status: 500, headers: { 'Content-Type': 'application/json' } });
+        };
+      })()`);
+      await save(page);
+      await page.until(`!!window.letGo_`, 'the save on its way');
+      await page.run(`void (() => { const now = Date.now; Date.now = () => now() + 20000; })()`);
+      await page.run(`top_().querySelector('button.backto').click()`);
+      await page.until(`(document.getElementById('sheet-title')?.textContent || '') === 'Discard your changes?' && !document.getElementById('sheet').hidden`, 'the question');
+      await page.run(`letGo_()`);
+      await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'the failure said');
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+      expect((await page.run(`heading_()`)) === 'New budget', 'the page was left');
+      await finished(page, ['status of 404', 'status of 500']);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('settings a bank’s page heads its accounts and says which only you see', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);
