@@ -1,6 +1,6 @@
 'use strict';
-// The one place kept on this device and the weather there (budget.place). A place is rounded as soon as the device
-// gives it, so that nothing else ever holds a finer one.
+// The one place kept on this device and the weather there (budget.whereabouts). A place is rounded as soon as the
+// device gives it, so that nothing else ever holds a finer one.
 {
   const { api } = kit;
   const KEPT = 'weather';
@@ -102,6 +102,6 @@
     else if (hidden && Date.now() - hidden >= AWAY) look();
   });
 
-  budget.place = { kept, keep, find, look };
+  budget.whereabouts = { kept, keep, find, look };
   open();
 }

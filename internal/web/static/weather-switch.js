@@ -9,7 +9,7 @@
   budget.weather = () => {
     const phone = apple || matchMedia('(pointer: coarse)').matches ? 'phone' : 'computer';
     const holder = h('.field.plain.weather');
-    let state = budget.place.kept() ? 'on' : 'off'; // off, asking, on, refused or lost
+    let state = budget.whereabouts.kept() ? 'on' : 'off'; // off, asking, on, refused or lost
     const box = h('input.switch', { type: 'checkbox', role: 'switch', onchange: () => (box.checked ? ask() : stop()) });
     const detail = h('small');
     const row = h('label.alerts-row', h('span.alerts-text', h('span', 'Show it on the home screen'), detail), box);
@@ -36,13 +36,13 @@
     function ask() {
       state = 'asking';
       draw();
-      budget.place.find().then(
+      budget.whereabouts.find().then(
         (place) => {
-          budget.place.keep(place);
+          budget.whereabouts.keep(place);
           state = 'on';
           draw();
           box.focus({ preventScroll: true });
-          budget.place.look();
+          budget.whereabouts.look();
         },
         ({ code }) => {
           forget();
@@ -53,8 +53,8 @@
     }
     // The place goes, and the weather with it.
     function forget() {
-      budget.place.keep(null);
-      budget.place.look();
+      budget.whereabouts.keep(null);
+      budget.whereabouts.look();
     }
     function stop() {
       forget();

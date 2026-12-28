@@ -124,7 +124,7 @@ export default async function weatherPlace(helpers) {
           for (const longitude of [0, -0.04, 12.3456, -31.4321, 179.99, -180]) {
             const near = latitude ? latitude - Math.sign(latitude) * 0.04 : latitude;
             await page.run(`localStorage.at_ = ${quoted(JSON.stringify([near, longitude]))}`);
-            const got = await page.run(`budget.place.find()`);
+            const got = await page.run(`budget.whereabouts.find()`);
             const [lat, lon] = [got.latitude * 10, got.longitude * 10].map(Math.round);
             const exact = longitude * 10;
             const ok =
