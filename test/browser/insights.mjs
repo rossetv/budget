@@ -556,6 +556,22 @@ export default async function insights({ everyLook, withState, check, open, fini
     await finished(page);
   });
 
+  await once('trends say a week so far is over its budget by less than a unit', 'trends', async (dev) => {
+    const page = await open(dev.address, phone);
+    await reshape(page, (path, by, answer) => {
+      if (path !== '/api/trends') return answer;
+      const bar = answer.bars.at(-1);
+      Object.assign(bar, { total: bar.compare.against + 40, over: true });
+      Object.assign(bar.compare, { total: bar.total, diff: 40, same: true });
+      return answer;
+    });
+    await intoTrends(page);
+    await page.run(`[...top_().querySelectorAll('.tr-bar')].at(-1).click()`);
+    const row = await page.run(`[...top_().querySelectorAll('.tr-vs li > *')].map((e) => e.textContent).join(' | ')`);
+    expect(row === 'Over budget | €0.40', `the week so far reads ${quoted(row)}`);
+    await finished(page);
+  });
+
   await once('trends say nothing of a comparison there is none for', 'trends', async (dev) => {
     const page = await open(dev.address, phone, false, (page) =>
       page.send('Page.addScriptToEvaluateOnNewDocument', {
