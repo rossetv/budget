@@ -293,3 +293,34 @@ func TestAMemberGivesAnAccountBackToTheAdminAndToNobodyElse(t *testing.T) {
 		t.Errorf("Alex may give it to %q", got)
 	}
 }
+
+func TestTheAccountsSumsAndMonthsGoOutByTheNamesThePageReads(t *testing.T) {
+	t.Parallel()
+	s, _ := accountSite(t)
+	ledger, err := s.store.Ledger(t.Context())
+	must(t, err)
+	read := model.AccountRead{Account: "main", State: model.AccountOpen, Balance: model.Balance{Amount: 4200}, Entries: []model.Entry{{
+		Account: "main", Reference: "one", Status: model.StatusBooked, Amount: 700, Currency: "EUR", BookingDate: model.DateOf(noon),
+	}}}
+	for _, a := range ledger.Accounts {
+		if a.Hash == "main" {
+			read.Ticks = a.Ticks
+		}
+	}
+	_, err = s.store.SaveRead(t.Context(), model.Read{Connection: ledger.Accounts[0].Connection, At: noon, Accounts: []model.AccountRead{read}})
+	must(t, err)
+
+	page := s.do(t, "GET", "/api/accounts", sam, "").Body.String()
+	for _, want := range []string{`"have":4200`, `"owed":0`, `"net":4200`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %s in %s", want, page)
+		}
+	}
+	if strings.Contains(page, `"total"`) {
+		t.Errorf("a total is still sent: %s", page)
+	}
+	want := fmt.Sprintf(`"months":[{"month":%q,"in":0,"out":700}]`, noon.Format("2006-01"))
+	if got := s.do(t, "GET", "/api/accounts/main/entries", sam, "").Body.String(); !strings.Contains(got, want) {
+		t.Errorf("no %s in %s", want, got)
+	}
+}

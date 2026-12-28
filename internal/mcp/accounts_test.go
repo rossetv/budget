@@ -299,7 +299,7 @@ func TestAnAccountsFreshBalanceIsNotSaidToBeOldBecauseItsTransactionsAre(t *test
 	}
 	var out accountsAnswer
 	said, _ := call(t, h.claude("sam@example.com"), "list_accounts", nil, &out)
-	if !strings.Contains(said, "oldest bank balance in the total was read") || strings.Contains(said, "days ago") {
+	if !strings.Contains(said, "oldest bank balance in the sums was read") || strings.Contains(said, "days ago") {
 		t.Errorf("said %q", said)
 	}
 }
@@ -356,5 +356,44 @@ func TestAMoveIsNamedByTheOtherAccountAndThatIsNoNameOfTheHouseholds(t *testing.
 	h.must(h.store.RenameMerchant(t.Context(), "Put by", "Holiday jar"))
 	if got := row().Untrusted; got.Shop != "Holiday jar" || got.CustomName != "Holiday jar" {
 		t.Errorf("renamed, the move reads %+v", got)
+	}
+}
+
+func TestTheNetWorthGivenIsTheOneTheAppShowsEachPerson(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.samsOwn()
+	card := model.Account{Hash: "plastic", UID: "uid-plastic", Holder: "Alex Sample", Name: "Plastic", Kind: model.AccountCard,
+		Currency: "EUR", State: model.AccountOpen}
+	ctx := t.Context()
+	conn, err := h.store.SaveApproval(ctx, 0, model.BankID{Country: "IE", Name: "Card Bank"},
+		model.Session{ID: "s-3", ValidUntil: noon.AddDate(0, 0, 30), Accounts: []model.Account{card}})
+	h.must(err)
+	h.must(noKeys(h.store.SaveRead(ctx, model.Read{Connection: conn, At: noon, Accounts: []model.AccountRead{{
+		Account: "plastic", State: model.AccountOpen, Balance: model.Balance{Amount: -41240, Booked: true},
+	}}})))
+
+	nets := map[string]string{}
+	for email, person := range map[string]model.Person{"alex@example.com": h.alex, "sam@example.com": h.sam} {
+		page, err := h.view.Accounts(ctx, person)
+		h.must(err)
+		var out accountsAnswer
+		said, _ := call(t, h.claude(email), "list_accounts", nil, &out)
+		want := [3]money{amount(*page.Have, page.Currency), amount(*page.Owed, page.Currency), amount(*page.Net, page.Currency)}
+		if out.Have == nil || out.Owed == nil || out.Net == nil || [3]money{*out.Have, *out.Owed, *out.Net} != want {
+			t.Fatalf("%s is told %v, %v, %v and the app shows %v", email, out.Have, out.Owed, out.Net, want)
+		}
+		if !strings.Contains(said, "net worth "+out.Net.String()) {
+			t.Errorf("%s: said %q", email, said)
+		}
+		nets[email] = out.Net.Amount
+		for _, a := range out.Accounts {
+			if a.ID == "plastic" && (a.Owes == nil || a.Owes.Amount != "412.40" || a.Balance.Amount != "-412.40" || a.Worth != nil) {
+				t.Errorf("the card: %+v", a)
+			}
+		}
+	}
+	if nets["alex@example.com"] == nets["sam@example.com"] {
+		t.Errorf("both are given %v", nets)
 	}
 }

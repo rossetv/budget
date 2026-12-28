@@ -239,8 +239,8 @@ func showsSwipe(s shown) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	s.is("the card and the loan come to 6,612.40", page.Owed == 6612_40)
-	s.is("what is owed is taken off", page.Net == page.Have-page.Owed && page.Have > page.Owed)
+	s.is("the card and the loan come to 6,612.40", *page.Owed == 6612_40)
+	s.is("what is owed is taken off", *page.Net == *page.Have-*page.Owed && *page.Have > *page.Owed)
 }
 
 func showsOneAccount(s shown) {

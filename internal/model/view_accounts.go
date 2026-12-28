@@ -41,13 +41,14 @@ type AccountRow struct {
 	Currency string `json:"currency"` // empty for an account in several
 	Balance  *Cents `json:"balance"`  // in Currency; null when unknown
 	Worth    *Cents `json:"worth"`    // in the list's currency; null when it is in no total
-	// Converted is the balance of a card or a loan, which no total holds, in the list's currency. It is absent
-	// when that is Currency, or with no rate to it.
+	// Converted is the balance of a card or a loan in the list's currency, in the bank's sign. It is absent when
+	// that is Currency, or with no rate to it.
 	Converted *Cents `json:"converted,omitzero"`
-	// Owes is what is owed on it, above 0, in the list's currency: on a card, a loan or an overdrawn account.
+	// Owes is what is owed on a card or a loan, in the list's currency: 0 or more, and absent when that is not
+	// known. Such a row has no Worth. An overdrawn account has a Worth below 0 instead.
 	Owes    *Cents     `json:"owes,omitzero"`
-	RateDay Date       `json:"rate_day,omitempty"` // the day of the rate Worth or Converted is at, only when it is old
-	Why     *string    `json:"why"`                // why there is no worth
+	RateDay Date       `json:"rate_day,omitempty"` // the day of the rate the figures here are at, only when it is old
+	Why     *string    `json:"why"`                // why there is neither Worth nor Owes
 	Counts  bool       `json:"counts"`
 	Mine    bool       `json:"mine"`
 	Owner   int64      `json:"owner"`            // Person.ID
@@ -59,14 +60,14 @@ type AccountRow struct {
 // AccountsPage answers GET /api/accounts.
 type AccountsPage struct {
 	Currency Currency `json:"currency"`
-	Total    Cents    `json:"total"` // Banks and Kept together
 	Banks    Cents    `json:"banks"`
 	Kept     Cents    `json:"kept"`
-	// What the person has, what they owe on cards, loans and overdrawn accounts, and their net worth.
-	Have     Cents        `json:"have"`
-	Owed     Cents        `json:"owed"`
-	Net      Cents        `json:"net"`
-	Oldest   *time.Time   `json:"oldest"` // the oldest read among the bank balances in the total
+	// Have is Banks and Kept together, Owed what is owed on cards and loans, and Net the one less the other. All
+	// three are absent when what is here has no one currency to add in.
+	Have     *Cents       `json:"have,omitzero"`
+	Owed     *Cents       `json:"owed,omitzero"`
+	Net      *Cents       `json:"net,omitzero"`
+	Oldest   *time.Time   `json:"oldest"` // the oldest read among the bank balances in Have and Owed
 	Prices   string       `json:"prices"` // "on" when prices are looked up, else "off"
 	LeftOut  []LeftOut    `json:"left_out"`
 	Accounts []AccountRow `json:"accounts"`
@@ -102,6 +103,16 @@ type AccountEntries struct {
 	// Since is the first day of this account the person sees, given whenever a look-back limits it, whether
 	// or not anything is older.
 	Since Date `json:"since,omitempty"`
+	// Months are the sums of the latest months, six at most, oldest first: with the newest rows only, and for no
+	// account in several currencies. A month that began before the first day the person sees is not among them.
+	Months []MonthSum `json:"months,omitzero"`
+}
+
+// MonthSum is the money that moved on an account in one month, in its currency. Both are 0 or more.
+type MonthSum struct {
+	Month string `json:"month"` // YYYY-MM
+	In    Cents  `json:"in"`
+	Out   Cents  `json:"out"`
 }
 
 // AccountsView is what View gives for the Accounts page and one account. An account the person may not see
