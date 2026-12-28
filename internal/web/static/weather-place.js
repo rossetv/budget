@@ -5,7 +5,7 @@
   const { api } = kit;
   const KEPT = 'weather';
   const AWAY = 30 * 60000; // hidden this long, what stands may be out of date
-  const LATE = 20000; // an answer that takes longer is no longer waited for
+  const LATE = 20 * 1000; // an answer that takes longer is no longer waited for
 
   // About 10 km each way, the longitude's step widening towards the poles. The server refuses anything finer.
   function rounded(latitude, longitude) {
