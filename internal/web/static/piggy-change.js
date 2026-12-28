@@ -3,7 +3,7 @@
 // and its coming apart, and before what keeps every pose from jumping.
 {
   const { BITS, line, oval, hull } = PiggyArt;
-  const { GRAVITY, clamp, smooth, easeOut } = Piggy;
+  const { GRAVITY, clamp, smooth, easeOut, set } = Piggy;
   const TAU = Math.PI * 2;
   const NS = 'http://www.w3.org/2000/svg';
   const n = (value) => (Math.abs(value) < 0.005 ? '0' : value.toFixed(2));
@@ -90,7 +90,7 @@
       const { hull: drawn } = this.parts;
       if (!this.bends) {
         if (!this.bent.delete(drawn)) return;
-        for (const el of drawn) el.setAttribute('d', hull(this.shaped).d);
+        for (const el of drawn) set(el, 'd', hull(this.shaped).d);
         this.slid = '';
         super.paintBuild();
         return;
@@ -109,7 +109,7 @@
         }
         return `${n(x)} ${n(Math.min(y, 0))}`;
       });
-      for (const el of drawn) el.setAttribute('d', `M${d.join('L')}Z`);
+      for (const el of drawn) set(el, 'd', `M${d.join('L')}Z`);
     }
 
     // How high a bump is, from the slot down into the belly.
@@ -236,7 +236,8 @@
     paintBelt() {
       const { on, y, pull } = this.belt;
       const shown = on > 0.01 && !this.bony;
-      for (const el of [this.band_, this.buckle_, this.tongue_]) el.style.display = shown ? '' : 'none';
+      for (const el of [this.band_, this.buckle_]) el.style.display = shown ? '' : 'none';
+      this.tongue_.style.display = shown && on > 0.95 ? '' : 'none';
       if (!shown) return;
       const { wide } = this;
       const front = this.T.x * 6;
@@ -244,14 +245,13 @@
       const to = mix(-wide - 6, wide + 6, smooth(on));
       const sag = (x) => y + 7.6 * (1 - (x / (wide + 6)) ** 2);
       const d = `M${n(-wide - 6)} ${n(y)}${Array.from({ length: 12 }, (_, i) => mix(-wide - 6, to, (i + 1) / 12)).map((x) => `L${n(x)} ${n(sag(x))}`).join('')}`;
-      for (const el of this.band_.children) el.setAttribute('d', d);
-      this.buckle_.setAttribute('transform', `translate(${n(front * 0.6)} ${n(y + 7.2)}) scale(${n(smooth(part(on, 0.5, 1)))})`);
+      for (const el of this.band_.children) set(el, 'd', d);
+      set(this.buckle_, 'transform', `translate(${n(front * 0.6)} ${n(y + 7.2)}) scale(${n(smooth(part(on, 0.5, 1)))})`);
       // Its end, held out to the side and pulled at.
       const edge = wide * (1 - 0.8 * this.belt.pinch.x) - 1;
       const long = pull > 0 ? 7 + 13 * pull : 6;
-      this.tongue_.style.display = on > 0.95 ? '' : 'none';
       const end = `M${n(edge)} ${n(sag(edge) + 0.5)}Q${n(edge + long * 0.5)} ${n(sag(edge) + (pull > 0.4 ? 0 : 3))} ${n(edge + long)} ${n(sag(edge) + (pull > 0 ? -2 * pull : 7))}`;
-      for (const el of this.tongue_.children) el.setAttribute('d', end);
+      for (const el of this.tongue_.children) set(el, 'd', end);
     }
 
     paintRings() {
@@ -261,8 +261,8 @@
       if (!shown) return;
       [...this.rings_.children].forEach((el, i) => {
         const r = Math.max(0.1, wave.t * 62 - i * 5);
-        el.setAttribute('d', `M${n(wave.x - r)} ${n(wave.y)}a${n(r)} ${n(r * 0.82)} 0 1 0 ${n(2 * r)} 0a${n(r)} ${n(r * 0.82)} 0 1 0 ${n(-2 * r)} 0`);
-        el.setAttribute('opacity', n(clamp(1 - wave.t * 1.7, 0, 1) * (i ? 0.5 : 0.75)));
+        set(el, 'd', `M${n(wave.x - r)} ${n(wave.y)}a${n(r)} ${n(r * 0.82)} 0 1 0 ${n(2 * r)} 0a${n(r)} ${n(r * 0.82)} 0 1 0 ${n(-2 * r)} 0`);
+        set(el, 'opacity', n(clamp(1 - wave.t * 1.7, 0, 1) * (i ? 0.5 : 0.75)));
       });
     }
 
@@ -270,17 +270,17 @@
       const shown = this.bony && this.bars > 0.01;
       this.bars_.style.display = shown ? '' : 'none';
       if (shown) {
-        this.bars_.setAttribute('opacity', n(this.bars));
+        set(this.bars_, 'opacity', n(this.bars));
         [...this.bars_.children].forEach((el, i) => {
           const hit = this.struck.findLast((one) => one.i === i);
           const side = i < 3 ? -1 : 1;
           const out = hit ? Math.exp(-hit.t * 6) : 0;
-          el.setAttribute('transform', `translate(${n(side * out * (4 + Math.sin(hit ? hit.t * 90 : 0) * 1.6))} ${n(hit ? Math.sin(hit.t * 75) * 1.1 * out : 0)}) scale(${n(1 + out * 0.12)})`);
+          set(el, 'transform', `translate(${n(side * out * (4 + Math.sin(hit ? hit.t * 90 : 0) * 1.6))} ${n(hit ? Math.sin(hit.t * 75) * 1.1 * out : 0)}) scale(${n(1 + out * 0.12)})`);
         });
       }
       const lump = this.bony && !this.leg_ && this.lumps.find((one) => one.u < 1);
       this.coin_.style.display = lump ? '' : 'none';
-      if (lump) this.coin_.setAttribute('transform', `translate(0 ${n(this.sinks(lump.u))}) scale(${n(0.95 * swell(lump.u, 0.08))})`);
+      if (lump) set(this.coin_, 'transform', `translate(0 ${n(this.sinks(lump.u))}) scale(${n(0.95 * swell(lump.u, 0.08))})`);
     }
 
     // ---- becoming a skeleton: a balloon let go
@@ -414,7 +414,7 @@
       Object.assign(skin, { x: at[0], y: at[1] });
       const size = mix(1.06, 0.14, u ** 0.85) * (skin.hurry ? Math.max(0.2, 1 - (u - 0.3) * 0.6) : 1);
       const flaps = Math.sin(skin.t * 58) * 0.11;
-      skin.body.setAttribute('transform', `translate(${n(at[0])} ${n(at[1])}) rotate(${n(skin.turn + wob)}) scale(${n(size * (1 + flaps) * (1 - 0.22 * u))} ${n(size * (1 - flaps) * (1 + 0.12 * u))})`);
+      set(skin.body, 'transform', `translate(${n(at[0])} ${n(at[1])}) rotate(${n(skin.turn + wob)}) scale(${n(size * (1 + flaps) * (1 - 0.22 * u))} ${n(size * (1 - flaps) * (1 + 0.12 * u))})`);
       const back = ((skin.turn + 90) * Math.PI) / 180;
       while (skin.next < skin.t) {
         skin.next += 0.045;
@@ -426,8 +426,8 @@
         puff.x += puff.vx * dt;
         puff.y += puff.vy * dt;
         const v = Math.min(1, puff.t / 0.38);
-        puff.el.setAttribute('transform', `translate(${n(puff.x)} ${n(puff.y)}) scale(${n((0.5 + 1.1 * v) * (0.35 + puff.size))})`);
-        puff.el.setAttribute('opacity', n(1 - v));
+        set(puff.el, 'transform', `translate(${n(puff.x)} ${n(puff.y)}) scale(${n((0.5 + 1.1 * v) * (0.35 + puff.size))})`);
+        set(puff.el, 'opacity', n(1 - v));
         if (v >= 1) puff.el.remove();
       }
       skin.puffs = skin.puffs.filter((puff) => puff.t < 0.38);

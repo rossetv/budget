@@ -137,8 +137,8 @@
           nose.innerHTML = much ? kind.nose(much) : '';
         }
         if (!much) continue;
-        head.setAttribute('transform', this.brow(this.T.x));
-        back.setAttribute('transform', `translate(0 ${num(this.crest)}) scale(${num(this.wide / 22)} 1)`);
+        set(head, 'transform', this.brow(this.T.x));
+        set(back, 'transform', `translate(0 ${num(this.crest)}) scale(${num(this.wide / 22)} 1)`);
         // From the side there is no telling where its back is under all that.
         const side = Math.abs(this.V.x) > 0.35;
         for (const el of [back, nose]) el.style.display = side ? 'none' : '';

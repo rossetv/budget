@@ -3,7 +3,7 @@
 // two still drawings, one behind the piggy and one before it: only the piggy moves.
 {
   const { BITS, line, oval, shape } = PiggyArt;
-  const { clamp, smooth } = Piggy;
+  const { clamp, smooth, set } = Piggy;
   const { HATS, SPECS, OUTFITS } = PiggyClothes;
   const TAU = Math.PI * 2;
   const n = (value) => (Math.abs(value) < 0.005 ? '0' : value.toFixed(2));
@@ -42,7 +42,7 @@
       const { pose, own_: own, hand } = this;
       const place = (el, shown, at) => {
         el.style.display = shown ? '' : 'none';
-        if (shown) el.setAttribute('transform', at());
+        if (shown) set(el, 'transform', at());
       };
       const front = turn * 6 + this.L.x * 0.5;
       place(own.lipstick, pose.paints !== undefined, () => `translate(${n(front + hand * (15 - pose.paints * 8))} ${n(-1 - this.up)}) rotate(${n(hand * -52)}) scale(.82)`);
@@ -298,7 +298,7 @@
 }
 {
   const { BITS, line, oval } = PiggyArt;
-  const { clamp, smooth, easeOut } = Piggy;
+  const { clamp, smooth, easeOut, set } = Piggy;
   const { OUTFITS } = PiggyClothes;
   const { THINGS, BIG, CORN, BEAN, FOOD, DRINKS, WORN } = PiggyPiles;
   const TAU = Math.PI * 2;
@@ -336,6 +336,8 @@
       };
       // How much of each is there: it comes and goes quickly, and never at once.
       this.there = Object.fromEntries(Object.keys(this.big).map((name) => [name, 0]));
+      // And where it was last, while it goes.
+      this.spots = {};
       this.item_ = '';
       this.seen_ = 0;
       for (const name of ['takeaway', 'popcorn', 'biscuit', 'beans']) {
@@ -396,24 +398,24 @@
         const much = there[name];
         el.style.display = much > 0 ? '' : 'none';
         if (!much) return;
-        if (at) el.dataset.at = at();
-        el.setAttribute('transform', `${el.dataset.at || ''} scale(${n(easeOut(much))})`);
+        if (at) this.spots[name] = at();
+        set(el, 'transform', `${this.spots[name] || ''} scale(${n(easeOut(much))})`);
         draw?.(el);
       };
       show('beanbag', () => `translate(${n(this.side * -11)} 0) scale(${n(this.side * girth * 1.12)} ${n(1.2 - 0.3 * this.S.x)})`);
       const { car } = pose;
       const drives = car && (() => `translate(0 ${n(car.hop || 0)}) rotate(${n(car.tilt || 0)}) scale(${n(car.dir)} 1)`);
       show('seat', drives);
-      show('car', drives, (el) => car && el.querySelectorAll('[data-w]').forEach((wheel, i) => wheel.setAttribute('transform', `translate(${i ? 22 : -22} ${n(-6.8 - (car.hop || 0))}) rotate(${n(car.made * 8.4)})`)));
+      show('car', drives, (el) => car && el.querySelectorAll('[data-w]').forEach((wheel, i) => set(wheel, 'transform', `translate(${i ? 22 : -22} ${n(-6.8 - (car.hop || 0))}) rotate(${n(car.made * 8.4)})`)));
       show('case', pose.case && (() => ''), (el) => {
         if (!pose.case) return;
         const { gap, tilt = 0, flip = 0 } = pose.case;
         const [stuff, hangs, top, latches] = [...el.children].filter((child) => child.tagName === 'g');
-        stuff.setAttribute('transform', `translate(0 -13.500) scale(1 ${n(Math.max(0.05, gap / 12))})`);
-        hangs.setAttribute('transform', `translate(0 -14) scale(1 ${n(clamp(gap / 5, 0, 1))})`);
-        top.setAttribute('transform', `translate(0 ${n(-14 - gap)}) rotate(${n(tilt)} -30 0)`);
+        set(stuff, 'transform', `translate(0 -13.500) scale(1 ${n(Math.max(0.05, gap / 12))})`);
+        set(hangs, 'transform', `translate(0 -14) scale(1 ${n(clamp(gap / 5, 0, 1))})`);
+        set(top, 'transform', `translate(0 ${n(-14 - gap)}) rotate(${n(tilt)} -30 0)`);
         latches.style.display = flip ? '' : 'none';
-        latches.setAttribute('transform', `translate(0 ${n(-13.5 * (1 - flip))}) scale(1 ${n(flip)})`);
+        set(latches, 'transform', `translate(0 ${n(-13.5 * (1 - flip))}) scale(1 ${n(flip)})`);
       });
       show('broom', pose.broom && (() => `translate(${n(pose.broom.dir * 21)} ${n(-(pose.broom.up || 0))}) scale(${pose.broom.dir} 1) rotate(${n(pose.broom.tilt || 0)} -3 -26)`));
       show('map', pose.map && (() => `translate(${n(pose.sway + turn * 5)} ${n(-14 - this.up - this.h - pose.map.up)}) rotate(${n(pose.map.tilt || 0)})`));
@@ -526,7 +528,7 @@
       const dash = (to) => this.do(() => this.next(...this.go(to, 330).map((act) => {
         const { f } = act;
         return { ...act, raw: true, f: (u) => {
-          f(u);
+          f?.(u);
           if (u < 1) heap().brush(this.x, 7);
         } };
       }), this.jitters(0.18, 1)));
@@ -915,7 +917,7 @@
       return this.go(to).map((act) => {
         const { f } = act;
         return { ...act, f: (u) => {
-          f(u);
+          f?.(u);
           const dir = this.going || Math.sign(to - this.x);
           if (u < 1) this.pose.item = [what, dir * 22, -7.5, dir * -8, 0.95];
         } };

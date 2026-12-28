@@ -3,7 +3,7 @@
 // part of its pose, so that a play cut short leaves nothing in its hooves.
 {
   const { BITS, line, oval, shape } = PiggyArt;
-  const { clamp, smooth } = Piggy;
+  const { clamp, smooth, set } = Piggy;
   const { HATS, OUTFITS } = PiggyClothes;
   const TAU = Math.PI * 2;
 
@@ -60,7 +60,7 @@
       const place = (el, much, at) => {
         const display = much ? '' : 'none';
         if (el.style.display !== display) el.style.display = display;
-        if (much) el.setAttribute('transform', at());
+        if (much) set(el, 'transform', at());
       };
       place(kit.coin, pose.coin, () => `translate(${n(pose.sway)} ${n(-37 - pose.coin * 7.500 - this.up + pose.nod)}) rotate(${n(pose.roll * 2)}) scale(${n(pose.coin * 2.3)})`);
       place(kit.whistle, pose.blow, () => `translate(${n(turn * 6 - 1)} ${n(-7 - this.up - this.stilts + pose.nod)}) rotate(${n(8 + Math.sin(this.t * 90) * 4 * pose.blow)}) scale(1.150)`);
@@ -68,15 +68,9 @@
       place(kit.board, pose.board, () => `translate(${n(hand * 29)} ${n(12 - pose.board * 34 - this.up)}) rotate(${n(hand * 5)}) scale(${n(1.08)})`);
       if (pose.board) {
         const bar = kit.board.querySelector('[data-c=bar]');
-        bar.setAttribute('width', n(18 * pose.left));
-        bar.setAttribute('fill', pose.left < 0.5 ? '#e0452a' : '#1d3fd1');
+        set(bar, 'width', n(18 * pose.left));
+        set(bar, 'fill', pose.left < 0.5 ? '#e0452a' : '#1d3fd1');
       }
-    }
-
-    paintClothes(turn) {
-      super.paintClothes(turn);
-      // The whistle is at its mouth, and not on its chest as well.
-      if (this.pose.blow) this.parts.neck[0].style.display = 'none';
     }
 
     // The hoof on that side, up by so much.

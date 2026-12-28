@@ -29,6 +29,12 @@
       return super.now(...acts);
     }
 
+    // From this low there is no time to turn upright as it falls: it goes over into standing as it does from any pose.
+    ground() {
+      if (this.h > 0 && this.h < 9) this.pose.spin = 0;
+      return super.ground();
+    }
+
     seize(...acts) {
       this.cut = true;
       this.left ||= this.drawn;

@@ -3,7 +3,7 @@
 // lies over the first; what is flesh and what is bone meet at a level that rises as money comes in.
 {
   const { figure, BITS, line, oval, shape } = PiggyArt;
-  const { smooth, clamp } = Piggy;
+  const { smooth, clamp, set } = Piggy;
   const TAU = Math.PI * 2;
 
   const DARK = '#3d1630';
@@ -235,10 +235,10 @@
       if (much <= 0) return bone.all.removeAttribute('clip-path');
       const level = 3 - this.h - this.up - much * 60;
       const wave = Array.from({ length: 13 }, (_, i) => `${i * 10 - 60} ${(level + Math.sin(this.t * 13 + i * 1.7) * 1.5).toFixed(2)}`).join('L');
-      flesh.edge.setAttribute('d', `M-60 90L${wave}L60 90Z`);
-      bone.edge.setAttribute('d', `M-60-190L${wave}L60-190Z`);
-      flesh.all.setAttribute('clip-path', flesh.url);
-      bone.all.setAttribute('clip-path', bone.url);
+      set(flesh.edge, 'd', `M-60 90L${wave}L60 90Z`);
+      set(bone.edge, 'd', `M-60-190L${wave}L60-190Z`);
+      set(flesh.all, 'clip-path', flesh.url);
+      set(bone.all, 'clip-path', bone.url);
     }
 
     // With nothing on it, it has ways of its own to pass the time.

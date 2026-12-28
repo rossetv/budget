@@ -4,7 +4,7 @@
 // short it lets go of, so that nothing it holds is gone from one drawing to the next.
 {
   const { BITS, line, oval, shape } = PiggyArt;
-  const { clamp, smooth } = Piggy;
+  const { clamp, smooth, set } = Piggy;
   const { HATS, OUTFITS } = PiggyClothes;
   const TAU = Math.PI * 2;
 
@@ -169,11 +169,10 @@
       if (this.outfit !== 'coach' || !this.has) return;
       // Only the whistle leaves its cord.
       const hangs = parts.neck[0].querySelector('[data-c=hangs]');
-      if (pose.blow) parts.neck[0].style.display = '';
       if (hangs) hangs.style.display = pose.blow ? 'none' : '';
       if (pose.doff) {
         const u = pose.doff;
-        parts.hat[0].setAttribute('transform', `translate(${n(-hand * 15 * u)} ${n(-14 * u)}) ${this.brow(turn)} rotate(${n(-hand * 24 * u)})`);
+        set(parts.hat[0], 'transform', `translate(${n(-hand * 15 * u)} ${n(-14 * u)}) ${this.brow(turn)} rotate(${n(-hand * 24 * u)})`);
       }
     }
 
@@ -189,13 +188,13 @@
         if (!much) return;
         const [x, y, r, sx, sy = sx] = at();
         this.where[name] = [x, y, r, sx, sy];
-        el.setAttribute('transform', `translate(${n(x)} ${n(y)}) rotate(${n(r)}) scale(${n(sx)} ${n(sy)})`);
+        set(el, 'transform', `translate(${n(x)} ${n(y)}) rotate(${n(r)}) scale(${n(sx)} ${n(sy)})`);
       };
       // From its chest to its mouth.
       if (pose.blow) {
         const u = clamp(pose.blow, 0, 1);
         const shakes = Math.sin(this.t * 90) * 4 * u;
-        this.kit_.whistle.setAttribute('transform', `translate(${n(mix(0, turn * 6 - 1, u))} ${n(mix(-3.1, -8, u) - this.up - this.stilts + pose.nod)}) rotate(${n(8 * u + shakes)}) scale(${n(mix(0.72, 1.25, u))})`);
+        set(this.kit_.whistle, 'transform', `translate(${n(mix(0, turn * 6 - 1, u))} ${n(mix(-3.1, -8, u) - this.up - this.stilts + pose.nod)}) rotate(${n(8 * u + shakes)}) scale(${n(mix(0.72, 1.25, u))})`);
       }
 
       const { show = 0, big = 0, mid = 0, flip = 0 } = pose;
@@ -213,9 +212,9 @@
         const { bar, level } = CARDS[this.colour];
         const tall = Math.max(0, 12 * level * (pose.level ?? 1));
         const el = has.card.querySelector('[data-c=level]');
-        el.setAttribute('height', n(tall));
-        el.setAttribute('y', n(8 - tall));
-        el.setAttribute('fill', bar);
+        set(el, 'height', n(tall));
+        set(el, 'y', n(8 - tall));
+        set(el, 'fill', bar);
       }
       has.halves.forEach((el, i) => put(`half${i}`, el, pose.rip, () => {
         const side = i ? 1 : -1;
@@ -227,7 +226,7 @@
       if (pose.list) {
         const tick = has.list.querySelector('[data-c=tick]');
         tick.style.display = pose.tick ? '' : 'none';
-        tick.setAttribute('stroke-dashoffset', n(1 - (pose.tick || 0)));
+        set(tick, 'stroke-dashoffset', n(1 - (pose.tick || 0)));
       }
       put('pen', has.pen, pose.pen, () => {
         const [x, y] = this.nib;
@@ -255,9 +254,9 @@
         if (flex < 0.3) return;
         for (const [name, fat, k] of [['lump', 0.8, 1], ['lump2', 0, 1], ['lump3', 0, 0.3]]) {
           const el = has.arms[i].querySelector(`[data-c=${name}]`);
-          el.setAttribute('rx', n((4.4 + pump * 1.2) * k + fat));
-          el.setAttribute('ry', n((3 + pump * 6.2) * k + fat));
-          if (k < 1) el.setAttribute('cy', n(-2.5 - pump * 4));
+          set(el, 'rx', n((4.4 + pump * 1.2) * k + fat));
+          set(el, 'ry', n((3 + pump * 6.2) * k + fat));
+          if (k < 1) set(el, 'cy', n(-2.5 - pump * 4));
         }
       });
     }

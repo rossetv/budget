@@ -3,7 +3,7 @@
 // lies in a heap with its skull on top, and puts itself together again, not without a mistake.
 {
   const { BITS, line } = PiggyArt;
-  const { clamp, smooth } = Piggy;
+  const { clamp, smooth, set } = Piggy;
   const TAU = Math.PI * 2;
   const n = (value) => (Math.abs(value) < 0.005 ? '0' : value.toFixed(2));
   const mix = (from, to, u) => from + (to - from) * u;
@@ -158,7 +158,7 @@
         if (!off) continue;
         if (from) from.style.visibility = 'hidden';
         el.style.display = '';
-        el.setAttribute('transform', `translate(${n(x)} ${n(y - this.h)}) rotate(${n(r)})${flip ? ' scale(-1 1)' : ''}`);
+        set(el, 'transform', `translate(${n(x)} ${n(y - this.h)}) rotate(${n(r)})${flip ? ' scale(-1 1)' : ''}`);
       }
     }
 
@@ -234,6 +234,8 @@
         act.d = this.act.t - 1e-6;
         this.queue = [];
         this.held_ = false;
+        // The rest of that step has thrown it up again.
+        this.h = this.under;
         const { spin } = this.pose;
         this.next(...this.breaks(spin, clamp(vx / 900, -1, 1), how.walls), this.do(() => this.next(...how.then(0.5))));
       };
