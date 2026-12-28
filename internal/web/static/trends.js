@@ -204,7 +204,11 @@
         return row(`vs average ${money(found.against)}`, found.same ? same : by(up ? 'up' : 'down', `${up ? '+' : '−'}${money(found.diff)}`));
       }
       // A week still running with nothing left has a difference of nothing, and that is its "Left".
-      if (bar.soFar && !up) return row('Left', by('down', money(found.diff)));
+      if (bar.soFar && !up) {
+        // A running month's budget of another rhythm is a sum of shares, and nobody has that much left.
+        const shares = data.by === 'month' && budget.view.page.period?.every !== 'month';
+        return shares ? null : row('Left', by('down', money(found.diff)));
+      }
       // The card above calls a week so far over by any amount, so this does too.
       const sliver = found.same && bar.soFar && up;
       if (found.same && !sliver) return row(`vs ${money(found.against)} budget`, same);

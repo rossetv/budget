@@ -56,13 +56,13 @@
   };
 
   // ---- figures. An exact amount is written as the week writes it. One that is not exact is shown in whole
-  // units, after a grey ~, unless that leaves 0, which is not about anything.
+  // units, after a grey ~, unless that leaves 0, which is not about anything, or is below nothing.
 
   const whole = (amount, currency) =>
     currency.code
       ? cash(amount, currency, true)
-      : Math.round(amount / 10 ** currency.decimals).toLocaleString('en-IE');
-  const about = (amount, currency) => Math.round(Math.abs(amount) / 10 ** currency.decimals) ? '~' : '';
+      : Math.round(amount / 10 ** currency.decimals).toLocaleString('en-IE').replace('-', '−');
+  const about = (amount, currency) => Math.round(amount / 10 ** currency.decimals) > 0 ? '~' : '';
   budget.about = about;
   const text = (a, currency) =>
     a.exact ? kit.wholeCash(a.amount, currency) : about(a.amount, currency) + whole(a.amount, currency);

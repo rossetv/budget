@@ -196,8 +196,14 @@ export default async function plan(helpers) {
       await back(page, 'Plan');
       const press = (which) => page.run(`top_().querySelector('[data-key="${which}/${id}"]').click()`);
       await page.run(`top_().querySelector('[data-key="no/${id}"]').focus()`);
+      // The question folds away, so that the rows under it move up and do not jump.
+      await page.run(`(() => {
+        const ask = top_().querySelector('[data-key="no/${id}"]').closest('.plan-ask');
+        new MutationObserver(() => ask.classList.contains('folding') && (window.folded_ = true)).observe(ask, { attributes: true });
+      })()`);
       await press('no');
       await page.until(`!top_().querySelector('[data-key="yes/${id}"]')`, 'the no to be kept');
+      expect(await page.run('window.folded_ === true'), 'the question went at once');
       const focused = await page.run(`document.activeElement.textContent`);
       expect(focused === line.name, `after No the focus is on ${quoted(focused)}`);
       await says(page, 'Not paid, January');
@@ -209,6 +215,24 @@ export default async function plan(helpers) {
       await page.until(`!!top_().querySelector('[data-key="yes/${id}"]')`, 'the question again');
       await press('yes');
       await page.until(`!top_().querySelector('[data-key="yes/${id}"]')`, 'the answer to be kept');
+      await ask(page, 'PUT', `/api/plan/lines/${id}/tick`, { due: not.due, paid: null });
+      await page.run(`budget.reread()`);
+      await page.until(`!!top_().querySelector('[data-key="yes/${id}"]')`, 'the question once more');
+      await page.run(`top_().querySelector('[data-go="plan-line/${id}"]').click()`);
+      await page.until(`!!top_().querySelector('.plan-line-time .plan-ask .btn')`, 'the line asks');
+      await page.settled();
+      await page.run(`(() => {
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (...args) {
+          if (/translateY/.test(args[0][0]?.transform)) (window.glided_ ||= []).push(this.className || this.tagName);
+          return animate.apply(this, args);
+        };
+      })()`);
+      await page.run(`top_().querySelector('.plan-line-time .plan-ask .btn').click()`);
+      await page.until(`!top_().querySelector('.plan-line-time .plan-ask')`, 'the line’s answer to be kept');
+      const glided = await page.run('window.glided_ || []');
+      expect(glided.length > 0, `the page jumped: ${quoted(glided)}`);
+      await back(page, 'Plan');
       const time = (await mine()).ticked_before;
       expect(time.state === 'paid' && time.by === 'hand' && time.day === found.day, `the time is ${JSON.stringify(time)}`);
       await finished(page);

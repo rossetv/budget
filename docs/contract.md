@@ -364,7 +364,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - Anybody else gets the closes and each period's `change`, never its `money`, and `own` null.
 - Where the list's currency is not the holding's and has a rate, the owner's answers also carry `theirs`: their
   money in the list's currency, every amount at the rate of `AssetRow.worth` and translated on its own, each `grown`
-  being the shown worth less the shown `paid`, and `undated_worth` what those two leave of the shown `worth`. The page's is `{currency, own, years, months, bought}`, `bought` the
+  being the shown worth less the shown `paid`, the `money` of a period still running the shown worth of the dated units
+  less the shown rest of it, and `undated_worth` what those two leave of the shown `worth`. The page's is `{currency, own, years, months, bought}`, `bought` the
   cost of each year's purchases; a change's `{currency, own, changed_sales, added}`, `added` the sums of the
   purchases it adds. Each move of those has `in_all`, what changed hands. `price` and `fee` stay the holding's, as
   does everything outside `theirs`, which Claude's answers are made from. There is no `theirs` where an amount of it
@@ -440,9 +441,10 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   which the page shows; its `name`, which a line made of it takes and Claude is given, stays the bank's words, as those
   a plan is shared with read line names and may not see the account. A name the person gave the payee stays.
 - A `Repeat` that no line covers may have `like`, the name of a line that may already be that payment. Only a line that
-  covers no repeat of its own, nor takes one as parts, and is not a one-off or yearly is named: one of its
-  direction and currency which is in its account and tells its payee apart by name or taught words though the amount
-  is another, or else one of its amount and rhythm on another account, on its day or within 3 days. A line is named
+  covers no repeat of its own, nor takes one as parts, and is not a one-off is named: one of its direction and
+  currency which is in its account and tells its payee apart by name or taught words though the amount is another, or
+  else one of its amount and rhythm on another account, on its day or within 3 days. A yearly line is named for its
+  payee in its account alone, whatever the amount and the day. A line is named
   on one `Repeat` at most: its payee first, then the nearest day. Such a `Repeat` is offered, and on the page it starts
   unticked and is in no count. Where only such ones are left to add, a plain row in the plan, and on a Regular
   payments with none to show, leads to them.

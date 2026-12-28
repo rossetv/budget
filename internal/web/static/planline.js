@@ -388,6 +388,7 @@
     // The payment last picked for a due day. The server keeps its day and amount, so of two alike it cannot say which.
     const tapped = new Map();
     let busy = false;
+    let answered = false;
     const box = h('.plan-line-times');
     const short = (date) => day(date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(date, today) });
     const dueName = (t) => (inAMonth(line.every) ? monthOf(t.due, today) : short(t.due));
@@ -420,7 +421,10 @@
               type: 'button',
               'data-k': `${text.toLowerCase()} ${t.due}`,
               'aria-label': `${text}, ${line.incoming ? 'from' : 'to'} ${t.maybe.name}: ${dueName(t)}`,
-              onclick: (e) => tick(t, body, e.currentTarget),
+              onclick: (e) => {
+                answered = true;
+                tick(t, body, e.currentTarget);
+              },
             },
             h('span', text),
           );
@@ -638,7 +642,10 @@
             // The list shown stays.
           }
         }
-        draw();
+        // An answered question takes its height with it, and what is below glides up.
+        if (answered) glide();
+        else draw();
+        answered = false;
       },
     };
   }

@@ -490,10 +490,17 @@ func (t *translation) own(of model.OwnShares) model.OwnShares {
 	return out
 }
 
-func (t *translation) periods(of []model.SharePeriod) []model.SharePeriod {
+// periods translates what each period did. One still running ends on what the dated units are worth now, so its
+// money is that shown less the shown rest: the difference of two rounded ends, as gain is.
+func (t *translation) periods(of []model.SharePeriod, now *model.Cents) []model.SharePeriod {
 	out := slices.Clone(of)
 	for i := range out {
-		out[i].Money = t.ofKnown(out[i].Money)
+		if p := &out[i]; p.SoFar && p.Money != nil && now != nil {
+			c := t.of(*now) - t.of(*now-*p.Money)
+			p.Money = &c
+		} else {
+			p.Money = t.ofKnown(p.Money)
+		}
 	}
 	return out
 }
@@ -507,8 +514,13 @@ func (h holdingSight) theirPage(page model.HoldingPage) *model.TheirPage {
 		return nil
 	}
 	t := h.translation()
+	var now *model.Cents // what the dated units are worth
+	if paid, grown := page.Own.Paid, page.Own.Grown; paid != nil && grown != nil {
+		worth := *paid + *grown
+		now = &worth
+	}
 	out := &model.TheirPage{
-		Currency: t.line.To, Own: t.own(*page.Own), Years: t.periods(page.Years), Months: t.periods(page.Months),
+		Currency: t.line.To, Own: t.own(*page.Own), Years: t.periods(page.Years, now), Months: t.periods(page.Months, now),
 		Bought: map[string]model.Cents{},
 	}
 	bought := map[string]model.Cents{}

@@ -511,6 +511,20 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
+  await inState('setup-tracking', 'the way back from the budget leads to where to count from, as answered', async (dev) => {
+    const page = await open(dev.address, phone);
+    const picked = `top_().querySelector('[name=tracking]:checked').value`;
+    await heading(page, 'Track from when?');
+    expect((await page.run(picked)) === 'month', 'another start than this month is picked before any answer');
+    await page.run(`top_().querySelector('[name=tracking][value=all]').click()`);
+    await page.run(`top_().querySelector('button[type=submit]').click()`);
+    await has(page, `heading_() !== 'Track from when?'`, 'the budget');
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await heading(page, 'Track from when?');
+    expect((await page.run(picked)) === 'all', 'the answer saved is not the one picked');
+    await finished(page);
+  });
+
   await inState('setup-budget-outside', 'a message covers neither of two buttons', async (dev) => {
     const page = await open(`${dev.address}?connect=cancelled`, short);
     await heading(page, 'Is this your budget?');

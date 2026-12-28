@@ -556,6 +556,20 @@ export default async function insights({ everyLook, withState, check, open, fini
     await finished(page);
   });
 
+  await once('trends give a running month under a weekly budget no Left row', 'trends', async (dev) => {
+    const page = await open(dev.address, phone);
+    await intoTrends(page);
+    await month(page);
+    await page.until(`top_().querySelector('.tr-chart').getAttribute('aria-busy') !== 'true' && /^[A-Z][a-z]+/.test(top_().querySelector('.tr-lab')?.textContent || '')`, 'the months');
+    const pick = (i) => page.run(`(() => {
+      [...top_().querySelectorAll('.tr-bar')].at(${i}).click();
+      return [top_().querySelector('.tr-head').textContent, ...[...top_().querySelectorAll('.tr-vs li > *')].map((e) => e.textContent)].join(' | ');
+    })()`);
+    const running = await pick(-1);
+    expect(running.includes('so far') && !running.includes('| Left'), `the month so far reads ${running}`);
+    await finished(page);
+  });
+
   await once('trends say a week so far is over its budget by less than a unit', 'trends', async (dev) => {
     const page = await open(dev.address, phone);
     await reshape(page, (path, by, answer) => {
@@ -764,6 +778,20 @@ export default async function insights({ everyLook, withState, check, open, fini
         await finished(page);
       }
     }
+  });
+
+  await once('insights an amount below nothing has a minus sign and is not marked as about', 'insights', async (dev) => {
+    const page = await open(dev.address, phone);
+    await reshape(page, (path, range, answer) => {
+      if (path === '/api/trends') return answer;
+      for (const place of answer.places) place.amount = -401900;
+      answer.exact = false;
+      return answer;
+    });
+    await intoTrends(page);
+    const text = await page.run(`top_().innerText`);
+    expect(text.includes('−€4,019') && !/~\s*[-−]|-€/.test(text), `the places read ${text.match(/.{0,40}4,019.{0,40}/)?.[0]}`);
+    await finished(page);
   });
 
   await once('insights a figure of 0 is not marked as about', 'insights', async (dev) => {
