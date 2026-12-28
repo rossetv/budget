@@ -165,63 +165,28 @@ export default async function piggyBones({ withState, check, open, phone, finish
       });
     }
 
-    await check('piggy-bones held as it was, it stays so while nobody could see a scene, and lets go when one does not come', async () => {
+    await check('piggy-bones held as it was, it stays so for as long as it is held, with motion turned down too', async () => {
       const page = await standing(dev);
-      const seen = await page.run(`(() => {
-        const { pet, hands } = budget.piggy;
-        const real = performance.now.bind(performance);
-        let time = real();
-        performance.now = () => time;
-        const passes = (seconds) => {
-          for (let t = 0; t < seconds; t += 0.077) {
+      // The figures say bones, and it is held as the pig it was, seen and idle for a long while.
+      const held = () =>
+        page.run(`(() => {
+          const { pet } = budget.piggy;
+          const real = performance.now.bind(performance);
+          let time = real();
+          performance.now = () => time;
+          pet.fidget = 1e9;
+          Object.assign(pet, { keeps: true, flesh: 1 });
+          for (let t = 0; t < 60; t += 0.077) {
             time += 77;
             pet.tick(0.077);
           }
-          return pet.bony;
-        };
-        const seen = {};
-        pet.fidget = 1e9;
-        // The figures say bones, and it is held as the pig it was.
-        Object.assign(pet, { keeps: true, flesh: 1 });
-        pet.paint();
-        pet.covered = true;
-        seen.covered = passes(3600);
-        pet.covered = false;
-        hands.holder.dataset.held = '';
-        seen.held = passes(60);
-        delete hands.holder.dataset.held;
-        seen.soon = passes(5);
-        time += 7200000;
-        seen.awayForHours = passes(5);
-        seen.left = passes(1.5);
-        // A new week's money that is late is what it waits for, however long.
-        budget.view.page.period.now.expected = { date: budget.view.page.today };
-        Object.assign(pet, { keeps: true, flesh: 1 });
-        pet.paint();
-        seen.late = passes(60);
-        performance.now = real;
-        return seen;
-      })()`);
-      expect(quoted(seen) === quoted({ covered: false, held: false, soon: false, awayForHours: false, left: true, late: false }), quoted(seen));
-      await finished(page);
-    });
-
-    await check('piggy-bones with motion turned down it is never held', async () => {
-      const page = await standing(dev);
-      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-      const [bony, late] = await page.run(`(() => {
-        const { pet } = budget.piggy;
-        const held = () => {
-          Object.assign(pet, { keeps: true, flesh: 1 });
           pet.paint();
+          performance.now = real;
           return pet.bony;
-        };
-        const bony = held();
-        budget.view.page.period.now.expected = { date: budget.view.page.today };
-        return [bony, held()];
-      })()`);
-      expect(bony, 'it is still a pig');
-      expect(!late, 'it turns to bones though the money is only late');
+        })()`);
+      expect(!(await held()), 'it let go by itself');
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      expect(!(await held()), 'with motion turned down it is not held');
       await finished(page);
     });
   });

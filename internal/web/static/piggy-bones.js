@@ -194,35 +194,9 @@
       super.wear(this.bones && this.bony ? 'bare' : name);
     }
 
-    // Whether a new week's money is due and not in: until it comes, what is held stays held.
-    get moneyLate() {
-      return !!window.budget?.view.page?.period?.now?.expected;
-    }
-
-    // Whether it stands on the bar with nothing to do, where a scene that waits for it would begin.
-    get atLeisure() {
-      const { piggy, view } = window.budget || {};
-      const hands = piggy?.hands;
-      return (
-        piggy?.pet === this && hands.under === 'bar' && !view.ago && !document.hidden && !this.covered &&
-        !hands.free && !('held' in hands.holder.dataset) && !piggy.carrying && !this.onBalance() && (!this.busy || this.idling)
-      );
-    }
-
-    // Held for a scene that has not begun: left at leisure for so long, none is coming, and it lets go. By the time of
-    // day, for at rest its own clock all but stands still.
-    letsGo() {
-      const now = performance.now();
-      // No tick for a while means that nobody was looking.
-      const unbroken = now - this.ticked < 1500;
-      this.ticked = now;
-      if (!unbroken || this.moneyLate || !this.atLeisure) this.since_ = now;
-      else if (now - this.since_ >= 6000) this.keeps = this.reviving = false;
-    }
-
     look_() {
-      // Held as it is while a scene about it waits to begin, though not where nothing may move; for late money even there.
-      if (this.reviving || (this.keeps && (this.moneyLate || !kit.calm()))) return;
+      // Held as it is for as long as whoever holds it says.
+      if (this.reviving || this.keeps) return;
       const flesh = this.broke ? 0 : 1;
       if (flesh === this.flesh) return;
       this.flesh = flesh;
@@ -237,8 +211,6 @@
     }
 
     tick(dt) {
-      if (this.keeps) this.letsGo();
-      else this.ticked = undefined;
       if (this.reviving && this.flesh < this.sent) this.flesh = Math.min(this.sent, this.flesh + dt * 0.62);
       super.tick(dt);
     }

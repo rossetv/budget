@@ -115,10 +115,17 @@
     return undefined;
   }
 
-  // What waits, if the newest figures still say it, with what they say of it now.
+  const same = (a, b) => !!a && a.kind === b.kind && a.id === b.id && a.category === b.category && a.since === b.since;
+
+  // What waits, if the newest figures still say it, with what they say of it now. Figures that come without a coach
+  // say nothing either way.
   function still(owed, page) {
     const { period, coach } = page;
-    if (!owed || !coach) return null;
+    if (!owed || !coach) return owed;
+    const rows = rowsOf(period);
+    const p = rows.find((r) => r.id === owed.id) || rows.find((r) => r.name === owed.name && r.amount === owed.amount);
+    // Set to Ignore, its purchase is not spoken of.
+    if (owed.id && (!p || p.excluded)) return null;
     if (owed.kind === 'quiet') return coach.quiet > 0 && coach.since === owed.since ? owed : null;
     if (owed.kind === 'over' || owed.kind === 'near' || owed.kind === 'torn') {
       const l = lineOf(coach, owed.category);
@@ -126,9 +133,6 @@
       const state = owed.kind === 'over' ? l?.state === 'over' : owed.kind === 'near' ? l?.state === 'caution' : l?.state !== 'over';
       return same && state ? owed : null;
     }
-    const rows = rowsOf(period);
-    const p = rows.find((r) => r.id === owed.id) || rows.find((r) => r.name === owed.name && r.amount === owed.amount);
-    if (!p) return null;
     if (owed.kind !== 'huge') return owed;
     const of = share(period, rows, p);
     return of && !['bill', 'spared'].includes(marksOf(coach).get(p.id)) ? { ...owed, share: of } : null;
@@ -178,7 +182,9 @@
       if (rank <= cat.said) continue;
       cat.said = rank;
       const brought = bought.find((p) => p.categoryId === l.category && told(p));
-      if (brought) out.push({ kind: rank === 2 ? 'over' : 'near', category: l.category, first: l.first, merchant: brought.merchant });
+      if (brought) {
+        out.push(purchase(rank === 2 ? 'over' : 'near', brought, { category: l.category, first: l.first, merchant: brought.merchant }));
+      }
     }
 
     for (const [id, card] of Object.entries(rec.cards)) {
@@ -208,23 +214,30 @@
   }
 
   function figures(before, page) {
-    const period = page?.period;
+    if (!page) return;
+    // Another person's record, or an old one, goes at once, whether or not there are figures to start another.
+    if (rec && (rec.me !== page.me || !(Date.now() - rec.at < FORGOTTEN))) {
+      rec = null;
+      localStorage.removeItem(KEPT);
+    }
+    const period = page.period;
     if (!period?.now) return;
     // What lies on the digits goes before they roll.
     if (before && budget.sky?.has) budget.sky.rolls();
-    const forgotten =
-      rec?.version !== VERSION || rec.me !== page.me || rec.currency !== page.currency.code || rec.every !== period.every ||
-      !(Date.now() - rec.at < FORGOTTEN);
+    const forgotten = rec?.version !== VERSION || rec.currency !== page.currency.code || rec.every !== period.every;
     let added = [];
     let found = [];
     if (forgotten) firstTime(page);
     else {
       // At an opening there is no answer before this one: what was kept stands in for it.
       const old = before?.period || { days: [{ purchases: rec.purchases }] };
-      added = budget.arrived(old, period);
+      // With the period's start moved back, what is from before the old one is not new.
+      const since = before?.period?.first || rec.first;
+      added = budget.arrived(old, period).filter((p) => !since || p.date >= since);
       if (page.coach) found = events(page, added);
     }
     rec.at = Date.now();
+    rec.first = period.first;
     rec.purchases = rowsOf(period).map(ids);
     if (!late(period) && !(period.budget > 0)) rec.bones = false;
 
@@ -267,7 +280,8 @@
       held = false;
       pet.keeps = pet.reviving = false;
     }
-    if (!calm() && rec.size !== undefined && (waits || flesh || sizeDue())) {
+    // While money is late it stays the size it was, also where nothing may move.
+    if (rec.size !== undefined && (waits || (!calm() && (flesh || sizeDue())))) {
       sized = true;
       // Off the bar there is little room beside it.
       pet.asked = ['bar', undefined].includes(hands.under) ? rec.size : Math.min(rec.size, 0.35);
@@ -301,8 +315,10 @@
     const period = page?.period;
     if (!rec || !period?.now) return [];
     const { coach } = page;
-    const item = (name, begin, more) => ({
+    // holds() says whether the figures there are when its turn comes still call for it.
+    const item = (name, holds, begin, more) => ({
       name,
+      holds,
       ...more,
       begin() {
         if (BIG.has(name)) bigAt = Date.now();
@@ -314,31 +330,36 @@
     const then = [];
 
     if (trophyDue(page)) {
-      first.push(item('trophy', () => (rec.trophy = period.first), { words: words('trophy', page) }));
+      first.push(item('trophy', () => trophyDue(view.page), () => (rec.trophy = period.first), { words: words('trophy', page) }));
     }
-    const sweep = !!coach && !!rec.pile && rec.pile.week !== coach.week;
-    if (sweep) first.push(item('sweep', () => (rec.pile = null), { pile: rec.pile }));
+    const sweeping = () => !!view.page.coach && !!rec.pile && rec.pile.week !== view.page.coach.week;
+    const sweep = !!coach && sweeping();
+    if (sweep) first.push(item('sweep', sweeping, () => (rec.pile = null), { pile: rec.pile }));
 
     const flesh = fleshDue(period);
-    const owed = !flesh && still(rec.owed, page);
-    if (!flesh) rec.owed = owed || null;
+    // Without a coach there is nothing to check it against: it waits for an answer that has one.
+    const owed = !flesh && coach && still(rec.owed, page);
+    if (!flesh && coach) rec.owed = owed || null;
     if (flesh) {
       const name = broke(period) ? 'usedUp' : 'newLife';
-      then.push(item(name, () => Object.assign(rec, { bones: broke(period), size: pet.fed_ }), { words: words(name, page) }));
+      const due = () => fleshDue(view.page.period) && broke(view.page.period) === (name === 'usedUp');
+      const become = () => Object.assign(rec, { bones: name === 'usedUp', size: pet.fed_ });
+      then.push(item(name, due, become, { words: words(name, page) }));
     } else if (owed) {
-      then.push(
-        item(owed.kind, () => {
-          rec.owed = null;
-          if (owed.kind === 'over') rec.cards[owed.category] = { first: owed.first, merchant: owed.merchant };
-        }, { of: owed, words: words(owed.kind, page, owed) }),
-      );
+      // Newer figures may have dropped it, or put a more important one in its place.
+      const due = () => same(rec.owed, owed) && !!view.page.coach && !!still(rec.owed, view.page);
+      const told = () => {
+        rec.owed = null;
+        if (owed.kind === 'over') rec.cards[owed.category] = { first: owed.first, merchant: owed.merchant };
+      };
+      then.push(item(owed.kind, due, told, { of: owed, words: words(owed.kind, page, owed) }));
     }
     const big = first.some((i) => BIG.has(i.name)) || then.length > 0 || bigUsed();
-    if (nod && !big) then.push(item('nod', () => (nod = false)));
+    if (nod && !big) then.push(item('nod', () => true, () => (nod = false)));
 
     if (!flesh && !late(period)) {
       const [from, to] = [rec.size, pet.fed_];
-      if (from !== undefined && stageOf(from) !== stageOf(to)) then.push(item('resize', () => (rec.size = to), { from, to }));
+      if (from !== undefined && stageOf(from) !== stageOf(to)) then.push(item('resize', () => stageOf(pet.fed_) === stageOf(to), () => (rec.size = to), { from, to }));
       else rec.size = to;
     }
 
@@ -348,8 +369,9 @@
       if (next) {
         const key = `${next.what} ${next.step}`;
         const grown = !now || now.what !== next.what || next.step > now.step;
+        const due = () => !!view.page.coach && pileOf(view.page)?.what === next.what && pileOf(view.page).step === next.step;
         const shown = (name, more) =>
-          item(name, () => {
+          item(name, due, () => {
             rec.pile = next;
             laid = key;
           }, { pile: next, ...more });
@@ -357,14 +379,14 @@
         if (grown && !broke(period)) then.push(shown('comes', { line: !big }));
         else if (laid !== key || now?.step !== next.step) then.push(shown('lies'));
       } else if (now) {
-        then.push(item('goes', () => {
+        then.push(item('goes', () => !!view.page.coach && !pileOf(view.page), () => {
           rec.pile = null;
           laid = '';
         }));
       }
     }
 
-    if (budget.sky?.has && rec.weather !== today()) then.push(item('weather', () => (rec.weather = today())));
+    if (budget.sky?.has && rec.weather !== today()) then.push(item('weather', () => !!budget.sky?.has, () => (rec.weather = today())));
     return [...first.map((i) => ({ ...i, before: true })), ...then];
   }
 
@@ -372,7 +394,11 @@
 
   // A stand-in for each thing decided: a short wait that notes its name.
   const noted = [];
-  const note = (name) => pet.do(() => noted.push(name));
+  const note = (name) =>
+    pet.do(() => {
+      // The page may stay open for days.
+      if (noted.push(name) > 20) noted.shift();
+    });
   const stand = (name) => () => [pet.wait(0.3), note(name)];
   const ACTS = Object.fromEntries(
     ['usedUp', 'newLife', 'trophy', 'huge', 'over', 'torn', 'near', 'fourth', 'quiet', 'bill', 'nod', 'sweep', 'comes', 'resize', 'weather']
@@ -380,7 +406,15 @@
   );
   Object.assign(ACTS, { lies: () => [note('lies')], goes: () => [note('goes')] });
 
-  const actsOf = (items) => items.flatMap((i) => [pet.do(() => i.begin()), ...ACTS[i.name](i)]);
+  // Each is asked again as its turn comes: figures may have come since the scene was made.
+  const actsOf = (items) =>
+    items.map((i) =>
+      pet.do(() => {
+        if (!i.holds()) return;
+        i.begin();
+        pet.next(...ACTS[i.name](i));
+      }),
+    );
 
   // Made only once the piggy is free to play it, so it holds whatever has come by then.
   function scene() {
@@ -455,6 +489,8 @@
       todo = false;
     } else play(scene);
     look();
+    // A scene can be cut short, and nothing but this would take up what is left of it.
+    if (todo) schedule();
   }
 
   // The app's own work goes on whatever goes wrong here, and no row stays unseen.
@@ -501,7 +537,7 @@
         money.drop();
         walk = null;
       }
-      giveWay();
+      if (fresh.purchases.length || fresh.refunds.length || fresh.topUp) giveWay();
       money.take(fresh, running() && !back, () => !!last && !running());
       // A scene under way takes them up as it ends; the trot back gives way to them at once.
       if (money.waiting() && (!running() || back)) play(scene);

@@ -321,5 +321,128 @@ export default async function piggyVisit(helpers) {
       expect(!(await page.run(`played_().then(() => !!document.querySelector('.petline'))`)), 'the line was said twice');
       await finished(page);
     });
+
+    // Runs the clock until a scene has been made and none of it has begun, and leaves it there.
+    const made = (page) => page.until(`budget.piggy.pet.busy && !budget.piggy.pet.idling`, 'the scene');
+    // As made, then on until what says begun does.
+    const begun = (page, says) =>
+      page.until(`(() => {
+        const { pet } = budget.piggy;
+        if (!pet.busy || pet.idling) return false;
+        for (let i = 0; i < 900 && !(${says}); i++) pet.tick(0.034);
+        return ${says};
+      })()`, 'the scene begun');
+    const hide = (page) => page.run(`Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })`);
+    const unhide = (page) => page.run('delete document.hidden');
+    const huge = `spend_(period, { amount: 60000 })`;
+
+    await check('piggy-visit a scene cut short is taken up again with no new answer', async () => {
+      const page = await standing(dev);
+      await page.run('void budget.piggy.pet.stop()');
+      // Nothing that moves the bar, or the walk to its new end would pass for the scene.
+      await answer(page, `coach.quiet = 3; coach.since = kit.addDays(period.first, -3)`);
+      await made(page);
+      expect(!(await page.run('budget.piggy.noted.length')), 'it had played already');
+      await page.run('void budget.piggy.pet.now()');
+      same(await played(page), ['quiet'], 'after the cut');
+      await finished(page);
+    });
+
+    await check('piggy-visit an answer with nothing new leaves the held look to the scene', async () => {
+      const page = await standing(dev);
+      await page.run('void budget.piggy.pet.stop()');
+      await answer(page, `used_(period)`);
+      await begun(page, 'kept_().bones');
+      await page.run(`budget.piggy.news({ purchases: [], refunds: [], topUp: false })`);
+      expect(await page.run('budget.piggy.pet.keeps'), 'the look was let go halfway');
+      await finished(page);
+    });
+
+    await check('piggy-visit another person, and five weeks, remove the record though there are no figures', async () => {
+      const page = await standing(dev);
+      for (const [what, run] of [
+        ['another person', `budget.piggy.figures(null, { me: 99 })`],
+        ['five weeks', `(later_(36 * 24 * 60), budget.piggy.figures(null, { me: budget.view.page.me }))`],
+      ]) {
+        await answer(page, '');
+        expect(await page.run('!!kept_()'), 'nothing was kept');
+        await page.run(run);
+        expect(await page.run('!kept_()'), `${what}: the record is still there`);
+      }
+      await finished(page);
+    });
+
+    await check('piggy-visit a waiting purchase that is set to Ignore is not spoken of', async () => {
+      const page = await standing(dev);
+      await hide(page);
+      await answer(page, huge);
+      await answer(page, `period.days[0].purchases[0].excluded = true`);
+      await unhide(page);
+      same(await played(page), [], 'an ignored one');
+      await finished(page);
+    });
+
+    await check('piggy-visit with the start of the period moved back, what is older is not new', async () => {
+      const page = await standing(dev);
+      await answer(page, `
+        const date = kit.addDays(period.first, -3);
+        period.first = kit.addDays(period.first, -7);
+        const row = { ...period.days[0].purchases[0], id: 'older', date, amount: 60000 };
+        period.days.push({ date, total: 60000, purchases: [row] });
+        period.spent += 60000;
+      `);
+      // The longer period is another size, which is all there is to play.
+      const got = await played(page);
+      expect(!got.includes('huge') && !got.includes('nod'), `an old purchase: played ${quoted(got)}`);
+      await finished(page);
+    });
+
+    await check('piggy-visit what newer figures make untrue is not played, and the newer one is', async () => {
+      const page = await standing(dev);
+      await page.run('void budget.piggy.pet.stop()');
+      await answer(page, huge);
+      await made(page);
+      await answer(page, `
+        period.days[0].purchases[0].excluded = true;
+        spend_(period, { categoryId: eating_() });
+        limit_(coach, 'over', 1);
+      `);
+      const got = await played(page);
+      expect(got.includes('over') && !got.includes('huge'), `played ${quoted(got)}`);
+      await finished(page);
+    });
+
+    await check('piggy-visit an answer without a coach forgets nothing that waits', async () => {
+      const page = await standing(dev);
+      await hide(page);
+      await answer(page, huge);
+      await answer(page, `delete page.coach`);
+      await answer(page, `page.coach = { week: period.first, lines: [], marks: [], quiet: 0, since: '', before: null }`);
+      await unhide(page);
+      same(await played(page), ['huge'], 'the coach back');
+      await finished(page);
+    });
+
+    await check('piggy-visit what is noted does not grow without end', async () => {
+      const page = await standing(dev);
+      await page.run(`budget.piggy.noted.push(...Array(20).fill('old'))`);
+      await answer(page, huge);
+      const got = await played(page);
+      expect(got.length === 20 && got.at(-1) === 'huge', `noted ${quoted(got)}`);
+      await finished(page);
+    });
+
+    await check('piggy-visit while money is late it keeps its size and its bones, with less motion too', async () => {
+      const less = (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const page = await standing(dev, { before: less });
+      await answer(page, `period.now.budgetLeft = 100000; period.now.extra = 5000000`);
+      await played(page);
+      const wait = `period.budget = null; period.now.budgetLeft = 0; period.now.extra = 0;
+        period.now.expected = { amount: 100000, on: page.today, late: true }`;
+      await again(page, `(page, period) => { ${wait} }`);
+      await played(page);
+      expect((await page.run('budget.piggy.pet.build')) === 1, 'it lost its size');
+      await finished(page);
+    });
   });
 }
