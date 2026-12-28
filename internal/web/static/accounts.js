@@ -119,14 +119,6 @@
   const stateOf = ({ back, owner, people, locked, counts }, ticked) =>
     JSON.stringify([back, owner, locked, counts, people.map((one) => [one.id, one.name, one.colour]), [...ticked].sort()]);
 
-  // Who else sees a thing of mine, in a row's few words.
-  budget.seenWords = (ids) => {
-    const others = people().filter((one) => one.id !== budget.me().id);
-    const seen = others.filter((one) => ids.includes(one.id));
-    if (seen.length < 2) return seen.length ? `${seen[0].name} sees it` : '';
-    return seen.length === others.length ? 'Everyone sees it' : `${seen.length} people see it`;
-  };
-
   const notSaved = (failure) => toast(`Not saved. ${words(failure)}`);
 
   // Somebody to be ticked or given to may be gone from the household, or the thing itself.
@@ -386,16 +378,6 @@
       );
     });
   }
-
-  // The marks of a row stand under its words, so that the amounts keep a column of their own.
-  budget.marks = (marks, warnings = [], more = null) =>
-    (marks.length > 0 || warnings.length > 0 || more) &&
-    h(
-      'span.acc-marks',
-      marks.map((text) => h('span.flag', text)),
-      warnings.map((text) => h('span.flag.down', text)),
-      more,
-    );
 
   // For the home's own lists, which open the same pages.
   budget.accountWords = {

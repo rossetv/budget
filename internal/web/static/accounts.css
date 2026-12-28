@@ -60,10 +60,6 @@
   background: light-dark(#e2f3e9, #16301f);
   color: var(--good);
 }
-.flag.acc-bad {
-  background: color-mix(in srgb, var(--over) 14%, transparent);
-  color: var(--over);
-}
 .flag.acc-off {
   background: none;
   padding-inline: 0;
@@ -278,16 +274,6 @@ button.acc-pic:active {
 }
 
 /* Things kept by hand. */
-.acc-tile {
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  background: var(--well);
-  color: var(--blue);
-}
 .acc-faces {
   display: inline-flex;
   flex: none;

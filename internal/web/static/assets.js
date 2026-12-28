@@ -1,7 +1,7 @@
 'use strict';
 // Things kept by hand.
 {
-  const { h, icons, decimalsOf, writeNumber, unitsOf } = kit;
+  const { h, decimalsOf, writeNumber, unitsOf } = kit;
 
   // An amount of a thing's own currency. The tenge's cents are left out where there are none.
   const amountOf = (amount, code) => {
@@ -16,12 +16,6 @@
   };
   const shortDay = (date) => kit.day(date, { day: 'numeric', month: 'short', ...kit.yearOf(date, budget.view.page.today) });
   const nameOf = (id) => budget.view.page.people.find((person) => person.id === id)?.name || 'Someone';
-
-  const drawings = {
-    shares: () => icons.trends(),
-    cash: () => kit.catIcon('cash'),
-    other: () => icons.uncat(),
-  };
 
   // Why there is no worth, or why it is not in the total, where a row has no room for more.
   const WHY = { 'no-price': 'No price yet', 'no-rate': 'No exchange rate', currencies: 'Not in the total', 'too-large': 'Too large to add up' };
@@ -50,8 +44,6 @@
     return asset.old ? `${at} on ${shortDay(asset.price_day)}` : at;
   }
 
-  const sharedWith = (asset) => (asset.mine ? budget.seenWords(asset.viewers || []) : `${nameOf(asset.owner)} shares it`);
-
   // What is said of a field that does not read as a number: one of figures alone may only be too large to keep.
   const notNumber = (typed, decimals) => {
     const figures = typed.replace(/[\s'’\p{Sc}]/gu, '');
@@ -63,30 +55,6 @@
       : null;
   };
   budget.assetWords = { amountOf, priceOf, unitsOf, notNumber, about, pairOf, WHY };
-
-  // How much the dated units of shares have grown, which only their owner is told.
-  function grown(asset) {
-    if (!asset.mine || asset.growth == null) return null;
-    const down = asset.growth < 0;
-    return h(`span.flag.acc-${down ? 'bad' : 'good'}`, `${down ? '−' : '+'}${(Math.abs(asset.growth) / 100).toFixed(1)}%`);
-  }
-
-  // currency is the one the list adds up in, which asset.worth is in.
-  function assetRow(asset, currency) {
-    const [figure, own] = pairOf(asset, currency);
-    const words = about(asset);
-    const marks = [sharedWith(asset), figure && WHY[asset.why]].filter(Boolean);
-    const warnings = [asset.old && 'Old price', asset.rate_day && 'Old rate'].filter(Boolean);
-    return h(
-      'button.reg',
-      { type: 'button', 'data-go': `asset/${asset.id}`, onclick: () => budget.push('asset', asset.id) },
-      h('span.acc-tile', { 'aria-hidden': 'true' }, drawings[asset.kind]()),
-      h('span.reg-text', h('span.reg-name', asset.name), words && h('small', words), budget.marks(marks, warnings, grown(asset))),
-      h('span.reg-end', figure ? h('b', figure) : h('small', WHY[asset.why] || 'No figure'), own && h('small', own)),
-    );
-  }
-
-  budget.assetRow = assetRow;
 
   // ---- money, as words and as typed
 
