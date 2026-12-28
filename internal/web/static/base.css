@@ -805,6 +805,24 @@ input::placeholder {
   color: var(--mute);
   text-wrap: pretty;
 }
+.found b button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.found b svg {
+  width: 18px;
+  height: 18px;
+  color: var(--mute);
+}
 /* an amount, with its currency's symbol in front */
 .money {
   position: relative;

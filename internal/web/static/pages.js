@@ -1924,8 +1924,13 @@
             '.found',
             h(
               'b',
-              had ? earlierCash(entry) : shownCash(shown.amount, currency),
-              had ? past && bankFigure(past.amount, past.currency, past.rate) : bankCash(shown.amount, currency),
+              h(
+                'button',
+                { type: 'button', onclick: () => setByHand(shown.amount) },
+                had ? earlierCash(entry) : shownCash(shown.amount, currency),
+                had ? past && bankFigure(past.amount, past.currency, past.rate) : bankCash(shown.amount, currency),
+                icons.pencil(),
+              ),
             ),
             h('span', [rhythm(shown), shown.from && `, from ${shown.from}`]),
             shown.last &&
@@ -1956,6 +1961,13 @@
                 'Until one is found, the whole balance is Extra. You can also set the budget by hand.',
               ),
             );
+    }
+
+    // The pressed amount opens what the switch opens, ready to type over; only Save keeps it.
+    function setByHand(amount) {
+      draft.amount ??= amount;
+      toggle.click();
+      $('input[name=amount]', part)?.focus();
     }
 
     function matchedParts() {
