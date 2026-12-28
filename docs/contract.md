@@ -943,11 +943,12 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   cuts that period, and a fourth visit is marked only when the five weeks up to its day are within what they know of,
   from the oldest purchase they may see. A category with no limit has a line against 1.5
   times its usual month (none for Health & beauty, Bills, cash or fees), over only when also past it by a day's share
-  of the budget. A line counts what was spent up to the category's last purchase that is no bill, bills included, less
-  any money back since. A bill with no time counts as the last of its day. Where the bills it counts are alone near or
-  over a limit, that state is told as `ok`, and where they alone pass the usual line, `step` is 0. A line's `spent` is
-  for purchases that are no bill. Bills counts everything, as `Limits` does. `quiet` counts from that oldest purchase
-  at the earliest, is 0 with none in sight, and is 0 until the bank has been read today.
+  of the budget. A line's `state`, `step` and `share` go by the category's purchases without its bills, less any money
+  back. Its bills up to the last purchase that is no bill count with them only where the two together are near or over
+  the line and neither is so alone; over it only together, `step` is 1 and never more, while `share` tells the two
+  together. A bill with no time counts as the last of its day. A line's `spent` is for purchases that are no bill. Bills
+  counts everything, as `Limits` does. `quiet` counts from that oldest purchase at the earliest, is 0 with none in
+  sight, and is 0 until the bank has been read today.
 - `ago` counts periods back. Asking past the look-back gives 403 `out-of-reach`, and past the oldest period
   stored 404 `not-found`.
 - Every amount is in `currency`, with `decimals` digits after the point; an amount said "without cents" is in

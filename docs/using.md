@@ -41,8 +41,7 @@ On Budget:
 | on track, with money beside it | fatter, the more there is; fattest at 90 days' budget |
 | nothing, or overspent | a skeleton, until new money puts the budget back above nothing |
 
-It does not slim while the app says the budget will last, and slims only a little on a period's first day or with a
-daily budget.
+It does not slim while the app says the budget will last, and slims only a little with a daily budget.
 
 It reacts to what you do with your money, at most one big reaction each visit:
 
@@ -54,12 +53,15 @@ It reacts to what you do with your money, at most one big reaction each visit:
 | it is the fourth time in seven days at the same shop, more than usual | counts the visits |
 | a regular bill is paid | ticks it off |
 | three whole days, and again seven, pass with nothing spent but bills | flexes |
-| a week or month ends with budget left | lifts a trophy |
+| a week or month ends with budget left, and you open the app in the first three days of the next | lifts a trophy |
 
-It never comments on bills, health or savings goals. A category over its limit (over your usual, where there is no
-limit) leaves a pile of its things by the piggy, sorted by the category's icon: eating out, shopping, coffee,
-entertainment, travel, transport and pets. Health & beauty has one only over a limit you set. The piggy sweeps the
-pile away in the new week.
+Beyond that tick, a bill never brings a card or a pile by itself. Once a purchase in its category follows it, it counts
+towards the limit along with all the purchases there, where only the two together reach 80% of the limit or pass it. The
+piggy never comments on health or savings goals. A category over its limit (with no limit, more than half as much again
+as your usual month, and by at least a day's share of the budget) leaves a pile of its things by the piggy, sorted by
+the category's icon: eating out, shopping, coffee, entertainment, travel, transport and pets. Health & beauty has one
+only over a limit you set. One pile lies there at a time, and the piggy sweeps it away in the new week. At the big
+moments it also says a line.
 
 It can be played with, and nothing you do to it changes a figure:
 
@@ -75,13 +77,13 @@ It can be played with, and nothing you do to it changes a figure:
 | tap the coloured part twice | gets something to eat |
 | tap the balance | knocks it with its head |
 | tap what it holds | it argues its case |
-| drag a thing from a pile to its face, or flick it away | eats, drinks, wears or uses it; a ball it brings back |
+| drag a thing from a pile to its face, or flick it away | eats, drinks, wears or uses it. Flicked away it is gone, but a ball, biscuit, toy mouse or yarn is brought back |
 
 It dresses for the hour, the day and the page, and keeps the feasts of Ireland, each for a week or longer: New Year,
 St Brigid's Day, St Valentine's, St Patrick's, Easter, Bealtaine, Bloomsday, Lughnasa, Halloween and Christmas. With
 reduced motion set on the device, everything looks the same but stands still.
 
-![The piggy from a skeleton to its fattest by the budget left, reacting to a limit, a refund, a fourth visit, a bill, days with nothing spent and a week won, dressed for each feast of Ireland and for other days, and held, thrown, climbing, eating, on its back and in bones](piggy.webp)
+![The piggy from a skeleton to its fattest by the budget left, reacting to a limit, a refund, a fourth visit, a bill, days with nothing spent and a week won, dressed for each feast of Ireland and for other days, and held, thrown, climbing, eating, on its back and in bones; its piles for eating out, shopping, coffee, entertainment, travel, transport and pets; and it in snow, rain, sun, wind with leaves, fog and thunder, and as a skeleton in snow](piggy.webp)
 
 ## Weather
 
