@@ -512,7 +512,7 @@
     if (!e.isPrimary) return;
     unlead();
     if (e.button || !onBlue(e)) return;
-    finger = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, onThing: !!budget.piggy.thingAt(e) };
+    finger = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, onThing: !!budget.piggy.thingAt?.(e) };
     // With less motion it is tapped and fed, but not led about.
     if (calm()) return;
     finger.timer = setTimeout(() => safe(() => {
