@@ -208,7 +208,7 @@ func (s *sight) bank(c model.Connection) model.BankStatus {
 		}
 		name, look := s.called(a, s.short(a))
 		out.Accounts = append(out.Accounts, model.AccountChoice{
-			ID: a.Hash, Name: name, AccountLook: look, Kind: a.Kind, Ending: a.Ending(),
+			ID: a.Hash, Name: name, AccountLook: look, Kind: model.AccountKind(accountKind(a)), Ending: a.Ending(),
 			Currency: a.Currency, State: a.State, Counts: a.Counts,
 		})
 		// No balance was kept for an account that did not count, so it says when its entries were read.
