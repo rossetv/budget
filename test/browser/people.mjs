@@ -605,11 +605,17 @@ async function pagesAndCards({
       return [...accounts, ...(assets || [])].find((one) => one.name === name).viewers;
     };
 
-    await check('people what Sam sees is grouped, and a tick is saved at once', async () => {
+    await check('people what Sam sees is one list, accounts first, and a tick is saved at once', async () => {
       const page = await open(dev.address, phone);
       await samsPage(page);
-      const titles = await page.run(`[...top_().querySelectorAll('.sw-sees-list h3')].map((one) => one.textContent)`);
-      expect(titles[0] === 'Everyday' && titles.includes('Savings'), `the groups are ${titles}`);
+      const lists = await page.run(`top_().querySelectorAll('.sw-sees-list .facts, .sw-sees-list h3').length`);
+      expect(lists === 1, `the list is in ${lists} parts`);
+      const { accounts, assets } = await asJson(page, '/api/accounts');
+      const ticked = await page.run(`${seen}.map((row) => row.querySelector('input').value)`);
+      const listed = [...accounts, ...assets].filter((one) => one.mine).map((one) => one.id);
+      expect(String([...ticked].sort()) === String(listed.sort()), `the ticks are for ${ticked}`);
+      const byHand = ticked.map((id) => assets.some((one) => one.id === id));
+      expect(byHand.includes(true) && String(byHand) === String([...byHand].sort()), `things kept by hand stand among the accounts: ${ticked}`);
       const text = await page.run(`top_().querySelector('.sw-sees-list').innerText`);
       expect(/Sam’s own/.test(text), `Sam’s own account is not there: ${text}`);
       expect(!/[€$£₸]\s?\d/.test(text), `the list gives an amount: ${text}`);

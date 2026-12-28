@@ -712,34 +712,33 @@
     );
   }
 
-  // What this person sees of what is the admin's: a tick for each account and each thing kept by hand, grouped as
-  // on Net worth.
+  // What this person sees of what is the admin's: a tick for each account and each thing kept by hand, in one list:
+  // accounts first.
   function seesList(p, who) {
     const box = h('div');
     const holder = h('.sw-sees-list', section(`What ${who.name} sees`), box);
     const theirs = allAccounts().filter((account) => account.owner === who.id);
-    const own = theirs.length > 0 && h(
-      '.facts.sw-own',
-      theirs.map((account) => {
-        const [name, rest] = nameApart(account);
-        return h('.row.fact', h('span.t', h('b', name), rest && h('small', rest)), h('span.val', `${who.name}’s own`));
-      }),
-    );
-    const show = (...parts) => box.replaceChildren(...[...parts, own].filter(Boolean));
-    show(h('.facts', [68, 52, 60].map((width) => h('.bones', h('span', vars(h('i.bone'), { display: 'block', height: '15px', width: `${width}%` }))))));
+    const own = theirs.map((account) => {
+      const [name, rest] = nameApart(account);
+      return h('.row.fact', h('span.t', h('b', name), rest && h('small', rest)), h('span.val', `${who.name}’s own`));
+    });
+    const show = (rows, ...before) => box.replaceChildren(...before, h('.facts', rows, own));
+    show([68, 52, 60].map((width) => h('.bones', h('span', vars(h('i.bone'), { display: 'block', height: '15px', width: `${width}%` })))));
     readAccounts().then(
       ({ accounts, assets }) => {
         const groups = budget.worth.groups({
           accounts: accounts.filter((one) => one.mine),
           assets: (assets || []).filter((one) => one.mine),
         });
-        const names = groups.flatMap((group) => group.items.map(named));
+        const all = groups.flatMap((group) => group.items);
+        const listed = [...all.filter((row) => row.account), ...all.filter((row) => !row.account)];
+        const names = listed.map(named);
         // Two of one name are told apart, so that the tick is not put on the wrong one.
         const twice = (name) => names.indexOf(name) !== names.lastIndexOf(name);
-        show(...groups.flatMap((group) => [h('h3', group.name), h('.facts', group.items.map((row) => tick(row, twice(named(row)))))]));
-        holder.hidden = !groups.length && !theirs.length;
+        show(listed.map((row) => tick(row, twice(named(row)))));
+        holder.hidden = !listed.length && !theirs.length;
       },
-      (failure) => show(h('p.hint', words(failure))),
+      (failure) => show([], h('p.hint', words(failure))),
     );
     function named({ name, of }) {
       return name || KINDS[of.kind] || 'Account';
