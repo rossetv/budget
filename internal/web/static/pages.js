@@ -125,8 +125,10 @@
       p.el.remove();
       p.veil.remove();
       p.under.style.transform = '';
-      // The button it was opened from may have been drawn again since.
-      const back = p.back?.isConnected ? p.back : $(`[data-go="${p.name}/${CSS.escape(p.id ?? '')}"]`, p.under);
+      // The button it was opened from may have been drawn again since; a list that is away has one like it.
+      const back = p.back?.isConnected
+        ? p.back
+        : $$(`[data-go="${p.name}/${CSS.escape(p.id ?? '')}"]`, p.under).find((el) => !el.closest('[inert], [hidden]'));
       (back || p.under).focus({ preventScroll: true });
       dropPicture(p);
     };
@@ -184,11 +186,12 @@
 
   // The bar over every page: at the left the way back, which names where it goes, the title in the middle and
   // what the page saves with, if anything, at the right. It stays while the page scrolls.
-  function bar(title, action, back = backTo()) {
+  function bar(title, action, back) {
     if (drawing) drawing.title = title;
+    const home = back === undefined && !below();
     return h(
       '.lead',
-      h('button.backto', { onclick: () => leave() }, icons.arrow(), h('span', back)),
+      h('button.backto', { onclick: () => leave(), 'data-home': home }, icons.arrow(), h('span', back ?? backTo())),
       h('h1', title),
       h('.lead-end', action),
     );
@@ -196,10 +199,17 @@
   const page = (title, parts, action, back) => h('.in', bar(title, action, back), parts);
   // It reads the page being drawn, which may not be the one on top: a form can be open above it.
   let drawing = null;
+  const below = () => stack[(drawing ? stack.indexOf(drawing) : stack.length - 1) - 1];
+  // The home by the view it shows, where it has more than the budget's.
+  const homeWord = () => (budget.deck?.on ? budget.deck.name : 'Home');
   function backTo() {
-    const under = stack[(drawing ? stack.indexOf(drawing) : stack.length - 1) - 1];
+    const under = below();
     // One account's page keeps what it shows in who, as its title is drawn once that is read.
-    return under ? under.who?.name || under.title || 'Back' : 'Home';
+    return under ? under.who?.name || under.title || 'Back' : homeWord();
+  }
+  // A page opened before the views were read names the home again once they are.
+  function nameHome() {
+    for (const el of $$('.backto[data-home] > span', app)) el.textContent = homeWord();
   }
   // A screen of its own: the blue card (the figure it is about) over its body, which on a computer
   // stand side by side as the home screen does. card and body are nodes or lists of nodes.
@@ -555,6 +565,6 @@
     }));
 
   Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse, screen, register, views: VIEWS });
-  Object.assign(budget, { bar, page, plainPage, section, readHouse, readAgain, getHouse: () => house, saveButton, marks, saving, goRow, segments });
+  Object.assign(budget, { bar, nameHome, page, plainPage, section, readHouse, readAgain, getHouse: () => house, saveButton, marks, saving, goRow, segments });
   budget.pageWords = { top, fill, redraw, plus, fact, editRow, seen, save, length, shortDay, longDay, connectTitle, allAccounts, readAccounts, beside, refuse, REFUSED };
 }
