@@ -824,6 +824,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 | `internal/view` | what each person sees: hides what the tracking start, the look-back and ownership hide, translates, and fills `Settings` and the previews |
 | `internal/planner` | when a plan's lines fall due, which payments tick them off and the month's sums; no store and no clock |
 | `internal/prices` | asks the price source, keeps the day's prices and holds the key |
+| `internal/weather` | asks the weather service about a rounded place, only when `internal/web` asks it; keeps each person's last answer for 15 minutes, in memory alone |
 | `internal/web` | checks each field of input, who may ask, and turns errors into `Problem`s |
 
 ## Tracking start
