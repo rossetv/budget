@@ -184,7 +184,7 @@ func (s *server) changeExcluded(w http.ResponseWriter, r *http.Request, me model
 	}
 	switch seen.Purchases[0].Locked {
 	case model.LockedTopUp:
-		http.Error(w, "This sets the budget. Set the budget by hand to exclude it.", http.StatusConflict)
+		http.Error(w, "This sets the budget. Set the budget by hand to ignore it.", http.StatusConflict)
 		return nil
 	case model.LockedCurrency:
 		http.Error(w, "In another currency, so it can't be added to the totals.", http.StatusConflict)
