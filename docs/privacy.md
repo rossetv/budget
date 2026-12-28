@@ -22,7 +22,7 @@ the purchase sees its name, the day, and who added it, or Claude in their place.
 after its file.
 
 A receipt you add in the app is kept on your device, with the shop's name, until the app has stored it, and the app
-shows it and sends it only as yours. It leaves the device once stored, when you discard it or share it from the app, or
+shows it and sends it only as yours. It leaves the device once stored, when you discard it, share it or download it from the app, or
 where it is refused as soon as you pick it. One that has waited and then cannot be added, as where its purchase is full,
 not found or no longer yours to see, is offered to you to save, and so is one still failing after 14 days. On a shared
 device, another person's is deleted when someone else has the app open after 14 days.
