@@ -85,7 +85,10 @@ func (g *glance) currency(rate *model.RateLine) model.Currency {
 func (g *glance) card(ctx context.Context, rng model.InsightsRange, unit model.Length) (model.InsightsHero, error) {
 	h := g.hero(g.span(rng), unit)
 	// An account that counts and has given no balance leaves the week page without figures to agree with.
-	if rng == model.InsightsWeek && g.weekly != "" && g.s.inFigures() {
+	p := g.period(0)
+	same := rng == model.InsightsWeek && g.weekly != "" ||
+		rng == model.InsightsMonth && !h.Hidden && monthOf(g.today) == model.InsightsSpan{First: p.First, Last: p.Last}
+	if same && g.s.inFigures() {
 		if err := g.weekPage(ctx, &h); err != nil {
 			return model.InsightsHero{}, err
 		}
