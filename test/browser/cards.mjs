@@ -51,11 +51,14 @@ export default async function cards({
     await page.until(`heading_() === 'Settings'`, 'Settings');
 
     // a later tracking start leaves more cards out, and says so
-    await tap(page, 'button.row', 'Tracking from');
-    await page.until(`heading_() === 'Tracking from'`, 'the tracking screen');
+    await page.run(`top_().querySelector('[data-go="budget/current"]').click()`);
+    await tap(page, 'button.row', 'Purchases since');
+    await page.until(`heading_() === 'Purchases'`, 'the tracking screen');
     await pickDay(page, 'button[name=from]', await dayFrom(page, 0));
-    await page.until(`/\\d+ older purchases will be hidden/.test(top_().innerText)`, 'the note');
+    await page.until(`/Hides \\d+ older purchase/.test(top_().innerText)`, 'the note');
     await page.run(`top_().querySelector('button.save').click()`);
+    await page.until(`heading_() !== 'Purchases'`, 'the page after the start');
+    await page.run(`top_().querySelector('button.backto').click()`);
     await page.until(`heading_() === 'Settings'`, 'Settings after the start');
     await tap(page, 'button.row', 'Sam');
     await page.until(`heading_() === 'Sam'`, 'Sam’s page');
@@ -365,7 +368,8 @@ export default async function cards({
       const [status] = await ask(page, 'PATCH', `/api/cards/${last4}`, { name: 'Pocket card' });
       expect(status === 204, `naming the card answered ${status}`);
       await inSettings(page);
-      await page.until(`!!byText_('button.row', 'Pocket card (${last4})', top_())`, 'the name in the list of people');
+      await tap(page, `[data-go="person/${sam.id}"]`, sam.name);
+      await page.until(`!!byText_('button.row', 'Pocket card (${last4})', top_())`, 'the name on the person’s page');
 
       // Cookies are not kept apart by port, so the next program would open as the person left signed in here.
       await page.run(`document.cookie = 'dev-as=${sam.email}; path=/'`);
