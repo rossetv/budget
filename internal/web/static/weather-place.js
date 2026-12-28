@@ -5,6 +5,7 @@
   const { api } = kit;
   const KEPT = 'weather';
   const AWAY = 30 * 60000; // hidden this long, what stands may be out of date
+  const LATE = 20000; // an answer that takes longer is no longer waited for
 
   // About 10 km each way, the longitude's step widening towards the poles. The server refuses anything finer.
   function rounded(latitude, longitude) {
@@ -52,29 +53,41 @@
 
   let shown = ''; // the scene on show, as text
   let turn = 0; // what was asked before the latest look no longer counts
+  let asking = false; // while it is, what is on show may be yesterday's, and is not to play
+  let late = 0;
 
   function show(scene) {
     const text = scene ? JSON.stringify(scene) : '';
     if (text === shown) return;
     shown = text;
     budget.sky.set(scene, budget.piggy?.skyDue?.());
-    if (scene) budget.piggy?.weathered?.();
+  }
+
+  // What stands now is today's, the same as before or not. No scene given: what is on show stays.
+  function ends(scene) {
+    clearTimeout(late);
+    asking = false;
+    if (scene !== undefined) show(scene);
+    if (budget.sky.has) budget.piggy?.weathered?.();
   }
 
   // The weather for the kept place, or none where there is no place.
   async function look() {
     const mine = ++turn;
     const place = kept();
-    if (!place) return show(null);
+    if (!place) return ends(null);
+    asking = true;
+    clearTimeout(late);
+    late = setTimeout(ends, LATE, null);
     let scene = null;
     try {
       scene = budget.sceneOf(await api('POST', '/api/weather', place), place.latitude);
     } catch (failure) {
       // Too many new places today: what is on show stays.
-      if (failure.code === 'weather-often') return;
+      if (failure.code === 'weather-often') scene = undefined;
     }
     await figures();
-    if (mine === turn) show(scene);
+    if (mine === turn) ends(scene);
   }
 
   // As the app opens the kept place is renewed, but only where that raises no question.
@@ -102,6 +115,11 @@
     else if (hidden && Date.now() - hidden >= AWAY) look();
   });
 
-  budget.whereabouts = { kept, keep, find, look };
+  budget.whereabouts = {
+    kept, keep, find, look,
+    get asking() {
+      return asking;
+    },
+  };
   open();
 }

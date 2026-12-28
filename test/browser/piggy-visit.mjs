@@ -51,7 +51,7 @@ const PAGE = `
 // The answer about this period is the one kept for the check, if there is one. A new tab starts with nothing kept,
 // and what a check wants forgotten goes before the app reads it, when the page that wrote it is gone.
 const OVERRIDE = `{
-  if (!sessionStorage.seen_) localStorage.removeItem('over_');
+  if (!sessionStorage.seen_) for (const name of ['over_', 'weather']) localStorage.removeItem(name);
   if (!sessionStorage.seen_ || localStorage.forget_) localStorage.removeItem('piggy-visit');
   localStorage.removeItem('forget_');
   // Every act that is called for, by what it is for.
@@ -424,6 +424,92 @@ export default async function piggyVisit(helpers) {
       // By its own clock alone.
       await page.until(`noted_.includes('huge')`, 'what waited');
       await finished(page);
+    });
+
+    await check('piggy-visit the morning after it is the weather of that day that plays, once, whichever answers first', async () => {
+      const page = await standing(dev);
+      // Each morning is a day on. The answer about the weather is let in by the check.
+      await page.run(`(() => {
+        const Real = Date;
+        let on = 0;
+        window.Date = class extends Real {
+          constructor(...args) {
+            super(...(args.length ? args : [Real.now() + on]));
+          }
+          static now() {
+            return Real.now() + on;
+          }
+        };
+        const ask = window.fetch;
+        window.fetch = (url, options) => (String(url) === '/api/weather' ? new Promise((done) => (window.letIn_ = done)) : ask(url, options));
+        window.said_ = (code, status = 200, why = '') => {
+          const all = (v) => Array(24).fill(v);
+          const hourly = { weather_code: all(3), rain: all(0), showers: all(0), snowfall: all(0), snow_depth: all(0), wind_speed_10m: all(8) };
+          const current = { time: Real.UTC(2027, 4, 15, 12) / 1000, weather_code: code, is_day: 1, temperature_2m: 9, wind_speed_10m: 8, wind_gusts_10m: 12 };
+          letIn_(new Response(JSON.stringify(status === 200 ? { current, hourly } : { code: why, message: '' }), { status }));
+        };
+        window.morning_ = () => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+          document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+          on += 24 * 3600e3;
+          delete document.hidden;
+          document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+        };
+        const { plays } = budget.sky;
+        window.skies_ = [];
+        budget.sky.plays = (...args) => (skies_.push(budget.sky.kind), plays(...args));
+        budget.whereabouts.keep({ latitude: 50, longitude: -35 });
+        budget.whereabouts.look();
+      })()`);
+      const skies = async (want, what) => {
+        await played(page);
+        const got = await page.run('skies_.splice(0)');
+        same(got, want, what);
+      };
+      const says = (...args) => page.run(`said_(${args.map(quoted).join()})`);
+      await says(0);
+      await skies(['sun'], 'the first day');
+
+      await page.run('morning_()');
+      await answer(page, '');
+      await skies([], 'before the answer about the weather');
+      await says(61);
+      await skies(['rain'], 'another weather, after the figures');
+      await answer(page, '');
+      await skies([], 'later that day');
+
+      await page.run('morning_()');
+      await says(0);
+      await answer(page, '');
+      await skies(['sun'], 'another weather, before the figures');
+
+      await page.run('morning_()');
+      await answer(page, '');
+      await skies([], 'before the same weather');
+      await says(0);
+      await skies(['sun'], 'the same weather');
+
+      await page.run('morning_()');
+      await answer(page, '');
+      await says(0, 429, 'weather-often');
+      await skies(['sun'], 'too many places, which leaves what is there');
+
+      await page.run('morning_()');
+      await answer(page, '');
+      await says(0, 502, 'weather-source');
+      await skies([], 'no weather to be had');
+
+      // No answer for long, on a clock that runs faster: what stood there goes, and an answer that comes after all plays.
+      await page.run('morning_()');
+      await says(0);
+      await skies(['sun'], 'the day after');
+      await page.run(`{ const own = setTimeout; window.setTimeout = (work, ms, ...args) => own(work, ms > 5000 ? 50 : ms, ...args); morning_(); window.setTimeout = own; }`);
+      await answer(page, '');
+      await page.until('!budget.whereabouts.asking && !budget.sky.kind', 'it to wait no longer');
+      await skies([], 'no answer');
+      await says(61);
+      await skies(['rain'], 'an answer at last');
+      await finished(page, ['429', '502']);
     });
 
     await check('piggy-visit a record with a part missing is started afresh', async () => {

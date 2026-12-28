@@ -71,6 +71,7 @@
   const running = () => !!last && (pet.act === last || pet.queue.includes(last));
   const today = () => new Date().toLocaleDateString('en-CA');
   const skyDue = () => !!rec && rec.weather !== today();
+  const skyKnown = () => !!budget.sky?.has && !budget.whereabouts?.asking;
 
   // ---- what the figures say
 
@@ -405,7 +406,7 @@
       }
     }
 
-    if (budget.sky?.has && skyDue()) then.push(item('weather', () => !!budget.sky?.has, () => (rec.weather = today())));
+    if (skyKnown() && skyDue()) then.push(item('weather', skyKnown, () => (rec.weather = today())));
     return [...first.map((i) => ({ ...i, before: true })), ...then];
   }
 
