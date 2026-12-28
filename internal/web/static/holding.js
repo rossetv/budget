@@ -61,6 +61,9 @@
     const BENDS = 160;
     // How far to the side of a mark the piggy has to stand to leave it in sight.
     const BESIDE = 36;
+    // What the piggy takes up over the place it stands on, its hat and tail too, and how much of the line its feet may
+    // hide.
+    const PIGGY = { left: 28, right: 35, tall: 60, feet: 8 };
     const chartSwitch = h('.sh-kind');
     const said = h('.sh-said', { 'aria-live': 'polite' });
     const coming = h('p.sh-coming', 'Its price history comes by itself, usually within a few days. A few shares have none.');
@@ -113,6 +116,8 @@
     let picked = -1;
     let scale = null;
     let bending = 0;
+    // Where the line stops for the piggy, and where it rests.
+    let [far, resting] = [0, 0];
     const worthShown = () => ui.chart === 'worth' && data.own?.line.length > 1;
     const valueOf = (value) => (worthShown() ? show(value) : priceOf(value, code()));
     // The line of worth leaves out the units with no date, which the card's figure counts: it says what it counts.
@@ -393,6 +398,9 @@
       }
       stops = [...points.filter((point) => !marks.some((mark) => mark.day === point.day)), ...marks].sort((a, b) => a.x - b.x);
       const reach = points.at(-1).x;
+      const past = marks.find((mark) => mark.day > points.at(-1).day && mark.x - reach < BESIDE);
+      far = past ? Math.max(20, past.x - BESIDE) : reach;
+      resting = clearOf(rows.map((row) => row.text.getBBox()));
       const along = (i) => 2 + ((reach - 2) * i) / BENDS;
       out.heights = Array.from({ length: BENDS + 1 }, (_, i) => lineAt(along(i)));
 
@@ -439,6 +447,19 @@
       step(begun);
       budget.piggy?.moved();
     }
+    // The place nearest the end of the line where the piggy hides no figure of the grid and no price over its feet.
+    function clearOf(figures) {
+      for (let x = far; x >= 20; x--) {
+        const y = lineAt(x);
+        const [left, right] = [x - PIGGY.left, x + PIGGY.right];
+        const onFigure = figures.some((box) => box.x < right && box.x + box.width > left && box.y < y && box.y + box.height > y - PIGGY.tall);
+        if (onFigure) continue;
+        const prices = [lineAt(left), lineAt(right), ...points.filter((point) => point.x > left && point.x < right).map((point) => point.y)];
+        if (prices.every((price) => price >= y - PIGGY.feet)) return x;
+      }
+      return far;
+    }
+
     let placed = '';
     new ResizeObserver(() => {
       const size = `${plot.clientWidth} ${plot.clientHeight}`;
@@ -454,11 +475,14 @@
       heights: null,
       onread: null,
       lineAt: (x) => lineAt(x),
-      // Where the piggy stands at rest: the end of the line, or back from a mark just past it, which it would hide.
+      // As far as the piggy goes: while the line is read, its end; at rest, back from there where it would hide a figure
+      // of the grid, a price or a mark.
       get end() {
-        const last = points.at(-1);
-        const past = marks.find((mark) => mark.day > last?.day && mark.x - last.x < BESIDE);
-        return past ? Math.max(20, past.x - BESIDE) : last?.x;
+        return picked < 0 ? resting : far;
+      },
+      // On its way back from a reading it keeps to the line.
+      get far() {
+        return far;
       },
       get reading() {
         return picked < 0 ? null : stops[picked].x;

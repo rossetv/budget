@@ -1344,6 +1344,48 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
+  await charts('the piggy rests clear of every figure of the grid and of the prices at the end of the line', async (dev) => {
+    const hidden = [];
+    for (const size of [phone, { width: 320, height: phone.height }]) {
+      const page = await app(dev, size);
+      // Standing still, it is at once where it belongs.
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const shares = (await asJson(page, '/api/accounts')).assets.filter((asset) => asset.kind === 'shares');
+      for (const { id, name } of shares) {
+        await go(page, id);
+        await page.until(`!!top_().querySelector('[data-go="holding-several/"]') && heading_() === ${quoted(name)}`, name);
+        const offered = await page.run(`[...top_().querySelectorAll('.sh-range button')].filter((b) => b.offsetParent).map((b) => b.innerText)`);
+        for (const words of offered) {
+          await range(page, words);
+          const at = `top_().querySelector('.sh-plot .pet')`;
+          await page.until(`!!${at} && Math.abs(budget.piggy.pet.x - budget.stack.at(-1).chart.end) < 1`, `the piggy on ${name}`);
+          await pause(150);
+          const got = await page.run(`(() => {
+            const plot = top_().querySelector('.sh-plot');
+            const pig = ${at}.shadowRoot.querySelector('[data-p=root]').getBoundingClientRect();
+            const under = (x, y, slack) => x > pig.left + slack && x < pig.right - slack && y > pig.top + slack && y < pig.bottom - slack;
+            const figures = [...plot.querySelectorAll('.grid text')].filter((text) => {
+              const box = text.getBoundingClientRect();
+              return box.left < pig.right - 2 && box.right > pig.left + 2 && box.top < pig.bottom - 2 && box.bottom > pig.top + 2;
+            }).map((text) => text.textContent);
+            const line = plot.querySelector('path.line');
+            const to = line.getScreenCTM();
+            const length = line.getTotalLength();
+            // Its feet stand on the line and hide a little of it.
+            const prices = Array.from({ length: 801 }, (_, i) => line.getPointAtLength((length * i) / 800).matrixTransform(to))
+              .filter((point) => under(point.x, point.y + 8, 4)).length;
+            return { figures, prices };
+          })()`);
+          if (got.figures.length || got.prices) hidden.push(`${name} ${words} at ${size.width}: ${got.figures} and ${got.prices} places of the line`);
+        }
+        await page.run(`budget.pop(); budget.pop()`);
+        await page.until(`!budget.stack.length`, 'home');
+      }
+      await finished(page);
+    }
+    expect(!hidden.length, `under the piggy:\n${hidden.join('\n')}`);
+  });
+
   await charts('a year on the chart is the year of the list, and begins where it does', async (dev) => {
     const page = await app(dev);
     // A figure the closes on the page would not give, so that it can only be the server's.

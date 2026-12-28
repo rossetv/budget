@@ -122,11 +122,11 @@
       rests();
     }
     if (p.chart?.drawn) {
-      const { plot, end, reading } = p.chart;
+      const { plot, end, far, reading } = p.chart;
       if (!plot.clientWidth || !end) return undefined;
       listen(p);
       const x = clamp(reading ?? end, 20, end);
-      return { name: 'line', host: plot, page, x, y: p.chart.lineAt(plot.contains($('.pet', plot)) ? clamp(pet.x, 2, end) : x) };
+      return { name: 'line', host: plot, page, x, y: p.chart.lineAt(plot.contains($('.pet', plot)) ? clamp(pet.x, 2, far) : x) };
     }
     const bars = $('.am-bars', page);
     const month = bars && $('[aria-pressed=true]', bars);
