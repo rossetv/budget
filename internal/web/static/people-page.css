@@ -27,7 +27,7 @@
     color: var(--say);
   }
   .sw-person > .lead::before {
-    background: color-mix(in oklab, var(--floor), light-dark(#fff, transparent) 45%);
+    background: color-mix(in oklab, var(--floor), light-dark(#fff, var(--floor)) 45%);
   }
 }
 .sw-person .pic {
