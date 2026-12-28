@@ -216,6 +216,12 @@
   // With less motion it lies on the bar at once, or on what lies there, unless that would put it before the words.
   function lay(thing) {
     const reach = Heap.reach(thing);
+    // Right behind the piggy it could be neither seen nor taken: it goes beside it, where there is room.
+    const apart = (pet.wide || 22) + reach * 0.5;
+    if (hands.under === 'bar' && Math.abs(thing.x - pet.x) < apart) {
+      const side = pet.x + apart > Heap.width - reach || (thing.x < pet.x && pet.x - apart > reach) ? -1 : 1;
+      thing.x = pet.x + side * apart;
+    }
     thing.x = clamp(thing.x, reach, Heap.width - reach);
     const half = Heap.half(thing);
     const floor = Heap.floor(thing);

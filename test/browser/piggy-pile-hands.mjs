@@ -202,6 +202,12 @@ export default async function piggyPileHands({ withState, check, open, finished,
         expect(!lies.moving && !lies.frame && !lies.busy, `something moves: ${quoted(lies)}`);
         expect(await page.run(`document.elementFromPoint(...spot_(had_))?.closest('.thing') === had_.el`), `let go at ${to}, it cannot be taken again`);
       }
+      // Over the piggy's head, too high to be put to its snout.
+      await take(page, '', await page.run('[snout_()[0], snout_()[1] - 45]'));
+      await pause(120);
+      await touch(page, 'touchEnd');
+      const beside = await page.run(`({ ...state_(), taken: document.elementFromPoint(...spot_(had_))?.closest('.thing') === had_.el })`);
+      expect(!beside.gone && beside.taken, `let go over the piggy, it is ${quoted(beside)}`);
       await finished(page);
     });
 
