@@ -296,7 +296,7 @@ func (r *Rules) Budget() model.BudgetStatus {
 			brought[t.ID] = total(alone)
 		}
 		if n := len(topUps); n > 0 {
-			t.Amount, t.Last, t.Into = topUps[n-1].amount, topUps[n-1].day, topUps[n-1].account
+			t.Amount, t.Last = topUps[n-1].amount, topUps[n-1].day
 		}
 		status.Transfers = append(status.Transfers, t)
 	}

@@ -1,9 +1,11 @@
 package view
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,6 +96,40 @@ func TestATopUpFromAnAccountTheAdminCannotSeeIsNamedByTheStatement(t *testing.T)
 	h.must(h.store.GiveAccount(t.Context(), h.alex, "source", h.sam.ID))
 	if got := from(); got != "Statement Words" {
 		t.Errorf("from Sam's account: %q", got)
+	}
+}
+
+func TestTheAdminIsNotToldThatTheTransferComesFromAnAccountTheyCannotSee(t *testing.T) {
+	t.Parallel()
+	in, out := topUps("2027-04-12", "2027-04-19", "2027-04-26", "2027-05-03")
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 1000, in...)
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("savings", "Private Name", "IE29AIBK93115212340000"))
+	h.read(conn, leftOut("savings", out...))
+	loses := func() bool {
+		got, err := h.LosesTransfer(t.Context(), []string{"main", "savings"})
+		h.must(err)
+		return got
+	}
+	if !loses() {
+		t.Error("putting in the admin's own account the transfer comes from asks nothing")
+	}
+	h.must(h.store.GiveAccount(t.Context(), h.alex, "savings", h.sam.ID))
+	if loses() {
+		t.Error("asking about Sam's private account says the transfer comes from it")
+	}
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	if len(s.Budget.Transfers) != 1 || !s.Budget.Transfers[0].InUse {
+		t.Fatalf("the budget follows none of %+v", s.Budget.Transfers)
+	}
+	sent, err := json.Marshal([]any{s.Budget, s.Budgets})
+	h.must(err)
+	if strings.Contains(string(sent), `"savings"`) {
+		t.Errorf("Settings gives the account away: %s", sent)
+	}
+	h.must(h.store.SetViewers(t.Context(), h.sam, "savings", []int64{h.alex.ID}))
+	if !loses() {
+		t.Error("once everyone sees it, nothing is asked")
 	}
 }
 

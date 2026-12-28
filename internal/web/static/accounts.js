@@ -383,6 +383,9 @@
     });
   }
 
+  // What is said before a change of the accounts that count that takes from the budget the transfer it follows.
+  const LOSES = 'The budget follows a regular transfer and no longer can after this. Check the budget then.';
+
   // For the home's own lists, which open the same pages.
   budget.accountWords = {
     place,
@@ -391,6 +394,7 @@
     noFigure,
     updated,
     bankBoxes,
+    LOSES,
     MARK,
     NEVER,
     warnings,
@@ -470,10 +474,28 @@
     const others = a.people.filter((one) => one.id !== a.owner);
     const ids = others.map((one) => one.id);
     let counts = a.counts;
+    let agreed = false; // to the budget losing its transfer
+    const send = (ticked, was, next, more) =>
+      api('PUT', `/api/accounts/${encodeURIComponent(a.id)}/viewers`, { people: ticked, was, counted: counts, counts: next, ...more });
+    const changeKnowing = (to, next, loses) => {
+      agreed = loses;
+      return what.change(to, next).finally(() => (agreed = false));
+    };
     const put = async (ticked, was, next) => {
       try {
-        await api('PUT', `/api/accounts/${encodeURIComponent(a.id)}/viewers`, { people: ticked, was, counted: counts, counts: next });
+        await send(ticked, was, next, { agreed });
       } catch (failure) {
+        if (failure.code === 'loses-transfer' && next) {
+          budget.ask({
+            heading: 'Count it in the shared budget?',
+            body: LOSES,
+            yes: 'Count it',
+            no: 'Leave it out',
+            plain: true,
+            act: () => changeKnowing((ids) => ids, true, true),
+          });
+          return false;
+        }
         if (failure.code !== 'none-counts') throw failure;
         const only = 'It’s the only account that counts, so it stays. Make another one count first.';
         throw new kit.Failure('conflict', '', only);
@@ -486,14 +508,23 @@
       budget.reread();
     };
     // Taking it out of the shared budget is asked about first.
-    const takeOut = (ticked, body) =>
-      budget.ask({
-        heading: 'Take it out of the shared budget?',
-        body,
-        yes: 'Take it out',
-        no: 'Keep it counting',
-        act: () => what.change(() => ticked, false),
-      });
+    let asking = false;
+    const takeOut = async (ticked, body) => {
+      if (asking) return;
+      asking = true;
+      try {
+        const { loses } = await send(ticked, ids, false, { check: true });
+        budget.ask({
+          heading: 'Take it out of the shared budget?',
+          body: loses ? `${body} ${LOSES}` : body,
+          yes: 'Take it out',
+          no: 'Keep it counting',
+          act: () => changeKnowing(() => ticked, false, loses),
+        });
+      } finally {
+        asking = false;
+      }
+    };
     const what = {
       heading: 'Who sees this account',
       read: () => readAccount(a.id),
@@ -513,7 +544,7 @@
       save: async (ticked, was, next = counts) => {
         if (counts && next && ticked.length < ids.length) {
           const gone = others.filter((one) => !ticked.includes(one.id)).map((one) => one.name);
-          takeOut(ticked, `${both(gone)} will stop seeing it, and what is spent from ${a.name} stops coming off what’s left.`);
+          await takeOut(ticked, `${both(gone)} will stop seeing it, and what is spent from ${a.name} stops coming off what’s left.`);
           return false;
         }
         return put(ticked, was, next);
@@ -528,7 +559,7 @@
             return what.change((ids) => ids, true).catch(notSaved);
           }
           e.preventDefault();
-          takeOut(ticked, `What is spent from ${a.name} stops coming off what’s left. The people ticked still see it.`);
+          takeOut(ticked, `What is spent from ${a.name} stops coming off what’s left. The people ticked still see it.`).catch(notSaved);
         });
         const hint = h('span.hint');
         settle(

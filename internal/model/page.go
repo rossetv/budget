@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // Everything the page receives is always present: null, "" or an empty list means there is none.
 // Instants are sent in UTC and shown in the person's time zone; Date fields are calendar days with no zone.
@@ -361,9 +364,7 @@ type RegularTransfer struct {
 	InUse  bool   `json:"inUse"`  // the budget now: at most one, and none while the budget is set by hand
 
 	// Account is the Account.Hash of the account From names, "" when it is not one of the person's own.
-	Account string `json:"account,omitempty"`
-	// Into is the Account.Hash of the account it last came into.
-	Into string `json:"into,omitempty"`
+	Account string `json:"-"`
 }
 
 type BankStatus struct {
@@ -472,6 +473,29 @@ type AccountsChange struct {
 	Confirm []string `json:"confirm"`
 	// Was is every account that counted when the page was drawn.
 	Was []string `json:"was"`
+	TransferAnswer
+}
+
+// TransferAnswer goes with a change of the accounts that count, which can take from the budget the transfer it
+// follows. Unless Agreed, such a change is refused with ProblemLosesTransfer.
+type TransferAnswer struct {
+	Agreed bool `json:"agreed"` // the person was told, and said yes
+	Check  bool `json:"check"`  // only to know whether it would be refused so: a TransferCheck, and nothing is saved
+}
+
+// TransferCheck says whether the change takes from the budget the transfer it follows.
+type TransferCheck struct {
+	Loses bool `json:"loses"`
+}
+
+// ProblemLosesTransfer is a 409.
+const ProblemLosesTransfer ProblemCode = "loses-transfer"
+
+// CountView is the part of the view that knows what a choice of accounts does to the budget.
+type CountView interface {
+	// LosesTransfer says whether the budget, or a later one, could no longer follow its transfer if these
+	// accounts, by Account.Hash, were those that count. It is the admin's; the caller checks that.
+	LosesTransfer(ctx context.Context, counting []string) (bool, error)
 }
 
 // BudgetInput is a budget as the admin gives it, to add or to put in place of another.

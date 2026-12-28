@@ -274,7 +274,7 @@ async function sharingAndCounting({
       await bankPage(page, 'Example Bank');
       await page.until(`!!top_().querySelector('.sw-sees:not(:empty)')`, 'who sees what');
       const other = await open(dev.address, phone);
-      const [status, said] = await ask(other, 'PUT', '/api/accounts', { accounts: [main, budget], confirm: [budget], was: [main] });
+      const [status, said] = await ask(other, 'PUT', '/api/accounts', { accounts: [main, budget], confirm: [budget], was: [main], agreed: true });
       expect(status < 300, `counting answered ${status}: ${said}`);
       await finished(other);
 
@@ -490,7 +490,7 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
         await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
       };
       const private_ = await asks('Current account', 'Share Current account with everyone?');
-      expect(private_.includes('budget follows a transfer from this account'), private_);
+      expect(private_.includes('budget follows a regular transfer'), private_);
       await keep();
       const other = await asks('Holiday pocket', 'Share Holiday pocket with everyone?');
       expect(!other.includes('budget follows'), other);
@@ -498,20 +498,94 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
       expect((await counting(page)) === before, 'something moved without a yes');
       // Shared already, it is still asked about.
       await shared(page, ['Current account', 'Rainy day']);
-      await finished(page);
+      await finished(page, ['409']);
       await openBudget();
       // Main account is where the transfer comes in.
       await page.run(`${box('Rainy day')}.click()`);
       await page.until(`document.getElementById('toast').textContent.includes('in the budget')`, 'another account in');
       const out = await asks('Main account', 'Take Main account out of the budget?');
-      expect(out.includes('budget follows a transfer into this account'), out);
+      expect(out.includes('budget follows a regular transfer'), out);
       await keep();
+      // The account just put in is still being read, which draws the switches again.
+      await finished(page, ['409']);
+      await openBudget();
       const into = await asks('Current account', 'Put Current account in the budget?');
-      expect(into.includes('budget follows a transfer from this account'), into);
+      expect(into.includes('budget follows a regular transfer'), into);
+      await keep();
+      expect(!(await page.run(`${box('Current account')}.checked`)), 'saying no left the switch on');
+      expect(!(await counting(page)).includes('Current account'), 'it went in without a yes');
+      await asks('Current account', 'Put Current account in the budget?');
       await tap(page, 'button', 'Put it in', 'document');
       await page.until(`document.getElementById('sheet').hidden`, 'the save');
       expect((await counting(page)).includes('Current account'), 'it did not go in');
-      await finished(page);
+      await finished(page, ['409']);
+    });
+  });
+
+  await withState('swipe', '', async (dev) => {
+    await check('the page of who sees an account asks before the budget loses its transfer', async () => {
+      const page = await open(dev.address, phone);
+      await shared(page, ['Current account', 'Rainy day']);
+      const { accounts } = await asJson(page, '/api/accounts');
+      const box = `top_().querySelector('input.switch')`;
+      const whoSees = async (name) => {
+        const { id } = accounts.find((a) => a.name === name);
+        await page.run(`budget.push('account', ${quoted(id)})`);
+        await page.until(`!!top_().querySelector('[data-go="sees/"]')`, name);
+        await page.run(`top_().querySelector('[data-go="sees/"]').click()`);
+        await page.until(`heading_() === 'Who sees this account' && !!${box}`, 'who sees it');
+        await page.settled();
+      };
+      const flip = () => page.run(`${box}.click()`);
+      const asked = async (title) => {
+        await page.until(heading(title), title);
+        return page.run(`document.querySelector('.ask').textContent`);
+      };
+      const no = async (word) => {
+        await tap(page, 'button', word, 'document');
+        await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+      };
+      const LOST = 'budget follows a regular transfer';
+
+      // One the transfer has nothing to do with goes in and is asked about as ever.
+      await whoSees('Rainy day');
+      await flip();
+      await page.until(`fetch('/api/accounts').then((r) => r.json()).then((l) => l.accounts.find((a) => a.name === 'Rainy day').counts)`, 'it in');
+      await page.until(`${box}.checked`, 'the switch on');
+      expect(await page.run(`document.getElementById('sheet').hidden`), 'it was asked about for nothing');
+      await flip();
+      const plain = await asked('Take it out of the shared budget?');
+      expect(!plain.includes(LOST), plain);
+      await no('Keep it counting');
+
+      const before = await counting(page);
+      await whoSees('Main account');
+      await flip();
+      const out = await asked('Take it out of the shared budget?');
+      expect(out.includes(LOST), out);
+      await no('Keep it counting');
+      expect(await page.run(`${box}.checked`), 'saying no left the switch off');
+      // Unticking a person takes it out too.
+      await page.run(`top_().querySelector('label.way input:enabled').click()`);
+      const unticked = await asked('Take it out of the shared budget?');
+      expect(unticked.includes(LOST) && unticked.includes('will stop seeing it'), unticked);
+      await no('Keep it counting');
+      await page.until(`top_().querySelector('label.way input:enabled').checked`, 'the tick back');
+
+      await whoSees('Current account');
+      await flip();
+      const into = await asked('Count it in the shared budget?');
+      expect(into.includes(LOST), into);
+      await snap(page, 'sees-loses-transfer');
+      await no('Leave it out');
+      expect(!(await page.run(`${box}.checked`)), 'saying no left the switch on');
+      expect((await counting(page)) === before, 'something moved without a yes');
+      await flip();
+      await asked('Count it in the shared budget?');
+      await tap(page, 'button', 'Count it', 'document');
+      await page.until(`document.getElementById('sheet').hidden && ${box}.checked`, 'the save');
+      expect((await counting(page)).includes('Current account'), 'it did not go in');
+      await finished(page, ['409']);
     });
   });
 

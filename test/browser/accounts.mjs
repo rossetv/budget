@@ -184,7 +184,7 @@ export default async function accounts({
       await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
       const other = await idOf(page, 'Budget');
       const everyone = (await server(page, other)).people.filter((one) => !one.admin).map((one) => one.id);
-      const [status] = await ask(page, 'PUT', `/api/accounts/${encodeURIComponent(other)}/viewers`, { people: everyone, was: [], counted: false, counts: true });
+      const [status] = await ask(page, 'PUT', `/api/accounts/${encodeURIComponent(other)}/viewers`, { people: everyone, was: [], counted: false, counts: true, agreed: true });
       expect(status < 300, `counting the second account answered ${status}`);
       await tick(page, 'Sam');
       await page.until(`!document.getElementById('sheet').hidden`, 'the question');
@@ -688,10 +688,14 @@ export default async function accounts({
       await tick(page, 'Sam');
       await page.until(`!top_().querySelector('input.switch').disabled`, 'the switch free');
       await flip(page);
+      // The budget follows a transfer from it, so this is asked about.
+      await page.until(`document.getElementById('sheet-title')?.textContent === 'Count it in the shared budget?'`, 'the question');
+      await answer(page, 'Count it');
       await holds(dev, page, budget.path, (one) => one.counts, 'making it count');
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
       await again();
       expect(await counting(page), 'the switch shows off for an account that counts');
-      await finished(page);
+      await finished(page, ['409']);
     });
   });
 

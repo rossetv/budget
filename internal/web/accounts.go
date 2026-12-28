@@ -139,6 +139,7 @@ func (s *server) setViewers(w http.ResponseWriter, r *http.Request, me model.Per
 		Was     []int64 `json:"was"`     // who saw it when the page was drawn
 		Counted *bool   `json:"counted"` // whether it counted then
 		Counts  *bool   `json:"counts"`
+		model.TransferAnswer
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -185,6 +186,8 @@ func (s *server) setViewers(w http.ResponseWriter, r *http.Request, me model.Per
 		return problemOf(http.StatusConflict, model.ProblemCounts, "")
 	case counts && !everyone:
 		return model.ErrNotShared
+	case counts == counted && in.Check:
+		return writeJSON(w, model.TransferCheck{})
 	case counts == counted && !counted:
 		err = s.store.SetViewers(ctx, me, id, in.People, in.Was)
 	case counts == counted:
@@ -202,6 +205,9 @@ func (s *server) setViewers(w http.ResponseWriter, r *http.Request, me model.Per
 		}
 		if counts {
 			choice.Accounts, choice.Confirmed = append(choice.Accounts, id), []string{id}
+		}
+		if done, err := s.askTransfer(w, r, choice.Accounts, in.TransferAnswer); done || err != nil {
+			return err
 		}
 		err = s.reader.Count(ctx, choice, visitor(r))
 	}

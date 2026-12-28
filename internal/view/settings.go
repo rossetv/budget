@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
 )
 
 const (
@@ -115,6 +116,28 @@ func (s *sight) settings() model.Settings {
 		out.People = append(out.People, detail(p))
 	}
 	return out
+}
+
+var _ model.CountView = (*View)(nil)
+
+// LosesTransfer says nothing of a choice that the save refuses for an account not everyone sees, so that nobody
+// learns from it what goes on in one.
+func (v *View) LosesTransfer(ctx context.Context, counting []string) (bool, error) {
+	people, err := v.store.People(ctx)
+	if err != nil {
+		return false, err
+	}
+	l, at, err := v.ledger(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, a := range l.Accounts {
+		hidden := func(p model.Person) bool { return !maySee(a, p.ID) }
+		if slices.Contains(counting, a.Hash) && a.Owner != people[0].ID && slices.ContainsFunc(people, hidden) {
+			return false, nil
+		}
+	}
+	return len(counting) > 0 && rules.LosesTransfer(l, at, counting), nil
 }
 
 // translateEarlier gives each earlier budget its amount at the rate of the first period it was used in.

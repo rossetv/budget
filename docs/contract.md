@@ -69,7 +69,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `DELETE /api/people/{id}` | site | admin | | 204 |
 | `GET /api/settings` | site | admin | | `Settings` |
 | `PATCH /api/settings` | site | admin | `SettingsChange` | 204 |
-| `PUT /api/accounts` | site | admin | `AccountsChange`, whose `was` is every account that counted when the page was drawn | 204; 400 with field `was` when missing; 409 `changed` when others count by now, `none-counts`, `currencies`, `unusable` or `not-shared` |
+| `PUT /api/accounts` | site | admin | `AccountsChange`, whose `was` is every account that counted when the page was drawn | 204; 400 with field `was` when missing; 409 `changed` when others count by now, `none-counts`, `currencies`, `unusable` or `not-shared`; 409 `loses-transfer`, see [The budget](#the-budget) |
 | `PUT /api/tracking` | site | admin | `TrackingChange` | 204; 400 `future` with field `from` for a day after today. An empty `from` tracks everything; a body without `from` is 400 `bad-request`. Also marks that setup asked |
 | `POST /api/tracking/preview` | site | admin | `TrackingChange` | `TrackingPreview`; 400 `future` as above |
 | `POST /api/budgets` | site | admin | `BudgetInput` | 204 and the new budget is in `Settings.budgets`; 400 with the field at fault; 404 for a `pick` not in the list; 409 `same-day` with field `first` |
@@ -106,7 +106,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/accounts` | site | person | | `AccountsPage`: the accounts and things kept by hand the person may see, what they have and owe, and their net worth; see [Net worth](#net-worth) |
 | `GET /api/accounts/{id}` | site | person | | `AccountPage`; for the account's owner only, `people` and `give_to`, whom they may make the owner; 404 |
 | `GET /api/accounts/{id}/entries?before=2027-01-04` | site | person | | `AccountEntries`: whole days, newest first, older than `before` when given; a row may carry `plan_line` (the line of the reader's own plan it ticks) and `theirs` (a `move` with neither side known to be the reader's own); `since` when a look-back limits the reader on this account; `months` on the first page, see [Net worth](#net-worth); 400 with field `before`; 404 |
-| `PUT /api/accounts/{id}/viewers` | site | the account's owner | `{"people": [ids], "was": [ids], "counted": bool, "counts": bool}` | 204; 400 with field `people`, `was`, `counted` or `counts` when missing; 404 for an account that is not the person's, or for ticking themselves or nobody; 409 `changed`, `counts`, `not-shared`, or as `PUT /api/accounts`; 403 for a member making one count. See [Who sees what](#who-sees-what) |
+| `PUT /api/accounts/{id}/viewers` | site | the account's owner | `{"people": [ids], "was": [ids], "counted": bool, "counts": bool}`, with `agreed` and `check` as in `AccountsChange` | 204; 400 with field `people`, `was`, `counted` or `counts` when missing; 404 for an account that is not the person's, or for ticking themselves or nobody; 409 `changed`, `counts`, `not-shared`, or as `PUT /api/accounts`; 403 for a member making one count. See [Who sees what](#who-sees-what) |
 | `PATCH /api/accounts/{id}` | site | the account's owner | `{"name", "icon"}`, either or both | 204; 400 `bad-request` with field `name` or `icon`, or an empty field with neither; 404 for an account that is not the person's. See [Names and icons](#names-and-icons) |
 | `PATCH /api/cards/{last4}` | site | admin | `{"name"}` | 204; 400 with field `last4` for anything but four digits, or `name` |
 | `PUT /api/accounts/{id}/owner` | site | the account's owner | `{"person": id}` | 204; 400 with field `person`; 404 unless the account is the asker's and, of the asker and the person, one is the admin and the other a member |
@@ -836,8 +836,11 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - Settings and setup show `BudgetStatus.transfers`: with none and `looked`, nothing was found and the budget can
   be set by hand or left to matching; with one from the admin's own accounts, it is the app's `choice` and
   `inUse`; with only payments from outside, none is `choice` or `inUse` until the admin picks.
-- A transfer's `account` is the admin's own account it comes from, absent for money from outside, and `into` the
-  account it last came into. The page asks before a switch that would take either out of a budget that follows it.
+- A change of the accounts that count can end the transfer the budget, or a later one, follows. The rules work
+  that out for the accounts wanted, as once each has been read, and `PUT /api/accounts` and the `viewers` path
+  then answer 409 `loses-transfer`, and save nothing, unless `agreed` says the admin was told. With `check` they
+  save nothing and answer 200 with `TransferCheck`. No answer says which transfer or account it is.
+  Claude's `set_counted_accounts` makes the change and says what was lost.
 - `Settings.budgets` lists every `BudgetEntry` newest first: those that begin later, the one that holds today,
   the earlier ones. `current` and `next` are what the Settings row names, `next` the one that begins soonest
   after today. A matched entry's `amount` is its transfer's latest by its last day or today, null with none.

@@ -29,26 +29,28 @@
   // Saves are made in turn, as each sends the whole list: the second starts from what the first one saved.
   let turns = Promise.resolve();
   const changed = new Set();
-  function countIt(account, on, confirm) {
+  function send(account, on, more) {
+    const was = allAccounts().filter((one) => one.counts).map((one) => one.id);
+    return api('PUT', '/api/accounts', { accounts: on ? [...was, account.id] : was.filter((id) => id !== account.id), was, confirm: [], ...more });
+  }
+  // Whether the switch would take from the budget the transfer it follows, asked once those before it are saved.
+  const losesTransfer = (account, on) => turns.then(() => send(account, on, { check: true })).then(({ loses }) => loses);
+
+  function countIt(account, on, confirm, agreed) {
     const press = { on };
     pending.set(account.id, press);
     const saved = turns.then(async () => {
-      const was = allAccounts().filter((one) => one.counts).map((one) => one.id);
-      await api('PUT', '/api/accounts', {
-        accounts: on ? [...was, account.id] : was.filter((id) => id !== account.id),
-        was,
-        confirm: confirm ? [account.id] : [],
-      });
+      await send(account, on, { confirm: confirm ? [account.id] : [], agreed });
       for (const one of allAccounts()) if (one.id === account.id) one.counts = on;
       changed.add(account.id);
       toast(`${account.name || 'The account'} is ${on ? 'in' : 'out of'} the budget`, true);
     });
-    const settled = () => {
+    const settled = (failure) => {
       if (pending.get(account.id) === press) pending.delete(account.id);
+      // One that waits for a yes changed nothing, so there is nothing to read again.
+      if (!pending.size && (failure?.code !== 'loses-transfer' || changed.size)) follow();
     };
-    turns = saved.then(settled, settled).then(() => {
-      if (!pending.size) follow();
-    });
+    turns = saved.then(settled, settled);
     return saved;
   }
 
@@ -94,6 +96,7 @@
   // full is for the bank's own page: every account, with what is in it and who sees it.
   function countRows(banks, full) {
     let seen = null;
+    let asking = false; // a question is on its way
     const counting = () => allAccounts().filter(isIn);
     const rows = banks.flatMap((bank) => bank.accounts.map((account) => row(bank, account))).filter(Boolean);
 
@@ -141,8 +144,8 @@
       const known = seen?.get(account.id);
       // Without the answer about who sees it, it counts as private.
       const share = on && !account.owner && !(known && sharedWithAll(known));
-      const put = () =>
-        countIt(account, on, share).then(
+      const put = (agreed) =>
+        countIt(account, on, share, agreed).then(
           () => {
             // Counted or taken out, it is shared with nobody by name any more.
             if (known) known.viewers = [];
@@ -156,23 +159,42 @@
         input.checked = true;
         return toast('The budget needs one account');
       }
-      const loses = losesTransfer(account, on);
-      if (on && !share && !loses) return put().catch((failure) => toast(`Not saved. ${words(failure)}`));
-      // It moves once the person has said yes.
-      input.checked = !on;
+      const failed = (failure) => toast(`Not saved. ${words(failure)}`);
+      let loses = false;
+      if (on && !share) {
+        // Nothing is asked but where the budget would lose its transfer, which the save itself says.
+        try {
+          return await put(false);
+        } catch (failure) {
+          if (failure.code !== 'loses-transfer') return failed(failure);
+          loses = true;
+        }
+      } else {
+        // It moves once the person has said yes.
+        input.checked = !on;
+        if (asking) return;
+        asking = true;
+        try {
+          loses = await losesTransfer(account, on);
+        } catch (failure) {
+          return failed(failure);
+        } finally {
+          asking = false;
+        }
+      }
       const yes = () => {
         input.checked = on;
-        return put();
+        return put(loses);
       };
-      const more = loses ? followed(on ? 'from' : 'into') : '';
+      const more = loses ? budget.accountWords.LOSES : '';
       if (share) return askToShare(name, yes, more);
       if (on) {
-        return budget.ask({ heading: `Put ${name} in the budget?`, body: more.trim(), yes: 'Put it in', no: 'Keep it out', plain: true, act: yes });
+        return budget.ask({ heading: `Put ${name} in the budget?`, body: more, yes: 'Put it in', no: 'Keep it out', plain: true, act: yes });
       }
       const owner = account.owner ? house().people.find((one) => one.id === account.owner)?.name || 'its owner' : 'you';
       budget.ask({
         heading: `Take ${name} out of the budget?`,
-        body: `What is spent from it stops coming off what’s left. Only ${owner} will see it then.${more}`,
+        body: `What is spent from it stops coming off what’s left. Only ${owner} will see it then. ${more}`.trim(),
         yes: 'Take it out',
         no: 'Keep it in',
         act: yes,
@@ -226,23 +248,10 @@
     '<svg class="sw-lock" aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="12" height="8" rx="2.4"></rect><path d="M6.7 9V6.6a3.3 3.3 0 0 1 6.6 0V9"></path></svg>',
   );
 
-  // Whether the budget, now or later, follows a transfer that this switch takes from it: putting in the account
-  // a transfer comes from makes it a move within the budget, and so does taking out the one it comes into.
-  function losesTransfer(account, on) {
-    const { budget: status, budgets } = house();
-    const later = budgets.entries.filter((one) => one.matched && one.phase === 'later');
-    return status.transfers.some(
-      (transfer) =>
-        (on ? transfer.account : transfer.into) === account.id &&
-        ((status.matched && transfer.inUse) || later.some((one) => (one.pick ? one.pick === transfer.id : transfer.choice))),
-    );
-  }
-  const followed = (way) => ` The budget follows a transfer ${way} this account and no longer can afterwards. Check the budget then.`;
-
   function askToShare(name, share, more) {
     budget.ask({
       heading: `Share ${name} with everyone?`,
-      body: `Everyone in the household will see its balance and transactions, people added later too.${more}`,
+      body: `Everyone in the household will see its balance and transactions, people added later too. ${more}`.trim(),
       yes: 'Share it and put it in',
       no: 'Keep it private',
       plain: true,
