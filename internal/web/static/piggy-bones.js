@@ -194,9 +194,30 @@
       super.wear(this.bones && this.bony ? 'bare' : name);
     }
 
+    // Whether it stands on the bar with nothing to do, where a scene that waits for it would begin.
+    get atLeisure() {
+      const { piggy, view } = window.budget || {};
+      const hands = piggy?.hands;
+      return (
+        piggy?.pet === this && hands.under === 'bar' && !view.ago && !document.hidden && !this.covered &&
+        !hands.free && !('held' in hands.holder.dataset) && !piggy.carrying && !this.onBalance() && (!this.busy || this.idling)
+      );
+    }
+
+    // Held for a scene that has not begun: left at leisure for so long, none is coming, and it lets go. By the time of
+    // day, for at rest its own clock all but stands still.
+    letsGo() {
+      const now = performance.now();
+      // No tick for a while means that nobody was looking.
+      const unbroken = now - this.ticked < 1500;
+      this.ticked = now;
+      if (!unbroken || !this.atLeisure) this.since_ = now;
+      else if (now - this.since_ >= 6000) this.keeps = this.reviving = false;
+    }
+
     look_() {
-      // Held as it is while a scene about it waits to begin.
-      if (this.reviving || this.keeps) return;
+      // Held as it is while a scene about it waits to begin, though not where nothing may move.
+      if (this.reviving || (this.keeps && !kit.calm())) return;
       const flesh = this.broke ? 0 : 1;
       if (flesh === this.flesh) return;
       this.flesh = flesh;
@@ -211,6 +232,8 @@
     }
 
     tick(dt) {
+      if (this.keeps) this.letsGo();
+      else this.ticked = undefined;
       if (this.reviving && this.flesh < this.sent) this.flesh = Math.min(this.sent, this.flesh + dt * 0.62);
       super.tick(dt);
     }
@@ -284,6 +307,19 @@
         this.pose.ears = Math.sin(u * 80) * 7 * a;
       };
       return [this.act_(0.95, 'chew', f), this.wait(0.45, 'wow', [0, 3]), this.plain()];
+    }
+
+    // A skull stands higher under the words than a back does: its moth goes off flatter, and however high the piggy
+    // is, no higher than a little over its ears.
+    moth() {
+      if (!this.bony) return super.moth();
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const { x, h } = this;
+      const path = (age) => [
+        x + side * (age * 18 + Math.sin(age * 5) * 9),
+        Math.max(-42, -35 - h - 5 * Math.min(1, age / 1.5)) + Math.sin(age * 9) * 2,
+      ];
+      this.bit(BITS.moth, { path, life: 2.4, r: 0, turn: (age) => Math.sin(age * 30) * 20, s0: 0.5, s1: 0.95 });
     }
 
     // A moth lives where the coins did.
