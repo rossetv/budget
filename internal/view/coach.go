@@ -187,11 +187,24 @@ func (l coachLine) graded(over bool) coachLine {
 // judged gives what a category had taken right after its last purchase that is no bill, bills included, and how
 // much of that the bills were. Money back counts even later, but where a shop had a bill it is that bill's first.
 func (s *sight) judged(bills map[string]bool, category int64, first, last model.Date) (spent, billed model.Cents) {
-	counted, waiting := map[string]model.Cents{}, map[string]model.Cents{} // the bills by shop
+	var rows []model.Spending // oldest first
 	for _, b := range slices.Backward(s.money.spending()) {
-		if b.Day() < first || b.Day() > last || !inSpending(b) || s.categoryID(b) != category {
-			continue
+		if b.Day() >= first && b.Day() <= last && inSpending(b) && s.categoryID(b) == category {
+			rows = append(rows, b)
 		}
+	}
+	// A bill with no time may have come after that day's purchases, so in doubt it does not count with them.
+	untimed := func(b model.Spending) int {
+		if bills[b.ID()] && b.At.IsZero() {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(rows, func(a, b model.Spending) int {
+		return cmp.Or(cmp.Compare(a.Day(), b.Day()), cmp.Compare(untimed(a), untimed(b)))
+	})
+	counted, waiting := map[string]model.Cents{}, map[string]model.Cents{} // the bills by shop
+	for _, b := range rows {
 		shop := s.shopKey(b)
 		switch {
 		case bills[b.ID()]:

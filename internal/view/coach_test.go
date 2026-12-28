@@ -154,6 +154,11 @@ func TestCoachJudgesPurchasesAndNotBills(t *testing.T) {
 		e.Creditor, e.Debtor = model.Party{}, e.Creditor
 		return e
 	}
+	// Without a time in its reference an entry is listed within its day by that reference.
+	untimed := func(reference string, e model.Entry) model.Entry {
+		e.Reference = reference
+		return e
+	}
 	// A monthly payment by card, which only its rhythm tells for a bill.
 	gym := func(day model.Date, amount model.Cents) model.Entry {
 		return purchaseAt(day, "Harbour Gym", "7997", amount)
@@ -174,6 +179,10 @@ func TestCoachJudgesPurchasesAndNotBills(t *testing.T) {
 		{"a purchase over the limit on top of a bill", 10000, []model.Entry{bill("2027-05-17", 9600), cafe("2027-05-18", 500)}, over, 1, true},
 		{"a purchase, then a bill over the limit", 10000, []model.Entry{cafe("2027-05-17", 8500), bill("2027-05-18", 9000)}, near, 0, true},
 		{"a purchase over the limit, then a bill", 10000, []model.Entry{cafe("2027-05-17", 11000), bill("2027-05-18", 15000)}, over, 1, true},
+		{"a timed purchase and an untimed bill in one day", 10000, []model.Entry{cafe("2027-05-18", 7500), untimed("reference-a", bill("2027-05-18", 3000))}, ok, 0, true},
+		{"both untimed in one day, the bill's key first", 10000, []model.Entry{untimed("reference-b", cafe("2027-05-18", 7500)), untimed("reference-a", bill("2027-05-18", 3000))}, ok, 0, true},
+		{"both untimed in one day, the purchase's key first", 10000, []model.Entry{untimed("reference-a", cafe("2027-05-18", 7500)), untimed("reference-b", bill("2027-05-18", 3000))}, ok, 0, true},
+		{"an untimed bill, then a purchase the next day", 10000, []model.Entry{untimed("reference-a", bill("2027-05-17", 3000)), cafe("2027-05-18", 7500)}, over, 1, true},
 		{"a refund after the bill", 10000, []model.Entry{cafe("2027-05-17", 11000), bill("2027-05-18", 3000), back(cafe("2027-05-19", 4000))}, ok, 0, true},
 		{"a later bill paid back", 10000, []model.Entry{cafe("2027-05-17", 11000), bill("2027-05-18", 9000), back(bill("2027-05-19", 9000))}, over, 1, true},
 		{"an earlier bill paid back", 10000, []model.Entry{bill("2027-05-17", 9000), back(bill("2027-05-18", 9000)), cafe("2027-05-19", 8500)}, near, 0, true},
