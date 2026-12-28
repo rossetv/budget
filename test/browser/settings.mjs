@@ -412,6 +412,32 @@ export default async function settings({
   });
 
   await withState('usual', '', async (dev) => {
+    await check('settings a message stands clear of Add a person, and comes at the foot on a person’s page', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      // Where the message stands once it has come, against the button and the window.
+      const stands = async () => {
+        await page.run(`kit.toast('Not saved.')`);
+        await pause(800);
+        return page.run(`(() => {
+          const toast = document.getElementById('toast').getBoundingClientRect();
+          const add = top_().querySelector('.row.add')?.getBoundingClientRect();
+          return { top: toast.top, bottom: toast.bottom, half: innerHeight / 2, covers: !!add && add.top < toast.bottom && add.bottom > toast.top };
+        })()`);
+      };
+      await page.until(`!!top_().querySelector('.row.add')`, 'Settings');
+      const settings = await stands();
+      expect(!settings.covers && settings.bottom < settings.half, `on Settings it stands at ${quoted(settings)}`);
+      await page.run(`top_().querySelector('button[data-go^="person/"]').click()`);
+      await page.until(`heading_() !== 'Settings'`, 'a person');
+      await page.settled();
+      const person = await stands();
+      expect(person.top > person.half, `on a person’s page it stands at ${quoted(person)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('settings a bank’s page heads its accounts and says which only you see', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);
