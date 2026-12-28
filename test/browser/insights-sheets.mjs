@@ -520,15 +520,17 @@ export default async function insightsSheets(shared) {
     });
   }
 
-  await inTrends('a list opened from the page, by category or by day, closes at once, and a purchase leads back to it', async (page) => {
+  await inTrends('a list opened from the page, by category or by day, closes at once, and a purchase leads back to it or closes the sheet', async (page) => {
     for (const go of [await firstRow(page, 'category'), await page.run(`[...top_().querySelectorAll('button.ip-bar')].find((b) => !/, 0\\.00$/.test(b.getAttribute('aria-label'))).dataset.go`)]) {
       await openList(page, go);
       expect((await backName(page)) === '', `${go} has a way back: ${await backName(page)}`);
       const name = await titleOf(page);
       const left = await openRow(page, '.sx-buy', PURCHASE);
-      await page.run(`${panel}.querySelector('button.shut').click()`);
-      await cameBack(page, left, name);
       await pressKey(page, 'Escape');
+      await cameBack(page, left, name);
+      await openRow(page, '.sx-buy', PURCHASE);
+      // Beside the arrow, the cross closes the whole sheet.
+      await page.run(`${panel}.querySelector('button.shut').click()`);
       await page.until(`document.getElementById('sheet').hidden`, `${go} to close`);
     }
   });
@@ -650,9 +652,8 @@ export default async function insightsSheets(shared) {
     expect(await page.run(PURCHASE), 'the list was drawn before it was read');
     expect((await page.run(`${panel}.getAttribute('aria-busy')`)) === 'true', 'the sheet is not marked busy');
     await pressKey(page, 'Escape');
-    await page.run(`${panel}.querySelector('button.shut').click()`);
     await pause(500);
-    expect(await page.run(PURCHASE), 'a second Close or Escape closed the sheet while the list was being read');
+    expect(await page.run(PURCHASE), 'a second Escape closed the sheet while the list was being read');
     await release(1, 0);
     await page.until(`!${panel}.querySelector('#exclude-switch') && ${panel}.querySelectorAll('.sx-buy').length === ${before - 1}`, 'the list without the purchase');
   });
