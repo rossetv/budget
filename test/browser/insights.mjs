@@ -780,6 +780,20 @@ export default async function insights({ everyLook, withState, check, open, fini
     }
   });
 
+  await once('insights an amount below nothing has a minus sign and is not marked as about', 'insights', async (dev) => {
+    const page = await open(dev.address, phone);
+    await reshape(page, (path, range, answer) => {
+      if (path === '/api/trends') return answer;
+      for (const place of answer.places) place.amount = -401900;
+      answer.exact = false;
+      return answer;
+    });
+    await intoTrends(page);
+    const text = await page.run(`top_().innerText`);
+    expect(text.includes('−€4,019') && !/~\s*[-−]|-€/.test(text), `the places read ${text.match(/.{0,40}4,019.{0,40}/)?.[0]}`);
+    await finished(page);
+  });
+
   await once('insights a figure of 0 is not marked as about', 'insights', async (dev) => {
     const page = await open(dev.address, phone);
     // Every translated or pro-rated amount comes to nothing: one of them to less than half a unit.
