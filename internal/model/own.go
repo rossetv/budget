@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Number is the account's number, in whichever form the bank gives it.
@@ -37,6 +38,10 @@ func (a Account) is(p Party) bool {
 
 // SameName ignores case, spacing and the order of the words, which banks vary. Two empty names are not the same.
 func SameName(a, b string) bool {
+	// Names that differ in what letters they hold are told apart without sorting their words, which allocates.
+	if letterSum(a) != letterSum(b) {
+		return false
+	}
 	words := func(s string) []string {
 		w := strings.Fields(strings.ToLower(s))
 		slices.Sort(w)
@@ -44,6 +49,16 @@ func SameName(a, b string) bool {
 	}
 	one := words(a)
 	return len(one) > 0 && slices.Equal(one, words(b))
+}
+
+// letterSum ignores what SameName ignores.
+func letterSum(s string) (sum int) {
+	for _, r := range s {
+		if !unicode.IsSpace(r) {
+			sum += int(unicode.ToLower(r))
+		}
+	}
+	return sum
 }
 
 // SameNumber ignores case and spacing. Two empty numbers are not the same.
