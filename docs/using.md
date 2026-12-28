@@ -27,13 +27,14 @@ It reacts to what you do with your money, at most one big reaction each visit:
 | it is the fourth time in seven days at the same shop, more than usual | counts the visits |
 | a regular bill is paid | ticks it off |
 | three whole days, and again seven, pass with nothing spent but bills | flexes |
-| a week or month ends with budget left | lifts a trophy |
+| a week or month ends with budget left, and you open the app in the first three days of the next | lifts a trophy |
 
-Beyond that tick it leaves bills alone, and it never comments on health or savings goals. A category over its limit
-(with no limit, more than half as much again as your usual month) leaves a pile of its things by the piggy, sorted by
-the category's icon: eating out, shopping, coffee, entertainment, travel, transport and pets. Health & beauty has one
-only over a limit you set. One pile lies there at a time, and the piggy sweeps it away in the new week. At the big
-moments it also says a line.
+Beyond that tick, a bill never brings a card or a pile by itself; it counts towards a category's limit with the
+purchases after it, where only the two together reach it. The piggy never comments on health or savings goals. A
+category over its limit (with no limit, more than half as much again as your usual month, and by at least a day's share
+of the budget) leaves a pile of its things by the piggy, sorted by the category's icon: eating out, shopping, coffee,
+entertainment, travel, transport and pets. Health & beauty has one only over a limit you set. One pile lies there at a
+time, and the piggy sweeps it away in the new week. At the big moments it also says a line.
 
 It can be played with, and nothing you do to it changes a figure:
 

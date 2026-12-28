@@ -110,8 +110,9 @@ Open the site and enter the code. Whoever does becomes the admin. Five wrong cod
 
 Everyone sees the accounts you tick. The others stay private to you.
 
-Weather needs no key; each person switches it on in Your profile. If your server's outgoing traffic goes through an
-allow list, add `api.open-meteo.com` ([what it gets](privacy.md#what-leaves-the-server)).
+Weather needs no key; each person switches it on in Your profile. Open-Meteo's free service is for non-commercial use,
+up to 10,000 calls a day. If your server's outgoing traffic goes through an allow list, add `api.open-meteo.com`
+([what it gets](privacy.md#what-leaves-the-server)).
 
 For share prices, paste a free [Alpha Vantage](https://www.alphavantage.co/support/#api-key) key in Settings. For
 Claude, see [Claude](claude.md).
