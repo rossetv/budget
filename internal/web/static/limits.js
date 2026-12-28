@@ -71,18 +71,20 @@
     // limit than the person's, and then says nothing.
     const ownLeft = (row) => (row.own && row.own.left < 0 === row.left < 0 ? Math.abs(row.own.left) : null);
 
-    // How much of what was spent the limit allowed, and how many limits it comes to.
+    // How much of what was spent the limit allowed, and how many limits it comes to. None of a limit of 0.
     const share = (row) => Math.round((row.limit / row.spent) * 100);
+    const times = (row) => (row.limit ? row.spent / row.limit : 0);
     const timesOver = (row) => {
-      const n = Math.round((row.spent / row.limit) * 10) / 10;
+      const n = Math.round(times(row) * 10) / 10;
       return `${n >= 10 ? Math.round(n) : n}× the limit`;
     };
 
     // ---- the card: the limit that needs a look first
 
     function drawCard() {
-      const used = (row) => row.spent / row.limit;
-      const first = page.rows.filter((row) => !cut(row)).sort((a, b) => used(b) - used(a))[0];
+      // anything spent over a limit of 0 is the furthest over
+      const rank = (row) => (row.limit || row.spent <= 0 ? times(row) : Number.MAX_VALUE);
+      const first = page.rows.filter((row) => !cut(row)).sort((a, b) => rank(b) - rank(a))[0];
       if (!first) {
         card.replaceChildren(
           h('.deck-fig', h('p.lim-say', page.rows.length ? 'Shared by the household' : 'No limits yet')),
@@ -96,7 +98,7 @@
           '.deck-fig',
           h('.lim-fig', h('span.fig', money(Math.abs(first.left))), ownLeft(first) != null && h('small', inBank(ownLeft(first)))),
           h('.what', `${over ? 'over the' : 'left of'} ${money(first.limit)} ${during[first.every]}`),
-          vars(h(`.sw-limit${over ? '.over' : ''}`, { 'aria-hidden': 'true' }, h('i'), h('i')), { '--v': `${over ? share(first) : Math.round(used(first) * 100)}%` }),
+          vars(h(`.sw-limit${over ? '.over' : ''}`, { 'aria-hidden': 'true' }, h('i'), h('i')), { '--v': `${over ? share(first) : Math.round(times(first) * 100)}%` }),
           h('p', pace(first)),
         ),
       );
@@ -106,7 +108,7 @@
 
     function drawRow(row) {
       const tone = meterTone[row.state] || '';
-      const used = Math.round((row.spent / row.limit) * 100);
+      const used = Math.round(times(row) * 100);
       const since = row.since ? `since ${shortDay(row.since)}` : during[row.every];
       const left = cut(row)
         ? `${money(row.spent)} spent`

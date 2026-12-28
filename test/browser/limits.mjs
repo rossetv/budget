@@ -56,7 +56,9 @@ export default async function limits({
     expect((await flag('Groceries')) === '', 'Groceries is flagged');
     const unset = await page.run(`[...top_().querySelectorAll('.lim-row:has(.add) .lim-line:first-child .left')].map((e) => e.textContent)`);
     expect(unset.length > 0 && unset.every((said) => /^€[\d,.]+$/.test(said)), `the categories with no limit read ${JSON.stringify(unset)}`);
-    expect(await page.run(`top_().querySelectorAll('.lim-row .meter b[style*="--at"]').length`) === 3, 'a limit lacks its even-pace marker');
+    // past its limit a bar shows the two parts instead of a marker
+    const marked = await page.run(`[...top_().querySelectorAll('.lim-row')].filter((r) => r.querySelector('.meter b[style*="--at"]')).map((r) => r.querySelector('b').firstChild.textContent).sort().join()`);
+    expect(marked === 'Eating out,Groceries', `the even-pace marker is on ${marked}`);
     const set = await page.run(`[...top_().querySelectorAll('.lim-row')].filter((r) => r.querySelector('.meter')).map((r) => r.innerText).join()`);
     expect(!zeroMoney.test(set) && !printsMissing.test(text), 'a figure shows as 0.00, or a missing value is printed');
     // the caution bar is the app's amber for the scheme: a deep one on paper, a light one on dark
@@ -179,6 +181,76 @@ export default async function limits({
       await page.until(`byText_('.lim-row', 'Transport', top_()).innerText.includes('of €40')`, 'the limit back');
       const back = await limitFor(page, 'Transport');
       expect(back.limit === was.limit && back.every === was.every, `put back as ${back.limit} ${back.every}, was ${was.limit} ${was.every}`);
+      await finished(page);
+    });
+  });
+
+  // Transport has 52 spent against a weekly limit of 40.
+  const limitTransport = async (page, amount) => {
+    const { category } = await limitFor(page, 'Transport');
+    expect((await ask(page, 'PUT', `/api/limits/${category}`, { amount, every: 'week' }))[0] === 200, 'the limit was not saved');
+    await reload(page);
+    await onLimits(page);
+  };
+  // How wide the limit's part and the part beyond it are drawn, on the row and on the card; 0 for one not there.
+  const parts = (page) =>
+    page.run(`(() => {
+      const row = byText_('.lim-row', 'Transport', top_());
+      const wide = (e) => e?.getBoundingClientRect().width || 0;
+      const card = top_().closest('.screen') || document;
+      return [row.querySelector('.meter .within'), row.querySelector('.meter .past'), ...card.querySelectorAll('.sw-limit.over i')].map(wide);
+    })()`);
+  const tag = (page) => page.run(`byText_('.lim-row', 'Transport', top_()).querySelector('.flag')?.textContent || ''`);
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits passed several times show the limit’s part, what is beyond it, and how many times over', async () => {
+      const page = await limitsPage(dev);
+      await limitTransport(page, 1300);
+      expect((await tag(page)) === '4× the limit', `a limit passed four times is tagged “${await tag(page)}”`);
+      const [within, past, cardWithin, cardPast] = await parts(page);
+      expect(within > 0 && past > within * 2, `the row’s parts are ${within} and ${past} wide`);
+      expect(cardWithin > 0 && cardPast > cardWithin * 2, `the card’s parts are ${cardWithin} and ${cardPast} wide`);
+      await limitTransport(page, 3600);
+      expect((await tag(page)) === '', `52 of 36 is tagged “${await tag(page)}”`);
+      await limitTransport(page, 3400);
+      expect((await tag(page)) === '1.5× the limit', `52 of 34 is tagged “${await tag(page)}”`);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits passed by very little still show a part beyond, apart from one just reached', async () => {
+      const page = await limitsPage(dev);
+      await limitTransport(page, 5150);
+      const [within, past, , cardPast] = await parts(page);
+      expect(within > past && past >= 8, `the row’s parts are ${within} and ${past} wide`);
+      expect(cardPast >= 16, `the card’s part beyond is ${cardPast} wide`);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits of nothing print no times over, and divide by nothing', async () => {
+      const page = await open(dev.address, narrow, false, (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const ask = window.fetch;
+            window.fetch = async (...args) => {
+              const answer = await ask(...args);
+              if (!String(args[0]?.url || args[0]).endsWith('/api/limits')) return answer;
+              const found = await answer.json();
+              const row = found.rows.find((r) => r.name === 'Transport');
+              row.left = -row.spent;
+              row.limit = 0;
+              return new Response(JSON.stringify(found), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            };
+          })()`,
+        }),
+      );
+      await onLimits(page);
+      const said = await page.run(`top_().innerText`);
+      expect(!/Infinity|NaN/.test(said) && (await tag(page)) === '', `a limit of 0 reads “${await rowText(page, 'Transport')}”`);
+      expect((await parts(page))[1] > 0, 'what is spent over a limit of 0 is not drawn');
       await finished(page);
     });
   });
