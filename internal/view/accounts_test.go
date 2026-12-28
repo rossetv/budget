@@ -967,7 +967,7 @@ func TestACardOrLoanIsOwedUnlessTheAmountCanBeTheCreditLeft(t *testing.T) {
 		owes    string // "" for not known
 	}{
 		"booked below zero":      {model.AccountCard, model.Balance{Amount: -41240, Booked: true}, "41240"},
-		"booked above zero":      {model.AccountCard, model.Balance{Amount: 41240, Booked: true}, "41240"},
+		"booked above zero":      {model.AccountCard, model.Balance{Amount: 41240, Booked: true}, ""},
 		"booked nothing":         {model.AccountCard, model.Balance{Booked: true}, "0"},
 		"available below zero":   {model.AccountCard, model.Balance{Amount: -500}, "500"},
 		"available credit":       {model.AccountCard, model.Balance{Amount: 460000}, ""},
@@ -995,9 +995,9 @@ func TestACardOrLoanIsOwedUnlessTheAmountCanBeTheCreditLeft(t *testing.T) {
 	}
 }
 
-// movedCard is a card whose booked balance has twice moved with what was spent, a minus being owed, and has then
-// taken the balance given.
-func movedCard(t *testing.T, balance model.Balance) *home {
+// movedCard is a card whose booked balance has twice moved with what was spent, the sign given being the one that
+// is owed (-1 or 1), and has then taken the balance given.
+func movedCard(t *testing.T, owed model.Cents, balance model.Balance) *home {
 	t.Helper()
 	h, _ := oneAccount(t, "2027-04-01T12:00:00Z", 10000)
 	a := account("plastic", "plastic", "")
@@ -1013,9 +1013,9 @@ func movedCard(t *testing.T, balance model.Balance) *home {
 		return e
 	}
 	first, second, third := spent("2027-04-01", 100), spent("2027-04-05", 50), spent("2027-04-10", 30)
-	read(model.Balance{Amount: -100, Booked: true}, first)
-	read(model.Balance{Amount: -150, Booked: true}, first, second)
-	read(model.Balance{Amount: -180, Booked: true}, first, second, third)
+	read(model.Balance{Amount: 100 * owed, Booked: true}, first)
+	read(model.Balance{Amount: 150 * owed, Booked: true}, first, second)
+	read(model.Balance{Amount: 180 * owed, Booked: true}, first, second, third)
 	read(balance, first, second, third)
 	return h
 }
@@ -1023,16 +1023,19 @@ func movedCard(t *testing.T, balance model.Balance) *home {
 func TestACardInItsOwnersFavourIsNotOwedAndIsNoMoneyHad(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
+		owed    model.Cents
 		balance model.Balance
 		owes    string
 	}{
-		{model.Balance{Amount: 2000, Booked: true}, "0"},
-		{model.Balance{Amount: -2000, Booked: true}, "2000"},
-		{model.Balance{Booked: true}, "0"},
+		{-1, model.Balance{Amount: 2000, Booked: true}, "0"},
+		{-1, model.Balance{Amount: -2000, Booked: true}, "2000"},
+		{-1, model.Balance{Booked: true}, "0"},
+		{1, model.Balance{Amount: 2000, Booked: true}, "2000"},
+		{1, model.Balance{Amount: -2000, Booked: true}, "0"},
 		// Learnt or not, an available amount above zero can be the credit left.
-		{model.Balance{Amount: 2000}, "none"},
+		{-1, model.Balance{Amount: 2000}, "none"},
 	} {
-		h := movedCard(t, c.balance)
+		h := movedCard(t, c.owed, c.balance)
 		got, err := h.Accounts(t.Context(), h.alex)
 		h.must(err)
 		sums(t, got)
@@ -1160,5 +1163,36 @@ func TestTheMonthsAddUpEveryRowSeenAndNothingThatNeverMoved(t *testing.T) {
 	}
 	if got := months(t, h, h.alex, "wallet"); got != nil {
 		t.Errorf("an account in several currencies has %+v", got)
+	}
+}
+
+func TestTheMonthsBeginWhereAWholeOneDoesAndEndWithTodays(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		days []model.Date
+		want []model.MonthSum
+	}{
+		"a history that begins part of the way into a month": {[]model.Date{"2027-02-02", "2027-03-05"},
+			[]model.MonthSum{{Month: "2027-03", Out: 100}, {Month: "2027-04"}}},
+		"a history that begins on the first": {[]model.Date{"2027-03-01"},
+			[]model.MonthSum{{Month: "2027-03", Out: 100}, {Month: "2027-04"}}},
+		"only the month it began in": {[]model.Date{"2027-04-02", "2027-04-10"}, nil},
+		"six months with nothing moved": {[]model.Date{"2026-05-02"},
+			[]model.MonthSum{{Month: "2026-11"}, {Month: "2026-12"}, {Month: "2027-01"}, {Month: "2027-02"}, {Month: "2027-03"}, {Month: "2027-04"}}},
+		"a payment waiting in a month to come": {[]model.Date{"2027-03-01", "2027-05-02"},
+			[]model.MonthSum{{Month: "2027-03", Out: 100}, {Month: "2027-04"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, conn := manyAccounts(t)
+			var entries []model.Entry
+			for _, day := range c.days {
+				entries = append(entries, on("saved", day, 100))
+			}
+			h.read(conn, counted("saved", 5000, entries...))
+			if got := months(t, h, h.alex, "saved"); !slices.Equal(got, c.want) {
+				t.Errorf("got %+v", got)
+			}
+		})
 	}
 }

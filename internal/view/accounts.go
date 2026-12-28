@@ -267,12 +267,14 @@ func whyNot(err error) string {
 }
 
 // debtRow says what is owed on a card or a loan with a known balance. Banks differ in the sign they give it, so a
-// booked balance is owed whatever its sign, unless the card's movement has shown that it is in the person's
-// favour: then nothing is owed, and it is still no money they have, as what a bank calls booked may be the credit
-// left. So may an available amount of zero or more, which therefore says nothing of what is owed.
+// booked balance of a loan, and one of a card below zero, is owed. A card's above zero can be a debt, money in the
+// person's favour or the credit left, which a bank may label booked: it says nothing until the card's movement has
+// shown which sign is owed. In the person's favour, nothing is owed, and it is still no money they have. An
+// available amount of zero or more can be the credit left too.
 func (s *sight) debtRow(ctx context.Context, a seenAccount, row model.AccountRow, in model.Currency) (model.AccountRow, error) {
 	amount := a.Shown.Amount
-	unknown := !a.Shown.Booked && amount >= 0
+	card := a.Kind == model.AccountCard
+	unknown := !a.Shown.Booked && amount >= 0 || card && amount > 0 && a.OwedSign == 0
 	// Converted as a size, so that one too large is caught on either side of zero.
 	size, rateDay, err := s.worthIn(ctx, max(amount, -amount), model.CurrencyOf(a.Currency), in, s.money.rules.Today())
 	why := whyNot(err)
@@ -290,16 +292,16 @@ func (s *sight) debtRow(ctx context.Context, a seenAccount, row model.AccountRow
 		}
 	}
 	if unknown {
-		why = model.WhyCard
-		if a.Kind == model.AccountLoan {
-			why = model.WhyLoan
+		why = model.WhyLoan
+		if card {
+			why = model.WhyCard
 		}
 	}
 	if why != "" {
 		row.Why = &why
 		return row, nil
 	}
-	if a.Kind == model.AccountCard && a.Shown.Booked && a.OwedSign != 0 && cmp.Compare(amount, 0) != a.OwedSign {
+	if card && a.Shown.Booked && a.OwedSign != 0 && cmp.Compare(amount, 0) != a.OwedSign {
 		size = 0
 	}
 	row.Owes = &size
@@ -366,7 +368,7 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 	}
 	out := model.AccountEntries{Currency: in, Entries: []model.AccountEntry{}, More: n < len(rows)}
 	if before == "" && text == "" && account.Currency != "" {
-		out.Months = monthSums(rows, account.Since)
+		out.Months = monthSums(rows, s.money.rules.Today())
 	}
 	// Said whether or not anything is older, so that it tells nothing of what is hidden.
 	if !account.Mine && s.money.since != "" {
@@ -407,39 +409,46 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 // monthCount is how many months an account's page draws.
 const monthCount = 6
 
-// monthSums adds up, month by month, what moved on an account: of all its rows, newest first, that the person may
-// see. since is the first day they may see, "" for no limit: a month that began before it would be a part of one.
-func monthSums(rows []model.Purchase, since model.Date) []model.MonthSum {
-	var out []model.MonthSum // newest first
+// monthSums adds up what moved on an account in each of the latest months up to today's, from all its rows,
+// newest first, that the person may see. The month the oldest row is in may lack its first days, which the bank or
+// a look-back did not give, so the months begin after it unless that row is on the first.
+func monthSums(rows []model.Purchase, today model.Date) []model.MonthSum {
+	if len(rows) == 0 {
+		return nil
+	}
+	monthOf := func(day model.Date) time.Time {
+		first, _ := time.Parse(time.DateOnly, string(day)[:7]+"-01")
+		return first
+	}
+	oldest := rows[len(rows)-1].Date
+	from, last := monthOf(oldest), monthOf(today)
+	if string(oldest)[8:] != "01" {
+		from = from.AddDate(0, 1, 0)
+	}
+	if earliest := last.AddDate(0, 1-monthCount, 0); from.Before(earliest) {
+		from = earliest
+	}
+	var out []model.MonthSum
+	at := map[string]int{}
+	for month := from; !month.After(last); month = month.AddDate(0, 1, 0) {
+		at[month.Format("2006-01")] = len(out)
+		out = append(out, model.MonthSum{Month: month.Format("2006-01")})
+	}
 	for _, row := range rows {
 		switch row.Kind {
 		case model.KindCancelled, model.KindDeclined, model.KindScheduled, model.KindCheck, model.KindOther, model.KindForeign:
 			continue
 		}
-		month := string(row.Date)[:7]
-		if since != "" && model.Date(month+"-01") < since {
-			break
-		}
-		// A month with nothing in it still has its place between two others.
-		for len(out) == 0 || out[len(out)-1].Month > month {
-			next := month
-			if len(out) > 0 {
-				first, _ := time.Parse(time.DateOnly, out[len(out)-1].Month+"-01")
-				next = first.AddDate(0, -1, 0).Format("2006-01")
-			}
-			if len(out) == monthCount {
-				slices.Reverse(out)
-				return out
-			}
-			out = append(out, model.MonthSum{Month: next})
+		i, ok := at[string(row.Date)[:7]]
+		if !ok {
+			continue
 		}
 		if row.Amount > 0 {
-			out[len(out)-1].Out += row.Amount
+			out[i].Out += row.Amount
 		} else {
-			out[len(out)-1].In -= row.Amount
+			out[i].In -= row.Amount
 		}
 	}
-	slices.Reverse(out)
 	return out
 }
 

@@ -301,6 +301,9 @@ func TestTheAccountsSumsAndMonthsGoOutByTheNamesThePageReads(t *testing.T) {
 	must(t, err)
 	read := model.AccountRead{Account: "main", State: model.AccountOpen, Balance: model.Balance{Amount: 4200}, Entries: []model.Entry{{
 		Account: "main", Reference: "one", Status: model.StatusBooked, Amount: 700, Currency: "EUR", BookingDate: model.DateOf(noon),
+	}, {
+		// The history begins with an earlier month, so that this one is whole.
+		Account: "main", Reference: "older", Status: model.StatusBooked, Amount: 1, Currency: "EUR", BookingDate: model.DateOf(noon).AddDays(-10),
 	}}}
 	for _, a := range ledger.Accounts {
 		if a.Hash == "main" {

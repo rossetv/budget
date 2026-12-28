@@ -103,8 +103,8 @@ type AccountEntries struct {
 	// Since is the first day of this account the person sees, given whenever a look-back limits it, whether
 	// or not anything is older.
 	Since Date `json:"since,omitempty"`
-	// Months are the sums of the latest months, six at most, oldest first: with the newest rows only, and for no
-	// account in several currencies. A month that began before the first day the person sees is not among them.
+	// Months are the sums of the latest months up to this one, six at most, oldest first: with the newest rows
+	// only, and for no account in several currencies. A month that may lack its first days is not among them.
 	Months []MonthSum `json:"months,omitzero"`
 }
 
