@@ -122,7 +122,7 @@ func (v *View) feedOf(ctx context.Context, s *sight, of int64) (planFeed, error)
 	for _, a := range f.known {
 		all = append(all, model.AccountSpan{Account: a.Hash})
 	}
-	entries, err := v.store.SeenEntries(ctx, maker, all)
+	entries, err := v.entries(ctx, s, maker, all)
 	if err != nil {
 		return planFeed{}, err
 	}
@@ -235,7 +235,7 @@ func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Perso
 	if len(spans) == 0 {
 		return nil
 	}
-	entries, err := v.store.SeenEntries(ctx, reader, spans)
+	entries, err := v.entries(ctx, f.s, reader, spans)
 	if err != nil {
 		return err
 	}

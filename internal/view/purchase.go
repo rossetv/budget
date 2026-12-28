@@ -154,7 +154,7 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 			accounts = append(accounts, a)
 		}
 	}
-	entries, err := v.store.SeenEntries(ctx, s.me, spans(all))
+	entries, err := v.entries(ctx, s, s.me, spans(all))
 	if err != nil {
 		return nil, in, err
 	}

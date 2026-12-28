@@ -48,3 +48,46 @@ func spans(accounts []seenAccount) []model.AccountSpan {
 	}
 	return all
 }
+
+// readEntries are one person's entries of some accounts, each whole.
+type readEntries struct {
+	accounts map[string]bool
+	rows     []model.SeenEntry
+}
+
+// entries is Store.SeenEntries, which reads a person's entries once for a request that asks for them again. A
+// span that starts later is cut from the whole account, as the store cuts it.
+func (v *View) entries(ctx context.Context, s *sight, reader model.Person, spans []model.AccountSpan) ([]model.SeenEntry, error) {
+	since := map[string]model.Date{}
+	for _, span := range spans {
+		// The widest of two spans of one account holds; the empty day sorts first.
+		if day, ok := since[span.Account]; !ok || span.Since < day {
+			since[span.Account] = span.Since
+		}
+	}
+	read := s.read[reader.ID]
+	for account := range since {
+		if read.accounts[account] {
+			continue
+		}
+		read = readEntries{accounts: map[string]bool{}}
+		var whole []model.AccountSpan
+		for account := range since {
+			read.accounts[account] = true
+			whole = append(whole, model.AccountSpan{Account: account})
+		}
+		var err error
+		if read.rows, err = v.store.SeenEntries(ctx, reader, whole); err != nil {
+			return nil, err
+		}
+		s.read[reader.ID] = read
+		break
+	}
+	var out []model.SeenEntry
+	for _, e := range read.rows {
+		if day, ok := since[e.Account]; ok && e.Day() >= day {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}

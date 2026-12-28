@@ -25,7 +25,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	if err != nil {
 		return nil, err
 	}
-	entries, err := v.store.SeenEntries(ctx, s.me, spans(accounts))
+	entries, err := v.entries(ctx, s, s.me, spans(accounts))
 	if err != nil {
 		return nil, err
 	}
