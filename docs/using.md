@@ -54,7 +54,7 @@ It dresses for the hour, the day and the page, and keeps the feasts of Ireland, 
 St Brigid's Day, St Valentine's, St Patrick's, Easter, Bealtaine, Bloomsday, Lughnasa, Halloween and Christmas. With
 reduced motion set on the device, everything looks the same but stands still.
 
-![The piggy thin and fat, dressed for each feast of Ireland and for other days, and held, thrown, climbing, eating and lying on its back](piggy.webp)
+![The piggy from a skeleton to its fattest by the budget left, reacting to a limit, a refund, a fourth visit, a bill, days with nothing spent and a week won, dressed for each feast of Ireland and for other days, and held, thrown, climbing, eating, on its back and in bones](piggy.webp)
 
 ## Weather
 
