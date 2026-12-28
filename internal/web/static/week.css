@@ -330,6 +330,12 @@
   right: auto;
   width: max-content;
 }
+.sync svg {
+  width: 15px;
+  height: 15px;
+  margin-left: 6px;
+  vertical-align: -2px;
+}
 .step h2 > .was {
   display: flex;
   justify-content: center;
