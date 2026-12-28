@@ -182,6 +182,8 @@ type Account struct {
 	Shown       Balance   // the newest the bank gave, with entries or without, for the Accounts pages
 	ShownRead   time.Time // of Shown; zero while it is unknown
 	FullRefused bool      // the bank refused this account's full history, under the approval it has now
+	// OwedSign is the sign of a card's booked balance that means money is owed: -1 or 1, and 0 while not known.
+	OwedSign int
 }
 
 // Number is what other accounts' entries name this one by.
@@ -210,7 +212,7 @@ func (a Account) InFigures() bool {
 // Balance is asked for every account. It is unknown, never 0, until read: see Account.BalanceRead.
 type Balance struct {
 	Amount Cents
-	Booked bool // the bank gives no available balance, so this is the booked one
+	Booked bool // this is the booked balance, not an available or expected one
 }
 
 // Session is one finished approval.

@@ -120,7 +120,7 @@ func TestMigratingKeepsEveryReceiptOnItsPurchase(t *testing.T) {
 		"photo photo FFD8FFE0 Receipt 4 []1",
 	})
 	equal(t, rowsOf(t, s.db, `SELECT reference || ' ' || coalesce(note, '') FROM parked ORDER BY id`), []string{"a kept", "b ", "c no image"})
-	equal(t, count(t, s, `PRAGMA user_version`), 16)
+	equal(t, count(t, s, `PRAGMA user_version`), len(versions))
 }
 
 func TestMigratingReceiptsKeepsTheGoalsOfTheirPurchases(t *testing.T) {

@@ -694,6 +694,9 @@ CREATE TABLE booked_pairs (
 	entry   INTEGER NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
 	PRIMARY KEY (account, key, entry)
 ) STRICT;
+`, `
+-- The sign of a card's booked balance that means money is owed, as learnt from how it moves: 0 while not known.
+ALTER TABLE accounts ADD COLUMN owed_sign INTEGER NOT NULL DEFAULT 0 CHECK (owed_sign IN (-1, 0, 1));
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

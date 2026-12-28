@@ -704,6 +704,36 @@ func TestBalanceIsTheAvailableOne(t *testing.T) {
 	}
 }
 
+func TestACardOrLoanOutsideTheBudgetIsReadByItsBookedBalance(t *testing.T) {
+	f := newFake(t)
+	f.handle = func(w http.ResponseWriter, r *http.Request, c call) bool {
+		var l []map[string]any
+		for _, i := range [][2]string{{"ITAV", "4600.00"}, {"CLBD", "-412.40"}} {
+			l = append(l, map[string]any{"balance_type": i[0], "balance_amount": map[string]any{"currency": "EUR", "amount": i[1]}})
+		}
+		writeJSON(w, 200, map[string]any{"balances": l})
+		return true
+	}
+	booked, available := model.Balance{Amount: -41240, Booked: true}, model.Balance{Amount: 460000}
+	for name, tc := range map[string]struct {
+		kind   model.AccountKind
+		counts bool
+		want   model.Balance
+	}{
+		"a card":                  {model.AccountCard, false, booked},
+		"a loan":                  {model.AccountLoan, false, booked},
+		"a card in the budget":    {model.AccountCard, true, available},
+		"a loan in the budget":    {model.AccountLoan, true, available},
+		"an account of any other": {model.AccountCurrent, false, available},
+	} {
+		a := main1
+		a.Kind, a.Counts = tc.kind, tc.counts
+		if got, err := f.client().Balance(t.Context(), a, nil); err != nil || got != tc.want {
+			t.Errorf("%s: got %+v, %v", name, got, err)
+		}
+	}
+}
+
 func TestBalanceInAnotherCurrencyIsNotTaken(t *testing.T) {
 	f := newFake(t)
 	f.handle = func(w http.ResponseWriter, r *http.Request, c call) bool {

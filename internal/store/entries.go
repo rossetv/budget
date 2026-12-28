@@ -255,6 +255,9 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 			}
 		}
 	}
+	if err := learnOwedSign(ctx, tx, a, read, entries, stored, renamed); err != nil {
+		return nil, err
+	}
 	if err := saveEntries(ctx, tx, entries); err != nil {
 		return nil, err
 	}
@@ -303,6 +306,57 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		}
 	}
 	return uncategorised(ctx, tx, a.Hash, isNew)
+}
+
+// learnOwedSign learns which sign of a card's booked balance means money owed, from a balance that has moved by
+// exactly what the newly booked entries come to: a minus where money out made it lower, a plus where it made it
+// higher. A balance can run a day late, and credit can stand under a booked label, so nothing is learnt unless
+// the balance before the move had that very sign. a is the account as it was before this read.
+func learnOwedSign(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, entries []model.Entry,
+	stored []storedKey, renamed map[string]string) error {
+	// Only where the stored balance came with entries are the new ones those between it and this one.
+	if a.Kind != model.AccountCard || a.Currency == "" || read.NoBalance || !read.Booked || !a.Shown.Booked ||
+		a.ShownRead.IsZero() || !a.ShownRead.Equal(a.LastRead) {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, k := range stored {
+		known[k.key] = true
+	}
+	for _, key := range renamed {
+		known[key] = true
+	}
+	var sum model.Cents
+	for _, e := range entries {
+		if e.Status != model.StatusBooked || known[e.Key] {
+			continue
+		}
+		if e.Currency != a.Currency {
+			return nil
+		}
+		if e.Credit {
+			sum += e.Amount
+		} else {
+			sum -= e.Amount
+		}
+	}
+	owed := 0
+	switch moved := read.Amount - a.Shown.Amount; {
+	case sum == 0:
+	case moved == sum:
+		owed = -1
+	case moved == -sum:
+		owed = 1
+	}
+	if owed == 0 || cmp.Compare(a.Shown.Amount, 0) != owed {
+		return nil
+	}
+	// One move against what was learnt takes it back, and does not teach the opposite.
+	if a.OwedSign == -owed {
+		owed = 0
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE accounts SET owed_sign = ? WHERE hash = ?`, owed, a.Hash)
+	return err
 }
 
 // traceKept gives a trace to every stored entry that history would make one of, and leaves stored traces be.

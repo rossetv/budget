@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -154,4 +156,25 @@ func TestNoAccountCountsByItself(t *testing.T) {
 	get[int64](t)(s.SaveApproval(t.Context(), 0, sampleBank, approval("second", account(joint, "Joint", "EUR"))))
 	must(t, s.Disconnect(t.Context(), first, nothingKept))
 	equal(t, find(t, s, joint).Counts, false)
+}
+
+func TestADatabaseFromBeforeTheOwedSignKeepsItsAccounts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, databaseFile)
+	must(t, private(path))
+	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	must(t, err)
+	must(t, (&Store{dir: dir, db: old}).migrate(t.Context(), versions[:16]))
+	_, err = old.Exec(`INSERT INTO accounts (hash, holder, name, kind, iban, other_id, currency, last_read, shown_read, shown_balance, shown_booked)
+		VALUES ('hash-card', 'Alex Example', 'Card', 'card', '', '1111', 'EUR', 1, 1, -41240, 1)`)
+	must(t, err)
+	const everything = `SELECT hash, holder, name, kind, iban, other_id, currency, last_read, shown_read, shown_balance, shown_booked FROM accounts`
+	was := rows(t, old, everything)
+	must(t, old.Close())
+
+	db := open(t, dir).db
+
+	equal(t, rows(t, db, everything), was)
+	equal(t, rows(t, db, `SELECT owed_sign FROM accounts`), "0\n")
 }
