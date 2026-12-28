@@ -296,7 +296,7 @@ async function pagesAndCards({
     await check('people each way back names the page it goes to', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);
-      expect((await backWord(page)) === 'Home', `Settings leads back to ${await backWord(page)}`);
+      expect((await backWord(page)) === 'Budget', `Settings leads back to ${await backWord(page)}`);
       await tap(page, 'button.row', 'Sam');
       await page.until(`heading_() === 'Sam'`, 'Sam');
       expect((await backWord(page)) === 'Settings', `Sam leads back to ${await backWord(page)}`);
@@ -347,7 +347,7 @@ async function pagesAndCards({
       await server(page, 'took Tokyo', async () => (await asJson(page, '/api/profile')).person.timeZone === 'Asia/Tokyo');
       await tap(page, 'button.backto', 'Your profile');
       await page.until(`heading_() === 'Your profile' && top_().innerText.includes('Asia/Tokyo')`, 'Tokyo on the profile');
-      expect((await backWord(page)) === 'Home', `the profile leads back to ${await backWord(page)}`);
+      expect((await backWord(page)) === 'Budget', `the profile leads back to ${await backWord(page)}`);
       await finished(page);
     });
   });
