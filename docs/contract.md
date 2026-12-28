@@ -641,6 +641,7 @@ with a look-back limit sees. Goal amounts carry no `inAccount`.
 `get_plan`, `list_repeating_payments_for_plan`, `list_plan_line_payments`, `add_plan_lines`, `change_plan_line`,
 `remove_plan_line`, `tick_plan_line`, `rename_account`, `get_shares`, `add_share_moves`, `change_share_move`,
 `remove_share_move` and `set_share_count` answer for the person alone, as the pages do.
+`tick_plan_line` takes `payment` with `paid` or `not_paid`, the latter as the page's No to "Paid to …?".
 `add_share_moves` skips the rows already there unless it is given `addEqual`, and the four share writes take `preview`.
 `change_asset` refuses typed units on a holding with purchases or sales.
 `rename_account` takes a `name`, an `icon` or both, for an account the person owns; `rename_card` is the

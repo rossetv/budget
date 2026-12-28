@@ -429,3 +429,33 @@ func TestARepeatingMoveBetweenOwnAccountsIsToldAsOne(t *testing.T) {
 		t.Errorf("said %q", said)
 	}
 }
+
+func TestSayingAPaymentAskedAboutIsNotItEndsTheQuestionAndLeavesTheTimeUnpaid(t *testing.T) {
+	t.Parallel()
+	paid := bought("2027-05-02", "", 5800)
+	paid.Kind, paid.Card, paid.Creditor = model.EntryTransfer, model.Card{}, model.Party{Name: "Northwind"}
+	h := newHome(t, paid)
+	alex := h.claude("alex@example.com")
+	var added planAdded
+	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{
+		monthly("Broadband", "52.00", 2, map[string]any{"account": "main", "varies": true})}}, &added)
+	var plan planAnswer
+	call(t, alex, "get_plan", nil, &plan)
+	asked := lineNamed(t, plan, "Broadband").Times[0].Maybe
+	if asked == nil {
+		t.Fatal("nothing was asked")
+	}
+	no := map[string]any{"id": added.Lines[0].ID, "due": "2027-05-02", "mark": "not_paid", "payment": asked.Payment}
+	var changed planChanged
+	if _, failed := call(t, alex, "tick_plan_line", no, &changed); failed {
+		t.Fatal("the answer No was refused")
+	}
+	if got := changed.After.Times[0]; got.Maybe != nil && got.Maybe.Payment == asked.Payment || got.State == "paid" || got.Amount != nil {
+		t.Errorf("after: %+v %+v", got, got.Maybe)
+	}
+	stored, err := h.store.Plan(t.Context(), h.alex, h.alex.ID)
+	h.must(err)
+	if stored.Lines[0].Words != "" || len(stored.Ticks) != 1 || stored.Ticks[0].Paid || stored.Ticks[0].Amount != nil || stored.Ticks[0].Day != "2027-05-02" {
+		t.Errorf("kept %+v %+v", stored.Lines[0], stored.Ticks)
+	}
+}

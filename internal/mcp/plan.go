@@ -30,7 +30,7 @@ func (t *tools) planRegister(s *sdk.Server) {
 	read(s, "get_plan", "This month of this person's own plan of what comes in and what goes out: left over (below 0 the month comes up short), "+
 		"in, out, paid, still to pay and still to arrive, and every line with its status (paid, due, late, aside, unknown when it cannot be told, "+
 		"or other-month) and its due days. lateBefore holds a due time before this month that is not shown as paid, such as a one-off "+
-		"still unpaid: it can be ticked by its due day. part on a due time is what smaller payments have paid of it so far: the rest is still to pay, and it is paid once they add up. maybe on a due time is a payment that may have paid it: ask, and if so tick it with that payment. One of about the amount leaves it due; one further off leaves it late. tickedBefore is a past one-off ticked by hand this month, and doneBefore a repeating line’s times of last month ticked by hand: clear takes one back. amountNow and overNow are amounts in the currency of the sums. rateDay, on the answer or a line, says a figure is converted at an old exchange rate, of that day: say so. of is the id of someone in shared, to look at their plan instead; theirs cannot be changed.", t.getPlan)
+		"still unpaid: it can be ticked by its due day. part on a due time is what smaller payments have paid of it so far: the rest is still to pay, and it is paid once they add up. maybe on a due time is a payment that may have paid it: ask, then answer with tick_plan_line and that payment, paid for yes and not_paid for no. One of about the amount leaves it due; one further off leaves it late. tickedBefore is a past one-off ticked by hand this month, and doneBefore a repeating line’s times of last month ticked by hand: clear takes one back. amountNow and overNow are amounts in the currency of the sums. rateDay, on the answer or a line, says a figure is converted at an old exchange rate, of that day: say so. of is the id of someone in shared, to look at their plan instead; theirs cannot be changed.", t.getPlan)
 	read(s, "list_repeating_payments_for_plan", "The payments that repeat in the accounts this person may see and that no line of their plan covers yet "+
 		"(one line covers one of them, or several of one payee that make its amount), "+
 		"each ready to add with add_plan_lines: give its account and keep its words. One with own moves money between "+
@@ -47,7 +47,8 @@ func (t *tools) planRegister(s *sdk.Server) {
 	write(s, "remove_plan_line", "Remove one line of this person's own plan, with what was ticked on it, by its id from get_plan.", true, t.removeLine)
 	write(s, "tick_plan_line", "Say by hand what became of one due time of a line of this person's own plan: due is a due day as get_plan gives it, "+
 		"mark is paid, not_paid, or clear to take back what was said. With paid, give either the amount really paid, or payment, "+
-		"an id from list_plan_line_payments, which also teaches the line to find that payment from then on.", false, t.tickLine)
+		"an id from list_plan_line_payments, which also teaches the line to find that payment from then on. "+
+		"not_paid with payment says that payment was not this time's, as answering no to maybe: the time stays unpaid and is not asked about that payment again.", false, t.tickLine)
 }
 
 type planAnswer struct {
@@ -620,7 +621,7 @@ type tickIn struct {
 	dueIn
 	Mark    string  `json:"mark" jsonschema:"paid, not_paid or clear"`
 	Amount  *string `json:"amount,omitempty" jsonschema:"what was really paid, a decimal string; only with paid"`
-	Payment string  `json:"payment,omitempty" jsonschema:"an id from list_plan_line_payments; only with paid, and instead of amount"`
+	Payment string  `json:"payment,omitempty" jsonschema:"an id from list_plan_line_payments or a maybe; with paid instead of amount, or with not_paid for one that did not pay it"`
 }
 
 func (t *tools) tickLine(ctx context.Context, in tickIn) (any, string, error) {
@@ -634,8 +635,8 @@ func (t *tools) tickLine(ctx context.Context, in tickIn) (any, string, error) {
 		return nil, "", badInput{"mark", "mark is paid, not_paid or clear."}
 	}
 	switch {
-	case in.Payment != "" && in.Mark != "paid":
-		return nil, "", badInput{"mark", "A payment is given only with paid."}
+	case in.Payment != "" && paid == nil:
+		return nil, "", badInput{"mark", "A payment is given only with paid or not_paid."}
 	case in.Payment != "" && in.Amount != nil:
 		return nil, "", badInput{"amount", "Give the payment or the amount, not both."}
 	}
@@ -661,8 +662,11 @@ func (t *tools) tickLine(ctx context.Context, in tickIn) (any, string, error) {
 			if i < 0 {
 				return nil, "", model.ErrNotFound
 			}
-			paidAmount, words, from = &payments[i].Amount, payments[i].Words, payments[i].Account
-			day, holder = payments[i].Day, payments[i].Holder
+			// With not_paid, the payment is only the one said not to have paid it.
+			day = payments[i].Day
+			if *paid {
+				paidAmount, words, from, holder = &payments[i].Amount, payments[i].Words, payments[i].Account, payments[i].Holder
+			}
 		}
 	}
 	before, err := t.ownLine(ctx, in.ID)
