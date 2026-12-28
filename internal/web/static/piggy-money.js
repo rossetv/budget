@@ -1,10 +1,10 @@
 'use strict';
-// What the piggy does about money on the home screen: a coin for each new purchase and refund, a party for the
-// top-up, and a trot along the bar while the bank is asked.
+// Money on the home screen as the piggy shows it: the rows that wait for their coins, the coins, and the acts for a
+// purchase, a refund, the top-up and the walk while the bank is asked. None of it starts by itself.
 {
   const { $, $$, calm, move, POP } = kit;
   const { app, cap, pager } = budget;
-  const { pet, play, coins } = budget.piggy;
+  const { pet, coins } = budget.piggy;
 
   // Half its width: the near end of the bar it trots to.
   const HALF = 21;
@@ -16,12 +16,9 @@
   let purchases = [];
   let refunds = [];
   let topUp = false;
-  // Asking the bank: null, 'asked', 'out' once it has set off, then 'found' or 'failed'.
-  let walk = null;
-  let last = null; // the act that closes the scene it was given
-  let back = false; // whether that scene is the trot back
   const held = new Map(); // by key, the rows that wait unseen for their coins
   let watching = 0;
+  let cut = () => false; // whether the scene that was to bring them has been taken over
 
   // Scrolled a little, the list covers the bar before the piggy has moved up to the small header.
   const behindList = () =>
@@ -31,8 +28,6 @@
   const atHome = () =>
     ['bar', 'cap'].includes(budget.piggy.at) && budget.sheet.hidden && !budget.stack.length && !behindList();
   const waiting = () => purchases.length > 0 || refunds.length > 0 || topUp;
-  // Its closing act is gone from the queue once something else has taken the piggy over.
-  const running = () => !!last && (pet.act === last || pet.queue.includes(last));
 
   // Drawn unseen and no more: the row is still there to be read and tapped, and the animation ends by itself.
   function hide(key, until) {
@@ -62,7 +57,7 @@
   function watch() {
     watching = 0;
     if (!held.size) return;
-    if (calm() || !atHome() || (last && !running())) showAll();
+    if (calm() || !atHome() || cut()) showAll();
     else watching = requestAnimationFrame(watch);
   }
 
@@ -79,12 +74,20 @@
     addEventListener(type, showAll, { capture: true, passive: true });
   }
 
-  // Holds back the rows whose coins are on their way, unless a scene under way would keep them waiting; first is
-  // the place of the first in the queue.
+  // Holds back the rows whose coins are on their way; first is the place of the first in the queue.
   function hold(keys, first) {
-    if (!atHome() || budget.piggy.entering || (running() && !back)) return;
+    if (!atHome() || budget.piggy.entering) return;
     keys.slice(0, Math.max(0, MOST - first)).forEach((key) => hide(key, performance.now() + HELD));
     watching ||= requestAnimationFrame(watch);
+  }
+
+  // Takes up news, by the keys of its rows. busy says that a scene under way would keep the coins waiting.
+  function take(fresh, busy, takenOver) {
+    cut = takenOver;
+    if (!busy) hold(fresh.purchases, purchases.length);
+    purchases.push(...fresh.purchases);
+    refunds.push(...fresh.refunds);
+    topUp ||= fresh.topUp;
   }
 
   function drop() {
@@ -92,7 +95,6 @@
     purchases = [];
     refunds = [];
     topUp = false;
-    walk = null;
   }
 
   // A purchase's row, if it is still in the list and clear of the header and the foot of the screen.
@@ -165,16 +167,13 @@
     return [pet.wait(0.15, 'wow'), ...(away ? [...meal, toEnd()] : [toEnd(), ...meal]), ...party, pet.wait(0.2)];
   }
 
-  function trotOut() {
-    walk = 'out';
-    // Until the answer is here it goes on sniffing about.
-    const again = pet.do(() => pet.next(pet.wait(0.7, null, [-3, -1]), ...pet.sniff(-1), again));
-    return [...pet.go(HALF), pet.wait(0.28, null, [-3, -1]), ...pet.sniff(-1), again];
-  }
-
-  function trotBack() {
-    const found = walk === 'found';
-    walk = null;
+  // What it does while the bank is asked, and once it has answered.
+  function walks(out, found) {
+    if (out) {
+      // Until the answer is here it goes on sniffing about.
+      const again = pet.do(() => pet.next(pet.wait(0.7, null, [-3, -1]), ...pet.sniff(-1), again));
+      return [...pet.go(HALF), pet.wait(0.28, null, [-3, -1]), ...pet.sniff(-1), again];
+    }
     // News that came on the way is told instead of the little cheer.
     const cheer = pet.do(() => {
       if (found && !waiting()) pet.next(pet.do(() => (pet.face = 'happy')), ...pet.cheer(1, 11), pet.wait(0.4));
@@ -182,82 +181,19 @@
     return [toEnd(), cheer];
   }
 
-  function news(away) {
+  // The acts for all the news there is. between comes before the top-up; without party the top-up gets none.
+  function acts(away, between = [], party = true) {
     const bought = purchases.splice(0).slice(0, MOST);
     const returned = refunds.splice(0).slice(0, MOST);
-    const party = topUp;
+    const fed = topUp && party;
     topUp = false;
     return [
       ...(bought.length ? spending(bought) : []),
       ...(returned.length ? refunded(returned) : []),
-      ...(party ? toppedUp(away) : []),
+      ...between,
+      ...(fed ? toppedUp(away) : []),
     ];
   }
 
-  // Made only once the piggy is free to play it, so it holds whatever has come by then.
-  function scene() {
-    if (!atHome()) {
-      drop();
-      return [];
-    }
-    Object.assign(pet, { mood: 'fine', night: false, face: null, lookAt: [0, 0] });
-    const away = (back && running()) || walk === 'found' || walk === 'failed';
-    // With news to tell, that comes instead of the trot back.
-    back = !waiting() && (walk === 'found' || walk === 'failed');
-    let acts;
-    if (walk === 'asked' && budget.piggy.at === 'bar') acts = trotOut();
-    else if (back) acts = trotBack();
-    else {
-      walk = null;
-      acts = news(away);
-    }
-    last = pet.do(() => {
-      last = null;
-      if (walk === 'asked' || waiting()) play(scene);
-    });
-    return [...acts, last];
-  }
-  scene.dropped = drop;
-
-  // The app's own work goes on whatever goes wrong here, and no row stays unseen.
-  const safely =
-    (work) =>
-    (...args) => {
-      try {
-        work(...args);
-      } catch (error) {
-        showAll();
-        console.error(error);
-      }
-    };
-
-  Object.assign(budget.piggy, {
-    // New rows, by their keys in the list.
-    news: safely((fresh) => {
-      if (calm()) return;
-      // Something else took over the scene under way: what it had yet to tell has been seen since.
-      if (last && !running()) {
-        last = null;
-        drop();
-      }
-      hold(fresh.purchases, purchases.length);
-      purchases.push(...fresh.purchases);
-      refunds.push(...fresh.refunds);
-      topUp ||= fresh.topUp;
-      // A scene under way takes them up as it ends; the trot back gives way to them at once.
-      if (waiting() && (!running() || back)) play(scene);
-    }),
-    // The bank is being asked, and then has answered.
-    check: safely((asking, found) => {
-      if (calm()) return;
-      if (asking) {
-        walk = 'asked';
-        if (!running()) play(scene);
-      } else if (walk === 'out' && running()) {
-        // Played even where it cannot be seen, which is what stops the sniffing.
-        walk = found ? 'found' : 'failed';
-        play(scene);
-      } else walk = null;
-    }),
-  });
+  budget.piggy.money = { take, waiting, acts, walks, drop, showAll, atHome };
 }

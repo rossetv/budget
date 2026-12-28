@@ -1,3 +1,325 @@
-// What the piggy does on a visit, and in what order.
+// What the piggy does on a visit, and in what order. The figures are changed on the way in, what was played is read
+// from the names the acts note, and the piggy's clock is stepped by hand.
 
-export default async function piggyVisit() {}
+const PAGE = `
+  window.play_ = () => {
+    const { pet } = budget.piggy;
+    pet.each(1);
+    pet.each(0.3);
+    for (let i = 0; i < 900 && pet.busy; i++) pet.tick(0.034);
+  };
+  // Lets all that is due play out, until nothing more is noted for a while, and gives the names noted since the
+  // last time.
+  window.played_ = async () => {
+    for (let quiet = 0, i = 0; i < 30 && quiet < 3; i++) {
+      play_();
+      const before = budget.piggy.noted.length;
+      await new Promise((done) => setTimeout(done, 340));
+      play_();
+      quiet = budget.piggy.noted.length === before && !budget.piggy.pet.busy ? quiet + 1 : 0;
+    }
+    return budget.piggy.noted.splice(0);
+  };
+  // The figures as they are on show, changed.
+  window.next_ = (change) => {
+    const next = JSON.parse(JSON.stringify(budget.view.page));
+    change(next, next.period, next.coach);
+    return next;
+  };
+  window.answer_ = (change) => budget.apply(next_(change), false);
+  let made_ = 0;
+  window.spend_ = (period, extra) => {
+    const model = period.days.flatMap((d) => d.purchases)[0];
+    const id = 'new' + ++made_ + Math.floor(performance.now());
+    const row = { ...model, id, name: 'Shop ' + id, merchant: 'Shop ' + id, amount: 100 + made_, excluded: false, as: 'spending', pending: false, topUp: false, ...extra };
+    period.days[0].purchases.unshift(row);
+    if (row.as !== 'income') period.spent += row.amount;
+    return row;
+  };
+  window.eating_ = () => budget.view.page.categories.find((c) => c.icon === 'fork').id;
+  // An eating out limit, used so far.
+  window.limit_ = (coach, state, step = state === 'over' ? 1 : 0) => {
+    coach.lines = [{ category: eating_(), set: true, first: coach.week, state, share: 1, step, spent: true }];
+  };
+  window.used_ = (period) => (period.now.budgetLeft = 0);
+  window.marked_ = (coach, row, kind) => coach.marks.push({ id: row.id, kind });
+  window.kept_ = () => JSON.parse(localStorage.getItem('piggy-visit'));
+  const clock_ = Date.now;
+  window.later_ = (minutes) => (Date.now = () => clock_() + minutes * 60000);
+`;
+
+// The answer about this period is the one kept for the check, if there is one. A new tab starts with nothing kept,
+// and what a check wants forgotten goes before the app reads it, when the page that wrote it is gone.
+const OVERRIDE = `{
+  if (!sessionStorage.seen_) localStorage.removeItem('over_');
+  if (!sessionStorage.seen_ || localStorage.forget_) localStorage.removeItem('piggy-visit');
+  localStorage.removeItem('forget_');
+  sessionStorage.seen_ = 1;
+  const ask_ = window.fetch;
+  window.fetch = (url, options) =>
+    String(url) === '/api/period?ago=0' && localStorage.over_
+      ? Promise.resolve(new Response(localStorage.over_, { headers: { 'content-type': 'application/json' } }))
+      : ask_(url, options);
+}`;
+
+export default async function piggyVisit(helpers) {
+  const { withState, check, open, reload, finished, expect, quoted } = helpers;
+  const tall = { width: 390, height: 1100 };
+
+  async function ready(page) {
+    await page.settled();
+    await page.run(PAGE);
+  }
+
+  // Opens the app as on a device that has not seen it, with a coach that has nothing to say, and plays out the
+  // opening.
+  async function standing(dev, { size = tall, before } = {}) {
+    const page = await open(dev.address, size, false, async (p) => {
+      await p.send('Page.addScriptToEvaluateOnNewDocument', { source: OVERRIDE });
+      await before?.(p);
+    });
+    await ready(page);
+    await page.run(`(() => {
+      const next = next_((page, period) => {
+        page.coach = { week: period.first, lines: [], marks: [], quiet: 0, since: '', before: null };
+        page.today = period.first;
+        period.budget = 100000;
+        period.spent = 0;
+        period.every = 'week';
+        period.now.budgetLeft = 70000;
+        period.now.extra = 0;
+        delete period.now.expected;
+      });
+      localStorage.forget_ = 1;
+      localStorage.over_ = JSON.stringify(next);
+    })()`);
+    await again(page);
+    await page.run('played_()');
+    return page;
+  }
+
+  // Closed and opened again, with what the device has kept.
+  async function again(page, change = '() => {}') {
+    await page.run(`localStorage.over_ = JSON.stringify(next_(${change}))`);
+    await reload(page);
+    await ready(page);
+  }
+
+  const answer = (page, change) => page.run(`answer_((page, period, coach) => { ${change} })`);
+  const played = (page) => page.run('played_()');
+  const flesh = (page) => page.run('budget.piggy.pet.flesh');
+  const same = (got, want, what) => expect(quoted(got) === quoted(want), `${what}: played ${quoted(got)}, not ${quoted(want)}`);
+
+  await withState('goals-usual', '', async (dev) => {
+    await check('piggy-visit the first opening, and a record of another version, play nothing old', async () => {
+      const page = await standing(dev);
+      same(await played(page), [], 'after the first opening');
+      await page.run(`localStorage.setItem('piggy-visit', JSON.stringify({ ...kept_(), version: 99 }))`);
+      await again(page, `(page, period, coach) => { used_(period); spend_(period); limit_(coach, 'over', 1); coach.quiet = 3; }`);
+      same(await played(page), ['lies'], 'an unknown version');
+      expect((await flesh(page)) === 0, 'the skeleton was not there at once');
+      await finished(page);
+    });
+
+    await check('piggy-visit of two that are due one plays, the other is not heard of again, and nor is the one', async () => {
+      const page = await standing(dev);
+      await answer(page, `const row = spend_(period, { amount: 60000, categoryId: eating_() }); limit_(coach, 'over', 1);`);
+      same(await played(page), ['huge', 'comes'], 'huge and over at once');
+      await answer(page, '');
+      same(await played(page), [], 'the same answer again');
+      await again(page);
+      same(await played(page), ['lies'], 'a second opening');
+      await finished(page);
+    });
+
+    await check('piggy-visit a pending purchase booked under another id is not new, and a second equal one is', async () => {
+      const page = await standing(dev);
+      await answer(page, `spend_(period, { name: 'Cafe', amount: 300, pending: true })`);
+      same(await played(page), ['nod'], 'a purchase');
+      await again(page, `(page, period) => { Object.assign(period.days[0].purchases[0], { id: 'booked', pending: false }); }`);
+      same(await played(page), [], 'booked between two openings');
+      await answer(page, `spend_(period, { name: 'Cafe', amount: 300 })`);
+      same(await played(page), ['nod'], 'a second equal one');
+      await finished(page);
+    });
+
+    await check('piggy-visit a big one waits with the old look under a sheet, a hidden page and away from the bar', async () => {
+      const page = await standing(dev, { size: helpers.phone });
+      const covers = {
+        'a sheet': [`document.querySelector('.buy').click()`, `document.querySelector('#sheet .shut').click()`],
+        'a hidden page': [
+          `Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })`,
+          `delete document.hidden`,
+        ],
+        'the small header': [`budget.home.scrollTo(0, 500)`, `budget.home.scrollTo(0, 0)`],
+      };
+      for (const [what, [cover, uncover]] of Object.entries(covers)) {
+        await page.run(cover);
+        await page.run('played_()');
+        await answer(page, `used_(period)`);
+        same(await played(page), [], `under ${what}`);
+        expect((await flesh(page)) === 1, `under ${what} it was a skeleton before the scene`);
+        await page.run(uncover);
+        await page.until(`(async () => (await played_(), kept_().bones))()`, `the scene after ${what}`);
+        await page.run('played_()');
+        expect((await flesh(page)) === 0, `after ${what} it is not a skeleton`);
+        // Back to a pig, for the next.
+        await answer(page, `period.now.budgetLeft = 70000`);
+        await page.until(`(async () => (await played_(), !kept_().bones))()`, 'new life');
+        await page.run('later_(130)');
+      }
+      await finished(page);
+    });
+
+    await check('piggy-visit a waiting one that stops being true is dropped, and a more important one takes its place', async () => {
+      const page = await standing(dev);
+      await page.run(`Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })`);
+      await answer(page, `limit_(coach, 'caution'); spend_(period, { categoryId: eating_() })`);
+      await answer(page, `spend_(period, { amount: 60000 })`);
+      await page.run('delete document.hidden');
+      same(await played(page), ['huge'], 'a huge one after a close one');
+      await page.run(`later_(130), Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })`);
+      await answer(page, `used_(period)`);
+      await answer(page, `period.now.budgetLeft = 70000`);
+      await page.run('delete document.hidden');
+      same(await played(page), [], 'used up and then not');
+      expect((await flesh(page)) === 1 && !(await page.run('budget.piggy.pet.keeps')), 'the look was left held');
+      await finished(page);
+    });
+
+    await check('piggy-visit closed while it waits, the next opening plays it, once', async () => {
+      const page = await standing(dev);
+      await page.run(`Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })`);
+      await answer(page, `spend_(period, { amount: 60000 })`);
+      await again(page);
+      same(await played(page), ['huge'], 'the next opening');
+      await again(page);
+      same(await played(page), [], 'the one after');
+      await finished(page);
+    });
+
+    await check('piggy-visit cut halfway, the look is right and the rows show', async () => {
+      const page = await standing(dev);
+      await answer(page, `used_(period); spend_(period)`);
+      // Up to the first act of the scene, which is when it is remembered as played.
+      await page.until(
+        `(() => {
+          const { pet } = budget.piggy;
+          pet.each(1);
+          for (let i = 0; i < 900 && !kept_().bones; i++) pet.tick(0.034);
+          return kept_().bones;
+        })()`,
+        'the scene begun',
+      );
+      await page.run('void budget.piggy.pet.now()');
+      await page.run('played_()');
+      expect((await flesh(page)) === 0, 'cut short, it is not the skeleton');
+      expect(await page.run(`!budget.piggy.pet.keeps && budget.piggy.pet.asked === undefined`), 'something is held still');
+      expect(
+        await page.run(`![...budget.pager.querySelectorAll('li')].some((li) => li.getAnimations().length)`),
+        'a row is kept unseen',
+      );
+      await finished(page);
+    });
+
+    await check('piggy-visit two hours after a big one the next plays, sooner it does not', async () => {
+      const page = await standing(dev);
+      await answer(page, `spend_(period, { amount: 60000 })`);
+      same(await played(page), ['huge'], 'the first');
+      await page.run('later_(110)');
+      await answer(page, `const row = spend_(period); marked_(coach, row, 'bill')`);
+      same(await played(page), [], 'sooner');
+      await page.run('later_(125)');
+      await answer(page, `const row = spend_(period); marked_(coach, row, 'bill')`);
+      same(await played(page), ['bill'], 'two hours on');
+      await finished(page);
+    });
+
+    await check('piggy-visit money that is late is taken for neither used up nor new', async () => {
+      const page = await standing(dev);
+      const wait = `period.budget = null; period.now.budgetLeft = 0; period.now.expected = { amount: 100000, on: page.today, late: true }`;
+      await answer(page, wait);
+      same(await played(page), [], 'late money');
+      expect((await flesh(page)) === 1, 'late money made a skeleton of it');
+      await answer(page, `delete period.now.expected; period.budget = 100000; used_(period)`);
+      same(await played(page), ['usedUp'], 'used up');
+      await page.run('later_(130)');
+      await again(page, `(page, period) => { ${wait} }`);
+      same(await played(page), [], 'late after a skeleton');
+      expect((await flesh(page)) === 0, 'the remembered skeleton did not stay one');
+      await answer(page, `delete period.now.expected; period.budget = 100000; period.now.budgetLeft = 100000`);
+      same(await played(page), ['newLife', 'resize'].slice(0, 1), 'the money come');
+      expect((await flesh(page)) === 1, 'no new life');
+      await finished(page);
+    });
+
+    await check('piggy-visit another currency forgets it all', async () => {
+      const page = await standing(dev);
+      await answer(page, `page.currency = { code: 'JPY', decimals: 0 }; used_(period); spend_(period, { amount: 60000 })`);
+      same(await played(page), [], 'another currency');
+      await finished(page);
+    });
+
+    await check('piggy-visit a red card is torn for a refund from the same shop, and for no other', async () => {
+      const page = await standing(dev);
+      const over = `const row = spend_(period, { categoryId: eating_(), merchant: 'Bistro' }); limit_(coach, 'over', 1);`;
+      await answer(page, over);
+      same(await played(page), ['over', 'comes'], 'over');
+      await page.run('later_(130)');
+      await answer(page, `spend_(period, { as: 'refund', amount: -row_(period), categoryId: eating_(), merchant: 'Cafe' }); limit_(coach, 'ok');`.replace('-row_(period)', '-101'));
+      same(await played(page), ['goes'], 'a refund from another shop');
+      await answer(page, over);
+      same(await played(page), ['over', 'comes'], 'over again');
+      await page.run('later_(260)');
+      await answer(page, `spend_(period, { as: 'refund', amount: -101, categoryId: eating_(), merchant: 'Bistro' }); limit_(coach, 'ok');`);
+      same(await played(page), ['torn', 'goes'], 'a refund from the shop');
+      await finished(page);
+    });
+
+    await check('piggy-visit the new week has the trophy, then the broom, then the new life', async () => {
+      const page = await standing(dev);
+      await answer(page, `used_(period); limit_(coach, 'over', 1)`);
+      same(await played(page), ['usedUp', 'lies'], 'used up, with a pile');
+      await again(page, `(page, period, coach) => {
+        period.first = period.next;
+        page.today = period.first;
+        period.next = kit.addDays(period.first, 7);
+        period.days = [{ date: period.first, total: 0, purchases: [{ ...period.days[0].purchases[0], id: 'top', name: 'Allowance', as: 'income', topUp: true, amount: -100000 }] }];
+        period.now.budgetLeft = 100000;
+        coach.week = period.first;
+        coach.lines = [];
+        coach.before = { first: kit.addDays(period.first, -7), every: 'week', leftOver: 4100 };
+      }`);
+      same(await played(page), ['trophy', 'sweep', 'newLife'], 'the new week');
+      await again(page);
+      same(await played(page), [], 'an opening later');
+      await finished(page);
+    });
+
+    await check('piggy-visit a change of stage is played, and weather on the first visit of a day', async () => {
+      const page = await standing(dev);
+      await answer(page, `period.now.budgetLeft = 70100`);
+      same(await played(page), [], 'the same stage');
+      await answer(page, `period.now.budgetLeft = 100000; period.now.extra = 5000000`);
+      same(await played(page), ['resize'], 'another stage');
+      await page.run(`budget.sky = { has: true, rolls() {}, felt() {}, shed() {} }; budget.piggy.weathered()`);
+      same(await played(page), ['weather'], 'weather');
+      await page.run('budget.piggy.weathered()');
+      same(await played(page), [], 'weather a second time');
+      await finished(page);
+    });
+
+    await check('piggy-visit with less motion the look is right at once, with its line', async () => {
+      const page = await standing(dev, {
+        before: (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+      });
+      await answer(page, `used_(period)`);
+      await page.until(`document.querySelector('.petline')?.textContent.startsWith('Down to the bones until ')`, 'the line');
+      same(await played(page), [], 'with less motion');
+      expect((await flesh(page)) === 0, 'it is not the skeleton');
+      await again(page, `(page, period) => { used_(period) }`);
+      expect(!(await page.run(`played_().then(() => !!document.querySelector('.petline'))`)), 'the line was said twice');
+      await finished(page);
+    });
+  });
+}

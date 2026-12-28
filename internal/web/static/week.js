@@ -1470,6 +1470,7 @@
     const news = !covered && !view.ago && newRows(before, page);
     take(page);
     budget.forgetHouse();
+    budget.piggy?.figures?.(before, page, covered);
     const isSame =
       kindOf(page) === kindOf(before) &&
       page.period?.first === before.period?.first &&
@@ -1543,6 +1544,7 @@
     // Opening the address's pages can wait on the server too, with the shape of this one to look at meanwhile.
     await budget.arrive();
     clearTimeout(slow);
+    budget.piggy?.figures?.(null, view.page, isCovered());
     show();
     sayReturn();
     askBank();
@@ -1897,6 +1899,7 @@
     dropSlide,
     unslide,
     stillAgain,
+    arrived,
     canPull,
     pullTo,
     letGo,
