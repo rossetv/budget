@@ -44,6 +44,7 @@
         return g;
       };
       this.kit_ = { coin: add(BITS.COIN), whistle: add(WHISTLE), board: add(board) };
+      this.kit_.board.dataset.hit = 'prop';
       // The side it holds things up on, which is away from its words.
       this.hand = 1;
       this.dressed = null;
@@ -62,12 +63,34 @@
       };
       place(kit.coin, pose.coin, () => `translate(${n(pose.sway)} ${n(-37 - pose.coin * 7.500 - this.up + pose.nod)}) rotate(${n(pose.roll * 2)}) scale(${n(pose.coin * 2.3)})`);
       place(kit.whistle, pose.blow, () => `translate(${n(turn * 6 - 1)} ${n(-7 - this.up - this.stilts + pose.nod)}) rotate(${n(8 + Math.sin(this.t * 90) * 4 * pose.blow)}) scale(1.150)`);
-      place(kit.board, pose.board, () => `translate(${n(hand * 29)} ${n(12 - pose.board * 34 - this.up)}) rotate(${n(hand * 5)}) scale(${n(1.08)})`);
+      place(kit.board, pose.board, () => {
+        const [x, y, r, s] = this.boardAt();
+        return `translate(${n(x)} ${n(y)}) rotate(${n(r)}) scale(${n(s)})`;
+      });
       if (pose.board) {
         const bar = kit.board.querySelector('[data-c=bar]');
         set(bar, 'width', n(18 * pose.left));
         set(bar, 'fill', pose.left < 0.5 ? '#e0452a' : '#1d3fd1');
       }
+    }
+
+    // Where the clipboard is: across, down, turned and how large. A finger on it sets it swinging.
+    boardAt() {
+      const { pose, hand } = this;
+      const near = pose.near || 0;
+      return [hand * (29 + near), 12 - pose.board * 34 - this.up + 2 * near, hand * 5 + (this.C?.x || 0), 1.08 * (1 + 0.25 * near)];
+    }
+
+    // Taken from its hooves, the clipboard falls like all it holds. An answer to a tap keeps it.
+    dropBoard() {
+      if (this.keeping || !this.pose.board) return;
+      const [x, y, r, s] = this.boardAt();
+      this.bit([...this.kit_.board.childNodes], { x, y, r, vx: this.hand * 26, vy: -70, vr: this.hand * 130, g: 760, life: 0.62, s0: s, s1: s });
+    }
+
+    seize(...acts) {
+      this.dropBoard();
+      return super.seize(...acts);
     }
 
     // The hoof on that side, up by so much.
@@ -107,6 +130,7 @@
 
     // Undressed too when something else takes it over.
     now(...acts) {
+      this.dropBoard();
       if (this.dressed != null) {
         this.wear(this.dressed);
         this.dressed = null;
@@ -177,6 +201,26 @@
         this.raise(smooth(u), 13, -11, 96);
         this.pose.roll = this.hand * -4 * smooth(u);
       });
+      // Only the hoof that holds it: the other may be lifting the cap.
+      const keep = () => {
+        const { hand } = this;
+        Object.assign(this.pose, { board: 1, left: after, roll: hand * -4 });
+        this.pose.legs[hand > 0 ? 1 : 0] = [hand * 13, -11, -hand * 96];
+      };
+      // It holds the figures nearer and jabs them at you, once more and further at each tap.
+      const argue = (asked) => {
+        const hard = Math.min(3, asked);
+        return [this.act_(0.6 + hard * 0.2, 'wow', (u) => {
+          const a = swell(u, 0.18);
+          const jab = Math.abs(Math.sin(u * Math.PI * hard));
+          this.pose.near = a * (0.3 + 0.25 * hard) * (0.6 + 0.4 * jab);
+          this.pose.nod = 1.2 * hard * a * jab;
+          this.pose.sq = 0.03 * hard * a * jab;
+          this.pose.shake = Math.sin(u * 90) * 0.25 * hard * a;
+          this.pose.flush = 0.18 * hard * a;
+          this.lookAt = [this.hand * 3.500, -0.5];
+        })];
+      };
       const drains = this.act_(1.1, 'wow', (u) => {
         Object.assign(this.pose, { board: 1, left: before + (after - before) * smooth(part(u, 0.15, 0.85)) });
         this.raise(1, 13, -11, 96);
@@ -195,7 +239,7 @@
         Object.assign(this.pose, { board: Math.max(0.01, 1 - u), left: after });
         this.raise(1 - u, 13, -11, 96);
       });
-      return [...this.capOn(), up, drains, looks, down, ...this.capOff()];
+      return this.script({ face: 'worry', keep, argue, show: () => [up, drains], hold: () => [looks], away: () => [down] });
     }
 
     // With motion turned down it only stands there, holding what it would have held up, for as long as that is set.
