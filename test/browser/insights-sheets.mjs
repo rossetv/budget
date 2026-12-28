@@ -69,6 +69,16 @@ export default async function insightsSheets(shared) {
       })()`);
       expect(shares.length && shares.every((said) => /^(\d+%|refunded)$/.test(said)), `the shares read ${shares}`);
       expect(!broken.length, `broken across lines: ${broken}`);
+      const [lines, over] = await page.run(`(() => {
+        const head = document.querySelector('#sheet .panel:not([data-leaving]) .sx-cols');
+        const label = head.querySelector('span');
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const words = [...range.getClientRects()];
+        const low = head.querySelector('small').getBoundingClientRect();
+        return [words.length, words.some((w) => w.right > low.left && w.left < low.right && w.bottom > low.top && w.top < low.bottom)];
+      })()`);
+      expect(lines === 1 && !over, `the column is headed on ${lines} lines, over the line below: ${over}`);
       await sheetShut(page);
       await finished(page);
     }));

@@ -280,9 +280,6 @@
   .sx .sx-spark {
     width: 48px;
   }
-  .sx .sx-cols span:first-child:not(:last-child) {
-    width: 60px;
-  }
 }
 .sx-spark span {
   width: 4px;
