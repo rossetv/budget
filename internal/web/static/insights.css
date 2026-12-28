@@ -241,14 +241,17 @@
   font-weight: 600;
   color: var(--mute);
 }
-.ip-vs {
+.ip-vs,
+.ip-sort:not(:has(.ip-vs))::after {
   display: block;
   font-size: 12px;
   font-weight: 400;
   line-height: 16px;
 }
-/* It keeps its line while the next figures are on their way, so that nothing below it moves. */
-.ip-vs:empty::before {
+/* It keeps its line while the next figures are on their way, so that nothing below it moves, and a heading with
+   nothing to compare has the same line, so that the two columns stand at one height. */
+.ip-vs:empty::before,
+.ip-sort:not(:has(.ip-vs))::after {
   content: '\200b';
 }
 .ip-list {
