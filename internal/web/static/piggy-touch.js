@@ -80,7 +80,9 @@
   }
 
   function tap(e) {
-    const { place } = hands;
+    // A thing it holds up, or its cap or whistle: the coach's to answer, also while its scene plays.
+    if (aimed?.coach && pet.coaching === aimed.coach && pet.touched(aimed.hit)) return;
+    const place = under();
     if (!place || hands.free) return;
     if (place === 'sheet') {
       // On its way down or up, it has no hoof free.
@@ -123,6 +125,16 @@
 
   let hand = null; // the finger or mouse on it: where, since when, how far it has come, and what it is doing
   let spent = false; // the click that ends anything but a tap
+  let aimed = null; // what the last press came down on, and what it was showing then
+
+  const hitOf = (e) => e.composedPath().find((el) => el.dataset?.hit)?.dataset.hit;
+
+  // The place where a hand may do something with it. With less motion none may; and while it shows somebody
+  // something, a touch still reaches it.
+  function under() {
+    if (calm()) return undefined;
+    return hands.place || (!budget.piggy.carrying && (pet.coaching || aimed?.coach) ? budget.piggy.at : undefined);
+  }
 
   // Where the hand is: across the app, and above the ground. It hangs that far below it, and is not pulled through
   // the floor.
@@ -135,7 +147,12 @@
   function press(e) {
     spent = false;
     if (e.button || !e.isPrimary || hand) return;
-    const { place } = hands;
+    aimed = null;
+    if (calm()) return;
+    aimed = { coach: pet.coaching, hit: hitOf(e) };
+    // Felt on the way down.
+    if (aimed.coach && aimed.hit === 'prop') pet.C.v += (pet.hand || 1) * 110;
+    const place = under();
     if (!place || place === 'sheet' || place === 'sun') return;
     const [x, y] = from(e);
     hand = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, path: 0, at: e.timeStamp, does: 'touch', seen: [], grip: [x, y] };
@@ -156,9 +173,9 @@
 
   // Held down where it is, it stores up a jump.
   function store() {
-    if (hand?.does !== 'touch' || !hands.place || pet.mood === 'sleep') return;
-    // A finger already rubbing a starving one is on its way to a stroke, which 260 ms leave a finger no time for.
-    if (pet.thin > 0.4 && hand.path > 16) return;
+    if (hand?.does !== 'touch' || !under() || pet.mood === 'sleep') return;
+    // A finger already rubbing is on its way to a stroke, which 260 ms leave it no time for.
+    if (hand.path > 16) return;
     hand.does = 'store';
     pet.now(...pet.charge());
   }
@@ -203,7 +220,7 @@
     // a stroke is leaned into, and played on its ribs.
     pet.touch = from(e);
     if (pet.bony && !hand.leg) pet.strums(...pet.touch);
-    if (!hands.place) return release(e);
+    if (!under()) return release(e);
     const far = Math.hypot(hand.x - hand.x0, hand.y - hand.y0);
     if (far > (hand.does === 'stroke' ? STRAY * 1.6 : STRAY)) hand.leg ? unleg() : lift(); // unleg
     else if (hand.path > 90 && hand.does !== 'store' && pet.mood !== 'sleep') stroke();
@@ -248,7 +265,7 @@
     }
     spent = does !== 'touch';
     hand = null;
-    if (does === 'store' && hands.place) pet.now(...pet.release(pet.roomy ? 84 : 16), pet.do(hands.settle));
+    if (does === 'store' && under()) pet.now(...pet.release(pet.roomy ? 84 : 16), pet.do(hands.settle));
   }
 
   // ---- thrown
@@ -277,6 +294,8 @@
 
   const stout = () => Math.max(0, pet.B.x);
   let stands = null; // the ledge it is on, while it is loose
+  // Fat enough on the bar to sink it, as a step or a landing does.
+  const heavy = () => pet.fat > 0.25 && !!stands[0]?.matches('.foot .bar');
 
   function toss(vx, vy) {
     // The highest of what it has just come down through.
@@ -292,10 +311,17 @@
       return best;
     };
     // What it falls on gives way a little, by how hard it was hit.
-    const hit = (fell) => give(stands[0], clamp(fell / 26, 1, 7) * (1 + stout() * 0.8));
+    const hit = (fell) => {
+      if (!hands.free || !heavy()) return give(stands[0], clamp(fell / 26, 1, 7) * (1 + stout() * 0.8));
+      // It lies on the bar from here on, and sinks with it.
+      hands.standOn(stands[0], stands[3]);
+      pet.h = pet.under = 0;
+      pet.trod(pet.fat * (2.5 + Math.min(4.5, fell * 0.05)), 480);
+    };
     const then = (hard) => {
       if (!hands.free) return [];
-      hands.standOn(stands[0], stands[3]);
+      // A heavy one stood on the bar as it hit it: the height noted then is out of date once the bar moves.
+      if (!heavy()) hands.standOn(stands[0], stands[3]);
       pet.h = pet.under = 0;
       const on = pet.do(homeward);
       // After a few bad falls it has learnt.
@@ -411,6 +437,7 @@
     hands.stir();
     if (spent) return void (spent = false);
     safe(() => tap(e));
+    aimed = null;
   });
   // A long touch asks for a menu.
   holder.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -440,10 +467,10 @@
   let bored = false; // the mouse stood still too long: it has to go away first
 
   // On the blue, and not on anything there that does something itself.
-  const onBlue = (e) => e.target.closest?.('.hero, .cap') && !e.target.closest('button, a, input, .pet, .notice, .menu');
+  const onBlue = (e) => e.target.closest?.('.hero, .cap') && !e.target.closest('button, a, input, .pet, .thing, .notice, .menu');
 
   // It stands on the bar and is awake: not in a hand, nor on its way home.
-  const playful = () => hands.place === 'bar' && !hands.free && pet.mood !== 'sleep';
+  const playful = () => !calm() && hands.place === 'bar' && !hands.free && pet.mood !== 'sleep';
 
   function follow(e, by) {
     if (!playful() || hand) return false;
@@ -482,8 +509,10 @@
     // Another finger beside the first changes nothing.
     if (!e.isPrimary) return;
     unlead();
-    if (e.button || !onBlue(e) || calm()) return;
+    if (e.button || !onBlue(e)) return;
     finger = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+    // With less motion it is tapped and fed, but not led about.
+    if (calm()) return;
     finger.timer = setTimeout(() => safe(() => {
       if (finger && !finger.gone) budget.piggy.led = finger.leads = follow(finger.at || e, 'finger');
     }), 300);
@@ -523,6 +552,7 @@
   }
 
   let dropped = null; // the last tap on the blue: two of them drop something to eat
+  let alone = 0; // until the first of them is known to be the only one
   function letGo(e) {
     if (finger?.id !== e.pointerId) return;
     const was = finger;
@@ -531,17 +561,25 @@
     if (was.gone || e.type === 'pointercancel' || e.timeStamp - was.t > 300) return void (dropped = null);
     const twice = dropped && e.timeStamp - dropped.t < 340 && Math.hypot(e.clientX - dropped.x, e.clientY - dropped.y) < 40;
     dropped = twice ? null : { x: e.clientX, y: e.clientY, t: e.timeStamp };
+    clearTimeout(alone);
     if (twice) feed(e);
-    else knock(e);
+    else if (figureAt(e)) knock(e);
+    else alone = setTimeout(() => safe(() => budget.piggy.blue()), 340);
   }
   for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => safe(() => letGo(e)));
 
+  // The balance, where that point is on it.
+  function figureAt(e) {
+    const figure = $('.big .num', cap);
+    const box = figure?.getBoundingClientRect();
+    return box && e.clientX >= box.left - 8 && e.clientX <= box.right + 8 && e.clientY >= box.top && e.clientY <= box.bottom ? figure : null;
+  }
+
   // The balance is tapped: it runs up under it and knocks it with its head, and something to eat falls out.
   function knock(e) {
-    const figure = playful() && $('.big .num', cap);
+    const figure = playful() && figureAt(e);
     if (!figure) return;
     const box = figure.getBoundingClientRect();
-    if (e.clientX < box.left - 8 || e.clientX > box.right + 8 || e.clientY < box.top || e.clientY > box.bottom) return;
     const own = holder.getBoundingClientRect();
     const x = clamp(e.clientX - own.left, HALF, Math.max(HALF, box.right - own.left - 12));
     // From the top of its head to the foot of the digits.
@@ -560,8 +598,23 @@
   let food = [];
   let eaten = 0; // in this one meal
   function feed(e) {
+    if (calm()) return fedStill();
     const own = holder.getBoundingClientRect();
     feedAt(e.clientX - own.left, Math.max(30, own.top - e.clientY));
+  }
+  // With less motion nothing falls: the food is simply gone, and it looks fed for a while.
+  let content = 0;
+  function fedStill() {
+    if (budget.piggy.at !== 'bar' || hands.free) return;
+    hands.stir();
+    clearTimeout(content);
+    Object.assign(pet, { face: 'happy', meal: 0.24 });
+    pet.wake();
+    content = setTimeout(() => safe(() => {
+      pet.meal = 0;
+      hands.settle();
+      pet.wake();
+    }), 9000);
   }
   // Something falls from that height, by where it is along the bar.
   function feedAt(at, high) {
@@ -620,7 +673,7 @@
   let lastX = null;
   let gaze = 0;
   addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'mouse' || e.buttons || lead || !hands.place || pet.mood !== 'fine') return;
+    if (e.pointerType !== 'mouse' || e.buttons || lead || calm() || !hands.place || pet.mood !== 'fine') return;
     const [dx, y] = from(e);
     const dy = y + 24;
     const far = Math.hypot(dx, dy) || 1;
