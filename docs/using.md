@@ -139,8 +139,8 @@ everyone sees, as everyone will then see it. The last account can't be taken out
 Once you change the budget, a bar at the foot offers **This week**, **Next week** or **Earlier too** (the words follow
 the rhythm), and says from when it holds. Nothing changes until you press **Save**.
 
-A member has no Settings. They see the budget and what is shared with them, so only the views for that; of a holding
-shared with them, its worth and price and never purchases or gains.
+A member has no Settings. They see the budget, what is theirs and what is shared with them, so only the views for
+that; of a holding shared with them, its worth and price and never purchases or gains.
 
 ## Shares
 
