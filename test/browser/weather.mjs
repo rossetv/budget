@@ -15,11 +15,18 @@ const CONTRAST = `async (shot) => {
   const light = (c) => (c <= 10.31 ? c / 3294.6 : ((c / 255 + 0.055) / 1.055) ** 2.4);
   // The letters themselves, line by line, and not the room around them; a line is taller than its letters.
   return [...document.querySelectorAll('.cap h1, .sync, .big .num, .say')].map((el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
     const all = [];
+    // Of its text alone: the range of a whole element has its box in it too, and all that is about the words.
+    const range = document.createRange();
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const lines = [];
+    while (walk.nextNode()) {
+      if (walk.currentNode.parentElement.closest('.sr, .was, [hidden]')) continue;
+      range.selectNodeContents(walk.currentNode);
+      lines.push(...range.getClientRects());
+    }
     // A figure's digits stand on reels, which hold every digit: only the slot counts.
-    const rects = el.matches('.num') ? [...el.querySelectorAll('s')].map((s) => s.getBoundingClientRect()) : [...range.getClientRects()];
+    const rects = el.matches('.num') ? [...el.querySelectorAll('s')].map((s) => s.getBoundingClientRect()) : lines;
     const data = rects.filter((r) => r.width >= 2 && r.height >= 6).flatMap((r) => {
       const inset = r.height * (r.height > 40 ? 0.2 : 0.12);
       return [...ctx.getImageData(r.left, r.top + inset, r.width, r.height - 2 * inset).data];
