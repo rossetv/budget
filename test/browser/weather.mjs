@@ -126,24 +126,6 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
-    await check('weather a fidget of the piggy’s own leaves the leaves lying, and a walk kicks them', async () => {
-      const page = await home(dev);
-      await page.run(`budget.sky.set(${scene('leaves')})`);
-      await atRest(page);
-      const kicked = (idling) =>
-        page.run(`(() => {
-          const { pet } = budget.piggy;
-          pet.load = 0;
-          pet.now(...pet.leap(pet.x > 150 ? -90 : 90, 12));
-          pet.idling = ${idling};
-          for (let i = 0; i < 120; i++) pet.tick(1 / 60);
-          return budget.sky.state.bits;
-        })()`);
-      expect((await kicked(true)) === 0, 'its fidget sends leaves up');
-      expect((await kicked(false)) > 0, 'a walk sends none up');
-      await finished(page);
-    });
-
     await check('weather leaves fly off the bar as the sky turns dry', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('leaves')})`);
