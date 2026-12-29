@@ -905,6 +905,19 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather once its first show has played on a page, the home lies as after it', async () => {
+      const page = await home(dev);
+      await page.run('budget.askHouse()');
+      await byHand(page, `${scene('snow')}, true`);
+      await page.run(`budget.push('settings')`);
+      await page.until('budget.stack[0].x === 0', 'the page');
+      // As the day's first show is played there.
+      await page.run('budget.air.start(2), budget.air.run(8)');
+      const load = await page.run('budget.piggy.pet.load');
+      expect(load > 0.3, `${load} of snow lies on the piggy`);
+      await finished(page);
+    });
+
     await check('weather figures that change, whoever changes them, are cut to again', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('snow')})`);

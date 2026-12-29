@@ -775,9 +775,19 @@
 
   // Its ears and scarf are blown less once full motion is over.
   const settles = () => (pet.wind = (air.kind === 'leaves' || air.windy()) && !calm() ? 0.25 : 0);
+  // A show that was still to come has played, on another screen: what lies here is as after it.
+  function over() {
+    settles();
+    // Not while it is in sight, where it would jump: there the show is still to come.
+    if (!begins || pending !== null || seen()) return;
+    begins = false;
+    lay(true);
+    drawEdge();
+    drawCaps();
+  }
   air.places.add({
     name: 'home',
-    sky, step, draw, seen, settles,
+    sky, step, draw, seen, settles: over,
     rest() {
       ripples = [];
       bits = [];
