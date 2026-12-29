@@ -197,7 +197,7 @@
         ...(done || []),
         h(
           'span',
-          long(stop.day),
+          long(stop.of ?? stop.day),
           worthShown() && !crossed(stop.day) && `, ${signed(stop.value - stop.paid)}`,
           stop.moves?.length > 2 && ` and ${stop.moves.length - 2} more`,
         ),
@@ -338,7 +338,11 @@
       // Only the owner has moves to mark, the ones of a day together.
       const byDay = new Map();
       for (const move of worth ? [] : data.own?.moves || []) if (move.day >= first.day) byDay.set(move.day, [...(byDay.get(move.day) || []), move]);
-      marks = [...byDay].map(([day, moves]) => ({ day, moves, value: (all.findLast((point) => point.day <= day) || first).value }));
+      // A mark reads the last close up to its day, and says that close's day.
+      marks = [...byDay].map(([day, moves]) => {
+        const close = all.findLast((point) => point.day <= day) || first;
+        return { day, moves, value: close.value, of: close.day };
+      });
       // One made after the last close stands past the end of the line, so the chart reaches its day.
       const end = marks.reduce((latest, mark) => (mark.day > latest ? mark.day : latest), last.day);
 

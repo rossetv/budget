@@ -1454,6 +1454,27 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
+  await charts('a purchase with no close of its own day is read with the day of the close it shows', async (dev) => {
+    const page = await app(dev);
+    // No close from a week before the latest purchase up to its day.
+    await answering(page, HOLDING, `(a) => ({ ...a, closes: a.closes.filter(([day]) => day <= '2026-12-29' || day > '2027-01-05') })`);
+    const id = await idOf(page, 'Juniper Index');
+    await go(page, id);
+    await drawn(page);
+    const [day, price] = (await holdingOf(page, id)).closes.findLast(([day]) => day <= '2026-12-29');
+    const chart = await chartOf(page);
+    const [x, y] = chart.marks.reduce((far, mark) => (mark[0] > far[0] ? mark : far));
+    await page.run(`(() => {
+      const box = top_().querySelector('.sh-chart');
+      const { left, top } = top_().querySelector('.sh-plot').getBoundingClientRect();
+      box.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: left + ${x}, clientY: top + ${y} }));
+    })()`);
+    const words = await said(page);
+    const want = [await priceWords(page, price), await dayWords(page, day)];
+    expect(/Bought 6 units/.test(words) && want.every((part) => words.includes(part)), `it reads ${words}, not ${want.join(' on ')}`);
+    await finished(page);
+  });
+
   await charts('one price is too few to draw, and a price typed by hand has its day and a field', async (dev) => {
     const page = await chartPage(dev, 'Rowan Newco');
     await shows(page, 'Not enough prices to draw yet');
