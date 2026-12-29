@@ -1377,9 +1377,13 @@ export default async function holding(helpers) {
             // Its feet stand on the line and hide a little of it.
             const prices = Array.from({ length: 801 }, (_, i) => line.getPointAtLength((length * i) / 800).matrixTransform(to))
               .filter((point) => under(point.x, point.y + 8, 4)).length;
-            return { figures, prices };
+            const marks = [...plot.querySelectorAll('circle.bought, circle.sold')].filter((dot) => {
+              const box = dot.getBoundingClientRect();
+              return box.left < pig.right - 2 && box.right > pig.left + 2 && box.top < pig.bottom - 2 && box.bottom > pig.top + 2;
+            }).length;
+            return { figures, prices, marks };
           })()`);
-          if (got.figures.length || got.prices) hidden.push(`${name} ${words} at ${size.width}: ${got.figures} and ${got.prices} places of the line`);
+          if (got.figures.length || got.prices || got.marks) hidden.push(`${name} ${words} at ${size.width}: ${got.figures}, ${got.prices} places of the line and ${got.marks} marks`);
         }
         await page.run(`budget.pop(); budget.pop()`);
         await page.until(`!budget.stack.length`, 'home');

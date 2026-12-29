@@ -457,17 +457,22 @@
       step(begun);
       budget.piggy?.moved();
     }
-    // The place nearest the end of the line where the piggy hides no figure of the grid and no price over its feet.
+    // The place nearest the end of the line where the piggy hides no figure of the grid, no price over its feet and no
+    // mark; where every place has a mark, the marks give way.
     function clearOf(figures) {
+      let marked;
       for (let x = far; x >= 20; x--) {
         const y = lineAt(x);
         const [left, right] = [x - PIGGY.left, x + PIGGY.right];
         const onFigure = figures.some((box) => box.x < right && box.x + box.width > left && box.y < y && box.y + box.height > y - PIGGY.tall);
         if (onFigure) continue;
         const prices = [lineAt(left), lineAt(right), ...points.filter((point) => point.x > left && point.x < right).map((point) => point.y)];
-        if (prices.every((price) => price >= y - PIGGY.feet)) return x;
+        if (!prices.every((price) => price >= y - PIGGY.feet)) continue;
+        // A mark is some 5 pixels from its middle to its rim.
+        if (!marks.some((mark) => mark.x + 5 > left && mark.x - 5 < right && mark.y - 5 < y && mark.y + 5 > y - PIGGY.tall)) return x;
+        marked ??= x;
       }
-      return far;
+      return marked ?? far;
     }
 
     let placed = '';
