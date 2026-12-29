@@ -10,8 +10,8 @@
     const phone = apple || matchMedia('(pointer: coarse)').matches ? 'phone' : 'computer';
     const holder = h('.field.plain.weather');
     const now = () => {
-      const { kept, off, finding } = budget.whereabouts;
-      return kept() ? 'on' : off() ? 'off' : finding ? 'asking' : 'lost';
+      const { kept, off, finding, lost } = budget.whereabouts;
+      return kept() ? 'on' : off() ? 'off' : finding ? 'asking' : lost ? 'lost' : 'off';
     };
     let state = now(); // off, asking, on, refused or lost
     let opening = state === 'asking'; // asked as the app opened, not by a tap here
@@ -29,15 +29,18 @@
       detail.textContent = state === 'on' && budget.whereabouts.failed ? 'The weather can’t be reached right now' : DETAILS[state] || '';
     }
     budget.whereabouts.ended = () => {
-      if (!opening || budget.whereabouts.finding) return tell();
-      opening = false;
-      state = now();
+      const next = now();
+      const tapped = state === 'asking' && !opening;
+      if (tapped || next === state || !(opening || next === 'on' || next === 'asking')) return tell();
+      state = next;
+      opening = next === 'asking';
       draw();
     };
 
     function draw() {
       box.checked = state === 'on' || state === 'asking';
-      row.inert = state === 'asking';
+      // A question nobody answers can still be called off.
+      row.inert = state === 'asking' && !opening;
       row.setAttribute('aria-busy', String(state === 'asking'));
       tell();
       holder.replaceChildren(
@@ -73,6 +76,7 @@
       budget.whereabouts.look();
     }
     function stop() {
+      opening = false;
       budget.whereabouts.turnOff();
       forget();
       state = 'off';

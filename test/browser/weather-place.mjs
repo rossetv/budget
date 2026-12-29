@@ -210,8 +210,41 @@ export default async function weatherPlace(helpers) {
       await page.settled();
       expect(quoted(await state(page)) === quoted([null, [], 0, '']), quoted(await state(page)));
       await page.run(`localStorage.said_ = 'granted'`);
+      await profile(page);
+      expect((await on(page)) === false && (await section(page)).includes('Asks for this phone’s location'), await section(page));
       await again(page);
       await shows(page);
+      await finished(page);
+    });
+
+    await check('weather can be switched off while the first question stands, and a late answer changes nothing', async () => {
+      const page = await device(dev, first('prompt', '"waits"'));
+      await page.until('!!window.answer_', 'the device to be asked');
+      await profile(page);
+      expect((await on(page)) === true, 'the switch is off');
+      await flip(page);
+      await page.run('answer_()');
+      await page.settled();
+      expect(quoted(await state(page)) === quoted(['off', [], 1, '']), quoted(await state(page)));
+      expect((await on(page)) === false, 'the switch is on');
+      await finished(page);
+    });
+
+    await check('weather switched off in another tab goes from this one after half an hour away', async () => {
+      const page = await device(dev, first('prompt', HERE));
+      await shows(page);
+      await page.run(`(() => {
+        localStorage.weather = 'off';
+        const now = Date.now;
+        let hidden = true;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+        Date.now = () => now() + 31 * 60000;
+        hidden = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+        Date.now = now;
+      })()`);
+      await page.until('!budget.sky.kind', 'the scene to go');
       await finished(page);
     });
 

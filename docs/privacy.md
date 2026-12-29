@@ -42,8 +42,9 @@ of it is started afresh when another person opens the app there, when the curren
 or on the first opening after 5 weeks away. While weather is on, the device also keeps your place rounded to about
 10 km. That belongs to the device, not to a person, and stays until weather is switched off, or the app finds location
 blocked for it. Resetting the permission, so that the browser would ask again, does not by itself remove it: the last
-place stays in use and weather is still asked for it. Switching weather off removes it, and
-the device keeps only that it is off. Weather is on until then: once a blocked location is allowed, it starts again.
+place stays in use and weather is still asked for it. Switching weather off removes it, and the device keeps only that
+it is off. Refusing the location when Budget asks does the same. Where the browser had already blocked it, weather
+starts once it is allowed.
 
 Claude makes two kinds of receipt link:
 
@@ -77,10 +78,9 @@ Weather is asked for by your server, so [Open-Meteo](https://open-meteo.com) see
 service above does, and by its terms may keep the rounded place in its logs for up to 90 days. budget never sends your
 location off the device unrounded, though to find it your browser may ask its maker's own location service. The device
 asks for it as the app opens, until you refuse or switch weather off, and when you switch it on. With a place kept, it
-asks again only where the browser needs no question. The server does not store the place or
-log it: it keeps a scrambled fingerprint of each person's last place in memory until they send another or it restarts,
-and the weather for it for 15 minutes. For a daily cap on new places, it also keeps in memory when each person asked
-about one, with no place in it.
+asks again only where the browser needs no question. The server does not store the place or log it: it keeps a scrambled
+fingerprint of each person's last place in memory until they send another or it restarts, and the weather for it for 15
+minutes. For a daily cap on new places, it also keeps in memory when each person asked about one, with no place in it.
 
 Outgoing calls honour `HTTPS_PROXY`, except a copy to another app, which never goes through a proxy. If yours has an allow list, the push hosts are `*.push.apple.com`,
 `fcm.googleapis.com`, `updates.push.services.mozilla.com` and `*.notify.windows.com`.
