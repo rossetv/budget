@@ -470,7 +470,23 @@ type AccountsChange struct {
 	Confirm []string `json:"confirm"`
 	// Was is every account that counted when the page was drawn.
 	Was []string `json:"was"`
+	TransferAnswer
 }
+
+// TransferAnswer goes with a change of the accounts that count, which can take from the budget the transfer it
+// follows. Unless Agreed, such a change is refused with ProblemLosesTransfer.
+type TransferAnswer struct {
+	Agreed bool `json:"agreed"` // the person was told, and said yes
+	Check  bool `json:"check"`  // only to know whether it would be refused so: a TransferCheck, and nothing is saved
+}
+
+// TransferCheck says whether the change takes from the budget the transfer it follows.
+type TransferCheck struct {
+	Loses bool `json:"loses"`
+}
+
+// ProblemLosesTransfer is a 409.
+const ProblemLosesTransfer ProblemCode = "loses-transfer"
 
 // BudgetInput is a budget as the admin gives it, to add or to put in place of another.
 type BudgetInput struct {

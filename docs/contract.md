@@ -69,7 +69,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `DELETE /api/people/{id}` | site | admin | | 204 |
 | `GET /api/settings` | site | admin | | `Settings` |
 | `PATCH /api/settings` | site | admin | `SettingsChange` | 204 |
-| `PUT /api/accounts` | site | admin | `AccountsChange`, whose `was` is every account that counted when the page was drawn | 204; 400 with field `was` when missing; 409 `changed` when others count by now, `none-counts`, `currencies`, `unusable` or `not-shared` |
+| `PUT /api/accounts` | site | admin | `AccountsChange`, whose `was` is every account that counted when the page was drawn | 204; 400 with field `was` when missing; 409 `changed` when others count by now, `none-counts`, `currencies`, `unusable` or `not-shared`; 409 `loses-transfer`, see [The budget](#the-budget) |
 | `PUT /api/tracking` | site | admin | `TrackingChange` | 204; 400 `future` with field `from` for a day after today. An empty `from` tracks everything; a body without `from` is 400 `bad-request`. Also marks that setup asked |
 | `POST /api/tracking/preview` | site | admin | `TrackingChange` | `TrackingPreview`; 400 `future` as above |
 | `POST /api/budgets` | site | admin | `BudgetInput` | 204 and the new budget is in `Settings.budgets`; 400 with the field at fault; 404 for a `pick` not in the list; 409 `same-day` with field `first` |
@@ -103,10 +103,10 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/rules/{id}` | site | person | `RuleDraft` | as `POST /api/rules`, the rule changed in its place; 404 |
 | `PUT /api/rules/order` | site | person | `{"ids": [...]}`, every rule once | `RulesPage`; 400 with field `ids`, or `rule-exists` |
 | `DELETE /api/rules/{id}` | site | person | | `RulesPage` as it now stands; 404 |
-| `GET /api/accounts` | site | person | | `AccountsPage`: the accounts and things kept by hand the person may see, and their total |
+| `GET /api/accounts` | site | person | | `AccountsPage`: the accounts and things kept by hand the person may see, what they have and owe, and their net worth; see [Net worth](#net-worth) |
 | `GET /api/accounts/{id}` | site | person | | `AccountPage`; for the account's owner only, `people` and `give_to`, whom they may make the owner; 404 |
-| `GET /api/accounts/{id}/entries?before=2027-01-04` | site | person | | `AccountEntries`: whole days, newest first, older than `before` when given; a row may carry `plan_line` (the line of the reader's own plan it ticks) and `theirs` (a `move` with neither side known to be the reader's own); `since` when a look-back limits the reader on this account; 400 with field `before`; 404 |
-| `PUT /api/accounts/{id}/viewers` | site | the account's owner | `{"people": [ids], "was": [ids], "counted": bool, "counts": bool}` | 204; 400 with field `people`, `was`, `counted` or `counts` when missing; 404 for an account that is not the person's, or for ticking themselves or nobody; 409 `changed`, `counts`, `not-shared`, or as `PUT /api/accounts`; 403 for a member making one count. See [Who sees what](#who-sees-what) |
+| `GET /api/accounts/{id}/entries?before=2027-01-04` | site | person | | `AccountEntries`: whole days, newest first, older than `before` when given; a row may carry `plan_line` (the line of the reader's own plan it ticks) and `theirs` (a `move` with neither side known to be the reader's own); `since` when a look-back limits the reader on this account; `months` on the first page, see [Net worth](#net-worth); 400 with field `before`; 404 |
+| `PUT /api/accounts/{id}/viewers` | site | the account's owner | `{"people": [ids], "was": [ids], "counted": bool, "counts": bool}`, with `agreed` and `check` as in `AccountsChange` | 204; 400 with field `people`, `was`, `counted` or `counts` when missing; 404 for an account that is not the person's, or for ticking themselves or nobody; 409 `changed`, `counts`, `not-shared`, or as `PUT /api/accounts`; 403 for a member making one count. See [Who sees what](#who-sees-what) |
 | `PATCH /api/accounts/{id}` | site | the account's owner | `{"name", "icon"}`, either or both | 204; 400 `bad-request` with field `name` or `icon`, or an empty field with neither; 404 for an account that is not the person's. See [Names and icons](#names-and-icons) |
 | `PATCH /api/cards/{last4}` | site | admin | `{"name"}` | 204; 400 with field `last4` for anything but four digits, or `name` |
 | `PUT /api/accounts/{id}/owner` | site | the account's owner | `{"person": id}` | 204; 400 with field `person`; 404 unless the account is the asker's and, of the asker and the person, one is the admin and the other a member |
@@ -245,7 +245,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   It is read through the approval that still works and lasts longest; Settings lists it under that bank only.
 - Ticks belong to the account, so renewing keeps them. An account the renewal leaves out stays, with the state
   `not-approved`. One that does not count is read no more: Accounts only names it in `left_out`, with `why` `gone`,
-  and it is not in `accounts` or the total. Settings does not list it either, but names another person's in the
+  and it is not in `accounts` or any sum. Settings does not list it either, but names another person's in the
   bank's `gone`, as disconnecting deletes it too.
 - At least one account counts once any does, all in one currency, and only an `open` one in a single currency
   can be ticked anew. One that counts may stay ticked once it cannot be read: its last balance stays in the sum
@@ -255,6 +255,32 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - Disconnecting deletes the bank's session, its accounts that no other approval reaches, with their names and
   icons, and their entries, traces and moves. What `Rules.Keep` gives is saved first. Only a copy brings it
   back, and the bank then needs approving again.
+
+## Net worth
+
+- `have` is every `worth`: banks and things kept by hand, an overdrawn account below 0. `owed` is every `owes`, what is
+  owed on cards and loans, and `net` is `have` less `owed`. A card or loan is never in `have` and has no `worth`. All
+  three are absent, never 0, where there is no one currency to add in.
+- That currency is the person's, else the shared budget's, else the one all share. Cards and loans choose it only
+  where there is nothing else. `oldest` is the oldest read among the rows with a `worth` or an `owes`.
+- A row in no sum says `why` and is named in `left_out`: `currencies`, `not-read` for an account never read from the
+  bank, `no-balance` for one read with none, `no-rate` or `too-large`; for a thing kept by hand also `no-price`. A
+  card or loan's `balance` and `converted` keep the bank's own sign.
+- A balance is the first of `ITAV`, `CLAV`, `OPAV`, `FWAV` (available), then `CLBD`, `ITBD`, `XPCD`, `OPBD`, `PRCD`
+  (booked) the bank gives in the account's currency. A card or loan that does not count takes the booked ones first,
+  as what is available on it can be the credit left. `XPCD` and the available ones are not booked.
+- A card or loan is owed when its balance is booked, or available and below 0. An available 0 or more, and a card's
+  booked balance above 0 while its `owed_sign` is unknown, say nothing: `why` is `card` or `loan`. A card whose booked
+  balance has the sign opposite to `owed_sign` is in the person's favour: `owes` 0, and nothing is added to `have`.
+  A loan is never in the person's favour.
+- `owed_sign` is the sign of a card's booked balance that means money owed. It is learnt from a balance that moved by
+  exactly what the newly booked entries come to, all one way, with none the other way since 7 days before the last
+  read, from a balance that already had that sign. Two such moves that agree make it known; one against forgets it.
+- `months`, oldest first, at most 6, come with the first page of an account's entries: `{month, in, out}` in the
+  account's currency, over all the rows the person may see, moves too, but not what never moved (declined, cancelled,
+  scheduled, checks and the like) nor a payment in another currency. A month they see only in part is left out, one with nothing
+  is zeros, none is after the last read of the entries, and an account in several currencies has none.
+- A looked-up price over 5 days old is marked old, and a balance read over 24 hours ago.
 
 ## Names and icons
 
@@ -271,7 +297,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   has without one. `ways[]`, `olderWays[]` and `purchase.way` carry `name` only when there is
   one.
 - `trouble` `entries`, on an account: its balance was read after its entries, which could not be. `read` is
-  then when entries were last read, or null. Accounts and its total use the newest balance, the budget the one
+  then when entries were last read, or null. Accounts and its sums use the newest balance, the budget the one
   that came with entries. A balance itself over 24 hours old is `old` instead, with `read` its own time.
 
 ## Who sees what
@@ -316,13 +342,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   there never changes a shop's name or default, a rule or a limit. The household's names, defaults and rules
   show a category there.
 - Search covers every account the person may see; a row says which. Money in a currency with no rate is shown
-  in its own and is in no total, and is left out by the least amount filter. The budget's pages (home, Trends,
+  in its own and is in no sum, and is left out by the least amount filter. The budget's pages (home, Trends,
   Limits, Regular payments, Category rules) cover the accounts that count only.
-- A total in Accounts is in the person's currency, else the shared budget's, else the one all share. A card, a loan,
-  an account with no balance or no rate and a thing with no price or rate are listed and left out of it, with the
-  reason (`card` or `loan` once read, or `currencies`, first; else `not-read` for an account never read from the bank, or
-  `no-balance` for one read with none); a card's or a loan's balance is still given in that currency, as
-  `converted`. A looked-up price over 5 days old is marked old, and a balance read over 24 hours ago.
 
 ## Share prices
 
@@ -362,6 +383,10 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A month, a year or the last 12 months is left out when no close falls in it, when the close it starts from is over
   10 days before it, or when it has ended and its last close is over 10 days before its end.
 - `AssetRow.growth` is only in the owner's answers, and null without dated units.
+- A close over 40% from the one before is a jump. No percentage, gain or growth is given across one, in a list or on
+  the page. `jumps` is on `HoldingPage` itself, so whoever the holding is shared with sees them too.
+- `own.steps`, oldest first, is what had been paid for the units held after each day with a purchase or a sale, as
+  `[day, paid]`, translated in `theirs.own` as `line` is.
 - Anybody else gets the closes and each period's `change`, never its `money`, and `own` null.
 - Where the list's currency is not the holding's and has a rate, the owner's answers also carry `theirs`: their
   money in the list's currency, every amount at the rate of `AssetRow.worth` and translated on its own, each `grown`
@@ -662,6 +687,8 @@ No tool changes who sees anything or whose an account is, or reads or sets the p
 `list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `tickedBefore`, `doneBefore`,
 `amountNow`, `overNow` and a time's `part` and `maybe` (its id as `payment`), as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `done_before`, `amount_now` and `over_now` above.
 `list_repeating_payments_for_plan` gives `own` and `like` too, and leaves those out of the number it says.
+`list_accounts` gives `have`, `owed` and `net` from the page's own sums, and `owes` on a card or loan, whose
+`balance` keeps the bank's sign. `get_shares` gives the jumps as `suddenJumps`.
 
 ## Weather
 
@@ -809,6 +836,11 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - Settings and setup show `BudgetStatus.transfers`: with none and `looked`, nothing was found and the budget can
   be set by hand or left to matching; with one from the admin's own accounts, it is the app's `choice` and
   `inUse`; with only payments from outside, none is `choice` or `inUse` until the admin picks.
+- A change of the accounts that count can end the transfer the budget, or a later one, follows. The rules work
+  that out for the accounts wanted, as once each has been read, and `PUT /api/accounts` and the `viewers` path
+  then answer 409 `loses-transfer`, and save nothing, unless `agreed` says the admin was told. With `check` they
+  save nothing and answer 200 with `TransferCheck`. No answer says which transfer or account it is.
+  Claude's `set_counted_accounts` makes the change and says what was lost.
 - `Settings.budgets` lists every `BudgetEntry` newest first: those that begin later, the one that holds today,
   the earlier ones. `current` and `next` are what the Settings row names, `next` the one that begins soonest
   after today. A matched entry's `amount` is its transfer's latest by its last day or today, null with none.
@@ -983,6 +1015,20 @@ The hue `h` is entry `(colour - 2) % 6` of 145, 35, 275, 185, 65, 5. From 14 on 
 card has `linear-gradient(135deg, rgb(255 255 255/.5), rgb(255 255 255/.06))` over its ground. Light and
 dark use the same values.
 
+### The page's files
+
+In `internal/web/static`. One page loads them all, and they hand each other what they share on `budget`.
+
+| File | Holds |
+|---|---|
+| `pages.js` | the stack of pages, saving and the rows the pages share |
+| `settings-page.js`, `people-page.js`, `budget-page.js`, `bank-page.js`, `categories-page.js` | Settings' first page; people, profiles and cards; the budget and its days; a bank and connecting one; categories |
+| `accounts.js`, `worth.js` | the Accounts page and an account's; the groups, rows and left-out names it shares with the home |
+| `swipe.js`, `swipe-life.js` | the home's views and the piggy on them |
+| `menu.js` | the menu |
+
+`settings.css` holds the looks the settings pages share; each page's own are in its stylesheet.
+
 ## State files
 
 `internal/web/static/states` has one made-up answer per file, for opening the page without a server. The
@@ -993,8 +1039,10 @@ ended before the first read, and `plain` a bank that gives no card numbers, time
 
 The program `go run ./cmd/dev` has made-up households too: `-state several-accounts` (Alex, the admin, and
 Sam and Jamie: private and shared accounts, an account that is Sam's, things kept by hand, an old price and a
-plan), `several-no-key`, `several-no-plan` (ten payments repeat, one a move between own accounts) and `several-stale`. `-as sam` or `-as jamie`
-shows a member's view; the day is 10 February 2027 unless `-day` says otherwise. The price source is pretend,
+plan), `several-no-key`, `several-no-plan` (ten payments repeat, one a move between own accounts) and `several-stale`; and
+`swipe` (something of every kind), `swipe-edges` (hard accounts and things), `swipe-charts` (hard graphs) and
+`one-account` (nothing but the budget's account). `-as sam` or `-as jamie`
+shows a member's view; in the `several-` and `swipe` states the day is 10 February 2027 unless `-day` says otherwise. The price source is pretend,
 and `cmd/dev/prices.go` has the one key it takes.
 
 The weather service is pretend too. At latitude 50.0 the longitude picks a sky: -31.0 is the first of the list in

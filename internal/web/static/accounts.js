@@ -7,12 +7,14 @@
 
   const today = () => budget.view.page.today;
   const people = () => budget.view.page.people || [];
-  const nameOf = (id) => people().find((one) => one.id === id)?.name;
   const dateWords = (date) => day(date, { day: 'numeric', month: 'long', ...yearOf(date, today()) });
 
+  // Money that never changed hands.
+  const NEVER = ['cancelled', 'declined', 'scheduled', 'check', 'other'];
   const WHY = {
-    card: 'It’s a card, so it isn’t in the total',
-    loan: 'It’s a loan, so it isn’t in the total',
+    // A card or a loan the bank gives only what can still be used on: what is owed is not known.
+    card: 'What is owed on it isn’t known, so it isn’t in the total',
+    loan: 'What is owed on it isn’t known, so it isn’t in the total',
     currencies: 'It holds several currencies, so it isn’t in the total',
     // What one currency holds when there is none to add everything up in.
     'no-one-currency': 'There is no one currency to add it up in',
@@ -24,8 +26,6 @@
   };
   // The same in a row's few words.
   const MARK = {
-    card: 'Card, not in the total',
-    loan: 'Loan, not in the total',
     currencies: 'Not in the total',
     'no-rate': 'No exchange rate',
     'too-large': 'Too large to add up',
@@ -37,21 +37,32 @@
   const rateNote = (a) => (a.rate_day ? `Converted at the rate of ${dateWords(a.rate_day)}` : '');
   const place = (a) =>
     [a.bank, a.kind === 'pocket' ? 'pocket' : a.ending && `ending\u00a0${a.ending}`].filter(Boolean).join(', ');
-  const counted = (a) => a.why == null && a.worth != null;
-  // In the person's currency, for one in no total too.
-  const worthOf = (a) => (a.why == null ? a.worth : a.converted);
+  const unknown = (a) => a.why === 'card' || a.why === 'loan';
+  // A balance in the person's currency, for one in no total too.
+  const converted = (a) => (a.why == null ? a.worth : a.converted);
+  // What one is worth in a sum: what can still be used on a card is worth nothing there.
+  const worthOf = (a) => (unknown(a) ? null : converted(a));
   const why = (a) => WHY[a.why === 'currencies' && a.currency ? 'no-one-currency' : a.why];
   // What stands where a figure would.
   // One never read at a bank that has ended is not waiting to be read: nothing comes until it is renewed.
   const noFigure = (a) =>
-    a.why === 'currencies' && !a.currency ? 'Several currencies' : a.why !== 'not-read' ? 'No balance' : a.trouble === 'ended' ? 'Access ended' : 'Not read yet';
-  // The two amounts of anything here: the person's own currency first, then the bank's where it is another.
-  function pairOf(a, currency) {
-    const own = a.balance != null && a.currency ? money(a.balance, a.currency) : '';
-    const worth = worthOf(a);
+    a.owes === 0 ? 'Nothing owed' : a.why === 'currencies' && !a.currency ? 'Several currencies' : a.why !== 'not-read' ? 'No balance' : a.trouble === 'ended' ? 'Access ended' : 'Not read yet';
+  // The two amounts of an account: the person's own currency first, then the bank's where it is another.
+  // What is owed is a minus and what is in the person's favour is not, whichever sign the bank gives them.
+  function amountsOf(a, currency) {
+    // A loan in no total comes without what is owed, but its booked balance is owed whatever the sign.
+    const owed = a.owes > 0 || (a.kind === 'loan' && a.owes == null && a.why != null && !unknown(a));
+    const signed = (amount) => (owed ? -Math.abs(amount) : a.owes === 0 ? Math.abs(amount) : amount);
+    const own = a.balance != null && a.currency ? money(signed(a.balance), a.currency) : '';
+    const worth = a.owes > 0 ? -a.owes : a.owes === 0 ? a.converted && Math.abs(a.converted) : converted(a);
     if (worth == null) return [own, ''];
     return [cash(worth, currency), a.currency === currency.code ? '' : own];
   }
+  // In a list, a card with nothing owed says so in place of a figure.
+  const pairOf = (a, currency) => (a.owes === 0 ? ['', ''] : amountsOf(a, currency));
+  // Nor is it known for a card in no total with a balance above zero: which way its sign runs is not told here.
+  const doubtful = (a) => unknown(a) || (a.kind === 'card' && a.owes == null && a.why != null && a.why !== 'gone' && a.balance > 0);
+  const warnings = (a) => [asOf(a, shortDay), a.rate_day && 'Old rate', doubtful(a) && 'Owed not known'].filter(Boolean);
   // The large figure shrinks on a computer, where a long amount would not fit.
   const figureClass = (text) => `span.fig.acc-fit${text.length > 11 ? '.acc-longer' : text.length > 8 ? '.acc-long' : ''}`;
   // A figure never breaks: on a card still too narrow for it, it takes the size that fits. Again only for a new
@@ -111,14 +122,6 @@
   });
   const stateOf = ({ back, owner, people, locked, counts }, ticked) =>
     JSON.stringify([back, owner, locked, counts, people.map((one) => [one.id, one.name, one.colour]), [...ticked].sort()]);
-
-  // Who else sees a thing of mine, in a row's few words.
-  budget.seenWords = (ids) => {
-    const others = people().filter((one) => one.id !== budget.me().id);
-    const seen = others.filter((one) => ids.includes(one.id));
-    if (seen.length < 2) return seen.length ? `${seen[0].name} sees it` : '';
-    return seen.length === others.length ? 'Everyone sees it' : `${seen.length} people see it`;
-  };
 
   const notSaved = (failure) => toast(`Not saved. ${words(failure)}`);
 
@@ -380,41 +383,23 @@
     });
   }
 
-  // The marks of a row stand under its words, so that the amounts keep a column of their own.
-  budget.marks = (marks, warnings = [], more = null) =>
-    (marks.length > 0 || warnings.length > 0 || more) &&
-    h(
-      'span.acc-marks',
-      marks.map((text) => h('span.flag', text)),
-      warnings.map((text) => h('span.flag.down', text)),
-      more,
-    );
+  // What is said before a change of the accounts that count that takes from the budget the transfer it follows.
+  const LOSES = 'The budget follows a regular transfer. After this you may have to set the budget again.';
 
-  function accountRow(a, currency) {
-    known.set(a.id, { ...a, worth_in: currency });
-    const [figure, own] = pairOf(a, currency);
-    const marks = [
-      a.counts ? 'Shared budget' : a.mine && budget.seenWords(a.viewers || []),
-      MARK[a.why],
-    ].filter(Boolean);
-    const warnings = [asOf(a, shortDay), a.rate_day && 'Old rate'].filter(Boolean);
-    return h(
-      'button.reg',
-      { type: 'button', 'data-go': `account/${a.id}`, onclick: () => budget.push('account', a.id) },
-      h('span.acc-tile', kit.accIcon(a.icon)),
-      h(
-        'span.reg-text',
-        h('span.reg-name', a.name),
-        h('small', place(a)),
-        budget.marks(marks, warnings),
-      ),
-      h('span.reg-end', figure ? h('b', figure) : h('small', noFigure(a)), own && h('small', own)),
-    );
-  }
-
-  function group(title, sum, rows) {
-    return h('section', h('.reg-head', h('h2', title), h('span', sum)), rows);
-  }
+  // For the home's own lists, which open the same pages.
+  budget.accountWords = {
+    place,
+    worthOf,
+    pairOf,
+    noFigure,
+    updated,
+    bankBoxes,
+    LOSES,
+    MARK,
+    NEVER,
+    warnings,
+    remember: (a, currency) => known.set(a.id, { ...a, worth_in: currency }),
+  };
 
   function accountsPage(data) {
     const { currency, accounts, assets } = data;
@@ -423,16 +408,8 @@
     // Past three, two are named and the rest counted, so that long names don't fill a phone's screen.
     const some = (names) => both(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names);
     const gone = data.left_out.filter((one) => one.why === 'gone').map((one) => one.name);
-    // A card or a loan is in no total by its nature, which its row says.
+    // A card or a loan is not left out: what is owed on it comes off, or its row says it is not known.
     const without = data.left_out.filter((one) => !['gone', 'card', 'loan'].includes(one.why)).map((one) => one.name);
-    // Mine that others see, mine that nobody does, then those of each other person.
-    const seen = (a) => a.viewers?.length > 0 || (a.counts && people().length > 1);
-    const groups = new Map([['Shared by you', accounts.filter((a) => a.mine && seen(a))], ['Only you', accounts.filter((a) => a.mine && !seen(a))]]);
-    for (const a of accounts.filter((one) => !one.mine)) {
-      const title = nameOf(a.owner) ? `Shared by ${nameOf(a.owner)}` : 'Shared budget';
-      groups.set(title, [...(groups.get(title) || []), a]);
-    }
-    const ordered = [...groups].filter(([, rows]) => rows.length);
     const add = h(
       'button.row.add',
       { type: 'button', 'data-go': 'add-asset/', onclick: () => budget.push('add-asset') },
@@ -441,56 +418,50 @@
       icons.arrow(),
     );
     // With no one currency, or nothing that could be added up, no total and no sums are shown.
-    const summed = !!currency.code && (!things.length || things.some(counted));
-    const figure = amount(data.total);
+    const summed = !!currency.code && data.net != null && (!things.length || things.some((one) => one.why == null && (one.worth != null || one.owes != null)));
+    const owed = summed ? data.owed || 0 : 0;
+    const foot = [
+      owed > 0 && h(
+        '.acc-legend',
+        h('div', h('i'), h('span', 'What you have'), h('b', amount(data.have))),
+        h('div', h('i.acc-owed'), h('span', 'What you owe'), h('b', `−${amount(owed)}`)),
+      ),
+      without.length > 0 && h('small.fine', `Without ${some(without)}.`),
+      gone.length > 0 && h('small.fine', `No longer given by the bank: ${some(gone)}.`),
+    ].filter(Boolean);
     const card = [
-      h('.deck-head', h('b', 'Everything here'), h('small', { 'data-since': data.oldest }, updated(data.oldest))),
+      h('.deck-head', h('b', 'Net worth'), h('small',{ 'data-since': data.oldest }, updated(data.oldest))),
       summed
-        ? h('.deck-fig', figureOf(figure))
+        ? h('.deck-fig', figureOf(amount(data.net)))
         : h(
             '.deck-fig',
             !currency.code && things.length > 0
               ? h('p', 'What is here is in more than one currency, so there is no total.')
               : h('span.fig.acc-none', 'No balance yet'),
           ),
-      summed && h(
-        '.deck-foot',
-        h(
-          '.acc-legend',
-          h('div', h('i'), h('span', 'At your banks'), h('b', amount(data.banks))),
-          h('div', h('i.left'), h('span', 'Kept by hand'), h('b', amount(data.kept))),
-        ),
-        without.length > 0 && h('small.fine', `Without ${some(without)}.`),
-        gone.length > 0 && h('small.fine', `No longer given by the bank: ${some(gone)}.`),
-      ),
+      summed && foot.length > 0 && h('.deck-foot', foot),
     ];
     const body = [
-      !accounts.length &&
-        !assets.length &&
-        h('.none', h('h3', 'Nothing here yet'), 'Bank accounts of yours or shared with you show here, and what you keep by hand.'),
+      !things.length && h('.none', h('h3', 'Nothing here yet'), 'Bank accounts of yours or shared with you show here, and what you keep by hand.'),
       ...bankBoxes(accounts),
       h(
         '.acc-list',
-        ordered.map(([title, rows]) => {
-          const inTotal = rows.filter(counted);
-          const sum = inTotal.reduce((total, a) => total + a.worth, 0);
-          return group(title, inTotal.length ? cash(sum, currency) : '', rows.map((a) => accountRow(a, currency)));
-        }),
-        h(
-          'section',
-          assets.length > 0 && h('.reg-head', h('h2', 'Kept by hand'), h('span', summed ? cash(data.kept, currency) : '')),
-          budget.assetRow && assets.map((asset) => budget.assetRow(asset, currency)),
-          add,
+        budget.worth.groups(data).map(({ name, items, worth }) =>
+          h(
+            'section',
+            h('.day', h('h3', name), h('span', currency.code && items.some((row) => row.worth != null) ? amount(worth) : '')),
+            h('ul', items.map((row) => budget.worth.line(row, currency, { tiled: true }))),
+          ),
         ),
-        h('section', budget.cardsLine()),
+        h('section', add, budget.cardsLine()),
       ),
     ];
     return [card, body];
   }
 
   budget.register('accounts', (p) => {
-    const screen = budget.screen({ title: 'Accounts', card: [], body: [] });
-    live(p, screen, { read: () => api('GET', '/api/accounts'), draw: accountsPage, label: 'Everything here' });
+    const screen = budget.screen({ title: 'Accounts', card: [], body: [], look: '.sw.acc-all' });
+    live(p, screen, { read: () => api('GET', '/api/accounts'), draw: accountsPage, label: 'Net worth' });
     // A page under another is inert, so losing that is being come back to: what may be seen can have changed.
     new MutationObserver(() => !p.el.inert && p.again()).observe(p.el, { attributeFilter: ['inert'] });
     return screen;
@@ -503,10 +474,28 @@
     const others = a.people.filter((one) => one.id !== a.owner);
     const ids = others.map((one) => one.id);
     let counts = a.counts;
+    let agreed = false; // to the budget losing its transfer
+    const send = (ticked, was, next, more) =>
+      api('PUT', `/api/accounts/${encodeURIComponent(a.id)}/viewers`, { people: ticked, was, counted: counts, counts: next, ...more });
+    const changeKnowing = (to, next, loses) => {
+      agreed = loses;
+      return what.change(to, next).finally(() => (agreed = false));
+    };
     const put = async (ticked, was, next) => {
       try {
-        await api('PUT', `/api/accounts/${encodeURIComponent(a.id)}/viewers`, { people: ticked, was, counted: counts, counts: next });
+        await send(ticked, was, next, { agreed });
       } catch (failure) {
+        if (failure.code === 'loses-transfer' && next) {
+          budget.ask({
+            heading: 'Count it in the shared budget?',
+            body: LOSES,
+            yes: 'Count it',
+            no: 'Leave it out',
+            plain: true,
+            act: () => changeKnowing((ids) => ids, true, true),
+          });
+          return false;
+        }
         if (failure.code !== 'none-counts') throw failure;
         const only = 'It’s the only account that counts, so it stays. Make another one count first.';
         throw new kit.Failure('conflict', '', only);
@@ -519,14 +508,23 @@
       budget.reread();
     };
     // Taking it out of the shared budget is asked about first.
-    const takeOut = (ticked, body) =>
-      budget.ask({
-        heading: 'Take it out of the shared budget?',
-        body,
-        yes: 'Take it out',
-        no: 'Keep it counting',
-        act: () => what.change(() => ticked, false),
-      });
+    let asking = false;
+    const takeOut = async (ticked, body) => {
+      if (asking) return;
+      asking = true;
+      try {
+        const { loses } = await send(ticked, ids, false, { check: true });
+        budget.ask({
+          heading: 'Take it out of the shared budget?',
+          body: loses ? `${body} ${LOSES}` : body,
+          yes: 'Take it out',
+          no: 'Keep it counting',
+          act: () => changeKnowing(() => ticked, false, loses),
+        });
+      } finally {
+        asking = false;
+      }
+    };
     const what = {
       heading: 'Who sees this account',
       read: () => readAccount(a.id),
@@ -546,7 +544,7 @@
       save: async (ticked, was, next = counts) => {
         if (counts && next && ticked.length < ids.length) {
           const gone = others.filter((one) => !ticked.includes(one.id)).map((one) => one.name);
-          takeOut(ticked, `${both(gone)} will stop seeing it, and what is spent from ${a.name} stops coming off what’s left.`);
+          await takeOut(ticked, `${both(gone)} will stop seeing it, and what is spent from ${a.name} stops coming off what’s left.`);
           return false;
         }
         return put(ticked, was, next);
@@ -561,7 +559,9 @@
             return what.change((ids) => ids, true).catch(notSaved);
           }
           e.preventDefault();
-          takeOut(ticked, `What is spent from ${a.name} stops coming off what’s left. The people ticked still see it.`);
+          takeOut(ticked, `What is spent from ${a.name} stops coming off what’s left. The people ticked still see it.`).catch((failure) =>
+            ['changed', 'not-found'].includes(failure.code) ? changedUnder() : notSaved(failure),
+          );
         });
         const hint = h('span.hint');
         settle(
@@ -672,8 +672,6 @@
   };
 
   // A row of one account's page: what kind of row it is, not whose account, unless several people's cards are on it.
-  // Rows of money that never changed hands.
-  const NEVER = ['cancelled', 'declined', 'scheduled', 'check', 'other'];
   function entryRow(entry, currency, severalCards, { counts, worth_in: into }) {
     entry.into = into;
     const row = budget.row(entry, { currency });
@@ -715,7 +713,8 @@
 
   // The card of one account.
   function balanceCard(a) {
-    const [figure, own] = pairOf(a, a.worth_in);
+    const [figure, own] = amountsOf(a, a.worth_in);
+    const debt = a.owes > 0 ? 'What is owed on it comes off your net worth.' : a.owes === 0 ? 'Nothing is owed on it.' : !unknown(a) && doubtful(a) && 'What is owed on it isn’t known.';
     return [
       h('.deck-head', h('b', 'Balance'), h('small', place(a)), a.bank_name && h('small', `The bank calls it ${a.bank_name}`)),
       h(
@@ -723,11 +722,50 @@
         figure ? figureOf(figure) : h('span.fig.acc-none', noFigure(a)),
         own && h('p.what', own),
         h('p', a.counts ? 'Counts in the shared budget.' : 'Doesn’t count in the shared budget.'),
+        debt && h('p', debt),
         a.why && !['no-balance', 'not-read'].includes(a.why) && h('p', `${why(a)}.`),
         asOf(a) && h('p', `${asOf(a)}.`),
         rateNote(a) && h('p', `${rateNote(a)}.`),
       ),
     ];
+  }
+
+  // What came in and went out, month by month, as the server counted it.
+  function monthBars(p, months = [], code) {
+    if (!months.some((month) => month.in || month.out)) return null;
+    const most = Math.max(...months.flatMap((month) => [month.in, month.out]));
+    const said = h('.am-said', { 'aria-live': 'polite' });
+    const named = (key, how) => day(`${key}-01`, { month: how });
+    const pick = (month) => {
+      p.month = month.month;
+      for (const button of bars.children) button.setAttribute('aria-pressed', String(button.dataset.month === month.month));
+      said.replaceChildren(
+        h('span', named(month.month, 'long')),
+        h('span.am-in', h('small', 'In'), h('b', money(month.in, code))),
+        h('span.am-out', h('small', 'Out'), h('b', money(month.out, code))),
+      );
+      budget.piggy?.moved();
+    };
+    const bars = h(
+      '.am-bars',
+      { role: 'group', 'aria-label': 'In and out by month' },
+      months.map((month) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            'data-month': month.month,
+            'data-go': `month/${month.month}`,
+            'aria-label': `${named(month.month, 'long')}: in ${money(month.in, code)}, out ${money(month.out, code)}`,
+            onclick: () => pick(month),
+          },
+          h('span.am-pair', kit.vars(h('i.in'), { '--v': `${(100 * month.in) / most}%` }), kit.vars(h('i.out'), { '--v': `${(100 * month.out) / most}%` })),
+          h('small', named(month.month, 'short')),
+        ),
+      ),
+    );
+    pick(months.find((month) => month.month === p.month) || months.at(-1));
+    return h('.am', said, bars);
   }
 
   // The icon and the name at the top of one account's page. Its owner changes either where it stands. The
@@ -875,20 +913,22 @@
     const entries = async () => {
       let all = [];
       let answer;
+      let months; // given with the first page alone
       for (let n = 0; n < pages; n++) {
         const before = n ? `?before=${all.at(-1).date}` : '';
         answer = await api('GET', `/api/accounts/${id}/entries${before}`);
+        if (!n) months = answer.months;
         all = all.concat(answer.entries);
         if (!answer.more) break;
       }
-      return { ...answer, entries: all };
+      return { ...answer, months, entries: all };
     };
 
-    function draw([a, { currency, entries: list, more, since }]) {
+    function draw([a, { currency, entries: list, months, more, since }]) {
       p.who = { name: a.name, account: a };
       heading.draw(a);
       const others = (a.people || []).filter((one) => one.id !== a.owner);
-      const card = balanceCard(a);
+      const card = [...balanceCard(a), monthBars(p, months, a.currency)];
       const seen = a.mine ? others.filter((one) => a.counts || a.viewers?.includes(one.id)) : [];
       const viewers = a.mine && [a.people.find((one) => one.id === a.owner), ...seen].filter(Boolean);
       const sees =
@@ -974,7 +1014,7 @@
   }
 
   budget.register('account', (p) => {
-    const screen = budget.screen({ title: 'Account', card: [], body: [] });
+    const screen = budget.screen({ title: 'Account', card: [], body: [], look: '.sw' });
     screen.classList.add('acc-page');
     accountPage(p, screen);
     return screen;

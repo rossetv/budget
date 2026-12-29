@@ -59,7 +59,7 @@ func parse(args []string, errs io.Writer) (options, error) {
 	flags.SetOutput(errs)
 	name := flags.String("state", "usual", "what to show; a wrong name lists them all")
 	as := flags.String("as", "", "who is signed in: alex, sam or jamie (default: whoever the state is about)")
-	day := flags.String("day", "", "the day it is, such as 2027-05-04, at 12:30 (default: now, and 10 February 2027 for the several- states)")
+	day := flags.String("day", "", "the day it is, such as 2027-05-04, at 12:30 (default: now, and 10 February 2027 for the several- and swipe states)")
 	port := flags.Int("port", 8080, "the port on 127.0.0.1; 0 takes a free one")
 	sky := flags.String("weather", "", "the weather everywhere, such as rain or rain,night (default: by the place asked about); a wrong name lists them")
 	if err := flags.Parse(args); err != nil {
@@ -81,7 +81,7 @@ func parse(args []string, errs io.Writer) (options, error) {
 		}
 		return o, fmt.Errorf("there is no state %q; there are:\n  %s", *name, strings.Join(names, "\n  "))
 	}
-	if *day == "" && strings.HasPrefix(o.state.name, "several-") {
+	if *day == "" && (strings.HasPrefix(o.state.name, "several-") || strings.HasPrefix(o.state.name, "swipe")) {
 		*day = severalDay
 	}
 	switch *as {

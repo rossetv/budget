@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,10 +45,10 @@ func TestTheAccountsTotalLeavesOutAndNamesWhatItCannotKnow(t *testing.T) {
 	got, err := h.Accounts(t.Context(), h.alex)
 	h.must(err)
 	// 100.00 shared and 50.00 dollars at 450/500, then the 2.50 in the drawer.
-	if got.Currency.Code != "EUR" || got.Banks != 14500 || got.Kept != 250 || got.Total != 14750 {
-		t.Errorf("total %d = %d at banks + %d kept, in %s", got.Total, got.Banks, got.Kept, got.Currency.Code)
+	if got.Currency.Code != "EUR" || got.Banks != 14500 || got.Kept != 250 || *got.Have != 14750 {
+		t.Errorf("have %d = %d at banks + %d kept, in %s", *got.Have, got.Banks, got.Kept, got.Currency.Code)
 	}
-	want := []model.LeftOut{{ID: "card", Name: "card", Why: "card"}, {ID: "loan", Name: "loan", Why: "loan"}, {ID: "wallet", Name: "wallet", Why: "currencies"}, {ID: "francs", Name: "francs", Why: "no-rate"}, {ID: "dark", Name: "dark", Why: "no-balance"}}
+	want := []model.LeftOut{{ID: "wallet", Name: "wallet", Why: "currencies"}, {ID: "francs", Name: "francs", Why: "no-rate"}, {ID: "dark", Name: "dark", Why: "no-balance"}}
 	if !reflect.DeepEqual(got.LeftOut, want) {
 		t.Errorf("left out %+v", got.LeftOut)
 	}
@@ -66,7 +67,7 @@ func TestTheAccountsTotalLeavesOutAndNamesWhatItCannotKnow(t *testing.T) {
 	}
 }
 
-func TestACardIsShownInTheChosenCurrencyAndStaysOutOfTheTotal(t *testing.T) {
+func TestACardIsOwedInTheChosenCurrencyAndIsNoMoneyHad(t *testing.T) {
 	t.Parallel()
 	h, _ := manyAccounts(t)
 	card := func(currency string) (model.AccountRow, model.AccountsPage) {
@@ -81,11 +82,11 @@ func TestACardIsShownInTheChosenCurrencyAndStaysOutOfTheTotal(t *testing.T) {
 	// 7.00 euros owed, at 500 tenge and at 450 tenge a dollar.
 	for currency, want := range map[string]model.Cents{"KZT": -3500, "USD": -778} {
 		got, page := card(currency)
-		if got.Converted == nil || *got.Converted != want || got.Worth != nil || *got.Balance != -700 {
+		if got.Converted == nil || *got.Converted != want || got.Owes == nil || *got.Owes != -want || got.Worth != nil || got.Why != nil || *got.Balance != -700 {
 			t.Errorf("in %s the card shows %+v", currency, got)
 		}
-		if !slices.ContainsFunc(page.LeftOut, func(l model.LeftOut) bool { return l.ID == "card" }) {
-			t.Errorf("in %s the card is in the total", currency)
+		if slices.ContainsFunc(page.LeftOut, func(l model.LeftOut) bool { return l.ID == "card" }) {
+			t.Errorf("in %s the card is left out", currency)
 		}
 	}
 }
@@ -319,8 +320,8 @@ func TestABalanceTooLargeForThePageIsLeftOutAndNamed(t *testing.T) {
 	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", model.MaxFigure+1)
 	got, err := h.Accounts(t.Context(), h.alex)
 	h.must(err)
-	if want := []model.LeftOut{{ID: "main", Name: "Main account", Why: "too-large"}}; got.Total != 0 || !reflect.DeepEqual(got.LeftOut, want) {
-		t.Errorf("the total is %d, left out %+v", got.Total, got.LeftOut)
+	if want := []model.LeftOut{{ID: "main", Name: "Main account", Why: "too-large"}}; *got.Have != 0 || !reflect.DeepEqual(got.LeftOut, want) {
+		t.Errorf("they have %d, left out %+v", *got.Have, got.LeftOut)
 	}
 }
 
@@ -511,8 +512,8 @@ func TestAnAccountTheBankNoLongerGivesIsNamedBesideTheTotal(t *testing.T) {
 			gone = append(gone, one.ID)
 		}
 	}
-	if !slices.Equal(gone, []string{"card", "loan", "wallet", "francs", "dark"}) || len(got.Accounts) != 2 || got.Total != 14750 {
-		t.Errorf("gone %v, %d rows, total %d", gone, len(got.Accounts), got.Total)
+	if !slices.Equal(gone, []string{"card", "loan", "wallet", "francs", "dark"}) || len(got.Accounts) != 2 || *got.Have != 14750 || *got.Owed != 0 {
+		t.Errorf("gone %v, %d rows, have %d, owed %d", gone, len(got.Accounts), *got.Have, *got.Owed)
 	}
 	sams, err := h.Accounts(t.Context(), h.sam)
 	h.must(err)
@@ -902,5 +903,308 @@ func TestAMoveIsNamedByThePersonsOwnCopyOfAJointAccount(t *testing.T) {
 	h.must(err)
 	if got := statement.Entries[0].Name; got != "To Joint" {
 		t.Errorf("reads %q", got)
+	}
+}
+
+func shownCents(c *model.Cents) string {
+	if c == nil {
+		return "none"
+	}
+	return strconv.FormatInt(int64(*c), 10)
+}
+
+func rowOf(t *testing.T, page model.AccountsPage, id string) model.AccountRow {
+	t.Helper()
+	i := slices.IndexFunc(page.Accounts, func(a model.AccountRow) bool { return a.ID == id })
+	if i < 0 {
+		t.Fatalf("no account %s", id)
+	}
+	return page.Accounts[i]
+}
+
+// sums checks that what is had and owed are the sums of the rows' figures, and that no row has both.
+func sums(t *testing.T, page model.AccountsPage) {
+	t.Helper()
+	var have, owed model.Cents
+	for _, a := range page.Accounts {
+		if a.Worth != nil && a.Owes != nil {
+			t.Errorf("%s is had and owed", a.ID)
+		}
+		if a.Worth != nil {
+			have += *a.Worth
+		}
+		if a.Owes != nil {
+			owed += *a.Owes
+		}
+	}
+	for _, a := range page.Assets {
+		if a.Why == nil {
+			have += *a.Worth
+		}
+	}
+	if want := []string{shownCents(&have), shownCents(&owed), strconv.FormatInt(int64(have-owed), 10)}; !slices.Equal(want, []string{shownCents(page.Have), shownCents(page.Owed), shownCents(page.Net)}) {
+		t.Errorf("have %s, owed %s, net %s: the rows give %v", shownCents(page.Have), shownCents(page.Owed), shownCents(page.Net), want)
+	}
+}
+
+func TestTheNetWorthIsEveryWorthLessEveryDebt(t *testing.T) {
+	t.Parallel()
+	h, _ := manyAccounts(t)
+	got, err := h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	sums(t, got)
+	// The card's 7.00 and the loan's 900.00, both below zero.
+	if shownCents(got.Owed) != "90700" || shownCents(got.Net) != "-75950" {
+		t.Errorf("owed %s, net %s", shownCents(got.Owed), shownCents(got.Net))
+	}
+}
+
+func TestACardOrLoanIsOwedUnlessTheAmountCanBeTheCreditLeft(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		kind    model.AccountKind
+		balance model.Balance
+		owes    string // "" for not known
+	}{
+		"booked below zero":      {model.AccountCard, model.Balance{Amount: -41240, Booked: true}, "41240"},
+		"booked above zero":      {model.AccountCard, model.Balance{Amount: 41240, Booked: true}, ""},
+		"booked nothing":         {model.AccountCard, model.Balance{Booked: true}, "0"},
+		"available below zero":   {model.AccountCard, model.Balance{Amount: -500}, "500"},
+		"available credit":       {model.AccountCard, model.Balance{Amount: 460000}, ""},
+		"available nothing":      {model.AccountCard, model.Balance{}, ""},
+		"a loan booked as above": {model.AccountLoan, model.Balance{Amount: 620000, Booked: true}, "620000"},
+		"a loan with credit":     {model.AccountLoan, model.Balance{Amount: 100}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := oneAccount(t, "2027-04-20T12:00:00Z", 10000)
+			a := account("debt", "debt", "")
+			a.Kind = c.kind
+			conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), a)
+			h.read(conn, model.AccountRead{Account: "debt", State: model.AccountOpen, Balance: c.balance})
+			got, err := h.Accounts(t.Context(), h.alex)
+			h.must(err)
+			sums(t, got)
+			row := rowOf(t, got, "debt")
+			named := slices.Contains(got.LeftOut, model.LeftOut{ID: "debt", Name: "debt", Why: string(c.kind)})
+			if unknown := c.owes == ""; row.Worth != nil || *row.Balance != c.balance.Amount ||
+				unknown != named || unknown != (row.Why != nil) || !unknown && shownCents(row.Owes) != c.owes || unknown && row.Owes != nil {
+				t.Errorf("owes %s, row %+v, left out %+v", shownCents(row.Owes), row, got.LeftOut)
+			}
+		})
+	}
+}
+
+// movedCard is a card whose booked balance has twice moved with what was spent, the sign given being the one that
+// is owed (-1 or 1), and has then taken the balance given.
+func movedCard(t *testing.T, owed model.Cents, balance model.Balance) *home {
+	t.Helper()
+	h, _ := oneAccount(t, "2027-04-01T12:00:00Z", 10000)
+	a := account("plastic", "plastic", "")
+	a.Kind = model.AccountCard
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), a)
+	read := func(balance model.Balance, entries ...model.Entry) {
+		h.read(conn, model.AccountRead{Account: "plastic", State: model.AccountOpen, Balance: balance, Entries: entries})
+		h.now = h.now.AddDate(0, 0, 5)
+	}
+	spent := func(day model.Date, amount model.Cents) model.Entry {
+		e := on("plastic", day, amount)
+		e.Currency = "EUR"
+		return e
+	}
+	first, second, third := spent("2027-04-01", 100), spent("2027-04-05", 50), spent("2027-04-10", 30)
+	read(model.Balance{Amount: 100 * owed, Booked: true}, first)
+	read(model.Balance{Amount: 150 * owed, Booked: true}, first, second)
+	read(model.Balance{Amount: 180 * owed, Booked: true}, first, second, third)
+	read(balance, first, second, third)
+	return h
+}
+
+func TestACardInItsOwnersFavourIsNotOwedAndIsNoMoneyHad(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		owed    model.Cents
+		balance model.Balance
+		owes    string
+	}{
+		{-1, model.Balance{Amount: 2000, Booked: true}, "0"},
+		{-1, model.Balance{Amount: -2000, Booked: true}, "2000"},
+		{-1, model.Balance{Booked: true}, "0"},
+		{1, model.Balance{Amount: 2000, Booked: true}, "2000"},
+		{1, model.Balance{Amount: -2000, Booked: true}, "0"},
+		// Learnt or not, an available amount above zero can be the credit left.
+		{-1, model.Balance{Amount: 2000}, "none"},
+	} {
+		h := movedCard(t, c.owed, c.balance)
+		got, err := h.Accounts(t.Context(), h.alex)
+		h.must(err)
+		sums(t, got)
+		row := rowOf(t, got, "plastic")
+		one, err := h.Account(t.Context(), h.alex, "plastic")
+		h.must(err)
+		if shownCents(row.Owes) != c.owes || shownCents(one.Owes) != c.owes || row.Worth != nil || *row.Balance != c.balance.Amount || shownCents(got.Have) != "10000" {
+			t.Errorf("%+v: owes %s and %s on its page, have %s, row %+v", c.balance, shownCents(row.Owes), shownCents(one.Owes), shownCents(got.Have), row)
+		}
+	}
+}
+
+func TestWhatIsOwedMakesTheNetWorthAsOldAsItsRead(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-04-01T12:00:00Z", 10000)
+	a := account("debt", "debt", "")
+	a.Kind = model.AccountLoan
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), a)
+	h.read(conn, counted("debt", -500))
+	read := h.now
+	h.now = h.now.AddDate(0, 0, 3)
+	main, err := h.store.Ledger(t.Context())
+	h.must(err)
+	h.read(main.Accounts[0].Connection, counted("main", 10000))
+	got, err := h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	if got.Oldest == nil || !got.Oldest.Equal(read) {
+		t.Errorf("oldest %v, the loan was read %v", got.Oldest, read)
+	}
+}
+
+func TestAnOverdraftIsHadBelowZeroAndNotOwed(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", -3500)
+	got, err := h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	sums(t, got)
+	if row := rowOf(t, got, "main"); shownCents(row.Worth) != "-3500" || row.Owes != nil || shownCents(got.Have) != "-3500" || shownCents(got.Owed) != "0" {
+		t.Errorf("have %s, owed %s, row %+v", shownCents(got.Have), shownCents(got.Owed), row)
+	}
+}
+
+func TestACardAloneStillHasACurrencyAndACardAbroadTakesNoneAway(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, "2027-04-20T12:00:00Z")
+	a := account("plastic", "plastic", "")
+	a.Kind, a.Currency = model.AccountCard, "CHF"
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), a)
+	h.read(conn, counted("plastic", -700))
+	got, err := h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	if got.Currency.Code != "CHF" || shownCents(got.Net) != "-700" {
+		t.Errorf("in %q, net %s", got.Currency.Code, shownCents(got.Net))
+	}
+	h.approve(conn, "Sample Bank", h.now.AddDate(0, 0, 90), a, account("other", "other", ""))
+	h.read(conn, counted("plastic", -700), counted("other", 100))
+	got, err = h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	if row := rowOf(t, got, "plastic"); got.Currency.Code != "EUR" || shownCents(got.Net) != "100" || row.Why == nil || *row.Why != model.WhyNoRate {
+		t.Errorf("in %q, net %s, the card %+v", got.Currency.Code, shownCents(got.Net), row)
+	}
+}
+
+func TestWithNoOneCurrencyThereAreNoSumsAtAll(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, "2027-04-20T12:00:00Z")
+	a, b := account("one", "one", ""), account("two", "two", "")
+	b.Currency = "CHF"
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), a, b)
+	h.read(conn, counted("one", 1), counted("two", 1))
+	got, err := h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	if text := h.json(got); got.Currency.Code != "" || strings.Contains(text, `"have"`) || strings.Contains(text, `"owed"`) || strings.Contains(text, `"net"`) {
+		t.Errorf("sums with no currency: %s", text)
+	}
+}
+
+func TestTheAccountsListGivesNoGrowthAcrossASplitAsTheHoldingsPageDoes(t *testing.T) {
+	t.Parallel()
+	h, id := splitFund(t)
+	h.addMoves(id, buy("2026-04-01", unit, 105_000_000), buy("2027-02-01", unit, 12_500_000))
+	page, err := h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	if page.Assets[0].Growth == nil || *page.Assets[0].Growth != nil || *h.page(h.alex, id).Asset.Growth != nil {
+		t.Errorf("listed %s", h.json(page.Assets[0]))
+	}
+}
+
+func months(t *testing.T, h *home, p model.Person, id string) []model.MonthSum {
+	t.Helper()
+	got, err := h.AccountEntries(t.Context(), p, id, "")
+	h.must(err)
+	return got.Months
+}
+
+func TestTheMonthsAddUpEveryRowSeenAndNothingThatNeverMoved(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	var entries []model.Entry
+	for i := range 250 {
+		entries = append(entries, on("saved", "2027-04-10", model.Cents(1000+i)))
+	}
+	in := on("saved", "2027-04-02", 700)
+	in.Credit = true
+	declined, scheduled, zero, foreign, pending := on("saved", "2027-04-03", 1), on("saved", "2027-04-03", 2), on("saved", "2027-04-03", 0), on("saved", "2027-04-03", 4), on("saved", "2027-02-20", 8)
+	declined.Status, scheduled.Status, foreign.Currency, pending.Status = model.StatusRejected, model.StatusScheduled, "CHF", model.StatusPending
+	// August is the seventh month back.
+	entries = append(entries, in, declined, scheduled, zero, foreign, pending, on("saved", "2026-10-01", 3), on("saved", "2026-08-01", 5), on("saved", "2027-03-25", 16))
+	h.read(conn, counted("saved", 5000, entries...))
+	want := []model.MonthSum{{Month: "2026-11"}, {Month: "2026-12"}, {Month: "2027-01"}, {Month: "2027-02", Out: 8}, {Month: "2027-03", Out: 16}, {Month: "2027-04", In: 700, Out: 281125}}
+	if got := months(t, h, h.alex, "saved"); !slices.Equal(got, want) {
+		t.Errorf("got %+v", got)
+	}
+	older, err := h.AccountEntries(t.Context(), h.alex, "saved", "2027-04-01")
+	h.must(err)
+	searched, err := h.AccountSearch(t.Context(), h.alex, "saved", "", "shop")
+	h.must(err)
+	if older.Months != nil || searched.Months != nil {
+		t.Errorf("older rows come with %v, a search with %v", older.Months, searched.Months)
+	}
+	// Sam sees a month back, from 20 March: March began before that.
+	h.must(h.store.SetViewers(t.Context(), h.alex, "saved", []int64{h.sam.ID}))
+	if got := months(t, h, h.sam, "saved"); !slices.Equal(got, want[5:]) {
+		t.Errorf("Sam gets %+v", got)
+	}
+	if got := months(t, h, h.alex, "wallet"); got != nil {
+		t.Errorf("an account in several currencies has %+v", got)
+	}
+}
+
+func TestTheMonthsBeginWhereAWholeOneDoesAndEndWithTodays(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		days []model.Date
+		want []model.MonthSum
+	}{
+		"a history that begins part of the way into a month": {[]model.Date{"2027-02-02", "2027-03-05"},
+			[]model.MonthSum{{Month: "2027-03", Out: 100}, {Month: "2027-04"}}},
+		"a history that begins on the first": {[]model.Date{"2027-03-01"},
+			[]model.MonthSum{{Month: "2027-03", Out: 100}, {Month: "2027-04"}}},
+		"only the month it began in": {[]model.Date{"2027-04-02", "2027-04-10"}, nil},
+		"six months with nothing moved": {[]model.Date{"2026-05-02"},
+			[]model.MonthSum{{Month: "2026-11"}, {Month: "2026-12"}, {Month: "2027-01"}, {Month: "2027-02"}, {Month: "2027-03"}, {Month: "2027-04"}}},
+		"a payment waiting in a month to come": {[]model.Date{"2027-03-01", "2027-05-02"},
+			[]model.MonthSum{{Month: "2027-03", Out: 100}, {Month: "2027-04"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, conn := manyAccounts(t)
+			var entries []model.Entry
+			for _, day := range c.days {
+				entries = append(entries, on("saved", day, 100))
+			}
+			h.read(conn, counted("saved", 5000, entries...))
+			if got := months(t, h, h.alex, "saved"); !slices.Equal(got, c.want) {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestTheMonthsStopWithTheOneTheEntriesWereLastReadIn(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	h.read(conn, counted("saved", 5000, on("saved", "2027-03-01", 100), on("saved", "2027-04-10", 200)))
+	// Months later the bank's access has ended: nothing says that nothing moved since.
+	h.now = h.now.AddDate(0, 4, 0)
+	want := []model.MonthSum{{Month: "2027-03", Out: 100}, {Month: "2027-04", Out: 200}}
+	if got := months(t, h, h.alex, "saved"); !slices.Equal(got, want) {
+		t.Errorf("got %+v", got)
 	}
 }

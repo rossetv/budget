@@ -24,48 +24,64 @@
   opacity: 0.4;
 }
 
-.sh .seg + .sh-said {
-  margin-top: 16px;
+/* The chart stands on the blue, under the figure. */
+.sh-hero {
+  margin-top: 18px;
+}
+.sh-coming {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgb(255 255 255/0.8);
+}
+.sh-jumped {
+  margin-top: 8px;
+}
+.sh-read {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 62px;
 }
 .sh-said {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 4px 12px;
-  min-height: 30px;
-  margin-top: 16px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: rgb(255 255 255/0.84);
+}
+.sh-said > span {
+  display: block;
 }
 .sh-said b {
-  font: 600 22px/1.2 var(--head);
-  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #fff;
 }
-/* The words can take two lines beside the figure, which the row's height holds, so the chart stays put. */
-.sh-said span {
-  /* So that no word is left on a line of its own. */
-  text-wrap: balance;
-  flex: 1 1 0;
-  line-height: 15px;
-  font-size: 14px;
-  color: var(--mute);
-  text-align: right;
-}
-.sh-said span b {
-  font: 600 14px/15px var(--text);
-}
-.sh-said.labelled {
-  min-height: 42px;
-}
+.sh-said > b,
 .sh-fig b {
   display: block;
+  font: 600 20px/22px var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.sh-said.labelled {
+  min-height: 77px;
 }
 .sh-fig small {
   display: block;
   font-size: 12px;
   line-height: 15px;
-  color: var(--mute);
+}
+.sw .deck-card .sh-kind .seg {
+  margin-top: 0;
+}
+.sh-kind {
+  flex: none;
+  width: 148px;
 }
 /* What was paid, in the holding's own currency. */
+.sh .acc-legend b {
+  text-align: right;
+}
 .sh .acc-legend b small {
   display: block;
   font-weight: 400;
@@ -76,15 +92,14 @@
 /* A finger still scrolls the page up and down over the chart. */
 .sh-chart {
   position: relative;
-  height: 210px;
-  margin-top: 6px;
-  padding-top: 20px;
+  height: 214px;
   touch-action: pan-y;
   -webkit-user-select: none;
   user-select: none;
+  cursor: crosshair;
 }
 .sh-chart:focus-visible {
-  outline: 3px solid var(--blue);
+  outline: 3px solid #fff;
   outline-offset: 4px;
   border-radius: 4px;
 }
@@ -92,140 +107,100 @@
   position: relative;
   height: 100%;
 }
-.sh-chart svg {
-  display: block;
+.sh-plot svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   overflow: visible;
 }
-.sh-chart path {
+.sh-plot path {
   fill: none;
   stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
 }
-.sh-chart path.line {
-  stroke: #4f73ff;
+.sh-plot .line {
+  stroke: #fff;
+  stroke-width: 2.2;
+}
+.sh-plot .paid {
+  stroke: #ffd166;
+  stroke-width: 1.8;
+  stroke-dasharray: 1 5;
+}
+.sh-plot .grid path {
+  stroke: rgb(255 255 255/0.16);
+}
+.sh-plot text {
+  fill: rgb(255 255 255/0.78);
+  font: 12px var(--text);
+  font-variant-numeric: tabular-nums;
+  text-anchor: end;
+}
+/* Bought is a full disc; sold, a ring in the colour of money come in. */
+.sh-plot .bought {
+  fill: #fff;
+  stroke: #2347d8;
   stroke-width: 2;
 }
-.sh-chart path.paid {
-  stroke: var(--mute);
-  stroke-width: 1.5;
-  stroke-dasharray: 5 4;
+.sh-plot .sold {
+  fill: #2347d8;
+  stroke: var(--extra);
+  stroke-width: 2.6;
 }
-.sh-chart path.area {
-  fill: #4f73ff;
-  opacity: 0.1;
+.sh-plot .cursor path {
+  stroke: rgb(255 255 255/0.6);
 }
-.sh-dot {
-  position: absolute;
-  left: var(--x);
-  top: var(--y);
-  width: 9px;
-  height: 9px;
-  margin: -4.5px;
-  border: 2px solid var(--blue);
-  border-radius: 50%;
-  background: var(--paper);
-  pointer-events: none;
-}
-.sh-dot.sold,
-.sh-key i.sold {
-  background: var(--extra);
-  border-color: var(--ink);
-}
-.sh-at {
-  position: absolute;
-  top: 20px;
-  bottom: 0;
-  left: var(--x);
-  border-left: 1.5px solid var(--ink);
-  pointer-events: none;
-}
-.sh-y {
-  position: absolute;
-  right: 0;
-  top: calc(var(--y) - 8px);
-  padding: 2px 0 2px 5px;
-  border-radius: 4px;
-  background: var(--paper);
-  color: var(--mute);
-  font-size: 12px;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-.sh-y.high {
-  top: -18px;
-}
-.sh-y.low.left {
-  right: auto;
-  left: 0;
-  padding: 2px 5px 2px 0;
-}
-/* The line runs through both corners: the lowest figure goes below the plot, which keeps its height. */
-.sh-chart.under {
-  height: 228px;
-  padding-bottom: 18px;
-}
-.under .sh-at {
-  bottom: 18px;
-}
-.under .sh-y.low {
-  top: auto;
-  bottom: -18px;
+.sh-plot .cursor circle {
+  fill: #fff;
+  stroke: #2347d8;
+  stroke-width: 2.5;
 }
 .sh-axis {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 8px;
+  margin: 6px 0 0;
   font-size: 12px;
-  color: var(--mute);
-}
-.sh-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin-top: 10px;
-  font-size: 12px;
-  color: var(--mute);
-}
-.sh-key span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.sh-key i {
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--blue);
-  border-radius: 50%;
-}
-.sh-key i.dash {
-  width: 16px;
-  height: 0;
-  border: 0;
-  border-top: 2px dashed var(--mute);
-  border-radius: 0;
+  color: rgb(255 255 255/0.78);
 }
 .sh-range {
   display: flex;
   gap: 4px;
-  margin-top: 12px;
+  margin: 8px -6px 0;
 }
 .sh-range button {
   flex: 1;
   min-height: 44px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 14px;
   background: none;
-  color: var(--mute);
+  color: rgb(255 255 255/0.8);
   font-weight: 500;
   font-size: 14px;
+  transition: background 0.2s;
 }
 .sh-range button[aria-pressed='true'] {
-  background: var(--well);
-  color: var(--ink);
+  background: rgb(255 255 255/0.2);
+  color: #fff;
+}
+.sh .deck-foot {
+  margin-top: 16px;
+}
+/* With no line to stand on, the piggy sits on the paper's edge, under what was paid and not over it. */
+@container app (max-width: 759px) or (max-height: 559px) {
+  .sh .sh-flat ~ .deck-foot {
+    margin-bottom: 48px;
+  }
+}
+@container app (min-width: 760px) and (min-height: 560px) {
+  .sh .deck-card {
+    height: auto;
+    min-height: calc(100cqh - 28px);
+  }
+  .sh .deck-in {
+    min-height: calc(100cqh - 28px);
+  }
 }
 
 .sh-seg {
@@ -249,6 +224,10 @@
 }
 .sh .tr-top em {
   font-variant-numeric: tabular-nums;
+}
+.sh .tr-top small {
+  font-size: 13px;
+  color: var(--mute);
 }
 .sh-cols {
   display: flex;

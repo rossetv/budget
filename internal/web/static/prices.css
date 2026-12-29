@@ -2,24 +2,12 @@
 .pk-state {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 16px;
 }
 .pk-state .t {
   display: grid;
 }
 .pk-state .t b:focus {
   outline: 0;
-}
-.pk-state .dot {
-  flex: none;
-  margin-top: 19px;
-}
-.pk-state .dot:after {
-  content: none;
-}
-.pk-state[hidden] {
-  display: none;
 }
 .pk-form input[type='password'] {
   height: 48px;
@@ -38,4 +26,31 @@
 }
 .pk-form .btn {
   margin-top: 24px;
+}
+
+/* ---- the key for share prices */
+.pk-card {
+  display: contents;
+}
+.sw .pk-state {
+  margin: 4px 0 0;
+}
+.sw .pk-state .t b {
+  font: 600 min(38px, 10cqw) / 1.2 var(--head);
+}
+.sw .pk-state .hint {
+  margin-top: 4px;
+  color: rgb(255 255 255/0.88);
+}
+.sw .pk-form .field {
+  border: 0;
+}
+.sw .pk-form input[type='password'] {
+  height: 52px;
+  border-color: transparent;
+  border-radius: 16px;
+  background: var(--well);
+}
+.sw .pk-form input[type='password']:focus {
+  border-color: var(--blue);
 }

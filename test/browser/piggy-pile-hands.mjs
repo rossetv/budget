@@ -56,22 +56,27 @@ export default async function piggyPileHands({ withState, check, open, finished,
     await touch(page, 'touchEnd');
   };
 
+  // The piggy on the bar with a pile about it, and nothing of its own to do.
+  async function amongOn(dev, what, { size = phone, before } = {}) {
+    const page = await open(dev.address, size, false, before);
+    await page.settled();
+    await page.until(`budget.piggy?.at === 'bar' && !budget.piggy.entering && !budget.piggy.pet.busy`, 'the piggy on the bar');
+    await page.run(HELPERS);
+    await page.run(`(() => {
+      Object.assign(PiggyClothes, { outfitFor: () => 'bare', isLate: () => false, feastOn: () => '' });
+      pet_().wear('bare');
+      pet_().fidget = 1e9;
+      budget.piggy.pile.lies(${quoted(what)}, 3);
+    })()`);
+    await page.until(`!PiggyPiles.Heap.frame && !pet_().busy && !PiggyPiles.Heap.things.some((t) => t.el.getAnimations({ subtree: true }).length)`, 'the pile to lie still');
+    return page;
+  }
+  // Right beside the leftmost of them.
+  const beside = (page) =>
+    page.run(`(() => { const box = PiggyPiles.Heap.things.map((t) => t.el.lastChild.getBoundingClientRect()).sort((a, b) => a.left - b.left)[0]; return [box.left - 8, box.top + box.height / 2]; })()`);
+
   await withState('usual', '', async (dev) => {
-    // The piggy on the bar with a pile about it, and nothing of its own to do.
-    async function among(what, { size = phone, before } = {}) {
-      const page = await open(dev.address, size, false, before);
-      await page.settled();
-      await page.until(`budget.piggy?.at === 'bar' && !budget.piggy.entering && !budget.piggy.pet.busy`, 'the piggy on the bar');
-      await page.run(HELPERS);
-      await page.run(`(() => {
-        Object.assign(PiggyClothes, { outfitFor: () => 'bare', isLate: () => false, feastOn: () => '' });
-        pet_().wear('bare');
-        pet_().fidget = 1e9;
-        budget.piggy.pile.lies(${quoted(what)}, 3);
-      })()`);
-      await page.until(`!PiggyPiles.Heap.frame && !pet_().busy && !PiggyPiles.Heap.things.some((t) => t.el.getAnimations({ subtree: true }).length)`, 'the pile to lie still');
-      return page;
-    }
+    const among = (what, how) => amongOn(dev, what, how);
     const still = (page) => page.until(`!PiggyPiles.Heap.frame && !pet_().busy`, 'everything to come to rest');
 
     await check('pile hands: a thing dragged follows the finger, and the page is not scrolled, pulled or turned', async () => {
@@ -110,10 +115,9 @@ export default async function piggyPileHands({ withState, check, open, finished,
       expect((await page.run('budget.pulled()')) > 20, 'the page is not pulled');
       await touch(page, 'touchCancel');
       await page.until('!budget.pulled()', 'the page to go back');
-      // Right beside the leftmost of them.
-      const [x, y] = await page.run(`(() => { const box = PiggyPiles.Heap.things.map((t) => t.el.lastChild.getBoundingClientRect()).sort((a, b) => a.left - b.left)[0]; return [box.left - 8, box.top + box.height / 2]; })()`);
-      await touchDrag(page, x, y, 240, 0, 5);
-      await page.until('budget.view.ago === 1', 'a swipe to turn the week');
+      const [x, y] = await beside(page);
+      await touchDrag(page, x, y, 10 - x, 0, 5);
+      await page.until(`budget.deck.id === 'worth' && !budget.deck.moving`, 'a swipe to move to what they have');
       await finished(page);
     });
 
@@ -255,6 +259,36 @@ export default async function piggyPileHands({ withState, check, open, finished,
       const worn = await shop.run('({ ...state_(), wears: pet_().wears, hatH: pet_().hatH })');
       expect(worn.gone && !worn.busy && !worn.hatH && worn.wears.hat === 'bow', `given a present: ${quoted(worn)}`);
       await finished(shop);
+    });
+  });
+
+  await withState('one-account', '', async (dev) => {
+    await check('pile hands: with no other view, a swipe begun between the things still turns the week', async () => {
+      const page = await amongOn(dev, 'eating');
+      const [x, y] = await beside(page);
+      await touchDrag(page, x, y, 240, 0, 5);
+      await page.until('budget.view.ago === 1', 'a swipe to turn the week');
+      await finished(page);
+    });
+  });
+
+  // Here the piggy stands elsewhere on the other views, far enough that a pile would follow it.
+  await withState('swipe', 'alex', async (dev) => {
+    await check('pile hands: the things are where they were left after a look at another view', async () => {
+      const page = await amongOn(dev, 'eating');
+      const where = `PiggyPiles.Heap.things.map((t) => [t.name, Math.round(t.x), Math.round(t.y)])`;
+      const hidden = `Object.values(PiggyPiles.Heap.layers).every((el) => el.style.visibility === 'hidden')`;
+      // One of them is put at the far end, as a hand would.
+      const left = await page.run(`(() => { const [thing] = PiggyPiles.Heap.things; thing.x = 30; PiggyPiles.Heap.draw(thing); window.kept_ = [...PiggyPiles.Heap.things]; return ${where}; })()`);
+      await page.run(`budget.deck.to('worth')`);
+      await page.until(`!budget.deck.moving && ${hidden}`, 'the pile to be out of sight on the other view');
+      await page.run(`budget.deck.to('budget')`);
+      await page.until(`!budget.deck.moving && !(${hidden})`, 'the pile to be back');
+      const same = await page.run('PiggyPiles.Heap.things.length === kept_.length && kept_.every((t, i) => PiggyPiles.Heap.things[i] === t)');
+      expect(same, 'the pile was laid anew');
+      const now = await page.run(where);
+      expect(quoted(now) === quoted(left), `they lie at ${quoted(now)}, not at ${quoted(left)}`);
+      await finished(page);
     });
   });
 }

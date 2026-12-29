@@ -280,10 +280,17 @@
         'form.rl-form',
         { novalidate: true },
         h('.rl-field', { 'data-field': 'contains' }, h('label', { for: id('contains') }, 'Name contains'), contains),
-        h('.rl-line', { 'data-field': 'category' }, h('label', { for: id('category') }, 'Category'), category),
-        h('.rl-line', { 'data-field': 'amount' }, h('label', { for: id('band') }, 'Amount'), h('span.rl-band', band, amountBox)),
-        h('label.rl-line', 'Past purchases too', past),
-        h('.rl-foot', summary, extra ? h('.catacts', extra, save) : save),
+        // On a phone the rest of a new rule waits until its name is typed.
+        h(
+          '.rl-more',
+          h(
+            'div',
+            h('.rl-line', { 'data-field': 'category' }, h('label', { for: id('category') }, 'Category'), category),
+            h('.rl-line', { 'data-field': 'amount' }, h('label', { for: id('band') }, 'Amount'), h('span.rl-band', band, amountBox)),
+            h('label.rl-line', 'Past purchases too', past),
+            h('.rl-foot', summary, extra ? h('.catacts', extra, save) : save),
+          ),
+        ),
       );
       function touched() {
         if (!rule) return (form.dataset.changed = '');
@@ -620,6 +627,6 @@
     }
     load();
 
-    return budget.screen({ title: 'Category rules', card: [h('.deck-head', h('b', 'New rule')), formHost], body: [body, unsaved] });
+    return budget.screen({ title: 'Category rules', look: '.sw', card: [h('.deck-head', h('b', 'New rule')), formHost], body: [body, unsaved] });
   });
 }

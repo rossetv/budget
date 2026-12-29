@@ -96,8 +96,13 @@ button.tr-head svg {
 .tr-chart {
   --area: 200px;
   --lab: 36px;
+  /* the room under the base line, for a week that got back more than it spent */
+  --below: 0px;
   position: relative;
   margin-top: 56px;
+}
+.tr-chart.refunds {
+  --below: max(4px, calc(var(--area) * var(--deep)));
 }
 .tr-plot {
   display: flex;
@@ -175,12 +180,33 @@ button.tr-head svg {
   background-color: var(--blue);
   box-shadow: 0 0 0 2px var(--ink);
 }
+/* Net refunds hang from the base line: the fill takes no room of its own, so the amount stays above the line. */
+.tr-fill.below {
+  height: max(4px, calc(var(--area) * var(--v)));
+  margin-bottom: calc(-1 * max(4px, var(--area) * var(--v)));
+  border-radius: 3px 3px 8px 8px;
+  background: var(--good);
+}
+.tr-fill.below.sofar {
+  background: repeating-linear-gradient(135deg, var(--good) 0 6px, color-mix(in srgb, var(--good) 60%, var(--paper)) 6px 12px);
+}
+.tr-bar[aria-pressed='true'] .tr-fill.below {
+  background-color: var(--good);
+}
+.tr-base {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(var(--lab) + var(--below));
+  border-top: 1px solid var(--edge);
+  pointer-events: none;
+}
 .tr-bar[aria-pressed='true'] .tr-lab {
   color: var(--ink);
   font-weight: 500;
 }
 .tr-lab {
   display: block;
+  margin-top: var(--below);
   height: var(--lab);
   padding-top: 8px;
   font-size: 12px;
@@ -190,7 +216,7 @@ button.tr-head svg {
 .tr-line {
   position: absolute;
   inset-inline: 0;
-  bottom: calc(var(--lab) + var(--area) * var(--at));
+  bottom: calc(var(--lab) + var(--below) + var(--area) * var(--at));
   border-top: 2px dashed var(--mute);
   pointer-events: none;
   transition: bottom 0.35s var(--ease);
@@ -199,7 +225,7 @@ button.tr-head svg {
   position: absolute;
   z-index: 1;
   inset-inline: -3px;
-  bottom: calc(var(--lab) + var(--area) * var(--at));
+  bottom: calc(var(--lab) + var(--below) + var(--area) * var(--at));
   border-top: 2px dashed var(--mute);
   pointer-events: none;
   transition: bottom 0.35s var(--ease);
@@ -225,13 +251,9 @@ button.tr-head svg {
   margin-left: 8px;
   color: var(--warn);
 }
-@container app (max-width: 480px) {
-  .tr-chart.crowded .tr-amt {
-    display: none;
-  }
-  .tr-chart.crowded .tr-fill.above::after {
-    inset-block-start: -17px;
-  }
+.tr-chart.short .tr-amt {
+  padding: 0 1px;
+  font-size: 11px;
 }
 
 @media (prefers-reduced-motion: reduce) {

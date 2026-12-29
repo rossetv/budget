@@ -22,17 +22,42 @@ export default async function assets({ withState, check, open, phone, finished, 
   await withState('several-accounts', '', async (dev) => {
     await check('assets row says how many, at what price, who sees it, and never zero for no price', async () => {
       const page = await open(dev.address, phone);
-      const data = await asJson(page, '/api/accounts');
-      const fund = data.assets.find((a) => a.kind === 'shares' && a.name === 'Example Bond Fund');
-      const rows = [fund, data.assets.find((a) => a.name === 'Cash, tenge'), { ...fund, price: null, worth: null, why: 'no-price' }, { ...fund, old: true }];
-      const [priced, tenge, missing, old] = await page.run(
-        `(${JSON.stringify(rows)}).map((a) => budget.assetRow(a, ${JSON.stringify(data.currency)}).textContent)`,
-      );
+      const fund = await idOf(page, 'Example Bond Fund');
+      const cash = await idOf(page, 'Cash, tenge');
+      await page.run(`budget.push('accounts')`);
+      const row = async (id) => {
+        const at = `top_().querySelector('[data-go="asset/${id}"]')`;
+        await page.until(`!!${at}`, 'the row');
+        return page.run(`[${at}.textContent, ...[...${at}.querySelectorAll('[aria-label]')].map((e) => e.ariaLabel)].join(' ')`);
+      };
+      const priced = await row(fund);
       expect(priced.includes('42 units at €138.20') && priced.includes('€5,804.40'), priced);
+      const tenge = await row(cash);
       expect(tenge.includes('₸150,000') && tenge.includes('Sam sees it'), tenge);
-      expect(missing.includes('No price yet') && !zeroMoney.test(missing), missing);
-      expect(old.includes('Old price'), old);
+      // The same fund with no price yet, and with an old one.
       await finished(page);
+      const changed = async (change, words) => {
+        const other = await open(dev.address, phone, false, (fresh) =>
+          fresh.send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `{ const real = fetch; window.fetch = async (url, options) => {
+              const answer = await real(url, options);
+              if (String(url) !== '/api/accounts') return answer;
+              const all = await answer.json();
+              return new Response(JSON.stringify({ ...all, assets: all.assets.map((a) => (a.id === ${JSON.stringify(fund)} ? { ...a, ...${JSON.stringify(change)} } : a)) }), answer);
+            }; }`,
+          }),
+        );
+        await other.run(`budget.push('accounts')`);
+        const at = `top_().querySelector('[data-go="asset/${fund}"]')`;
+        await other.until(`${words}.test(${at}?.textContent)`, `a row saying ${words}`);
+        const said = await other.run(`${at}.textContent`);
+        await finished(other);
+        return said;
+      };
+      const missing = await changed({ price: null, worth: null, why: 'no-price' }, /No price yet/);
+      expect(!zeroMoney.test(missing), missing);
+      // The mark of an old price, with its day or without.
+      await changed({ old: true }, /Old price|Price of/);
     });
   });
 
@@ -443,7 +468,7 @@ export default async function assets({ withState, check, open, phone, finished, 
       await tap(page, '#sheet button', 'Price it by hand', 'document');
       await page.until(`!!top_().querySelector('input[name=price]')`, 'the price field');
       await type(page, 'input[name=price]', '150');
-      await shows(page, '42 units at €150.00, your price');
+      await shows(page, '42 units at €150.00, set on');
       const now = await fund();
       expect(now.typed && !now.symbol && now.price === 150000000, JSON.stringify(now));
       expect(now.name === 'Example Bond Fund' && now.units === 4200000000 && now.viewers.join() === String(sam), JSON.stringify(now));

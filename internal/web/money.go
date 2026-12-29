@@ -78,10 +78,31 @@ func (s *server) count(w http.ResponseWriter, r *http.Request, me model.Person) 
 	if err != nil {
 		return err
 	}
+	if done, err := s.askTransfer(w, r, c.Accounts, c.TransferAnswer); done || err != nil {
+		return err
+	}
 	if err := s.reader.Count(r.Context(), model.CountChoice{Accounts: c.Accounts, Confirmed: c.Confirm, Was: was}, visitor(r)); err != nil {
 		return err
 	}
 	return noContent(w)
+}
+
+// askTransfer refuses a choice of accounts that takes from the budget the transfer it follows, until the admin has
+// agreed to that. Where they only check, it answers and is done.
+func (s *server) askTransfer(w http.ResponseWriter, r *http.Request, counting []string, answer model.TransferAnswer) (done bool, err error) {
+	loses := false
+	if answer.Check || !answer.Agreed {
+		if loses, err = s.view.LosesTransfer(r.Context(), counting); err != nil {
+			return false, err
+		}
+	}
+	switch {
+	case answer.Check:
+		return true, writeJSON(w, model.TransferCheck{Loses: loses})
+	case loses:
+		return false, problemOf(http.StatusConflict, model.ProblemLosesTransfer, "")
+	}
+	return false, nil
 }
 
 // stood is how the accounts that count now, or counted when the page was drawn, must stand for its list to hold.

@@ -344,7 +344,7 @@
 
     goesOn(c) {
       const ends = this.do(() => (this.coaching = null));
-      const point = c.ready ? this.kept([this.wait(0.55, c.side === 2 ? 'beam' : c.face, [0, 0])], c) : [...c.show(), this.do(() => (c.ready = true)), ...c.hold()];
+      const point = c.ready ? this.kept([this.wait(0.55, c.side === 2 ? 'beam' : c.face, [0, 0])], c) : [...c.show(), this.do(() => (c.ready = true)), ...c.hold(), this.do(() => this.said?.())];
       return [...point, ...c.away(), ends, ...this.capOff()];
     }
 

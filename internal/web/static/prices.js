@@ -6,14 +6,13 @@
   const { view, register } = budget;
 
   const PATH = '/api/price-key';
-  const ABOUT =
-    'Prices for shares and funds come from Alpha Vantage, once a day, with a free key of your own from alphavantage.co. It learns which ones you hold, never how many.';
+  const ABOUT = 'The key is free, from alphavantage.co. It learns which shares you hold, never how many.';
 
   // What each state of the key is called and what it means. looked says when a price last came.
   const STATES = {
-    working: ['Working', (looked) => looked || 'No price has come yet. They are looked up once a day.'],
-    refused: ['Refused', () => 'Alpha Vantage no longer takes this key, so prices aren’t updated. Paste another one.'],
-    untried: ['Not tried yet', () => 'The key is saved, but Alpha Vantage couldn’t be asked. The app tries it with the next prices.'],
+    working: ['Working', (looked) => looked || 'No price has come yet'],
+    refused: ['Refused', () => 'Prices aren’t updated. Paste another key.'],
+    untried: ['Not tried yet', () => 'Alpha Vantage couldn’t be asked. It is tried with the next prices.'],
     'used-up': ['No more lookups today', () => 'Alpha Vantage gives no more prices until tomorrow.'],
   };
   const REFUSED = {
@@ -22,7 +21,8 @@
   };
 
   function sharePrices(p) {
-    const body = h('div');
+    const body = h('.pk-body');
+    const card = h('.pk-card');
     let status = null;
     // Set once the form is drawn; a later answer only changes its words, so that nothing typed is lost.
     let show = null;
@@ -61,8 +61,7 @@
     function draw() {
       const title = h('b', { tabindex: '-1' });
       const about = h('span.hint');
-      const dot = h('i.dot');
-      const state = h('.pk-state', { role: 'status' }, dot, h('span.t', title, about));
+      const state = h('.pk-state', { role: 'status' }, h('span.t', title, about));
       const input = h('input', {
         type: 'password',
         name: 'key',
@@ -75,7 +74,7 @@
         maxlength: 128,
       });
       const label = h('b');
-      const hint = h('span.hint', { id: 'price-key-hint' });
+      const hint = h('span.hint', { id: 'price-key-hint' }, ABOUT);
       input.setAttribute('aria-describedby', 'price-key-hint');
       const said = h('span', 'Save and try it');
       const go = h('button.btn.main.wide', { type: 'submit', disabled: true }, said);
@@ -116,23 +115,26 @@
         said.textContent = 'Save and try it';
         typed();
       });
-      body.replaceChildren(state, form, remove);
+      card.replaceChildren(state);
+      body.replaceChildren(form, remove);
 
       return () => {
         const has = status.state !== 'none';
-        state.hidden = remove.hidden = !has;
-        if (has) {
+        remove.hidden = !has;
+        if (!has) {
+          title.textContent = 'No key yet';
+          about.textContent = 'Prices are typed by hand';
+        } else {
           const [name, means] = STATES[status.state];
           const looked = status.looked_up;
           title.textContent = name;
           about.textContent = means(
             looked &&
-              `Prices were last looked up on ${day(looked, { weekday: 'long', day: 'numeric', month: 'long', ...yearOf(looked, view.page.today) })}.`,
+              `Last prices ${day(looked, { weekday: 'long', day: 'numeric', month: 'long', ...yearOf(looked, view.page.today) })}`,
           );
-          dot.classList.toggle('off', status.state !== 'working');
         }
+        card.closest('.deck-card').dataset.tone = status.state === 'refused' ? 'fast' : 'ok';
         label.textContent = has ? 'Change the key' : 'Your key';
-        hint.textContent = has ? 'The saved key is never shown again.' : 'Without one, everybody types their prices by hand.';
       };
     }
 
@@ -163,7 +165,7 @@
     bones();
     load();
     p.again = load;
-    return budget.page('Share prices', [h('p.hint.under', ABOUT), body]);
+    return budget.screen({ title: 'Share prices', look: '.sw', card: [h('p.sw-note', 'Alpha Vantage'), card], body });
   }
 
   register('share-prices', sharePrices);

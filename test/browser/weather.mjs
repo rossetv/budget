@@ -205,6 +205,8 @@ export default async function weather(helpers) {
       // late, would put a new ball in the place of the held one.
       await page.run(`document.querySelector('.pet').style.visibility = 'hidden';
         window.set_ = budget.sky.set; budget.sky.set = budget.sky.plays = () => {};`);
+      // Nor does the piggy kick the ball a second after it is let go of, which rightly draws it again.
+      await page.run('budget.piggy.pet.kickBall = () => []');
       for (const end of ['second finger', 'cancel']) {
         await page.run(`set_(${scene('sun')})`);
         await atRest(page);
@@ -219,7 +221,7 @@ export default async function weather(helpers) {
         expect((await page.run('budget.sky.ball()')) < before, 'the finger does not hold the ball');
         if (end === 'cancel') await touch('touchCancel', []);
         else {
-          await touch('touchStart', [lifted, { x: 30, y: 60, id: 2 }]);
+          await touch('touchStart', [lifted, { x: 30, y: at.y - 40, id: 2 }]);
           await touch('touchEnd', []);
         }
         await drawsNothing(page, `after a ${end}`);
@@ -278,4 +280,37 @@ export default async function weather(helpers) {
       }
     });
   }
+
+  await withState('swipe', 'alex', async (dev) => {
+    await check('weather on another view the piggy leaves the snow on the budget’s bar as it lies', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('snow', { level: 1 })})`);
+      await atRest(page);
+      const lies = async () => {
+        await atRest(page);
+        return page.run(`document.querySelector('.wx-ground').toDataURL()`);
+      };
+      // The piggy walks to and fro along the bar, drawn at every step.
+      const walk = () =>
+        page.run(`(() => {
+          const { pet } = budget.piggy;
+          for (const x of [40, 300, 120]) {
+            pet.now(...pet.go(x));
+            for (let i = 0; i < 200 && pet.busy; i++) pet.tick(0.034);
+          }
+        })()`);
+      const trodden = async () => {
+        const before = await lies();
+        await walk();
+        return (await lies()) !== before;
+      };
+      await page.run(`budget.deck.to('worth')`);
+      await page.until('!budget.deck.moving', 'the other view');
+      expect(!(await trodden()), 'the snow is trodden from another view');
+      await page.run(`budget.deck.to('budget')`);
+      await page.until('!budget.deck.moving', 'the budget');
+      expect(await trodden(), 'on the budget a walk leaves no tracks');
+      await finished(page);
+    });
+  });
 }

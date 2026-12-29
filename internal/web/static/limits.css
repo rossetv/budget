@@ -278,3 +278,70 @@
     left: 64px;
   }
 }
+
+/* ---- limits: past the limit the bar is all that was spent */
+.lim-text .meter {
+  height: 12px;
+  border-radius: 6px;
+}
+.lim-text .meter i {
+  border-radius: 6px;
+}
+.lim-text .meter b {
+  height: 18px;
+}
+/* passed by very little, what is beyond still shows */
+.lim-text .meter .within {
+  max-width: calc(100% - 11px);
+  border-radius: 6px 2px 2px 6px;
+  background: var(--h2);
+}
+.lim-text .meter .past {
+  left: min(calc(var(--from) + 3px), calc(100% - 8px));
+  right: 0;
+  width: auto;
+  border-radius: 2px 6px 6px 2px;
+}
+.lim-text .meter.problem {
+  background: none;
+}
+.flag.problem {
+  background: color-mix(in srgb, var(--over) 12%, transparent);
+  color: var(--over);
+}
+.sw-limit {
+  box-sizing: border-box;
+  align-items: stretch;
+  padding: 0;
+  display: flex;
+  gap: 3px;
+  height: 26px;
+  margin: 16px 0 12px;
+  border-radius: 13px;
+  background: rgb(255 255 255/0.18);
+  overflow: hidden;
+}
+.sw-limit i {
+  width: min(100%, var(--v));
+  border-radius: 13px;
+  background: #fff;
+}
+.sw-limit i + i {
+  display: none;
+}
+.sw-limit.over {
+  background: none;
+}
+.sw-limit.over i {
+  flex: none;
+  border-radius: 4px;
+}
+/* wide enough beyond to show inside the round end */
+.sw-limit.over i:first-child {
+  max-width: calc(100% - 19px);
+}
+.sw-limit.over i + i {
+  display: block;
+  flex: 1;
+  background: var(--extra);
+}

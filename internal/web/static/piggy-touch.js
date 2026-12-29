@@ -353,11 +353,11 @@
       found.push([el, left - outer.left + inset, right - outer.left - inset, top - outer.top + down]);
     };
     if (page === home) {
-      const figure = $('.big .num', cap);
+      const figure = $('.num', hands.figure());
       // The digits are lower than the line they are on.
       if (figure) add(figure, 4, figure.getBoundingClientRect().height * 0.2);
       for (const el of $$('.foot:not([hidden]) .bar, .paper, .buy', home)) add(el, el.matches('.paper') ? 24 : 4);
-    } else for (const el of $$('.gl-total, .gl-card, .ip-current', page)) add(el);
+    } else for (const el of $$('.gl-total, .gl-card, .ip-current, .sw-ledge', page)) add(el);
     found.push([null, 0, outer.width, outer.height - 4]);
     return found;
   }
@@ -594,7 +594,8 @@
     // Another finger beside the first changes nothing.
     if (!e.isPrimary) return;
     unlead();
-    if (e.button || !onBlue(e)) return;
+    // On another view than the budget's the bar is the view's own to press.
+    if (e.button || !onBlue(e) || (budget.deck?.away && e.target.closest('.bar'))) return;
     finger = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, onThing: !!budget.piggy.thingAt?.(e) };
     // With less motion it is tapped and fed, but not led about.
     if (calm()) return;
@@ -655,7 +656,7 @@
 
   // The balance, where that point is on it.
   function figureAt(e) {
-    const figure = $('.big .num', cap);
+    const figure = $('.num', hands.figure());
     const box = figure?.getBoundingClientRect();
     return box && e.clientX >= box.left - 8 && e.clientX <= box.right + 8 && e.clientY >= box.top && e.clientY <= box.bottom ? figure : null;
   }

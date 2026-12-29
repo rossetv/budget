@@ -130,6 +130,7 @@
           say();
         }),
         pet.wait(2.4, 'open', [0, 0]),
+        pet.do(() => pet.said?.()),
         pet.do(() => Heap.make(next, much)),
         pet.wait(0.35, 'wow', [-3, 1]),
         pet.wait(0.35, 'wow', [3, 1]),
@@ -178,9 +179,10 @@
   function place() {
     looking = 0;
     const at = budget.piggy.at;
-    const hidden = view.ago > 0 || at === 'notice' || budget.stack.length > 0;
+    const hidden = view.ago > 0 || at === 'notice' || budget.stack.length > 0 || budget.deck?.away || budget.deck?.where > 0.1;
     for (const el of Object.values(Heap.layers)) el.style.visibility = hidden ? 'hidden' : '';
-    if (hidden || !Heap.things.length) return;
+    // While the views move the piggy is carried along, which is no reason to move what lies there.
+    if (hidden || budget.deck?.moving || !Heap.things.length) return;
     Heap.mount();
     if (at !== 'bar' || !what || under || budget.piggy.carrying || Heap.much !== step || Math.abs(Heap.mid(step) - Heap.spot) <= 27) return;
     Heap.fade();

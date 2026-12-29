@@ -537,6 +537,9 @@ type View interface {
 	// The rest is the admin's; the caller checks that.
 	Settings(ctx context.Context) (Settings, error)
 	Setup(ctx context.Context) (Setup, error)
+	// LosesTransfer says whether the budget, or a later one, could no longer follow its transfer if these
+	// accounts, by Account.Hash, were those that count.
+	LosesTransfer(ctx context.Context, counting []string) (bool, error)
 	// PreviewBudgets changes nothing. Its errors are those of Rules.Outlook.
 	PreviewBudgets(ctx context.Context, e BudgetEdit) (BudgetOutlook, error)
 	// PreviewTracking changes nothing. ErrFuture for a day after today.

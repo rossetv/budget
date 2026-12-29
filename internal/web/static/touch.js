@@ -18,10 +18,13 @@
   }
 
   app.addEventListener('pointerdown', (e) => {
+    // Another finger beside the first changes nothing: what is under way goes on.
+    if (!e.isPrimary) return;
+    // A mouse beside a finger is a press of its own, and calls off what the finger was doing.
+    finish(true);
     swallow = false;
-    press = null;
     // A receipt on show swipes by itself, and must drag neither the sheet nor the page behind.
-    if (e.button || !e.isPrimary || e.target.closest('.viewer')) return;
+    if (e.button || e.target.closest('.viewer')) return;
     // What dims the page behind a sheet must not drag it either.
     if (e.target.closest('.dim')) return;
     // A slider takes the whole of its drag, however far it drifts.
@@ -50,14 +53,15 @@
     } else if (top()) {
       // A chart reads its own drag, from its first pixel.
       if (e.clientX - app.getBoundingClientRect().left < 34 && !wide() && !on('.sh-chart')) kind = 'back';
-    } else if (on('.week') && !on('.acct') && !(isMouse && wide())) {
+    } else if (on('.week') && !on('.acct') && (budget.deck?.takes(e.target) || !(isMouse && wide()))) {
       kind = 'home';
-      canDrag = isMouse && on('.hero,.cap') && budget.canPull();
+      canDrag = isMouse && !wide() && on('.hero,.cap') && budget.canPull();
     }
     if (!kind) return;
     press = {
       kind,
       canDrag,
+      deck: kind === 'home' && !!budget.deck?.takes(e.target),
       x: e.clientX,
       y: e.clientY,
       id: e.pointerId,
@@ -78,7 +82,11 @@
       top().stop?.();
       return 'back';
     }
-    if (isSideways && view.page?.period) {
+    if (isSideways && press.deck) {
+      budget.deck.start();
+      return 'deck';
+    }
+    if (isSideways && view.page?.period && !budget.deck?.away) {
       view.settle?.();
       return 'period';
     }
@@ -104,8 +112,8 @@
 
   addEventListener('pointermove', (e) => {
     if (!press || e.pointerId !== press.id) return;
-    // A finger the piggy runs after leads it, and moves nothing else.
-    if (budget.piggy?.led) return (press = null);
+    // A finger the piggy runs after leads it, and moves nothing else; a drag already under way is seen to its end.
+    if (budget.piggy?.led && !press.now) return (press = null);
     const dx = e.clientX - press.x;
     const dy = e.clientY - press.y;
     press.seen.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
@@ -124,18 +132,20 @@
     if (press.now === 'sheet') budget.drag(dy);
     else if (press.now === 'back') budget.place(top(), Math.max(0, dx));
     else if (press.now === 'pull') budget.pullTo(dy);
+    else if (press.now === 'deck') budget.deck.drag(dx);
     else dragPeriod(dx);
   });
 
-  function lift(e) {
-    if (!press || e.pointerId !== press.id) return;
+  // Sees the press to its end, from where the pointer was last. One called off goes to where it rests, and is not
+  // taken as let go.
+  function finish(isOff) {
     const was = press;
-    const [vx, vy] = speed(was);
-    const dx = e.clientX - was.x;
-    const dy = e.clientY - was.y;
-    const isOff = e.type === 'pointercancel';
     press = null;
-    if (!was.now) return;
+    if (!was?.now) return;
+    const [vx, vy] = speed(was);
+    const last = was.seen.at(-1);
+    const dx = last.x - was.x;
+    const dy = last.y - was.y;
     view.held = false;
     if (was.now === 'sheet') budget.drop(dy, vy, isOff);
     else if (was.now === 'back') {
@@ -144,7 +154,8 @@
         const page = top();
         page.stop = spring(page.x, 0, vx, (x) => budget.place(page, x), null, 260);
       }
-    } else if (was.now === 'pull') budget.letGo();
+    } else if (was.now === 'pull') isOff ? budget.pullBack() : budget.letGo();
+    else if (was.now === 'deck') budget.deck.drop(isOff ? 0 : vx);
     else if (view.slide) {
       const { dir } = view.slide;
       if (!isOff && (was.dx * dir > pager.clientWidth * 0.32 || vx * dir > 420))
@@ -156,8 +167,7 @@
     }
     budget.stillAgain();
   }
-  addEventListener('pointerup', lift);
-  addEventListener('pointercancel', lift);
+  for (const name of ['pointerup', 'pointercancel']) addEventListener(name, (e) => e.pointerId === press?.id && finish(name === 'pointercancel'));
   app.addEventListener(
     'click',
     (e) => {
@@ -187,7 +197,12 @@
   home.addEventListener(
     'touchstart',
     (e) => {
-      startY = budget.canPull() && e.touches.length === 1 && !e.target.closest('.pet, .thing') ? e.touches[0].clientY : null;
+      // A second finger leaves a pull under way as it is, and starts none.
+      if (e.touches.length > 1) {
+        if (!isPulling) startY = null;
+        return;
+      }
+      startY = budget.canPull() && !e.target.closest('.pet, .thing') ? e.touches[0].clientY : null;
       startX = e.touches[0].clientX;
       isPulling = false;
     },
@@ -203,7 +218,7 @@
       const aside = Math.abs(e.touches[0].clientX - startX);
       if (!isPulling) {
         if (Math.max(Math.abs(down), aside) < 5) return;
-        if (down <= 0 || aside > down || press?.now === 'period') return (startY = null);
+        if (down <= 0 || aside > down || ['period', 'deck'].includes(press?.now)) return (startY = null);
         isPulling = view.held = true;
         budget.stopPull();
       }
@@ -298,6 +313,7 @@
       items.at((at + by) % items.length).focus();
     } else if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
       if (stack.length || up || menu || e.altKey || e.metaKey || e.ctrlKey) return;
+      if (budget.deck?.key(e)) return;
       budget.turn(view.ago + (e.key === 'ArrowLeft' ? 1 : -1));
     } else if (e.key === 'Tab' && up) {
       // The focus goes round inside the sheet, over the controls that are really there.

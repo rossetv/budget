@@ -13,6 +13,7 @@ import (
 
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/view"
 )
 
@@ -291,5 +292,94 @@ func TestAMemberGivesAnAccountBackToTheAdminAndToNobodyElse(t *testing.T) {
 	}
 	if got := giveTo(alex); got != "Sam,Jamie" {
 		t.Errorf("Alex may give it to %q", got)
+	}
+}
+
+func TestTheAccountsSumsAndMonthsGoOutByTheNamesThePageReads(t *testing.T) {
+	t.Parallel()
+	s, _ := accountSite(t)
+	ledger, err := s.store.Ledger(t.Context())
+	must(t, err)
+	read := model.AccountRead{Account: "main", State: model.AccountOpen, Balance: model.Balance{Amount: 4200}, Entries: []model.Entry{{
+		Account: "main", Reference: "one", Status: model.StatusBooked, Amount: 700, Currency: "EUR", BookingDate: model.DateOf(noon),
+	}, {
+		// The history begins with an earlier month, so that this one is whole.
+		Account: "main", Reference: "older", Status: model.StatusBooked, Amount: 1, Currency: "EUR", BookingDate: model.DateOf(noon).AddDays(-10),
+	}}}
+	for _, a := range ledger.Accounts {
+		if a.Hash == "main" {
+			read.Ticks = a.Ticks
+		}
+	}
+	_, err = s.store.SaveRead(t.Context(), model.Read{Connection: ledger.Accounts[0].Connection, At: noon, Accounts: []model.AccountRead{read}})
+	must(t, err)
+
+	page := s.do(t, "GET", "/api/accounts", sam, "").Body.String()
+	for _, want := range []string{`"have":4200`, `"owed":0`, `"net":4200`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %s in %s", want, page)
+		}
+	}
+	if strings.Contains(page, `"total"`) {
+		t.Errorf("a total is still sent: %s", page)
+	}
+	want := fmt.Sprintf(`"months":[{"month":%q,"in":0,"out":700}]`, noon.Format("2006-01"))
+	if got := s.do(t, "GET", "/api/accounts/main/entries", sam, "").Body.String(); !strings.Contains(got, want) {
+		t.Errorf("no %s in %s", want, got)
+	}
+}
+
+func TestAChangeThatEndsTheBudgetsTransferIsSavedOnlyOnceAgreedTo(t *testing.T) {
+	t.Parallel()
+	s, reader := accountSite(t)
+	var paid []model.Entry
+	for i, day := range []model.Date{"2027-02-10", "2027-02-17", "2027-02-24", "2027-03-03"} {
+		paid = append(paid, model.Entry{Account: "main", Reference: fmt.Sprint("pay-", i), Status: model.StatusBooked, Credit: true, Amount: 45000,
+			Currency: "EUR", Kind: model.EntryTransfer, BookingDate: day, Debtor: model.Party{Name: "Sample Studio", IBAN: "DE89370400440532013000"}})
+	}
+	l, err := s.store.Ledger(t.Context())
+	must(t, err)
+	main := l.Accounts[slices.IndexFunc(l.Accounts, func(a model.Account) bool { return a.Hash == "main" })]
+	_, err = s.store.SaveRead(t.Context(), model.Read{Connection: main.Connection, At: noon, Accounts: []model.AccountRead{
+		{Account: "main", Ticks: main.Ticks, State: model.AccountOpen, Entries: paid}}})
+	must(t, err)
+	s.setUp(t)
+	l, err = s.store.Ledger(t.Context())
+	must(t, err)
+	transfers := rules.New(l, noon).Budget().Transfers
+	if len(transfers) != 1 {
+		t.Fatalf("transfers %+v", transfers)
+	}
+	must(t, s.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Matched: true, Pick: transfers[0].ID}}}}, nil
+	}))
+
+	const instead = `{"accounts":["own"],"confirm":["own"],"was":["main"]%s}`
+	const beside = `{"accounts":["main","own"],"confirm":["own"],"was":["main"]%s}`
+	for _, c := range []struct {
+		body, more string
+		code       int
+		says       string
+	}{
+		{beside, `,"check":true`, http.StatusOK, `{"loses":false}`},
+		{instead, `,"check":true`, http.StatusOK, `{"loses":true}`},
+		{instead, ``, http.StatusConflict, string(model.ProblemLosesTransfer)},
+	} {
+		w := s.do(t, "PUT", "/api/accounts", alex, fmt.Sprintf(c.body, c.more))
+		if w.Code != c.code || !strings.Contains(w.Body.String(), c.says) {
+			t.Errorf("%s %s: %d %s, want %d %s", c.body, c.more, w.Code, w.Body, c.code, c.says)
+		}
+	}
+	if len(reader.choices) != 0 {
+		t.Fatalf("saved without a yes: %+v", reader.choices)
+	}
+	s.must204(t, "PUT", "/api/accounts", fmt.Sprintf(beside, ""))
+	out := fmt.Sprintf(`{"people":[%d],"was":[%[1]d],"counted":true,"counts":false`, s.sam.ID)
+	if w := s.do(t, "PUT", "/api/accounts/main/viewers", alex, out+`}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), string(model.ProblemLosesTransfer)) {
+		t.Errorf("on who sees it: %d %s", w.Code, w.Body)
+	}
+	s.must204(t, "PUT", "/api/accounts/main/viewers", out+`,"agreed":true}`)
+	if len(reader.choices) != 2 {
+		t.Errorf("%d saves, want 2", len(reader.choices))
 	}
 }

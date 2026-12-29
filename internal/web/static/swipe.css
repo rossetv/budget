@@ -1,0 +1,570 @@
+/* The home that swipes from the budget to all they have. */
+:root {
+  /* What each group is drawn in on the paper; on the blue it is a lighter step of the same. */
+  --sw-everyday: light-dark(#4f73ff, #6f8dff);
+  --sw-savings: light-dark(#1f9d68, #2fae78);
+  --sw-investments: light-dark(#8a5cf0, #9a78f5);
+  --sw-owned: light-dark(#d9548c, #e0689b);
+  --sw-owed: light-dark(#e2795a, #ffab91);
+}
+.sw-names[hidden],
+.sw-face[hidden],
+.sw-say[hidden],
+.sw-panel[hidden] {
+  display: none;
+}
+
+/* ---- the names of the views, in the title's place */
+.sw-names {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(100% - 78px - var(--safe-right));
+  height: 46px;
+  padding-left: calc(24px + var(--safe-left));
+  overflow: hidden;
+  opacity: calc(1 - 2.6 * var(--p));
+  transform: translateY(var(--y));
+  mask: linear-gradient(90deg, transparent 4px, #000 24px calc(100% - 36px), transparent);
+  touch-action: pan-y;
+}
+.sw-list {
+  position: relative;
+  display: inline-flex;
+  gap: 18px;
+}
+.sw-list button {
+  --on: 0;
+  flex: none;
+  height: 46px;
+  padding: 22px 0 0;
+  border: 0;
+  background: none;
+  color: rgb(255 255 255 / calc(0.66 + 0.34 * var(--on)));
+  font: 500 17px/24px var(--text);
+  white-space: nowrap;
+}
+.sw-list button:focus-visible {
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+.cap.tight .sw-names,
+:is(.blank, .wait) .sw-names {
+  visibility: hidden;
+}
+/* The budget's own title gives way to its name, and comes back in the small header. What says more than "Balance"
+   stands where the age line is, and that beside it. */
+.decked .cap h1.plain {
+  opacity: calc(4 * var(--p) - 3);
+  /* Unseen under a name, it would take the finger meant for it. */
+  pointer-events: none;
+}
+.decked .cap h1:not(.plain) {
+  top: 46px;
+  font-size: 14px;
+  line-height: 22px;
+  transform: translateY(calc(var(--y) + var(--p) * -34px));
+  --drop: 0px;
+}
+.decked .cap:not(.bare):has(h1:not(.plain)) .sync {
+  opacity: 0;
+}
+/* The names end where the refresh begins, so it reaches down and not up into them. The figure below it does not
+   lie over its last line. */
+.decked .sync {
+  z-index: 1;
+}
+.decked .sync:before {
+  top: 0;
+  bottom: -18px;
+}
+
+/* ---- the other views' title, age and figure, laid as the budget's are */
+.sw-faces {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0;
+}
+.sw-face {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.sw-title,
+.sw-age {
+  position: absolute;
+  left: calc(24px + var(--safe-left));
+  margin: 0;
+  white-space: nowrap;
+}
+.sw-title {
+  top: 12px;
+  font: 500 13.3px/19px var(--text);
+  opacity: calc(4 * var(--p) - 3);
+  pointer-events: none;
+}
+.sw-age {
+  top: 46px;
+  font-size: 14px;
+  line-height: 22px;
+  opacity: calc(0.84 - 3.5 * var(--p));
+  transform: translateY(var(--y));
+}
+.sw-sum {
+  --size: 76;
+  position: absolute;
+  left: calc(23px + var(--safe-left));
+  bottom: -156px;
+  font: 600 calc(var(--size) * 1px) / 1.1 var(--head);
+  transform-origin: 0 100%;
+  transform: translateY(calc(var(--y) + var(--p) * -97px)) scale(calc(1 - (1 - 27.4 / var(--size)) * var(--p)));
+}
+.sw-sum.four {
+  --size: 68;
+}
+.sw-sum.five {
+  --size: 58;
+}
+.sw-sum.six {
+  --size: 46;
+}
+.sw-sum .num small {
+  font-size: calc(0.5em * (1 + 0.45 * var(--p)));
+}
+.sw-says {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.sw-say {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+  max-width: 300px;
+  font-size: 17px;
+  line-height: 1.4;
+  color: rgb(255 255 255/0.94);
+  text-wrap: pretty;
+}
+.sw-say b {
+  font-weight: 600;
+  color: #fff;
+}
+.sw-out {
+  display: block;
+  width: max-content;
+  white-space: nowrap;
+}
+.sw-nb {
+  display: block;
+  white-space: nowrap;
+}
+.sw-owes {
+  display: inline-block;
+  width: 14px;
+  height: 5px;
+  border-radius: 3px;
+  background: #ffab91;
+  margin: 0 6px 3px 1px;
+}
+
+/* ---- one bar for everything */
+.sw-whole {
+  visibility: hidden;
+  position: absolute;
+  inset: 0;
+}
+.sw-strip .sw-whole {
+  visibility: visible;
+}
+.sw-strip .bar > i {
+  visibility: hidden;
+}
+.sw-strip .bar:after {
+  display: none;
+}
+.sw-strip .bar {
+  background: rgb(255 255 255/0.16);
+}
+.sw-part {
+  --everyday: #dbe4ff;
+  --savings: #93e6bd;
+  --investments: #cdb9ff;
+  --owned: #ffb3d3;
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: calc(5px * var(--apart, 1));
+  background: color-mix(in oklab, var(--c), #1d3fd1 calc(var(--step, 0%) * 0.55 * var(--apart, 1)));
+}
+.sw-part.everyday {
+  --c: var(--everyday);
+}
+.sw-part.savings {
+  --c: var(--savings);
+}
+.sw-part.investments {
+  --c: var(--investments);
+}
+.sw-part.owned {
+  --c: var(--owned);
+}
+/* The budget's parts keep their colours where its view has them, and are one with the rest of everyday money on
+   Net worth: they blend over on the way. */
+.sw-part.left {
+  --c: color-mix(in oklab, #fff, var(--everyday) var(--near, 0%));
+  border-radius: 0;
+}
+.sw-part.extra {
+  --c: color-mix(in oklab, var(--extra), var(--everyday) var(--near, 0%));
+  border-radius: 0 calc(7px * var(--apart, 1)) calc(7px * var(--apart, 1)) 0;
+}
+.sw-part.due {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--extra), var(--everyday) var(--near, 0%)) 0 3px,
+    color-mix(in oklab, rgb(255 209 102/0.45), var(--everyday) var(--near, 0%)) 3px 5px
+  );
+}
+.sw-tag {
+  position: absolute;
+  left: 0;
+  top: 9px;
+  padding: 0 1px 0 11px;
+  white-space: nowrap;
+  color: #14205a;
+  pointer-events: none;
+}
+.sw-tag small {
+  display: block;
+  font: 500 13px/20px var(--text);
+}
+.sw-tag strong {
+  display: block;
+  font: 600 17px/22px var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.sw-tag.all {
+  padding-left: 9px;
+}
+.sw-tag.all small {
+  font-size: 12.5px;
+}
+/* What is owed lies along the end of the bar while all of it is in view. */
+.sw-owing {
+  position: absolute;
+  display: block;
+  left: var(--x, 0);
+  width: var(--w, 0);
+  height: 5px;
+  margin-top: -10px;
+  border-radius: 3px;
+  background: #ffab91;
+  opacity: 0;
+}
+[data-view] .bar {
+  cursor: pointer;
+}
+/* A sideways finger is the deck's, also on the words. */
+.decked .cap,
+.decked .paper {
+  touch-action: pan-y;
+}
+.decked .hero {
+  cursor: grab;
+}
+.decked .hero:active {
+  cursor: grabbing;
+}
+
+/* ---- on another view the budget's things are away, and what was going on there waits */
+.week.sw-gone :is(.cap h1, .big, .stay > .say, .setit, .split),
+.week[data-view]:not(.busy, .pulled) .sync,
+.week:is(.busy, .pulled) .sw-age,
+.week.sw-gone :is(.wx, .petheap) {
+  visibility: hidden;
+}
+.week.sw-gone .paper > :not(.sw-lists) {
+  display: none;
+}
+.week[data-view] ~ .now,
+#home:has(.week[data-view]) ~ .now {
+  display: none;
+}
+.sw-moving :is(.wx, .petheap) {
+  opacity: var(--here, 1);
+}
+.week[data-view] .foot[hidden],
+.sw-moving .foot[hidden] {
+  display: flow-root;
+}
+
+/* ---- the lists */
+/* Until the budget's own list has gone, the others lie over it. */
+.sw-lists {
+  position: absolute;
+  inset: 10px calc(24px + var(--safe-right)) auto calc(24px + var(--safe-left));
+}
+.week.sw-gone .sw-lists {
+  position: relative;
+  inset: auto;
+}
+.paper > .sw-lists {
+  z-index: 0;
+}
+.sw-panel {
+  position: absolute;
+  inset: 0 0 auto;
+  min-height: calc(100cqh - 68px - 44px);
+}
+.sw-moving .paper {
+  overflow: clip;
+}
+.week[data-view] .sw-panel.here {
+  position: relative;
+}
+.sw-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 54px;
+}
+.sw-top h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.sw-panel section {
+  margin-top: 24px;
+}
+.sw-top + section {
+  margin-top: 0;
+}
+.sw-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sw-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: calc(100% + 16px);
+  min-height: 64px;
+  margin: 0 -8px;
+  padding: 9px 8px 9px 25px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  text-align: left;
+  transition:
+    background 0.2s,
+    scale 0.35s var(--ease);
+}
+.sw-line:active {
+  background: var(--tint);
+  scale: 0.985;
+}
+@media (hover: hover) {
+  .sw-line:hover {
+    background: var(--tint);
+  }
+}
+/* The colour of each is the colour of its part of the bar. */
+.sw-line.everyday {
+  --c: var(--sw-everyday);
+}
+.sw-line.savings {
+  --c: var(--sw-savings);
+}
+.sw-line.investments {
+  --c: var(--sw-investments);
+}
+.sw-line.owned {
+  --c: var(--sw-owned);
+}
+.sw-line.owed {
+  --c: var(--sw-owed);
+}
+.sw-rule {
+  position: absolute;
+  left: 8px;
+  top: 2px;
+  bottom: 2px;
+  width: 5px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--c), var(--paper) var(--step));
+}
+.sw-line .t {
+  flex: 1;
+  min-width: 0;
+}
+.sw-line b {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.sw-line small {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--mute);
+}
+.sw-line .t small > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sw-end {
+  flex: none;
+  text-align: right;
+}
+.sw-end em {
+  font: 500 17px/1.35 var(--head);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sw-end small {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.sw-end small.sh-up {
+  color: var(--good);
+  font-weight: 500;
+}
+.sw-end small.sh-down {
+  color: var(--over);
+  font-weight: 500;
+}
+.dk-sees {
+  display: inline-flex;
+  flex: none;
+  margin-right: 6px;
+}
+.dk-sees .av {
+  width: 17px;
+  height: 17px;
+  font-size: 9.5px;
+}
+.dk-sees .av + .av {
+  margin-left: -4px;
+  box-shadow: 0 0 0 1.5px var(--paper);
+}
+.dk-lock {
+  opacity: 0.8;
+}
+.sw-spark {
+  flex: none;
+  width: 58px;
+  color: var(--c);
+  overflow: visible;
+}
+.sw-spark path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.sw-spark circle {
+  fill: currentColor;
+}
+.sw-line:has(.sw-spark) {
+  min-height: 72px;
+}
+.sw-line:has(.sw-spark) .sw-end {
+  min-width: 84px;
+}
+.sw-cols {
+  display: flex;
+  justify-content: flex-end;
+  gap: 13px;
+  margin: -4px 0 0;
+  font-size: 12px;
+  color: var(--mute);
+}
+.sw-cols span:first-child {
+  width: 58px;
+}
+.sw-cols span:last-child {
+  min-width: 84px;
+  text-align: right;
+}
+.sw-line.plain {
+  min-height: 58px;
+  padding-left: 8px;
+}
+.sw-flows li + li .sw-line::before {
+  content: '';
+  position: absolute;
+  inset: 0 8px auto;
+  height: 1px;
+  background: var(--line);
+}
+.sw-left {
+  margin: 22px 0 0;
+  font-size: 13px;
+  color: var(--mute);
+}
+.sh-up {
+  color: var(--good);
+}
+.sh-down {
+  color: var(--over);
+}
+
+@container app (max-width: 380px) {
+  .sw-sum.five {
+    --size: 52;
+  }
+  .sw-spark {
+    display: none;
+  }
+  .sw-cols span:first-child {
+    display: none;
+  }
+}
+
+/* a computer's window: the colour stands beside the list */
+@container app (min-width: 760px) and (min-height: 560px) {
+  .sw-names {
+    top: 4px;
+    width: calc(100% - 70px);
+    padding-left: 28px;
+    mask: none;
+  }
+  .sw-list {
+    gap: 12px;
+  }
+  .sw-list button {
+    font-size: 14px;
+  }
+  .decked .cap h1:not(.plain),
+  .sw-age {
+    left: 28px;
+    top: 50px;
+  }
+  .sw-sum {
+    --size: 78;
+    left: 26px;
+    bottom: calc(-50cqh + 53px);
+  }
+  .sw-sum.four {
+    --size: 72;
+  }
+  .sw-sum.five {
+    --size: 60;
+  }
+  .sw-sum.six {
+    --size: 50;
+  }
+  .sw-says {
+    top: calc(50cqh - 46px);
+  }
+  .sw-lists {
+    inset: 24px 48px auto;
+  }
+}
+
+/* ---- the piggy on the page of an account or a holding */
+.pet:is([data-at='line'], [data-at='months'], [data-at='edge']) {
+  z-index: 3;
+}

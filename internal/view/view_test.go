@@ -625,7 +625,7 @@ func TestSettingsListEachBankWithItsAccounts(t *testing.T) {
 		`"accounts":[{"id":"main","name":"Main account","icon":"card","kind":"current","ending":"5678","currency":"EUR","state":"open","counts":true}],"gone":[]},` +
 		`{"id":2,"country":"IE","name":"Sample Savings","connected":true,"accessEnds":"2027-06-16","updated":"2027-05-04T11:30:00Z",` +
 		`"accounts":[{"id":"joint","name":"Joint account","icon":"card","kind":"current","ending":"4300","currency":"EUR","state":"open","counts":true},` +
-		`{"id":"pocket","name":"Pocket","icon":"card","kind":"current","ending":"","currency":"EUR","state":"open","counts":false}],"gone":[]}]`
+		`{"id":"pocket","name":"Pocket","icon":"card","kind":"pocket","ending":"","currency":"EUR","state":"open","counts":false}],"gone":[]}]`
 	if got := asJSON(t, s.Banks); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
