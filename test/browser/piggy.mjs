@@ -431,12 +431,15 @@ export default async function piggy(helpers) {
       const resting = (await page.run('frames_')) - from;
       // Half a second is 30 frames, and about 6 drawings.
       expect(resting <= 10, `${resting} frames asked for in half a second of standing still`);
-      await page.until('!!pig_.timer', 'it to rest');
-      const [asked, sleeping] = await page.run(`(() => {
+      // Seen resting and sent in one call: between two, the rest may end and leave a frame booked already.
+      await page.until(`(() => {
+        if (!pig_.timer) return false;
         const before = frames_;
         pig_.now(...pig_.leap(0, 16));
-        return [frames_ - before, !!pig_.timer];
-      })()`);
+        window.sent_ = [frames_ - before, !!pig_.timer];
+        return true;
+      })()`, 'it to rest, and to be sent');
+      const [asked, sleeping] = await page.run('sent_');
       expect(asked === 1 && !sleeping, `sent to jump, it asked for ${asked} frames at once and slept on: ${sleeping}`);
       await page.run('pig_.stop()');
       await finished(page);
