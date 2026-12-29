@@ -417,7 +417,7 @@
       );
       // One made after the last close is joined to the line, level: no price is known since.
       const last = points.at(-1);
-      const late = marks.findLast((mark) => mark.day > last.day);
+      const late = marks.find((mark) => mark.day > last.day); // the newest comes first
       const level = late && draws('path', 'level');
       level?.setAttribute('d', `M${last.x.toFixed(1)} ${last.y.toFixed(1)}H${late.x.toFixed(1)}`);
       dots.replaceChildren(

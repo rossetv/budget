@@ -1347,6 +1347,24 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
+  await charts('two purchases after the last close are both joined to the line', async (dev) => {
+    const page = await app(dev);
+    // The closes end a few days short, and a second purchase is made between there and the newest.
+    await answering(page, HOLDING, `(a) => {
+      const closes = a.closes.slice(0, -5);
+      const day = new Date(Date.parse(closes.at(-1)[0]) + 864e5).toISOString().slice(0, 10);
+      const [newest, ...older] = a.own.moves;
+      return { ...a, closes, own: { ...a.own, moves: [newest, { ...newest, id: 'between', day }, ...older] } };
+    }`);
+    await go(page, await idOf(page, 'Alder Trust'));
+    await drawn(page);
+    const { marks } = await chartOf(page);
+    const to = await page.run(`Number(top_().querySelector('.sh-plot path.level').getAttribute('d').split('H')[1])`);
+    const last = Math.max(...marks.map(([x]) => x));
+    expect(Math.abs(to - last) < 0.2, `the level stroke ends at ${to}, the last mark is at ${last}`);
+    await finished(page);
+  });
+
   await charts('the piggy rests clear of every figure of the grid and of the prices at the end of the line', async (dev) => {
     const hidden = [];
     for (const size of [phone, { width: 320, height: phone.height }]) {
