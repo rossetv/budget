@@ -116,6 +116,12 @@ button.tr-head svg {
   border-bottom: 2px solid var(--line);
   color: var(--mute);
 }
+/* A refund's room below may not fit: nothing gives way to it, so every bar keeps its foot on the base line. */
+.tr-amt,
+.tr-fill,
+.tr-lab {
+  flex-shrink: 0;
+}
 .tr-bar {
   position: relative;
   flex: 1;
