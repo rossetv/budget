@@ -990,6 +990,23 @@ export default async function piggyVisit(helpers) {
       });
     }
 
+    for (const [what, id] of [['another view', 'worth'], ['Accounts', 'accounts']]) {
+      await check(`piggy-visit the line of a skeleton that ${what} cuts short is said back on the budget, once`, async () => {
+        const page = await standing(dev);
+        await answer(page, `used_(period)`);
+        await page.run(`{ const { line } = budget.piggy; const say = line.say; window.said_ = []; line.say = (words, ...args) => (said_.push(words), say(words, ...args)); }`);
+        await until(page, 'kept_().bones', 'the scene begun');
+        const [leave, back] = id === 'worth' ? views : pageOf(id);
+        await leave(page);
+        await played(page);
+        await back(page);
+        await played(page);
+        const said = await page.run('said_');
+        expect(said.length === 1 && said[0].startsWith('Down to the bones until '), `it said ${quoted(said)}`);
+        await finished(page);
+      });
+    }
+
     await check('piggy-visit a card that was cut is dropped if a refund makes it untrue, and brings no second one', async () => {
       const page = await saying(over);
       await turn(page, 'worth');
