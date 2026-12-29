@@ -1093,6 +1093,27 @@ export default async function accounts({
   );
 
   await withState('several-accounts', '', (dev) =>
+    check('accounts an amount nobody knows gets no minus', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ const real = fetch; window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        if (!String(url).startsWith('/api/accounts/')) return answer;
+        const data = await answer.json();
+        // No rate to tenge, and a third currency the bank names with no amount.
+        if (data.entries) data.entries = [{ ...data.entries[0], signed: -700, amount: 700, kind: 'purchase', currency: undefined, worth: undefined, original: { currency: 'USD' } }];
+        else data.worth_in = { code: 'KZT', decimals: 0 };
+        return new Response(JSON.stringify(data), answer);
+      }; }`);
+      await openAccount(page, 'Budget');
+      await page.until(`!!top_().querySelector('.sum small')`, 'the row');
+      const [big, small] = await page.run(`[...top_().querySelector('.sum').children].map((one) => one.textContent)`);
+      expect(big === '−€7.00' && small === 'in USD', `the row reads ${big} over ${small}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
     check('accounts renaming a move named by its account starts from the bank’s words', async () => {
       const page = await open(dev.address, phone);
       await openAccounts(page);

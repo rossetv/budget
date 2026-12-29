@@ -691,7 +691,8 @@
     // Where the account's currency is not the person's, money out is a minus on both amounts, as in Savings.
     const code = (entry.currency || currency).code;
     if (into?.code && code !== into.code && entry.signed < 0 && !NEVER.includes(entry.kind)) {
-      for (const sum of button.querySelectorAll('.sum > *')) sum.prepend('−');
+      // Where a currency is all that is known, there is no amount to take a minus.
+      for (const sum of button.querySelectorAll('.sum > *')) if (/\d/.test(sum.textContent)) sum.prepend('−');
     }
     // What is in no sum of the budget is nothing to grey out or strike through here, where money did move: a move,
     // and all of an account that does not count.
