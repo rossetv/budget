@@ -1047,7 +1047,9 @@ export default async function piggyVisit(helpers) {
       await answer(page, over);
       await page.until('budget.piggy.pet.stand && budget.piggy.pet.pose.show === 1', 'the card');
       await turn(page, 'worth');
-      expect(await page.run(`!budget.piggy.pet.pose.show && budget.piggy.pet.outfit !== 'coach'`), 'it holds the card there');
+      // With less motion the next drawing may be a moment away, and the clothes change at a drawing.
+      const held = await page.run(`(({ pet }) => (pet.paint(), [pet.pose.show || 0, pet.outfit]))(budget.piggy)`);
+      expect(!held[0] && held[1] !== 'coach', `it holds the card there: ${quoted(held)}`);
       await finished(page);
     });
   });
