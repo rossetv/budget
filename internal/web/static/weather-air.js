@@ -315,7 +315,7 @@
       thaw = there * (kind === 'sun' && !air.night ? (air.scene.thaw ?? 0) : 1);
       // Seen standing still, it has melted already.
       const melted = thaw < 0.03 ? 0 : thaw;
-      if (again) air.level = kind === 'sun' && !air.night && !calm() ? Math.max(air.level, thaw) : melted;
+      if (again) air.level = kind === 'sun' && !air.night && !calm() ? Math.max(air.level, melted) : melted;
       else air.level = calm() || !begin ? melted : there;
     } else {
       thaw = 0;

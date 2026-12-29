@@ -274,6 +274,18 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    await check('weather-pages a little snow that the sun has melted stays gone as the weather is told again', async () => {
+      const page = await ready(dev);
+      const sunny = `{ weather: 'sun', night: '', wet: { kind: 'snow', level: 0.1 }, thaw: 0.15 }`;
+      await page.run(`(budget.air.hold(), budget.sky.set(${sunny}, true), budget.air.start(1e4))`);
+      expect((await page.run('budget.air.level')) === 0.1, 'no snow lies as the sun comes out');
+      await run(page, 5);
+      expect((await page.run('budget.air.level')) === 0, 'the sun does not melt it');
+      await page.run(`budget.sky.set(${sunny})`);
+      expect((await page.run('budget.air.level')) === 0, 'it lies there again');
+      await finished(page);
+    });
+
     await check('weather-pages nothing of it is in the way of a touch', async () => {
       const page = await ready(dev);
       await byHand(page, scene('snow'));
