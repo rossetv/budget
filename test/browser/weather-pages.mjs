@@ -163,6 +163,24 @@ export default async function weatherPages({ withState, check, open, finished, e
       });
     }
 
+    // The words' colour is the deep one of the two, whichever of a person's own colours that is.
+    await check("weather-pages the sky of every person's page is drawn in a deep colour and a pale one", async () => {
+      const page = await ready(dev);
+      await push(page, 'profile');
+      const wrong = await page.run(`Array.from({ length: 14 }, (_, n) => {
+        const el = budget.stack.at(-1).el;
+        const its = el.querySelector('.sw-person') || el.closest('.sw-person');
+        its.className = its.className.replace(/\\bc\\d+\\b/, 'c' + n);
+        budget.sky.set({ weather: '' });
+        budget.sky.set(${scene('rain')});
+        const { tint } = [...budget.air.places].find((place) => place.name === 'page-profile').sky;
+        const sum = (colour) => colour.reduce((a, b) => a + b);
+        return sum(tint.card) > sum(tint.deep) * 1.5 ? '' : 'c' + n + ' ' + tint.deep + ' on ' + tint.card;
+      }).filter(Boolean)`);
+      expect(!wrong.length, `${wrong.join('; ')}`);
+      await finished(page);
+    });
+
     await check('weather-pages the app opened on a page finds the snow as deep as the weather', async () => {
       const page = await ready(dev, { hash: '#/settings' });
       await page.until(`budget.stack.length === 1 && !!document.querySelector('.over .lead-sky')`, 'Settings');

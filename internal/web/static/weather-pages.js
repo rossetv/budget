@@ -127,7 +127,7 @@
       probe.style.color = `var(${name})`;
       return rgb(getComputedStyle(probe).color);
     };
-    const [deep, card] = [read('--say'), read('--card')];
+    const [deep, card] = [read('--say'), read('--floor')];
     probe.remove();
     // Half way down the card is whiter than at its foot, by what is laid over its floor.
     return { deep, card, most: [most(deep, card, 0.5), most(deep, card, 0.24)] };
