@@ -396,6 +396,22 @@ async function reading(helpers) {
       await finished(page);
     });
 
+    await check('deck coming back from a page reads the accounts again, and the view and its place stay', async () => {
+      const page = await home(dev.address, phone);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      await to(page, 'worth');
+      await page.run(`budget.home.scrollTop = 420`);
+      const scrolled = await page.run(`budget.home.scrollTop`);
+      await page.run(`${row('Company pension')}.click()`);
+      await page.until(`heading_() === 'Company pension'`, 'the pension');
+      await page.run(answers(`/^\\/api\\/accounts$/`, `(all) => ({ ...all, accounts: all.accounts.map((a) => (a.name === 'Rainy day' ? { ...a, name: 'Added elsewhere' } : a)) })`));
+      await page.run(`history.back()`);
+      await page.until(`${list}.includes('Added elsewhere')`, 'what was added elsewhere');
+      await there(page, 'worth');
+      expect((await page.run(`budget.home.scrollTop`)) === scrolled, 'the list has moved');
+      await finished(page);
+    });
+
     await check('deck a list that failed to read is drawn once read again', async () => {
       const page = await home(dev.address, phone, onNew(answers(`/entries$/`, `() => (window.failed_ ? undefined : { error: 'internal' })`)));
       await page.until(`!!document.querySelector('.sw-list button')`, 'the names');

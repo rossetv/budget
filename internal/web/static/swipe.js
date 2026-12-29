@@ -573,6 +573,8 @@
     title.classList.toggle('plain', title.said === JSON.stringify('Balance'));
     if (latest) paint(true);
   }
+  // The home shut behind a page or a sheet is come back to: something may have been added elsewhere meanwhile.
+  new MutationObserver(() => !home.inert && load()).observe(home, { attributeFilter: ['inert'] });
   new ResizeObserver(() => {
     if (!on() || moving || bar.clientWidth === width) return;
     measure();
