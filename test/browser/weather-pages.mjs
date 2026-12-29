@@ -749,6 +749,33 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    await check('weather-pages a turned phone has the flakes all over a page at once, and nothing else moves them', async () => {
+      const page = await ready(dev);
+      await byHand(page, scene('snow'));
+      await run(page, 2);
+      const where = () => page.run(`budget.air.falls.map(({ x, y }) => x + ' ' + y).join()`);
+      const turn = async (width, height) => {
+        await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+        await page.until(`budget.app.clientWidth === ${width} && budget.app.clientHeight === ${height}`, 'the new size');
+        // The page is told of it with the next frame.
+        await page.run('new Promise((done) => requestAnimationFrame(() => setTimeout(done)))');
+      };
+      // As a phone's keyboard comes up.
+      const before = await where();
+      await turn(390, 500);
+      expect((await where()) === before, 'they jump as the window gets lower');
+      await turn(390, 844);
+      await push(page, 'trends');
+      expect(before && (await where()) === before, 'they jump as a page opens');
+      await turn(844, 390);
+      const halves = await page.run(`[0, 422].map((from) => budget.air.falls.filter(({ x, y }) => x >= from && x < from + 422 && y >= 0 && y < 390).length)`);
+      expect(halves[0] > 25 && halves[1] > halves[0] / 2 && halves[0] > halves[1] / 2, `there are ${halves} on its two halves`);
+      const turned = await where();
+      await page.run('budget.pop(0, true)');
+      expect((await where()) === turned, 'they jump as the page goes');
+      await finished(page);
+    });
+
     await check('weather-pages the weather that goes and comes while a page is open takes its sky along', async () => {
       const page = await ready(dev);
       await push(page, 'settings');

@@ -51,7 +51,16 @@
   let box = { W: 390, H: 844 };
   let over = { W: 390, H: 320 };
   function measure() {
+    const was = box;
     box = { W: app.clientWidth, H: app.clientHeight };
+    // On another width, as of a phone that is turned, what is in the air is spread over all of it, or the new part would
+    // be bare for as long as a flake takes to come down.
+    if (box.W && was.W && box.W !== was.W) {
+      for (const b of air.falls) {
+        b.x *= box.W / was.W;
+        b.y *= box.H / was.H;
+      }
+    }
     const [hero, bar] = [$('.hero', home), $('.foot .bar', home)];
     if (bar?.clientWidth) over = { W: hero.clientWidth, H: bar.getBoundingClientRect().top - hero.getBoundingClientRect().top };
   }
