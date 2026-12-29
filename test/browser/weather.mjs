@@ -905,16 +905,18 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
-    await check('weather once its first show has played on a page, the home lies as after it', async () => {
+    await check('weather while its first show is still to come, a page leaves the home as that begins', async () => {
       const page = await home(dev);
       await page.run('budget.askHouse()');
-      await byHand(page, `${scene('snow')}, true`);
+      await byHand(page, `${scene('cloud')}, true`);
+      const before = await page.run('budget.sky.cloud()[0]');
       await page.run(`budget.push('settings')`);
       await page.until('budget.stack[0].x === 0', 'the page');
-      // As the day's first show is played there.
-      await page.run('budget.air.start(2), budget.air.run(8)');
-      const load = await page.run('budget.piggy.pet.load');
-      expect(load > 0.3, `${load} of snow lies on the piggy`);
+      // Longer than it plays as it opens.
+      await page.run('budget.air.run(8)');
+      expect(await page.run(`budget.air.pace === 'gentle'`), 'the page still plays');
+      const after = await page.run('budget.sky.cloud()[0]');
+      expect(before < 0 && after === before, `the cloud went from ${before} to ${after}`);
       await finished(page);
     });
 

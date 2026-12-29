@@ -428,6 +428,20 @@ export default async function weatherPlace(helpers) {
       await finished(page);
     });
 
+    await check('weather once its first show plays on a page, the home lies as after it, however soon it is gone back to', async () => {
+      const page = await device(dev, SHOWS);
+      await due(page, '#/settings', 'sessionStorage.holds_ = 1;');
+      await page.until(`!!window.letIn_ && !document.querySelector('.week.blank')`, 'the figures, and no weather yet');
+      await page.run(`budget.sceneOf = () => ({ weather: 'cloud', night: '', level: 0.6 }), budget.whereabouts.look(), letIn_()`);
+      await page.until(`budget.air.kind === 'cloud' && !budget.whereabouts.asking && !budget.piggy.skyDue()`, 'the show on the page');
+      await page.run('history.back()');
+      await page.until(`!budget.stack.length && budget.sky.state.places.find(({ name }) => name === 'home').seen`, 'the home');
+      await page.run('budget.air.hold(), budget.air.run(12)');
+      const x = await page.run('budget.sky.cloud()[0]');
+      expect(x > 200, `the cloud stands at ${x}`);
+      await finished(page);
+    });
+
     await check('weather that comes after the person left the budget waits for them there', async () => {
       const page = await device(dev, SHOWS);
       await due(page, '', 'sessionStorage.holds_ = 1;');

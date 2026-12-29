@@ -435,9 +435,11 @@
   function greets() {
     const none = budget.home.classList.contains('new');
     if (calm() || !skyKnown() || (rec && !skyDue()) || !(none || (elsewhere && gone()))) return;
-    if (none || budget.stack.length) budget.air.start(budget.air.PLAYS[budget.air.kind]);
+    const page = none || budget.stack.length;
+    if (page) budget.air.start(budget.air.PLAYS[budget.air.kind]);
     else budget.sky.show();
     if (!rec) return;
+    if (page) budget.sky.over();
     rec.weather = today();
     save();
   }
