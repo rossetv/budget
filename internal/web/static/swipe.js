@@ -582,6 +582,8 @@
   }
   // The home shut behind a page or a sheet is come back to: something may have been added elsewhere meanwhile.
   new MutationObserver(() => !home.inert && load()).observe(home, { attributeFilter: ['inert'] });
+  // Styles cannot tell from --p, which fades the age line, when it is no longer seen.
+  new MutationObserver(() => age.classList.toggle('sw-faded', +cap.style.getPropertyValue('--p') >= 0.24)).observe(cap, { attributeFilter: ['style'] });
   new ResizeObserver(() => {
     if (!on() || moving || bar.clientWidth === width) return;
     measure();

@@ -78,6 +78,10 @@
   top: 0;
   bottom: -18px;
 }
+/* Faded out by the scroll, it is not there to be pressed. */
+.decked .sync.sw-faded {
+  pointer-events: none;
+}
 
 /* ---- the other views' title, age and figure, laid as the budget's are */
 .sw-faces {

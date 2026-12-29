@@ -183,6 +183,27 @@ async function swiping(helpers) {
       await finished(page);
     });
 
+    await check('deck an age line that has faded out with the scroll takes no press', async () => {
+      const page = await home(dev.address, phone);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      const pressed = `(() => {
+        const age = document.querySelector('.cap .sync');
+        const { left, top, width, height } = age.getBoundingClientRect();
+        return age.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      })()`;
+      expect(await page.run(pressed), 'it cannot be pressed while it shows');
+      // Part of the way up: scrolled right up, it is put away altogether.
+      for (let top = 20; (await page.run(`+document.querySelector('.cap').style.getPropertyValue('--p')`)) < 0.4; top += 20) {
+        await page.run(`budget.home.scrollTop = ${top}`);
+        await pause(50);
+      }
+      await page.until(`+getComputedStyle(document.querySelector('.cap .sync')).opacity === 0`, 'the age to fade out');
+      expect(!(await page.run(pressed)), 'it is pressed unseen');
+      await page.run(`budget.home.scrollTop = 0`);
+      await page.until(pressed, 'it to be there to press again');
+      await finished(page);
+    });
+
     await check('deck back on an earlier week no age of the figures lies over its title', async () => {
       const page = await home(dev.address, phone, (p) => p.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
         const every = window.setInterval;
