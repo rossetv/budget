@@ -192,6 +192,23 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    await check('weather-pages a card that has grown has flakes all the way down', async () => {
+      const page = await ready(dev);
+      await account(page);
+      const id = await page.run(`[...document.querySelectorAll('[data-go^="asset/"]')].find((e) => e.offsetHeight).dataset.go.split('/')[1]`);
+      await byHand(page, scene('snow'));
+      const told = await growing(page, 'asset', id);
+      await run(page, 0.1);
+      const inked = await page.run(`(() => {
+        const c = document.querySelector('.over .wx-moving');
+        const k = c.width / c.clientWidth;
+        const from = ${told[0].tall} * k;
+        return c.getContext('2d').getImageData(0, from, c.width, c.height - 40 * k - from).data.filter((v, i) => i % 4 === 3 && v > 100).length;
+      })()`);
+      expect(inked > 20, `where the card has grown there are ${inked} pixels of flakes`);
+      await finished(page);
+    });
+
     for (const [name, size] of [['a phone', phone], ['a computer', computer]]) {
       await check(`weather-pages each page holds its sky where it belongs on ${name}`, async () => {
         const page = await ready(dev, { size });
@@ -255,6 +272,7 @@ export default async function weatherPages({ withState, check, open, finished, e
         p.browser.listeners.add((m) => m.sessionId === p.sessionId && m.method === 'Fetch.requestPaused' && held.push(m.params.requestId));
         await p.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/settings' }] });
       });
+      await page.until('!!budget.view.page', 'the figures of the home');
       await page.run(`Object.defineProperty(budget.whereabouts, 'asking', { get: () => true }), budget.piggy.pet.fidget = 1e9`);
       await byHand(page, scene('snow'));
       await page.run(`budget.push('profile')`);

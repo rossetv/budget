@@ -778,7 +778,7 @@
     let [seen, begun] = [-9, -1]; // the frame this was last drawn in, and which weather that was
     function drawFalls(from, to) {
       // What is under the floor already as this comes in sight has landed unseen; and as the weather begins none hangs
-      // under what the sky ends on.
+      // under what the sky ends on; but a page's may yet end lower, as its card grows.
       const [fresh, first] = [air.frames - seen > 1, air.begun !== begun];
       [seen, begun] = [air.frames, air.begun];
       sky.falling = 0;
@@ -786,7 +786,7 @@
         if (down.has(b)) continue;
         const [x, y] = [b.x - sky.x, b.y - sky.y];
         const beside = x < -30 || (b.t !== 'rain' && x > W + 30);
-        if (y > (first ? barY : sky.floor(b))) {
+        if (y > (first && !paged() ? barY : sky.floor(b))) {
           down.add(b);
           if (!fresh && !first && !beside) sky.lands(b);
           continue;

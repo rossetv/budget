@@ -408,6 +408,8 @@
 
   function add(name, el, page) {
     const sky = budget.skyIn({ name, sort: page ? 'card' : 'full' });
+    // Nothing lands on a page: it falls on behind the paper, and is there still when that sinks.
+    if (page) sky.floor = () => Infinity;
     const [edge, foot, caps] = ['edge', 'foot', 'caps'].map(skyArt.layer);
     edge.classList.add('wx-page');
     const spot = { el, page, sky, edge, foot, caps, tops: [], face: null, key: '', tight: false, glide: null };
