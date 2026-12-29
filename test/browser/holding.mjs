@@ -1285,7 +1285,7 @@ export default async function holding(helpers) {
       await tap(page, 'label', mode);
       await drawn(page);
       const words = await said(page);
-      expect(words.includes('Moved over 40% on 14 Oct 2026') && !/%|paid/.test(words), words);
+      expect(words.includes('Moved over 40% on 14 Oct 2026') && !/%|paid/.test(words.replace('over 40%', '')), words);
     }
     const foot = await page.run(`top_().querySelector('.deck-foot').innerText`);
     expect(foot.includes('You paid') && !/Grown|%/.test(foot), foot);
