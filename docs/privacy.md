@@ -9,7 +9,7 @@ each member sees.
 
 | Someone you share a holding of shares with | |
 |---|---|
-| sees | its name, units and worth, the price chart with the days its price changed scale, and the price's own growth by year and month |
+| sees | its name, units and worth, the price chart with the days its price moved more than 40%, and the price's own growth by year and month |
 | never sees | purchases, sales, what you paid, fees, what you made, your growth, or that some units have no date |
 
 The app never shows who else holds the same fund. How soon a new holding's history comes does depend on how many
