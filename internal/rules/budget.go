@@ -185,6 +185,18 @@ func (r *Rules) Currency() model.Currency { return r.currency }
 
 func (r *Rules) Oldest() int { return len(r.periods) - 1 }
 
+// BackTo gives the same figures with periods back to that day at least, also where nothing is stored so early. The
+// tracking start still ends them.
+func (r *Rules) BackTo(d model.Date) *Rules {
+	if d >= r.reach() {
+		return r
+	}
+	back := *r
+	back.first = d
+	back.divide()
+	return &back
+}
+
 // Ago gives -1 for a day after the current period, and more than Oldest for one before the oldest.
 func (r *Rules) Ago(d model.Date) int {
 	if d > r.periods[len(r.periods)-1].Last {

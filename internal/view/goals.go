@@ -106,9 +106,13 @@ func (s goalSight) readsAs(code string) error {
 	return nil
 }
 
-// offered is the leftover for goals, nil when its period is further back than seen reaches.
+// offered is the leftover for goals, nil when its period is before the history. Goals go by the admin's day, which can
+// be ahead of the person's, so one with a limit who may see no entry is told apart: today is no start of a history then.
 func offered(r model.GoalRules, seen money) *model.GoalLeftover {
-	if offer := r.Leftover(); offer != nil && offer.Last >= seen.since {
+	if seen.since != "" && len(seen.spending()) == 0 {
+		return nil
+	}
+	if offer := r.Leftover(); offer != nil && offer.Last >= seen.history() {
 		return offer
 	}
 	return nil
@@ -206,7 +210,7 @@ func (s goalSight) byDay(id int64, day model.Date, remaining, room model.Cents) 
 
 // balanced is the middle preset, nil when none is offered.
 func (s goalSight) balanced(id int64, remaining, room model.Cents) (*model.GoalOption, error) {
-	for _, p := range s.goalRules.Presets(id, remaining, s.money.from(), s.conv.currency(s.own), s.conv.cents) {
+	for _, p := range s.goalRules.Presets(id, remaining, s.money.history(), s.conv.currency(s.own), s.conv.cents) {
 		if p.Kind == model.PresetBalanced {
 			return s.option(p.Kind, p.Amount, remaining, room)
 		}
@@ -283,7 +287,7 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	}
 	remaining := max(0, goal.Price-row.Saved)
 	if row.State != model.GoalBought && row.State != model.GoalDone {
-		row.Presets = append(row.Presets, r.Presets(id, remaining, s.money.from(), s.conv.currency(s.own), s.conv.cents)...)
+		row.Presets = append(row.Presets, r.Presets(id, remaining, s.money.history(), s.conv.currency(s.own), s.conv.cents)...)
 		finish := row.Finish
 		if row.Saving == 0 && row.Resume == 0 {
 			if row.Suggested, err = s.suggest(goal, remaining, row.Room); err != nil {
@@ -336,7 +340,7 @@ func (s goalSight) history(goal model.Goal, most int) (out []model.GoalEntry, mo
 
 // savedFrom is how long the period was that a saving came from, whatever the budget's length is now.
 func (s goalSight) savedFrom(m model.GoalMove) model.Length {
-	if p := s.goalRules.PeriodOn(m.First); p.First == m.First && p.Last == m.Last {
+	if p := s.money.rules.PeriodOn(m.First); p.First == m.First && p.Last == m.Last {
 		return p.Every // which knows one cut short for what it was
 	}
 	// The budget has been changed from before it since, so only its own days tell.
@@ -390,7 +394,7 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 		Extra: c.balance(now).Extra, Saved: c.cents(now.Saved), Room: c.cents(r.Room(0)),
 		Presets: []model.GoalPreset{}, Goals: []model.GoalRow{},
 	}
-	page.Presets = append(page.Presets, r.Presets(0, model.MaxBudget, s.money.from(), page.Currency, c.cents)...)
+	page.Presets = append(page.Presets, r.Presets(0, model.MaxBudget, s.money.history(), page.Currency, c.cents)...)
 	for _, goal := range s.goalLedger.Goals {
 		row, err := s.row(ctx, goal.ID)
 		if err != nil {
@@ -599,7 +603,7 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 	if err != nil {
 		return model.GoalSuggestion{}, err
 	}
-	for _, preset := range r.Presets(0, price, s.money.from(), out.Currency, c.cents) {
+	for _, preset := range r.Presets(0, price, s.money.history(), out.Currency, c.cents) {
 		if err := add(preset.Kind, preset.Amount); err != nil {
 			return model.GoalSuggestion{}, err
 		}

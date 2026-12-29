@@ -31,7 +31,7 @@ type PeriodPage struct {
 	Access   []BankAccess `json:"access"`   // the banks to speak of
 	Unusable []string     `json:"unusable"` // accounts that count and can no longer be read; only for the admin, who should choose again
 	Oldest   int          `json:"oldest"`   // the largest "ago" this person can ask for
-	Limited  bool         `json:"limited"`  // the look-back or the tracking start ends the periods here, also where the stored ones end there too, so that nobody learns whether older ones exist
+	Limited  bool         `json:"limited"`  // the periods end here for the tracking start or for a person with a look-back, who has it set whatever is stored, so that they do not learn whether older ones exist
 	// TrackFrom is the day tracking starts, empty when everything is shown. Oldest stops at the period holding it.
 	TrackFrom Date `json:"trackFrom"`
 	// Rate is null while amounts are in the account's currency with nothing to translate: no currency chosen, or

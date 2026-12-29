@@ -424,7 +424,7 @@ func TestAPeriodNothingIsStoredForStillSaysHowFarBackThePersonCanSee(t *testing.
 	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{LookBack: &year}))
 	var r refusal
 	_, failed := call(t, h.claude("sam@example.com"), "get_period", map[string]any{"ago": 40}, &r)
-	if !failed || r.Error.Code != model.ProblemNotFound || r.Error.VisibleFrom != "2026-05-05" || !strings.Contains(r.Error.Message, "2026-05-05") {
+	if !failed || r.Error.Code != model.ProblemNotFound || r.Error.VisibleFrom != "2026-05-04" || !strings.Contains(r.Error.Message, "2026-05-04") {
 		t.Errorf("%+v", r)
 	}
 	var admin refusal

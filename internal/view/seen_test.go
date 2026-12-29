@@ -39,7 +39,7 @@ func TestSeenAccountsStartWhereTheLookBackDoes(t *testing.T) {
 	h.must(h.store.SetViewers(t.Context(), h.alex, "own", []int64{h.sam.ID}))
 
 	h.wantSeen(h.alex, map[string]model.Date{"main": "", "own": ""})
-	h.wantSeen(h.sam, map[string]model.Date{"main": "2026-09-20", "own": "2026-09-20"})
+	h.wantSeen(h.sam, map[string]model.Date{"main": "2026-09-14", "own": "2026-09-14"})
 
 	// The tracking start bounds only what counts.
 	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TrackFrom = "2026-10-05" }))
@@ -58,5 +58,5 @@ func TestSeenAccountsAreThereWithNoSharedBudget(t *testing.T) {
 	h.must(h.store.SetViewers(t.Context(), h.alex, "two", []int64{h.sam.ID}))
 
 	h.wantSeen(h.alex, map[string]model.Date{"one": "", "two": ""})
-	h.wantSeen(h.sam, map[string]model.Date{"two": "2026-09-20"})
+	h.wantSeen(h.sam, map[string]model.Date{"two": "2026-09-14"})
 }
