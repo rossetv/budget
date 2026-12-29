@@ -121,6 +121,13 @@ export async function launchChrome(path) {
   const [, address] = await lineMatching(chrome.stderr, /DevTools listening on (ws:\/\/\S+)/, 'DevTools address', 60000);
   const browser = await Browser.connect(address);
   browser.close = async () => {
+    // Ended by a signal, Chrome leaves a folder behind in the system's temporary one, so it is asked first.
+    if (browser.socket.readyState === WebSocket.OPEN) {
+      browser.send('Browser.close').catch(() => {});
+      let timer;
+      await Promise.race([chrome.over, new Promise((resolve) => (timer = setTimeout(resolve, 5000)))]);
+      clearTimeout(timer);
+    }
     browser.socket.close();
     await end(chrome, 'SIGTERM');
     removeFolder(profile);
