@@ -62,15 +62,25 @@ const computer = { width: 1280, height: 800 };
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-// Those with many checks in one state come first, so that the later ones can even out the shards.
+// Those with a long state come first, so that the later ones can even out the shards.
 const parts = {
-  receipts, budgets, calendar, piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch,
-  planline, quick, smooth, goals, home, regular, back, people, accounts, assets, holding, prices, plan, insights, 'insights-sheets': insightsSheets,
-  purchase, limits, alerts, rules, settings, banks, cards, trends, deck, menu, setup,
-  'piggy-bones': piggyBones, 'piggy-size': piggySize, 'piggy-change': piggyChange, 'piggy-acts': piggyActs, 'piggy-piles': piggyPiles,
-  'piggy-pile-hands': piggyPileHands, 'piggy-weather': piggyWeather, 'piggy-visit': piggyVisit, weather, 'weather-place': weatherPlace,
-  'piggy-whole': piggyWhole, whole,
+  'piggy-visit': piggyVisit, receipts, deck, piggy, 'piggy-touch': piggyTouch, 'piggy-pile-hands': piggyPileHands, 'piggy-piles': piggyPiles, weather,
+  budgets, calendar, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, planline, quick,
+  smooth, goals, home, regular, back, people, accounts, assets, holding, prices, plan, insights, 'insights-sheets': insightsSheets,
+  purchase, limits, alerts, rules, settings, banks, cards, trends, menu, setup,
+  'piggy-bones': piggyBones, 'piggy-size': piggySize, 'piggy-change': piggyChange, 'piggy-acts': piggyActs,
+  'piggy-weather': piggyWeather, 'weather-place': weatherPlace, 'piggy-whole': piggyWhole, whole,
 };
+
+// About how long a check takes on GitHub, in twos of seconds: by the start of its name where one stands far out
+// from its module, else by its module, and 1 for whatever is not named.
+const slow = { 'deck what a total leaves out': 45, 'settings the first day the page names': 15, 'piggy, ': 10, 'weather words read': 10 };
+const weights = {
+  whole: 7, 'piggy-pile-hands': 4, 'piggy-visit': 4, weather: 4, 'piggy-acts': 3, 'piggy-goal': 3, 'piggy-weather': 3,
+  accounts: 2, budgets: 2, cards: 2, goals: 2, holding: 2, insights: 2, 'piggy-piles': 2, purchase: 2, receipts: 2, rules: 2, trends: 2,
+};
+// The module whose checks are being read; none for those written in this file.
+let reading;
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
   console.log(`MODULE=${only} names no module; the modules are ${Object.keys(parts).join(', ')}.`);
@@ -133,28 +143,28 @@ let browser;
 const failures = [];
 let checks = 0;
 
-// What each shard has been given, and the shard of the state whose checks are running. The checks of a state share
-// its program and what earlier ones left in it, so they stay on one shard, the one with the least so far. Every
-// shard counts every check, run or not, and so comes to the same answer.
+// What each shard has been given, by those weights, and the shard of the state whose checks are running. The checks
+// of a state share its program and what earlier ones left in it, so they stay on one shard, the one with the least so
+// far. Every shard counts every check, run or not, and so comes to the same answer.
 const loads = Array(shards).fill(0);
 let found = 0;
 let placed;
 
-function inShard() {
+function inShard(name) {
   found++;
   if (placed === undefined) {
     placed = loads.indexOf(Math.min(...loads));
     // Starting a state's program takes about as long as a check.
     loads[placed]++;
   }
-  loads[placed]++;
+  loads[placed] += slow[Object.keys(slow).find((start) => name.startsWith(start))] ?? weights[reading] ?? 1;
   return placed === mine;
 }
 
 async function check(name, work) {
   if (skipping) return;
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
-  if (!inShard()) return;
+  if (!inShard(name)) return;
   checks++;
   try {
     await startProgram();
@@ -3046,7 +3056,10 @@ try {
     pressOn, small, PAGE_HELPERS,
   };
   skipping = false;
-  for (const part of only ? [parts[only]] : Object.values(parts)) await part(helpers);
+  for (const name of only ? [only] : Object.keys(parts)) {
+    reading = name;
+    await parts[name](helpers);
+  }
 } finally {
   await browser?.close();
   removeFolder(scratch);
