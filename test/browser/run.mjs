@@ -82,7 +82,7 @@ const parts = {
 
 // About how long a check takes on GitHub, in twos of seconds: by the start of its name where one stands far out
 // from its module, else by its module, and 1 for whatever is not named.
-const slow = { 'deck what a total leaves out': 45, 'settings the first day the page names': 15, 'piggy, ': 10, 'weather words read': 10 };
+const slow = { 'deck what a total leaves out': 45, 'weather-walk every page': 20, 'settings the first day the page names': 15, 'piggy, ': 10, 'weather words read': 10 };
 const weights = {
   whole: 7, 'piggy-pile-hands': 4, 'piggy-visit': 4, weather: 4, 'piggy-acts': 3, 'piggy-goal': 3, 'piggy-weather': 3,
   'weather-pages': 4, 'weather-sheet': 4, 'weather-looks': 4, 'weather-walk': 4,
