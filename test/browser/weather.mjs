@@ -842,6 +842,16 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather told again with something else lying has that on the bar', async () => {
+      const page = await home(dev);
+      for (const kind of ['snow', 'rain']) {
+        await page.run(`budget.sky.set(null), budget.sky.set(${scene('cloud')})`);
+        await page.run(`budget.sky.set(${scene('cloud', { wet: { kind, level: 0.6 } })})`);
+        await page.until(`(${HEIGHT}) > 1`, `the ${kind} on the bar`);
+      }
+      await finished(page);
+    });
+
     await check('weather figures that change, whoever changes them, are cut to again', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('snow')})`);

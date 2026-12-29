@@ -894,14 +894,14 @@
   // The weather there is, or none.
   // begin: it is to play soon, and lies there until then as it does at the start of that.
   function set(next, begin = false) {
-    const [first, was, lay] = [!air.kind, air.kind, air.lying()];
+    const [first, was, had] = [!air.kind, air.kind, air.lying()];
     const [dark, level, waits] = [air.night, air.level, begins];
     begins = begin && !calm();
     const again = !!was && next?.weather === was && (!begins || waits);
     air.set(next, begins && !again);
     if (!air.kind) return clear();
     mount();
-    if (!again) return show(false, first, lay);
+    if (!again) return show(false, first, had);
     if (pending !== null) return;
     // With less motion a new depth is there in one step.
     if (calm() && air.level !== level) redraw();
@@ -909,6 +909,8 @@
       // The ball is out by day.
       if (air.night !== dark) ball = air.kind === 'sun' && !air.night ? { x: beside(30), v: 0, up: 0, vu: 0, r: 0 } : null;
       recut();
+      // What lies there now is of another kind.
+      if (air.lying() !== had) lay(!begins);
     }
     draw();
   }
