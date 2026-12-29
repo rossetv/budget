@@ -388,6 +388,9 @@
     ctx.fill();
   }
 
+  // Where every sky draws its bank of clouds, one after the other, each at its own size.
+  const banked = document.createElement('canvas');
+
   // One piece of sky, as large as `size` has it, standing at x and y in the app's box. sort is `home`, `card` (paper is
   // drawn up over its lower edge), `inset` (it ends in itself), `band` (the low bar over a page) or `full`; pale, one
   // whose words are dark, and then `tint` says in what colours: { deep, card, most }.
@@ -479,14 +482,15 @@
 
     // Clouds one before the other, seen through as one.
     function bank(S, s, a, all) {
-      const c = document.createElement('canvas');
-      [c.width, c.height] = [still.width, still.height];
-      const ctx = c.getContext('2d');
+      if (banked.width !== still.width || banked.height !== still.height) [banked.width, banked.height] = [still.width, still.height];
+      const ctx = banked.getContext('2d');
+      ctx.resetTransform();
+      ctx.clearRect(0, 0, banked.width, banked.height);
       ctx.setTransform(S.getTransform());
       for (const [x, y, k] of all) stamp(ctx, s, x, y, { k });
       S.save();
       S.globalAlpha = a;
-      S.drawImage(c, 0, 0, W, H);
+      S.drawImage(banked, 0, 0, W, H);
       S.restore();
     }
 

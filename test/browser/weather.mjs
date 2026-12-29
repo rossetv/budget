@@ -1065,17 +1065,22 @@ export default async function weather(helpers) {
 
     await check('weather cut to the words again it makes no new canvas as large as the sky', async () => {
       const page = await home(dev);
-      await byHand(page, scene('snow'));
-      const made = await page.run(`(() => {
-        budget.sky.recut();
-        const make = document.createElement.bind(document);
-        const all = [];
-        document.createElement = (...args) => (all.push(make(...args)), all.at(-1));
-        budget.sky.recut();
-        const { width } = document.querySelector('.hero .wx-still');
-        return all.filter((el) => el.matches('canvas') && el.width === width).length;
-      })()`);
-      expect(made === 0, `${made} canvases`);
+      for (const kind of KINDS) {
+        await byHand(page, scene(kind));
+        const [made, same] = await page.run(`(() => {
+          const make = document.createElement.bind(document);
+          const still = document.querySelector('.hero .wx-still');
+          budget.sky.recut();
+          const before = still.toDataURL();
+          const all = [];
+          document.createElement = (...args) => (all.push(make(...args)), all.at(-1));
+          budget.sky.recut();
+          document.createElement = make;
+          return [all.filter((el) => el.matches('canvas') && el.width === still.width).length, still.toDataURL() === before];
+        })()`);
+        expect(made === 0, `${kind} makes ${made} canvases`);
+        expect(same, `${kind} looks different, cut to the same words`);
+      }
       await finished(page);
     });
 
