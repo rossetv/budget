@@ -126,7 +126,8 @@
       // Of someone else's account only its name and whose it is are known here.
       const reason = account.owner ? whose(account) : why(account);
       const able = isIn(account) || !reason;
-      if (!full && !able) return null;
+      // Another’s has its row only once the read names it.
+      if (!full && !able && !account.owner) return null;
       const ending = account.ending ? `Ending ${account.ending}` : kind;
       const [name] = account.owner ? nameApart(account) : [reason ? nameOfAccount(account, bank.accounts) : account.name || kind];
       const sees = full && !account.owner && h('span.sw-sees');
@@ -145,6 +146,7 @@
       const gap = h('i.sw-noswitch');
       const label = h('span.t', h('b', name), small);
       const line = full ? h('.row.fact.sw-acc', label, holds, able ? input : gap) : h('label.row.fact', label, input);
+      line.hidden = !full && !able;
       return { account, line, label, small, sees, holds, input, gap };
     }
 
@@ -227,7 +229,11 @@
             gap.replaceWith(input);
           }
           // Named, it is no longer one that not everyone sees.
-          if (account.owner) small.textContent = owners(account);
+          if (account.owner) {
+            small.textContent = owners(account);
+            input.disabled = false;
+            line.hidden = false;
+          }
           if (!full) continue;
           holds.replaceChildren(...held(known));
           if (sees) sees.replaceChildren(...seenBy(known));

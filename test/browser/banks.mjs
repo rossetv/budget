@@ -375,6 +375,12 @@ async function sharingAndCounting({
       const pocket = (await asSam('/api/accounts')).accounts.find((a) => a.name === 'Pocket money').id;
       const everyone = people.map((one) => one.id).filter((id) => id !== sam);
       await asSam(`/api/accounts/${encodeURIComponent(pocket)}/viewers`, 'PUT', { people: everyone, was: [], counted: false, counts: false });
+      // The budget’s page has its switch too.
+      const budget = await open(dev.address, phone);
+      await inSettings(budget);
+      await tap(budget, 'button[data-go="budget/current"]', '');
+      await budget.until(`!!top_().querySelector('input[aria-label="Pocket money in the budget"]:enabled')?.checkVisibility()`, 'its row on the budget’s page');
+      await finished(budget);
       const theirs = await open(dev.address, phone);
       await bankPage(theirs, 'Sample Bank');
       await theirs.until(`!!${row('Pocket money')}.querySelector('input:enabled')`, 'the switch of another’s');
