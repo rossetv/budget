@@ -658,20 +658,29 @@ export default async function weather(helpers) {
         `Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange'))`,
         `delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))`);
       await unseen('behind the receipt photo', `budget.sheet.append(Object.assign(document.createElement('div'), { className: 'viewer' }))`, `budget.sheet.querySelector('.viewer').inert = true`);
-      await unseen('under a page', `budget.push('settings')`, 'history.back()');
+      // A page has a sky of its own, which goes on: only the home rests under it.
+      const rests = async (when) => {
+        await page.until(`!budget.sky.state.places.find(({ name }) => name === 'home').seen`, `the home to be unseen ${when}`);
+        const before = await frames(page);
+        await pause(500);
+        expect((await frames(page)) === before, `the home is drawn ${when}`);
+      };
+      const goesOn = async (when) => page.until(`budget.sky.stats.total > ${await frames(page)}`, `the home to be drawn again ${when}`);
       // Dragged back part of the way and let go, the page uncovers it and covers it again.
       await page.run(`budget.push('settings')`);
-      await drawsNothing(page, 'under a page');
+      await rests('under a page');
       const touch = (type, x) => page.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 400 }] });
       await touch('touchStart', 5);
       await touch('touchMove', 40);
       await touch('touchMove', 90);
-      await page.until('budget.sky.state.moving', 'it to go on in a drag back');
+      await goesOn('in a drag back');
       // Taken back to where it began before it is let go.
       await touch('touchMove', 40);
       await touch('touchMove', 6);
       await touch('touchEnd');
-      await drawsNothing(page, 'once the page stands again');
+      await rests('once the page stands again');
+      await page.run('history.back()');
+      await goesOn('once the page is left');
       await finished(page);
     });
 
