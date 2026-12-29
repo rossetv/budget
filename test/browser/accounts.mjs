@@ -1069,8 +1069,9 @@ export default async function accounts({
       await openAccount(page, 'Budget');
       await page.until(`!!top_().querySelector('.sum em')`, 'the rows');
       for (const [at, large, never] of [[0, '₸3,239', '5,000'], [1, '₸9,000', ''], [2, '₸31,164,889', '']]) {
+        // The account counts in another currency than the person, so money out is a minus, as in Savings.
         const [big, small] = await page.run(`(() => { const sum = top_().querySelectorAll('.sum')[${at}]; return [sum.querySelector('em').textContent, sum.querySelector('small')?.textContent]; })()`);
-        expect(big === large && small === '€7.00', `row ${at} reads ${big} over ${small}`);
+        expect(big === `−${large}` && small === '−€7.00', `row ${at} reads ${big} over ${small}`);
         await page.run(`top_().querySelectorAll('button.buy')[${at}].click()`);
         await page.until(`!!document.querySelector('#sheet .paid')`, 'the sheet');
         await page.settled();

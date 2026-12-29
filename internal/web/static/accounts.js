@@ -689,6 +689,11 @@
         : entry.as === 'income' && 'Money in';
     if (line) button.querySelector('.what small').textContent = line;
     button.querySelector('.sum em').classList.remove('back');
+    // Where the account's currency is not the person's, money out is a minus on both amounts, as in Savings.
+    const code = (entry.currency || currency).code;
+    if (into?.code && code !== into.code && entry.signed < 0 && !NEVER.includes(entry.kind)) {
+      for (const sum of button.querySelectorAll('.sum > *')) sum.prepend('−');
+    }
     // What is in no sum of the budget is nothing to grey out or strike through here, where money did move: a move,
     // and all of an account that does not count.
     if (moved || (!counts && !NEVER.includes(entry.kind))) row.classList.remove('off');
