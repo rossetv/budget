@@ -964,6 +964,22 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather cut to the words again it makes no new canvas as large as the sky', async () => {
+      const page = await home(dev);
+      await byHand(page, scene('snow'));
+      const made = await page.run(`(() => {
+        budget.sky.recut();
+        const make = document.createElement.bind(document);
+        const all = [];
+        document.createElement = (...args) => (all.push(make(...args)), all.at(-1));
+        budget.sky.recut();
+        const { width } = document.querySelector('.hero .wx-still');
+        return all.filter((el) => el.matches('canvas') && el.width === width).length;
+      })()`);
+      expect(made === 0, `${made} canvases`);
+      await finished(page);
+    });
+
     await check('weather figures that change, whoever changes them, are cut to again', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('snow')})`);

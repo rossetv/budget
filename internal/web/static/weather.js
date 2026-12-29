@@ -92,7 +92,7 @@
     return found;
   }
 
-  // A mask of those boxes, on a canvas of its own.
+  // A mask of those boxes, on a canvas of its own, which is the one it had before.
   function mask(one, boxes, canvas = document.createElement('canvas')) {
     one.cut(boxes);
     [canvas.width, canvas.height] = [one.scratch.width, one.scratch.height];
@@ -112,7 +112,7 @@
       // All that is written on any view and the picture, for what stands still and must keep clear of all of it.
       const me = $('.me', cap);
       sky.words = [...stays, ...views.flat(), ...(me ? from(outer, [me.getBoundingClientRect()]) : [])];
-      return { names: mask(sky, stays), views: views.map((boxes) => mask(sky, boxes)) };
+      return { names: mask(sky, stays, cuts?.names), views: views.map((boxes, i) => mask(sky, boxes, cuts?.views[i])) };
     });
     place(sky, cuts);
     at = budget.deck?.where || 0;
