@@ -106,10 +106,14 @@
   }
   function cutSky(words) {
     const outer = hero.getBoundingClientRect();
-    cuts = standing((sheets) => ({
-      names: mask(sky, from(outer, names())),
-      views: [words, ...sheets.map((sheet) => from(outer, sheetWords(sheet)))].map((boxes) => mask(sky, boxes)),
-    }));
+    cuts = standing((sheets) => {
+      const stays = from(outer, names());
+      const views = [words, ...sheets.map((sheet) => from(outer, sheetWords(sheet)))];
+      // All that is written on any view and the picture, for what stands still and must keep clear of all of it.
+      const me = $('.me', cap);
+      sky.words = [...stays, ...views.flat(), ...(me ? from(outer, [me.getBoundingClientRect()]) : [])];
+      return { names: mask(sky, stays), views: views.map((boxes) => mask(sky, boxes)) };
+    });
     place(sky, cuts);
     at = budget.deck?.where || 0;
   }
