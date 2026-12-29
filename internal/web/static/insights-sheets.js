@@ -179,17 +179,17 @@
       if (w.part) return `${from}${to}, may not be all of it`;
       return budget.isPart(w) ? `${from}${to}, ${budget.daysIn(w)}` : `Week of ${from}`;
     };
-    // Two amounts side by side grow away from one another.
-    const beside = !all && current >= 0 && Math.abs(current - tallest) === 1;
-    const lean = (i) => (beside && i === Math.min(current, tallest) ? '.sx-end' : beside && i === Math.max(current, tallest) ? '.sx-start' : '');
+    // Refunds that outweigh the spending have no bar, so their figure is always said.
+    const shown = (i) => all || i === current || i === tallest || values[i] < 0;
+    // A figure with another on one side only grows away from it.
+    const lean = (i) => (all || shown(i - 1) === shown(i + 1) ? '' : shown(i - 1) ? '.sx-start' : '.sx-end');
     return h(
       `.sx-strip${all ? '' : '.sx-some'}`,
       { role: 'img', 'aria-label': weeks.map((w, i) => `${long(w)}: ${said[i] || 'not known'}`).join('; ') },
       measure(values, weeks, 54).map((bar, i) =>
         h(
           '.sx-col',
-          // Refunds that outweigh the spending have no bar, so their figure is always said.
-          h(`b${lean(i)}`, all || i === current || i === tallest || values[i] < 0 ? said[i] : ''),
+          h(`b${lean(i)}`, shown(i) ? said[i] : ''),
           bar,
           h('small', short(weeks[i])),
         ),
