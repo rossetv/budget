@@ -522,6 +522,29 @@ export default async function weatherPages({ withState, check, open, finished, e
       });
     }
 
+    await check('weather-pages the bar of Plan, Trends and Goals is as wide as a phone on its side, its words in the column', async () => {
+      const page = await ready(dev, { size: { width: 844, height: 390 } });
+      // The room its notch takes at either side.
+      await page.run(`for (const side of ['left', 'right']) document.documentElement.style.setProperty('--safe-' + side, '47px')`);
+      await byHand(page, scene('snow'));
+      for (const name of ['plan', 'trends', 'goals']) {
+        await longPage(page, name);
+        for (const [to, blue] of [[0, false], [1200, true]]) {
+          await scrollTo(page, to);
+          await turns(page, blue, `scrolled to ${to} on ${name}`);
+          const got = await page.run(`(() => {
+            const el = budget.stack.at(-1).el;
+            const lead = el.querySelector('.lead');
+            const [bar, back, column] = [lead, lead.querySelector('.backto'), el.querySelector('.deck')].map((one) => one.getBoundingClientRect());
+            return { from: bar.left, to: bar.right, back: Math.round(back.left - column.left), aside: el.scrollWidth - el.clientWidth };
+          })()`);
+          expect(got.from === 0 && got.to === 844 && Math.abs(got.back) < 12 && got.aside <= 0, `scrolled to ${to} the bar of ${name} is ${JSON.stringify(got)}`);
+        }
+        await page.run('budget.pop(0, true)');
+      }
+      await finished(page);
+    });
+
     await check('weather-pages the bar stays white beside a card on a computer', async () => {
       const page = await ready(dev, { size: computer });
       await byHand(page, scene('snow'));
