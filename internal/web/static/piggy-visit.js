@@ -249,8 +249,6 @@
     }
     const period = page.period;
     if (!period?.now) return;
-    // What lies on the digits goes before they roll.
-    if (before && budget.sky?.has) budget.sky.rolls();
     const forgotten = !rec || rec.currency !== page.currency.code || rec.every !== period.every;
     let added = [];
     let found = [];

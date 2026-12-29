@@ -338,7 +338,7 @@ export default async function piggyVisit(helpers) {
       same(await played(page), [], 'the same stage');
       await answer(page, `period.now.budgetLeft = 100000; period.now.extra = 5000000`);
       same(await played(page), ['resize'], 'another stage');
-      await page.run(`budget.sky = { has: true, plays: () => noted_.push('weather'), rolls() {}, felt() {}, shed() {} }; budget.piggy.weathered()`);
+      await page.run(`budget.sky = { has: true, plays: () => noted_.push('weather'), felt() {}, shed() {} }; budget.piggy.weathered()`);
       same(await played(page), ['weather'], 'weather');
       await page.run('budget.piggy.weathered()');
       same(await played(page), [], 'weather a second time');
@@ -836,6 +836,28 @@ export default async function piggyVisit(helpers) {
         expect(!(await played(page)).includes(name), `${what}: played again at the next opening`);
         await finished(page);
       }
+    });
+
+    await check('piggy-visit the snow on the figure stays through an answer that changes none, and goes as a digit turns', async () => {
+      const page = await standing(dev);
+      await page.run(`budget.sky.set({ weather: 'snow', night: '', level: 0.6 })`);
+      const lies = `!document.querySelector('.week.rolls')`;
+      const after = (change) => page.run(`(answer_((page, period) => { ${change} }), new Promise((done) => setTimeout(() => done(${lies}))))`);
+      const places = {
+        'at home': [() => {}, () => {}],
+        'with the piggy away': [() => page.run(`void budget.push('settings')`), () => page.run('budget.pop()')],
+        'in the background': [() => hide(page), () => unhide(page)],
+      };
+      let left = 61111;
+      for (const [where, [go, back]] of Object.entries(places)) {
+        await page.until(lies, 'the snow to lie on the figure');
+        await go();
+        expect(await after(''), `${where} the snow goes though no figure changed`);
+        left -= 1111;
+        expect(!(await after(`period.now.balance = ${left}`)), `${where} the snow stays on a digit that turns`);
+        await back();
+      }
+      await finished(page);
     });
 
     await check('piggy-visit a tap on its card is answered, and the pile comes all the same', async () => {

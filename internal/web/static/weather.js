@@ -1345,7 +1345,7 @@
 
   // The weather there is, which the piggy goes by too.
   budget.sky = {
-    set, plays, over, shed, rolls,
+    set, plays, over, shed,
     show: showAll,
     slide: slides,
     flicker: air.flicker,
