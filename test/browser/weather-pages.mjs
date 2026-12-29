@@ -506,6 +506,55 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    // A panel that fills the window, once it has come to rest and has its sky.
+    const RECAP = `kit.api('GET', '/api/insights?range=week').then((d) => budget.insightsSheets.recap(d))`;
+    async function panel(page, raise) {
+      await page.run(raise);
+      await page.until(`budget.covered(budget.home) && !!document.querySelector('#sheet .panel')`, 'the panel to fill the window');
+    }
+
+    await check('weather-pages the recap draws its own weather and nothing behind it, until it closes', async () => {
+      const page = await ready(dev);
+      await byHand(page, scene('snow'));
+      await panel(page, RECAP);
+      await page.until(`!!document.querySelector('#sheet .slab .wx-foot')`, 'its sky');
+      const drawn = await run(page);
+      expect(drawn.panel > 0 && Object.entries(drawn).every(([name, times]) => name === 'panel' || !times), `behind it they drew ${JSON.stringify(drawn)}`);
+      expect((await ink(page, '#sheet .wx-moving')) > 100 && (await ink(page, '#sheet .wx-foot')) > 100, 'no snow falls or lies on it');
+      const closes = await page.run(`(() => {
+        const r = document.querySelector('#sheet .shut').getBoundingClientRect();
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('.shut');
+      })()`);
+      expect(closes, 'Close is covered');
+      await page.run('budget.shut()');
+      expect((await run(page)).home > 0, 'the home does not draw as it closes');
+      await page.until(`!budget.sky.state.places.some((place) => place.name === 'panel')`, 'its place to go');
+      await finished(page);
+    });
+
+    await check('weather-pages nothing lies along a recap that scrolls, and it has nothing with the weather off', async () => {
+      const page = await ready(dev, { size: { width: 360, height: 340 } });
+      await panel(page, RECAP);
+      await pause(200);
+      expect((await page.run(`document.querySelectorAll('#sheet .wx').length`)) === 0, 'drawings with no weather');
+      await byHand(page, scene('snow'));
+      await page.until(`!!document.querySelector('#sheet .slab .wx-still') && !document.querySelector('#sheet .wx-foot')`, 'its sky, with nothing along the foot');
+      await finished(page);
+    });
+
+    await check('weather-pages with less motion the recap holds a still picture', async () => {
+      const page = await ready(dev, { calm: true });
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await panel(page, RECAP);
+      await page.until(`!!document.querySelector('#sheet .wx-moving')`, 'its sky');
+      await page.until('!budget.sky.state.moving', 'the weather to stand');
+      expect((await ink(page, '#sheet .wx-moving')) > 100, 'no flakes hang in the picture');
+      const before = await page.run('budget.air.frames');
+      await pause(400);
+      expect((await page.run('budget.air.frames')) === before, 'frames go on');
+      await finished(page);
+    });
+
     await check('weather-pages the weather that goes and comes while a page is open takes its sky along', async () => {
       const page = await ready(dev);
       await push(page, 'settings');
@@ -582,6 +631,23 @@ export default async function weatherPages({ withState, check, open, finished, e
       const before = await page.run('budget.air.frames');
       await pause(600);
       expect((await page.run('budget.air.frames')) === before, 'frames go on');
+      await finished(page);
+    });
+  });
+
+  await withState('goals-usual', '', async (dev) => {
+    await check('weather-pages a reached goal draws its own weather and nothing behind it', async () => {
+      const page = await ready(dev);
+      await byHand(page, scene('rain'));
+      await push(page, 'goals');
+      await page.until(`!!document.querySelector('.gl-card[data-goal]')`, 'a goal');
+      await page.run(`budget.goalSheets.celebrate(Number(document.querySelector('.gl-card[data-goal]').dataset.goal), 'done')`);
+      // The page under it covers the home already, so it is the page that has to be covered.
+      await page.until(`budget.covered(budget.stack.at(-1).el) && !!document.querySelector('#sheet .gl-done .slab .wx-still')`, 'its sky');
+      const drawn = await run(page);
+      expect(drawn.panel > 0 && Object.entries(drawn).every(([name, times]) => name === 'panel' || !times), `behind it they drew ${JSON.stringify(drawn)}`);
+      await page.run('budget.shut()');
+      expect((await run(page))['page-goals'] > 0, 'the page does not draw as it closes');
       await finished(page);
     });
   });

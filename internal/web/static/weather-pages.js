@@ -1,6 +1,7 @@
 'use strict';
-// The sky on the pages over the home, and on "nothing to show". Each is one more window onto the weather there is, so
-// that nothing starts again as a page slides in or is dragged back. It takes no touch, and is drawn only while in sight.
+// The sky on the pages over the home, on "nothing to show" and on the panels that fill the window. Each is one more
+// window onto the weather there is, so that nothing starts again as a page slides in or is dragged back. It takes no
+// touch, and is drawn only while in sight.
 {
   const { $, $$, h, calm } = kit;
   const { air, app, home, skyArt } = budget;
@@ -26,8 +27,9 @@
     return type !== 'childList' || ![...addedNodes, ...removedNodes].every(own);
   };
 
-  // Where the sky goes on what is shown now: in a card, or in the bar of a page with none.
-  function hostOf({ el, page }) {
+  // Where the sky goes on what is shown now: in a card, or in the bar of a page with none, or over all of a panel.
+  function hostOf({ el, page, panel }) {
+    if (panel) return { sort: 'full', host: $(':scope > .slab', el) };
     if (!page) return home.classList.contains('new') && { sort: 'full', host: el };
     const card = $$('.deck-card', el).find((one) => one.offsetHeight);
     if (!card) {
@@ -53,10 +55,11 @@
     return all;
   }
 
-  function boxes({ el, page }, { sort, host }, outer) {
+  function boxes({ el, page, panel }, { sort, host }, outer) {
     const lead = $('.lead', el);
     const all = [];
-    if (sort === 'full') for (const root of $$(':scope > .full, :scope > .acct', el)) keep(all, root, outer.left, outer.top);
+    const full = panel ? ':scope > :not(.slab)' : ':scope > .full, :scope > .acct';
+    if (sort === 'full') for (const root of $$(full, el)) keep(all, root, outer.left, outer.top);
     else if (sort === 'band') keep(all, lead, outer.left, outer.top);
     else {
       keep(all, host, outer.left, outer.top);
@@ -145,7 +148,8 @@
     if (canvas.style.width !== `${w}px` || canvas.style.height !== `${hh}px`) skyArt.size(canvas, w, hh);
   }
 
-  const covered = (spot) => budget.covered(spot.page ? spot.el : home);
+  // A panel that fills the window covers all else, so only the receipt photo covers it.
+  const covered = (spot) => (spot.panel ? !!$('.viewer:not([inert])', budget.sheet) : budget.covered(spot.page ? spot.el : home));
   const atRest = (spot) => !spot.page || spot.page.x === 0;
   // The large ones, each page's own. An amount that is typed is a field: the unseen copy that sizes it is measured.
   const FIGURES = '.fig, .sw-followed, .sw-typed:not(:has(input:placeholder-shown)), .sw-figure b:not(.sw-words)';
@@ -319,7 +323,7 @@
     const tint = pale ? tintOf(host) : null;
     // Where a card goes under the bar, as on a phone, the bar takes the card's colour there.
     spot.lead = sort === 'card' || (sort === 'inset' && !computer()) ? $('.lead', el) : null;
-    const me = sort === 'full' && $('.me', el)?.getBoundingClientRect();
+    const me = sort === 'full' && !spot.panel && $('.me', el)?.getBoundingClientRect();
     spot.dark = !!paper && getComputedStyle(paper).backgroundColor !== 'rgb(255, 255, 255)';
     spot.face = me ? { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 } : null;
     spot.words = wording(host);
@@ -344,11 +348,16 @@
       if (edge.parentNode !== host) host.append(edge);
       foot.remove();
     } else {
-      fitCanvas(foot, W, HIGH);
-      if (foot.parentNode !== host) sky.moving.after(foot);
+      // Nothing lies along a panel that scrolls: its words go down to the foot.
+      if (spot.panel && $(':scope > .sheet-body.scrolls', el)) foot.remove();
+      else {
+        fitCanvas(foot, W, HIGH);
+        if (foot.parentNode !== host) sky.moving.after(foot);
+      }
       edge.remove();
     }
-    if (capped(to, el)) {
+    // Nothing lies on what a panel shows: its figure flies in and its piggy dances there.
+    if (capped(to, el) && !spot.panel) {
       fitCanvas(caps, W, H);
       if (caps.parentNode !== host) host.append(caps);
     } else caps.remove();
@@ -411,19 +420,19 @@
     else later(spot);
   }
 
-  function add(name, el, page) {
+  function add(name, el, page, panel = false) {
     const sky = budget.skyIn({ name, sort: page ? 'card' : 'full' });
     // Nothing lands on a page: it falls on behind the paper, and is there still when that sinks.
     if (page) sky.floor = () => Infinity;
     const [edge, foot, caps] = ['edge', 'foot', 'caps'].map(skyArt.layer);
     edge.classList.add('wx-page');
-    const spot = { el, page, sky, edge, foot, caps, tops: [], face: null, key: '', tight: false, glide: null };
+    const spot = { el, page, panel, sky, edge, foot, caps, tops: [], face: null, key: '', tight: false, glide: null };
     spot.place = {
       name,
       sky,
       seen() {
         const host = sky.still.parentNode;
-        if (!air.kind || !host?.isConnected || covered(spot) || (!page && !home.classList.contains('new'))) return null;
+        if (!air.kind || !host?.isConnected || covered(spot) || (!page && !panel && !home.classList.contains('new'))) return null;
         const at = skyArt.at(host);
         Object.assign(sky, at);
         const hidden = page && !computer() && sky.sort !== 'band' && el.classList.contains('tight') ? BAR : 0;
@@ -456,10 +465,10 @@
   }
   // The receipt photo, and a sheet that fills the window, cover a page with no page moving.
   new MutationObserver(catchUp).observe(budget.sheet, { subtree: true, childList: true, attributeFilter: ['inert'] });
-  // A page that has gone takes its place with it.
-  new MutationObserver(() => {
+  // A page or a panel that has gone takes its place with it.
+  function gone() {
     for (const spot of spots) {
-      if (!spot.page || spot.el.isConnected) continue;
+      if (!(spot.page || spot.panel) || spot.el.isConnected) continue;
       clearTimeout(spot.timer);
       spot.watch.disconnect();
       spot.sizes.disconnect();
@@ -467,7 +476,22 @@
       air.places.delete(spot.place);
       if (spot.bar) air.places.delete(spot.bar);
     }
-  }).observe(app, { childList: true });
+  }
+  new MutationObserver(gone).observe(app, { childList: true });
+  // The recap and a reached goal fill the window in the blue of the bar, and have the sky of "nothing to show".
+  function hang(panel) {
+    if (!panel.isConnected || panel.inert || [...spots].some((spot) => spot.el === panel)) return;
+    const spot = add('panel', panel, null, true);
+    // Its words are cut round anew once they have been scrolled.
+    $(':scope > .sheet-body', panel).addEventListener('scroll', () => later(spot), { passive: true });
+    fit(spot);
+  }
+  new MutationObserver(() => {
+    gone();
+    const panel = $(':scope > .panel:is(.recap, .gl-done)', budget.sheet);
+    // Once its first frame is out, so that painting does not hold up the way it comes in.
+    if (panel) requestAnimationFrame(() => setTimeout(hang, 0, panel));
+  }).observe(budget.sheet, { childList: true });
 
   // "Nothing to show", which is the home itself.
   const alone = add('first', $('.first', home), null);
