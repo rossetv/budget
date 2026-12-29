@@ -1357,7 +1357,8 @@
     if (calm() || x < -10 || x > barW + 10 || up < -14) return;
     const walks = Math.abs(v) > 12;
     // Whatever lay on it falls off as it goes.
-    if ((Math.abs(v) > 45 || up > 4) && !held) p.shed();
+    // Coming in, it brings along what lay on it.
+    if ((Math.abs(v) > 45 || up > 4) && !held && !budget.piggy.entering) p.shed();
     if (snow.length && up < 2.5) {
       const gone = tread(x, landed ? 3 + level * 3 : undefined);
       const at = Math.round(x / 9);
