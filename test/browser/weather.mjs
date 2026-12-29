@@ -38,6 +38,22 @@ const CONTRAST = `async (shot) => {
   });
 }`;
 
+// In the page: how many dots of what lies on the bar are over words of the view that is on.
+const COVERED = `(() => {
+  const ground = document.querySelector('.wx-ground');
+  const at = ground.getBoundingClientRect();
+  const k = ground.width / at.width;
+  const ctx = ground.getContext('2d');
+  const says = document.querySelectorAll('.week:not(.sw-gone) .say, .sw-say:not([hidden])');
+  return [...says].flatMap((el) => budget.skyArt.words(el, '*')).reduce((n, { left, top, width, height }) => {
+    const bottom = top + height;
+    const from = Math.max(top, at.top);
+    if (bottom - from < 1 || width < 2) return n;
+    const { data } = ctx.getImageData((left - at.left) * k, (from - at.top) * k, width * k, (bottom - from) * k);
+    return n + data.reduce((sum, a, i) => sum + (i % 4 === 3 && a > 100), 0);
+  }, 0);
+})()`;
+
 export default async function weather(helpers) {
   const { withState, check, open, finished, expect, pause, phone, computer } = helpers;
 
@@ -768,6 +784,15 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather snow on the bar is as high as ever where there is room for it', async () => {
+      const page = await home(dev);
+      await page.until('budget.deck.on', 'the views');
+      await byHand(page, scene('snow', { level: 1 }));
+      const high = await page.run(HEIGHT);
+      expect(high > 22 && high < 27, `it is ${high} high`);
+      await finished(page);
+    });
+
     await check('weather a finger that starts in the snow sweeps it on a view, and on the bar it swipes and opens', async () => {
       const page = await home(dev);
       await page.until('budget.deck.on', 'the views');
@@ -1022,4 +1047,44 @@ export default async function weather(helpers) {
       await finished(page);
     });
   });
+
+  // While the budget is waited for its view has no sentence, and the bar is right under what the others say.
+  await withState('swipe', '', async (dev) => {
+    await check('weather nothing that lies on the bar covers words, on any view', async () => {
+      const page = await home(dev);
+      await page.until(`budget.deck.on && !!document.querySelector('.sw-owes')`, 'the views');
+      for (const kind of ['snow', 'leaves', 'rain', 'sun']) {
+        await byHand(page, scene(kind, { level: 1 }));
+        await page.run('budget.sky.kick(-1), budget.air.run(8)');
+        for (const id of ['worth', 'savings', 'investments', 'budget']) {
+          await page.run(`budget.deck.to('${id}')`);
+          await page.until(`budget.deck.id === '${id}' && !budget.deck.moving`, id);
+          if (kind === 'snow' && id === 'worth') {
+            const { x, y } = await page.run(`(({ left, top }) => ({ x: left + 8, y: top - 4 }))(document.querySelector('.bar').getBoundingClientRect())`);
+            await drag(page, { x, y }, x + 90);
+          }
+          await page.run('budget.air.run(1)');
+          const dots = await page.run(COVERED);
+          expect(dots === 0, `${kind} covers ${dots} dots of the words on ${id}`);
+        }
+      }
+      await finished(page);
+    });
+
+    await check('weather the snow on the bar rises as the words over it leave more room', async () => {
+      const page = await home(dev, { calm: true });
+      await page.until(`budget.deck.on && !!document.querySelector('.sw-owes')`, 'the views');
+      await page.run(`budget.sky.set(${scene('snow', { level: 1 })})`);
+      const before = await page.run(HEIGHT);
+      expect(before > 3 && before < 12, `under the words it is ${before} high`);
+      await page.run(`(() => {
+        const next = structuredClone(budget.view.page);
+        delete next.period.now.expected;
+        Object.assign(next.period, { budget: 26000 });
+        budget.apply(next, false);
+      })()`);
+      await page.until(`${HEIGHT} > 22`, 'the snow to rise');
+      await finished(page);
+    });
+  }, '2027-02-24');
 }

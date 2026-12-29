@@ -137,6 +137,7 @@
     lastLine = 0;
     for (const { top, right } of own.lines) if (top < barY && top > barY - 90) lastLine = right;
     cutSky(own.lines);
+    makeRoom();
     const tops = standing((sheets) => sheets.map((sheet) => skyArt.tops(digits(sheet), outer)));
     for (const { canvas } of others.splice(tops.length)) canvas.remove();
     tops.forEach((found, i) => {
@@ -220,7 +221,11 @@
   // ---- what lies on the bar
 
   const DEEPEST = 24;
-  const HIGHEST = 31; // of any heap: under the words
+  const HIGHEST = 31; // of any heap
+  let space = HIGHEST; // from the bar up to the lowest words over it, on whichever view they are
+  let under = 0; // how far along the bar they are too low for the ball to lie there
+  const most = () => clamp(space, 1, HIGHEST);
+  const depth = () => Math.min(air.level * DEEPEST, most());
   const FILLS = 0.42; // how much higher snow lies after a second where some is missing
   let deep = 0; // the level that what lies here is at
 
@@ -248,7 +253,7 @@
   }
 
   // How deep the snow lies at a place on the bar when nobody has been there.
-  const lain = (x) => air.level * DEEPEST * (0.9 + Math.sin(x / 26) * 0.07 + Math.sin(x / 11 + 2) * 0.03 + (0.8 * (1 - air.level)) * Math.sin(x / 9) * 0.12) * Math.sqrt(1 - (1 - clamp(Math.min(x, barW - x) / 44, 0, 1)) ** 2.4);
+  const lain = (x) => Math.min(most(), depth() * (0.9 + Math.sin(x / 26) * 0.07 + Math.sin(x / 11 + 2) * 0.03 + (0.8 * (1 - air.level)) * Math.sin(x / 9) * 0.12) * Math.sqrt(1 - (1 - clamp(Math.min(x, barW - x) / 44, 0, 1)) ** 2.4));
   // Snow does not stand steeper than this: what is heaped higher slides.
   function slide(times) {
     for (let t = 0; t < times; t++) {
@@ -261,7 +266,7 @@
       }
     }
     // Over the ends of the bar it falls off, and no heap reaches the words.
-    snow.forEach((s, i) => (snow[i] = Math.min(s, HIGHEST * barEnd(i * STEP) ** 0.5)));
+    snow.forEach((s, i) => (snow[i] = Math.min(s, most() * barEnd(i * STEP) ** 0.5)));
   }
   // Trodden down where the piggy is, a little wider than it is itself.
   function tread(x, low = 4 + air.level * 5) {
@@ -303,13 +308,31 @@
         i += lower;
         l.x += lower * 8;
       }
-      l.to = Math.min(HIGHEST - 2, 4 + there(i) * 1.45);
+      // The upper half of it stands over where it lies.
+      l.to = Math.min(HIGHEST - 2, Math.max(0, space - 10), 4 + there(i) * 1.45);
       many[i] = there(i) + 1;
       if (at_once) l.y = l.to;
     }
     dirty = true;
   }
   const leaf = (x, r = Math.random) => ({ x, y: 40, r: r() * TAU, s: Math.floor(r() * 15), k: 0.8 + r() * 0.3 });
+
+  // What lies there keeps its shape as the words over it come lower or go higher.
+  function makeRoom() {
+    // While it is scrolled they are not where they stand.
+    if (cap.style.getPropertyValue('--p') > 0) return;
+    const over = sky.words.filter(({ top }) => top < barY).map((r) => ({ up: barY - r.top - r.height, right: r.right - MARGIN }));
+    under = Math.max(0, ...over.filter(({ up }) => up < 24).map(({ right }) => right));
+    if (ball) ball.x = Math.max(ball.x, ballFrom());
+    const [now, was] = [Math.min(HIGHEST + 10, ...over.map(({ up }) => up)), depth()];
+    if (Math.abs(now - space) < 0.5) return;
+    space = now;
+    if (was) snow = snow.map((s) => (s * depth()) / was);
+    slide(0);
+    restack(calm());
+  }
+  const ballFrom = () => clamp(under + 11, 11, barW - 11);
+  const newBall = () => (air.kind === 'sun' && !air.night ? { x: Math.max(beside(30), ballFrom()), v: 0, up: 0, vu: 0, r: 0 } : null);
 
   // How many leaves lie on the bar at a depth, and the most that come to lie there.
   const leafCount = (level) => Math.round(8 + level * 165);
@@ -330,7 +353,7 @@
       puddle = { x: beside(46), w: 0, h: 0 };
       fill();
     }
-    if (air.kind === 'sun' && !air.night) ball = { x: beside(30), v: 0, up: 0, vu: 0, r: 0 };
+    ball = newBall();
     if (air.kind === 'cloud') cloud = { x: full ? W - 62 : -50, y: barY - 34, dx: 0 };
     if (air.kind === 'leaves') {
       const ends = spotOf() > barW - 100 ? -1 : 1;
@@ -375,7 +398,7 @@
       G.lineTo(barW - 3, corner(barW - 3) + 1.2);
       for (let x = barW - 3; round && x > 3; x -= 3) G.lineTo(x, corner(x) + 1.2);
       G.closePath();
-      const g = G.createLinearGradient(0, -Math.max(8, air.level * 24), 0, 1.5);
+      const g = G.createLinearGradient(0, -Math.max(8, depth()), 0, 1.5);
       g.addColorStop(0, '#ffffff');
       g.addColorStop(0.55, '#f0f5ff');
       g.addColorStop(1, '#b9c9f2');
@@ -547,7 +570,7 @@
       if (b.z > 0.35) splash(x, hatAt(x, 47));
     } else if (b.z > 0.4 && overBar(x)) {
       const i = Math.round(x / STEP);
-      for (let n = -5; n <= 5; n++) if (snow[i + n] !== undefined && snow[i + n] < lain((i + n) * STEP) + 1.5) snow[i + n] += 0.4 * air.slow() * (1 - Math.abs(n) / 6);
+      for (let n = -5; n <= 5; n++) if (snow[i + n] !== undefined && snow[i + n] < lain((i + n) * STEP) + 1.5) snow[i + n] = Math.min(most(), snow[i + n] + 0.4 * air.slow() * (1 - Math.abs(n) / 6));
       dirty = true;
     }
   };
@@ -771,8 +794,8 @@
       ball.vu = ball.vu < -60 ? -ball.vu * 0.55 : 0;
     }
     if (ball.up > 30) [ball.up, ball.vu] = [30, 0];
-    if (ball.x < 11 || ball.x > barW - 11) {
-      ball.x = clamp(ball.x, 11, barW - 11);
+    if (ball.x < ballFrom() || ball.x > barW - 11) {
+      ball.x = clamp(ball.x, ballFrom(), barW - 11);
       ball.v *= -0.75;
     }
     if (Math.abs(ball.v) < 5 && !ball.up && !ball.vu) ball.v = 0;
@@ -836,7 +859,7 @@
         // It is pushed along before it, as far as it will stand.
         if (walks) {
           const ahead = Math.round((x + Math.sign(v) * ((pet.wide || 22) + 7)) / STEP);
-          for (let n = -3; n <= 3; n++) if (snow[ahead + n] !== undefined && snow[ahead + n] < air.level * DEEPEST + 5) snow[ahead + n] += gone * 0.07;
+          for (let n = -3; n <= 3; n++) if (snow[ahead + n] !== undefined && snow[ahead + n] < depth() + 5) snow[ahead + n] += gone * 0.07;
         }
         slide(2);
         dirty = true;
@@ -920,7 +943,7 @@
     if (calm() && air.level !== level) redraw();
     else {
       // The ball is out by day.
-      if (air.night !== dark) ball = air.kind === 'sun' && !air.night ? { x: beside(30), v: 0, up: 0, vu: 0, r: 0 } : null;
+      if (air.night !== dark) ball = newBall();
       recut();
       // What lies there now is of another kind, or there was none. More of the same is added as it goes on.
       if (air.lying() !== had || (!level && air.level > 0)) lay(!begins);
@@ -1231,8 +1254,8 @@
     hand.path += Math.hypot(x - hand.x, up - hand.up);
     if (hand.does === 'brush') brush(hand.x, x, hand.v);
     if (hand.does === 'ball') {
-      ball.r += (clamp(x, 11, barW - 11) - ball.x) / 11;
-      Object.assign(ball, { x: clamp(x, 11, barW - 11), up: clamp(up - 11, 0, 30) });
+      ball.r += (clamp(x, ballFrom(), barW - 11) - ball.x) / 11;
+      Object.assign(ball, { x: clamp(x, ballFrom(), barW - 11), up: clamp(up - 11, 0, 30) });
       dirty = true;
     }
     if (hand.does === 'cloud') Object.assign(cloud, { x: clamp(cloud.x + x - hand.x, 34, W - 34), y: clamp(cloud.y - (up - hand.up), barY - 54, barY - 30) });
@@ -1266,7 +1289,7 @@
       const way = ball.x > (felt?.x ?? 0) ? -1 : 1;
       if (calm()) {
         // In one step: it lies where it is let go, or a little further on.
-        Object.assign(ball, { held: false, v: 0, vu: 0, up: 0, x: tapped ? clamp(ball.x + way * 60, 11, barW - 11) : ball.x });
+        Object.assign(ball, { held: false, v: 0, vu: 0, up: 0, x: tapped ? clamp(ball.x + way * 60, ballFrom(), barW - 11) : ball.x });
         dirty = true;
       } else {
         Object.assign(ball, { held: false, v: e.timeStamp - was.t > 90 ? 0 : clamp(was.v, -520, 520), vu: 1 });
@@ -1340,7 +1363,7 @@
     },
     // How deep the snow is that it stands in.
     get deep() {
-      return snow.length && !budget.stack.length ? air.level * DEEPEST : 0;
+      return snow.length && !budget.stack.length ? depth() : 0;
     },
     get level() {
       return air.level;
