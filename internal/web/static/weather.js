@@ -1134,6 +1134,10 @@
   watch.observe(app, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'data-tone'] });
   watch.observe(budget.sheet, { attributeFilter: ['hidden'] });
   addEventListener('resize', () => soon(250));
+  // A phone turned while a page was open: the new width is there before the page uncovers it.
+  budget.pageMoves.on((what) => {
+    if (what === 'left' && Math.abs(hero.getBoundingClientRect().width - sky.W) >= 0.5) refit();
+  });
   home.addEventListener('scroll', () => soon(250), { passive: true });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', anew);
   document.fonts.ready.then(anew);

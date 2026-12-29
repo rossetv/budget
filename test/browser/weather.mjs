@@ -951,6 +951,19 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather a phone turned under a page has the sky at its new width as the page goes', async () => {
+      const page = await home(dev);
+      await page.run('budget.askHouse()');
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await page.run(`budget.push('settings')`);
+      await page.until('budget.stack[0].x === 0', 'the page');
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
+      await page.until('innerWidth === 844', 'the phone to be turned');
+      const [sky, hero] = await page.run(`(budget.pop(), ['.hero .wx-still', '.hero'].map((at) => document.querySelector(at).clientWidth))`);
+      expect(hero !== 390 && sky === hero, `the sky is ${sky} wide on ${hero}`);
+      await finished(page);
+    });
+
     await check('weather figures that change, whoever changes them, are cut to again', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('snow')})`);
