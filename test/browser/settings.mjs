@@ -3,6 +3,143 @@
 export default async function settings(helpers) {
   await firstPage(helpers);
   await categories(helpers);
+  await bar(helpers);
+  await covering(helpers);
+}
+
+// In the page, on a picture taken with the bar's words away: the contrast of white against the brightest thing
+// where each stood, how blue the bar is at both edges of the app, and how blue its lower middle is.
+const SEEN = `async (shot, words) => {
+  const bytes = Uint8Array.from(atob(shot), (c) => c.charCodeAt(0));
+  const picture = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+  const ctx = new OffscreenCanvas(picture.width, picture.height).getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(picture, 0, 0);
+  const light = (c) => (c <= 10.31 ? c / 3294.6 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  const contrasts = words.map((r) => {
+    const data = ctx.getImageData(r.left, r.top, r.width, r.height).data;
+    let most = 0;
+    for (let i = 0; i < data.length; i += 4)
+      most = Math.max(most, 0.2126 * light(data[i]) + 0.7152 * light(data[i + 1]) + 0.0722 * light(data[i + 2]));
+    return 1.05 / (most + 0.05);
+  });
+  const app = budget.app.getBoundingClientRect();
+  const lead = top_().querySelector('.lead').getBoundingClientRect();
+  const blue = (x, y) => { const [r, , b] = ctx.getImageData(x, y, 1, 1).data; return b - r; };
+  return {
+    contrasts,
+    edges: [blue(app.left + 2, lead.top + 30), blue(app.right - 3, lead.top + 30)],
+    paper: blue(app.left + app.width / 2, lead.bottom - 4),
+  };
+}`;
+
+async function bar({ withState, check, open, finished, phone, computer, expect, pause, quoted, clickAt, type }) {
+  await withState('several-accounts', '', async (dev) => {
+    await check('settings pages with no card have a blue bar across the page, with words that read', async () => {
+      for (const size of [phone, computer])
+        for (const dark of [false, true]) {
+          const page = await open(dev.address, size, dark);
+          await page.until(`!!budget.view.page`, 'the app');
+          for (const [args, done] of [
+            [`'settings'`, `!!top_().querySelector('button.row')`],
+            [`'add-asset'`, `!!top_().querySelector('input[name=symbol]')`],
+            [`'bank', 'nothing'`, `/no longer connected/.test(top_().textContent)`],
+            [`'asset', 'nothing'`, `/no longer here/.test(top_().textContent)`],
+          ]) {
+            await page.run(`budget.push(${args})`);
+            await page.until(`budget.stack.at(-1).x === 0 && ${done}`, `${args}`);
+            const words = await page.run(`[...top_().querySelectorAll('.lead .backto span, .lead h1')].map((el) => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              const { left, top, width, height } = range.getBoundingClientRect();
+              const colour = getComputedStyle(el).color;
+              el.style.visibility = 'hidden';
+              return { left, top, width, height, colour };
+            })`);
+            const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+            const seen = await page.run(`(${SEEN})(${quoted(data)}, ${quoted(words)})`);
+            const where = `${args} at ${size.width}${dark ? ', dark' : ''}: ${quoted([words, seen])}`;
+            expect(words.every((w) => w.colour === 'rgb(255, 255, 255)') && seen.contrasts.every((c) => c >= 4.5), where);
+            expect(seen.edges.every((b) => b > 100) && seen.paper < 60, where);
+            await page.run(`budget.pop(0, true)`);
+          }
+          await finished(page);
+        }
+    });
+
+    await check('settings the bar leaves the field and Search of Add something you own to work', async () => {
+      for (const size of [phone, computer]) {
+        const page = await open(dev.address, size);
+        await page.until(`!!budget.view.page`, 'the app');
+        await page.run(`budget.push('add-asset')`);
+        await page.until(`budget.stack.at(-1).x === 0 && !!top_().querySelector('input[name=symbol]')`, 'the form');
+        // Once the form has come in from the side.
+        await page.until(`!document.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity)`, 'the form at rest');
+        const centre = (find) => page.run(`(() => { const r = ${find}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        await clickAt(page, ...(await centre(`top_().querySelector('input[name=symbol]')`)));
+        expect(await page.run(`document.activeElement.name === 'symbol'`), `the field takes no press at ${size.width}`);
+        await type(page, 'input[name=symbol]', 'EXB');
+        await clickAt(page, ...(await centre(`byText_('button', 'Search')`)));
+        await page.until(`top_().textContent.includes('Example Bond Index Inc')`, 'what Search found');
+        await finished(page);
+      }
+    });
+  });
+}
+
+// What the weather is told of pages: whether something stands over one, and when one starts to go.
+async function covering({ withState, check, open, finished, phone, expect, pause, quoted }) {
+  await withState('usual', '', async (dev) => {
+    await check('settings a page is covered only by what stands still over it', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!budget.view.page`, 'the app');
+      const is = async (what, wanted, when) =>
+        expect((await page.run(what)) === wanted, `${what} is not ${quoted(wanted)} ${when}`);
+      const rest = () => page.until(`budget.stack.at(-1).x === 0`, 'the page at rest');
+      const touch = (type, x) =>
+        page.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: 500, id: 1 }] });
+      // A finger drags the page on top across by so far, and holds it there.
+      const drag = async (dx) => {
+        await touch('touchStart', 30);
+        for (let i = 1; i <= 5; i++) await touch('touchMove', 30 + (dx * i) / 5);
+        await pause(200);
+        // Held still a moment, so that letting go throws nothing.
+        await touch('touchMove', 31 + dx);
+      };
+      await page.run(`window.said = []; budget.pageMoves.on((what, p) => said.push(what + ' ' + p.name));
+        window.home = document.querySelector('#home')`);
+
+      await is(`(budget.push('settings'), budget.covered(home))`, false, 'as Settings slides in');
+      await is(`said[0]`, 'opened settings', 'first of all');
+      await rest();
+      await is(`budget.covered(home)`, true, 'under Settings at rest');
+      await drag(80);
+      await is(`budget.covered(home)`, false, 'in a drag back');
+      await touch('touchEnd');
+      await rest();
+      await is(`budget.covered(home)`, true, 'once the drag is given up');
+
+      await page.run(`window.under = budget.stack.at(-1).el`);
+      await is(`(budget.push('add-asset'), budget.covered(under))`, false, 'as a page slides in over it');
+      await rest();
+      await is(`budget.covered(under)`, true, 'under a page at rest');
+      await page.run(`window.going = budget.stack.at(-1).el`);
+      await drag(260);
+      await is(`budget.covered(under)`, false, 'in a drag back');
+      await is(`said.includes('left add-asset')`, false, 'while the drag lasts');
+      await touch('touchEnd');
+      await is(`said.includes('left add-asset')`, true, 'as the drag is let go of');
+      await is(`budget.covered(going)`, false, 'on a page sliding out');
+      await is(`budget.covered(under)`, false, 'on the page it slides off');
+
+      await page.run(`window.photo = kit.h('.viewer'); budget.sheet.append(photo)`);
+      await is(`budget.covered(going)`, true, 'with the receipt photo open');
+      await page.run(`photo.inert = true`);
+      await is(`budget.covered(going)`, false, 'once the photo is closing');
+      await page.run(`photo.remove()`);
+      await is(`(budget.leave(), budget.covered(home))`, false, 'as the last page slides out');
+      await finished(page);
+    });
+  });
 }
 
 async function firstPage({

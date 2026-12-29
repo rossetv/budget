@@ -1082,6 +1082,48 @@ li.topup .buy {
   max-width: 560px;
   margin: auto;
 }
+
+/* a page with no card: its bar is blue across the page, with the paper drawn up over its lower edge, and stays there
+   while the page scrolls under it */
+.over:has(> .in.banded) {
+  padding-top: 0;
+  scroll-padding-top: 96px;
+}
+.over > .in.banded > .lead {
+  height: 96px;
+  min-height: 96px;
+  margin-bottom: 0;
+  padding-top: 6px;
+  padding-bottom: 38px;
+  color: #fff;
+  background: none;
+}
+.over > .in.banded > .lead::before {
+  display: none;
+}
+.over > .in.banded > .lead .backto {
+  color: inherit;
+}
+.over > .in.banded > .lead :focus-visible {
+  outline-color: #fff;
+}
+.over > .in.banded > .lead > .lead-sky {
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 calc(50% - 50cqw);
+  width: 100cqw;
+  pointer-events: none;
+}
+.lead-sky > .sky {
+  inset: 0;
+}
+.lead-lip {
+  position: absolute;
+  inset: auto 0 0;
+  height: 28px;
+  border-radius: 28px 28px 0 0;
+  background: var(--paper);
+}
 .row {
   display: flex;
   align-items: center;

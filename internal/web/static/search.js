@@ -268,6 +268,10 @@
       ],
     });
     screen.classList.add('srch');
+    // Only a phone hides the card, and leaves the bar with no colour.
+    const wide = () => budget.app.clientWidth >= 760 && budget.app.clientHeight >= 560;
+    budget.band(screen, !wide());
+    new ResizeObserver(() => budget.band(screen, !wide())).observe(screen);
     refresh = () => {
       if (screen.isConnected) find(0, true);
     };

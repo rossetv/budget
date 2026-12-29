@@ -1,6 +1,6 @@
 // The top of Trends: the card, the bars, where the money went and the sheets they open, and how they share
 // the page with the chart over time. run.mjs calls this with what it shares between its checks.
-export default async function insights({ everyLook, withState, check, open, finished, fits, expect, tap, pressKey, pause, quoted, fromMenu, phone }) {
+export default async function insights({ everyLook, withState, check, open, finished, fits, expect, tap, pressKey, pause, quoted, fromMenu, phone, computer }) {
   const sheetOpen = (page, what) => page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel.sx')`, what);
   // Close leads back a level at a time, so it is pressed until the sheet has gone.
   const sheetShut = async (page) => {
@@ -765,6 +765,21 @@ export default async function insights({ everyLook, withState, check, open, fini
   };
   const found = `!!top_().querySelector('.srch-list li') && !top_().querySelector('.srch-line').hidden`;
   const focused = (page) => page.run(`document.activeElement.id || document.activeElement.tagName`);
+
+  await once('search has the blue bar only where its card is hidden', 'search', async (dev) => {
+    const page = await open(dev.address, phone);
+    const has = `!!top_().querySelector('.srch.banded > .lead > .lead-sky')`;
+    const resize = (size) =>
+      page.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false });
+    await page.until(`!!budget.view.page`, 'the app');
+    await page.run(`budget.push('search')`);
+    expect(await page.run(has), 'no bar on a phone');
+    await resize(computer);
+    await page.until(`!(${has}) && !top_().querySelector('.lead-sky')`, 'no bar beside the card');
+    await resize(phone);
+    await page.until(has, 'the bar again on a phone');
+    await finished(page);
+  });
 
   await once('search is ready to type when it opens, and not when a purchase leads back', 'search', async (dev) => {
     const page = await opened(dev);
