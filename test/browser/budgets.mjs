@@ -1518,6 +1518,9 @@ export default async function budgets({
       await flip(page, 'Main account', true);
       await page.until(`document.querySelector('.week') && !/No budget yet/.test(document.querySelector('.week').innerText)`, 'the home with its budget');
       expect((await page.run(`top_().querySelector('input[name=amount]').value`)) === '310', 'the typed amount is gone');
+      // Save would replace the followed budget, so the page says it is back.
+      await page.until(`/Following €\\s?260 every \\w+ again/.test(top_().querySelector('.deck-card').innerText)`, 'that the transfer is followed again');
+      expect(!/No budget yet/.test(await screenText(page)), 'the page still says there is no budget');
       await goBack(page);
       await page.until(`(document.getElementById('sheet-title')?.textContent || '') === 'Discard your changes?'`, 'the question');
       await page.run(`byText_('#sheet button', 'Discard', document).click()`);

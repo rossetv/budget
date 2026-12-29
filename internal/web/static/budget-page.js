@@ -444,6 +444,11 @@
           explain(new kit.Failure('bad-request', 'amount'), form);
           return false;
         }
+        // Save replaces it only once the page has said so.
+        if (followedAgain() && noneYet.textContent === 'No budget yet') {
+          p.changed();
+          return false;
+        }
         if (choice) return true;
         if (byWhen()) {
           if (cutsNext(target()[2].first)) return false;
@@ -476,7 +481,10 @@
       p.changed();
     }, 'From when', true);
     const foot = saveBar(whenSeg, note, act);
+    // An account switched on can bring the transfer back under an amount typed where there was none.
+    const followedAgain = () => !!none && !lapsed() && !draft.matched;
     p.changed = () => {
+      if (noneYet) noneYet.textContent = followedAgain() ? `Following ${budgetTitle()} again` : 'No budget yet';
       const changed = isChanged();
       marks(form, act, changed && !!complete());
       form.toggleAttribute('data-changed', JSON.stringify(draft) !== drawnFrom && (changed || (!isNew && draft.amount === 0)));

@@ -86,7 +86,12 @@
   // Draws the pages with switches again, keeping the focus on the one it was on.
   function drawSwitches() {
     for (const p of stack) {
-      if (!['bank', 'budget', 'budgets'].includes(p.name) || $('form[data-changed]', p.el)) continue;
+      if (!['bank', 'budget', 'budgets'].includes(p.name)) continue;
+      // What is typed stays, and its page only says what became of the budget.
+      if ($('form[data-changed]', p.el)) {
+        p.changed?.();
+        continue;
+      }
       const on = p.el.contains(document.activeElement) && document.activeElement.name === 'account' && document.activeElement.value;
       redraw(p);
       if (on) $(`input[name=account][value="${CSS.escape(on)}"]`, p.el)?.focus({ preventScroll: true });
