@@ -477,6 +477,8 @@
       spots.delete(spot);
       air.places.delete(spot.place);
       if (spot.bar) air.places.delete(spot.bar);
+      // What a panel covered comes back as a page does, unless a sheet has taken its place.
+      if (spot.panel && !$(':scope > .panel', budget.sheet)) air.opens();
     }
   }
   new MutationObserver(gone).observe(app, { childList: true });

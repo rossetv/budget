@@ -663,7 +663,7 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
-    await check('weather-pages a recap opens in full motion long after its page did, and a sheet does not', async () => {
+    await check('weather-pages a recap opens and closes in full motion long after its page opened, and a sheet does not', async () => {
       const page = await ready(dev);
       await page.run(`(budget.sky.set(${scene('snow')}), budget.air.hold())`);
       const calmed = async () => {
@@ -671,16 +671,33 @@ export default async function weatherPages({ withState, check, open, finished, e
         expect((await page.run('budget.air.pace')) === 'gentle', 'the motion goes on in full');
       };
       await calmed();
-      await page.run(`budget.raise([kit.h('h2', { id: 'sheet-title' }, 'A list')])`);
-      // As long as the sky of a panel takes to be there.
-      await page.run('new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))');
-      expect((await page.run('budget.air.pace')) === 'gentle', 'a sheet opens in full motion');
-      await page.run('budget.shut()');
-      await page.until(`!document.querySelector('#sheet .panel')`, 'the sheet to go');
+      const pace = () => page.run('budget.air.pace');
+      const sheet = async () => {
+        await page.run(`budget.raise([kit.h('h2', { id: 'sheet-title' }, 'A list')])`);
+        // As long as the sky of a panel takes to be there.
+        await page.run('new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))');
+      };
+      const recap = async () => {
+        await panel(page, RECAP);
+        await page.until(`!!document.querySelector('#sheet .slab .wx-still')`, 'its sky');
+      };
+      const shut = async () => {
+        await page.run('budget.shut()');
+        await page.until(`!document.querySelector('#sheet .panel')`, 'the sheet to go');
+      };
+      await sheet();
+      expect((await pace()) === 'gentle', 'a sheet opens in full motion');
+      await shut();
+      expect((await pace()) === 'gentle', 'a sheet closes in full motion');
+      await recap();
+      expect((await pace()) === 'full', 'a recap opens in gentle motion');
       await calmed();
-      await panel(page, RECAP);
-      await page.until(`!!document.querySelector('#sheet .slab .wx-still')`, 'its sky');
-      expect((await page.run('budget.air.pace')) === 'full', 'a recap opens in gentle motion');
+      await shut();
+      expect((await pace()) === 'full', 'the page under a recap comes back in gentle motion');
+      await recap();
+      await calmed();
+      await sheet();
+      expect((await pace()) === 'gentle', 'a sheet that takes the place of a recap opens in full motion');
       await finished(page);
     });
 
