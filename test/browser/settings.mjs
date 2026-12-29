@@ -66,6 +66,23 @@ async function bar({ withState, check, open, finished, phone, computer, expect, 
         }
     });
 
+    await check('settings the blue bar grows with a title of several lines', async () => {
+      const page = await open(dev.address, { width: 320, height: 700 });
+      await page.until(`!!budget.view.page`, 'the app');
+      await page.run(`budget.push('add-asset')`);
+      await page.until(`budget.stack.at(-1).x === 0 && !!top_().querySelector('input[name=symbol]')`, 'the form');
+      const at = await page.run(`(() => {
+        top_().querySelector('.lead h1').textContent = 'Wilhelmina Worthington-Wemmerm’s cards';
+        const box = (what) => top_().querySelector(what).getBoundingClientRect();
+        return {
+          title: box('.lead h1').bottom, lip: box('.lead-lip').top, bar: box('.lead').height, sky: box('.lead-sky').height,
+          clear: parseFloat(getComputedStyle(top_().closest('.over')).scrollPaddingTop),
+        };
+      })()`);
+      expect(at.title <= at.lip && at.sky === at.bar && at.clear >= at.bar, `the bar stands at ${quoted(at)}`);
+      await finished(page);
+    });
+
     await check('settings the bar leaves the field and Search of Add something you own to work', async () => {
       for (const size of [phone, computer]) {
         const page = await open(dev.address, size);

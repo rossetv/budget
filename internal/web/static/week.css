@@ -1089,8 +1089,15 @@ li.topup .buy {
   padding-top: 0;
   scroll-padding-top: 96px;
 }
+/* On a narrow screen a long title makes the bar taller, and what is scrolled to must still clear it. */
+@container app (max-width: 479.9px) {
+  .over:has(> .in.banded) {
+    scroll-padding-top: 134px;
+  }
+}
 .over > .in.banded > .lead {
-  height: 96px;
+  /* A long title takes more lines, and the bar grows with it. */
+  height: auto;
   min-height: 96px;
   margin-bottom: 0;
   padding-top: 6px;
