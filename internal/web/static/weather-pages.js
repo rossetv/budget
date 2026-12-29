@@ -39,29 +39,31 @@
     return { sort: over ? 'card' : 'inset', host: card, paper: over && body };
   }
 
-  // What is kept clear, from the corner of the sky.
+  // Adds what is kept clear under root, from the corner of a sky that stands at left and top in the window.
+  function keep(all, root, left, top) {
+    const rects = skyArt.words(root, '*');
+    for (const one of $$(KEEP, root)) {
+      if (one.closest('.pet, .wx')) continue;
+      const r = one.getBoundingClientRect();
+      if (r.width < 2 || r.height < 6) continue;
+      // In slices, or the soft edge of a tall box would be cut as deep as that of a large figure.
+      for (let y = 0; y < r.height; y += 40) rects.push({ left: r.left, top: r.top + y, width: r.width, height: Math.min(40, r.height - y) });
+    }
+    for (const r of rects) all.push({ left: r.left - left, top: r.top - top, right: r.left - left + r.width, width: r.width, height: r.height });
+    return all;
+  }
+
   function boxes({ el, page }, { sort, host }, outer) {
     const lead = $('.lead', el);
     const all = [];
-    const keep = (root, left, top) => {
-      const rects = skyArt.words(root, '*');
-      for (const one of $$(KEEP, root)) {
-        if (one.closest('.pet, .wx')) continue;
-        const r = one.getBoundingClientRect();
-        if (r.width < 2 || r.height < 6) continue;
-        // In slices, or the soft edge of a tall box would be cut as deep as that of a large figure.
-        for (let y = 0; y < r.height; y += 40) rects.push({ left: r.left, top: r.top + y, width: r.width, height: Math.min(40, r.height - y) });
-      }
-      for (const r of rects) all.push({ left: r.left - left, top: r.top - top, right: r.left - left + r.width, width: r.width, height: r.height });
-    };
-    if (sort === 'full') for (const root of $$(':scope > .full, :scope > .acct', el)) keep(root, outer.left, outer.top);
-    else if (sort === 'band') keep(lead, outer.left, outer.top);
+    if (sort === 'full') for (const root of $$(':scope > .full, :scope > .acct', el)) keep(all, root, outer.left, outer.top);
+    else if (sort === 'band') keep(all, lead, outer.left, outer.top);
     else {
-      keep(host, outer.left, outer.top);
+      keep(all, host, outer.left, outer.top);
       // The bar lies over a phone's card and stays at the top as that scrolls: it is cut where it stands at the start.
       const over = lead && lead.getBoundingClientRect();
       if (page && over && over.bottom > outer.top && over.right > outer.left && over.left < outer.right) {
-        keep(lead, outer.left, el.getBoundingClientRect().top + skyArt.at(host).y + el.scrollTop);
+        keep(all, lead, outer.left, el.getBoundingClientRect().top + skyArt.at(host).y + el.scrollTop);
       }
     }
     return all;
@@ -95,6 +97,12 @@
     const tops = skyArt.tops(signs, outer);
     for (const sign of signs) sign.remove();
     return tops;
+  }
+
+  // One whose words are dark is a pale one.
+  function isPale(el) {
+    const [r, g, b] = getComputedStyle(el).color.match(/[\d.]+/g).map(Number);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
   }
 
   function fitCanvas(canvas, w, hh) {
@@ -142,8 +150,38 @@
   }
 
   function clear(spot) {
-    const { sky, edge, foot, caps } = spot;
+    const { sky, edge, foot, caps, bar } = spot;
     for (const canvas of [sky.still, sky.moving, edge, foot, caps]) canvas.remove();
+    for (const canvas of bar ? [bar.sky.still, bar.sky.moving] : []) canvas.remove();
+  }
+
+  // Sizing empties a canvas, which would be seen, so only a sky that has changed is sized.
+  function place(sky, host, to) {
+    const at = { ...skyArt.at(host), ...to };
+    if (at.W === sky.W && at.H === sky.H && at.barY === sky.barY) Object.assign(sky, at);
+    else sky.size(at);
+  }
+
+  // The bar that stands over a phone's card once that is scrolled has a sky of its own, so that the weather stays.
+  // It ends straight, and nothing lies on it.
+  function barOf(spot) {
+    const sky = budget.skyIn({ name: `${spot.place.name}-bar`, sort: 'band' });
+    sky.still.classList.add('wx-bar');
+    sky.moving.classList.add('wx-bar');
+    const bar = {
+      name: sky.name,
+      sky,
+      seen() {
+        const lead = sky.still.parentNode;
+        if (!air.kind || !lead?.isConnected || !spot.el.classList.contains('tight') || computer() || covered(spot)) return null;
+        Object.assign(sky, skyArt.at(lead));
+        return [0, sky.H];
+      },
+      step() {},
+      draw: (seen) => sky.draw(seen),
+    };
+    air.places.add(bar);
+    return bar;
   }
 
   function draw(spot) {
@@ -151,10 +189,32 @@
     if (seen) spot.sky.draw(seen);
   }
 
+  // Made only once the card has been scrolled, so that a page does not open the slower for it.
+  function fitBar(spot) {
+    const { lead } = spot;
+    if (!lead || !(spot.bar || spot.tight)) {
+      spot.bar?.sky.still.remove();
+      spot.bar?.sky.moving.remove();
+      return;
+    }
+    const room = lead.getBoundingClientRect();
+    const [W, H] = [lead.offsetWidth, lead.offsetHeight];
+    const lines = keep([], lead, room.left, room.top);
+    const pale = isPale(lead);
+    spot.bar ||= barOf(spot);
+    const { sky } = spot.bar;
+    sky.pale = pale;
+    place(sky, lead, { W, H, barY: H });
+    if (sky.still.parentNode !== lead) lead.append(sky.still, sky.moving);
+    sky.cut(lines);
+    sky.paint();
+  }
+
   // Puts the sky where it goes on what is shown now, and cuts it to that. All is read before anything is written.
   function fit(spot) {
     clearTimeout(spot.timer);
     spot.stale = false;
+    spot.tight = spot.el.classList.contains('tight');
     const to = air.kind && hostOf(spot);
     if (!to) return clear(spot);
     const { sky, el, edge, foot, caps } = spot;
@@ -165,8 +225,9 @@
     const [W, H] = [host.offsetWidth, host.offsetHeight];
     const barY = sort === 'card' || sort === 'band' ? H - LIP : H;
     const lines = boxes(spot, to, outer);
-    // A card whose words are dark is a pale one.
-    const [r, g, b] = getComputedStyle(host).color.match(/[\d.]+/g).map(Number);
+    const pale = (sort === 'card' || sort === 'inset') && isPale(host);
+    // Only where the paper is drawn up over the card does the bar take the card's colour as it goes under it.
+    spot.lead = sort === 'card' ? $('.lead', el) : null;
     const me = sort === 'full' && $('.me', el)?.getBoundingClientRect();
     spot.dark = !!paper && getComputedStyle(paper).backgroundColor !== 'rgb(255, 255, 255)';
     spot.face = me ? { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 } : null;
@@ -174,10 +235,8 @@
     spot.key = key();
     el.classList.remove('wx-measures');
 
-    Object.assign(sky, { sort, pale: sort !== 'band' && sort !== 'full' && 0.2126 * r + 0.7152 * g + 0.0722 * b < 128 });
-    const at = { ...skyArt.at(host), W, H, barY };
-    if (W === sky.W && H === sky.H && barY === sky.barY) Object.assign(sky, at);
-    else sky.size(at);
+    Object.assign(sky, { sort, pale });
+    place(sky, host, { W, H, barY });
     if (sky.still.parentNode !== host) {
       const blue = $(':scope > .sky', host);
       if (blue) blue.after(sky.still, sky.moving);
@@ -204,6 +263,7 @@
     } else caps.remove();
     sky.cut(lines);
     sky.paint();
+    fitBar(spot);
     spot.tops = [];
     if (caps.isConnected && atRest(spot)) settleFigures(spot);
     else {
@@ -211,6 +271,7 @@
       lie(spot);
     }
     draw(spot);
+    if (spot.bar) drawBar(spot);
     // With less motion it is painted as it stands, and nothing is booked.
     if (!calm()) air.go();
   }
@@ -225,7 +286,23 @@
     }, STILL);
   }
 
+  function drawBar({ bar }) {
+    const seen = bar.seen();
+    if (seen) bar.sky.draw(seen);
+  }
+
   function changed(spot, records) {
+    // As the bar comes and goes, both are drawn at once, or one would be bare until the next frame.
+    const tight = spot.el.classList.contains('tight');
+    if (tight !== spot.tight) {
+      spot.tight = tight;
+      if (tight && !spot.bar && air.kind) {
+        fitBar(spot);
+        if (!calm()) air.go();
+      }
+      draw(spot);
+      if (spot.bar) drawBar(spot);
+    }
     if (!records.some((record) => tells(record, spot.el)) || !air.kind) return;
     // What was drawn again threw the sky out with it: it is put back before the next frame.
     const to = hostOf(spot);
@@ -243,7 +320,7 @@
     const sky = budget.skyIn({ name, sort: page ? 'card' : 'full' });
     const [edge, foot, caps] = ['edge', 'foot', 'caps'].map(skyArt.layer);
     edge.classList.add('wx-page');
-    const spot = { el, page, sky, edge, foot, caps, tops: [], face: null, key: '' };
+    const spot = { el, page, sky, edge, foot, caps, tops: [], face: null, key: '', tight: false };
     spot.place = {
       name,
       sky,
@@ -289,6 +366,7 @@
       spot.sizes.disconnect();
       spots.delete(spot);
       air.places.delete(spot.place);
+      if (spot.bar) air.places.delete(spot.bar);
     }
   }).observe(app, { childList: true });
 

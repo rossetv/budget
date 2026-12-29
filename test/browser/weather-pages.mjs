@@ -42,7 +42,7 @@ export default async function weatherPages({ withState, check, open, finished, e
   const sky = (page) =>
     page.run(`(() => {
       const el = budget.stack.at(-1).el;
-      const still = el.querySelectorAll('.wx-still');
+      const still = el.querySelectorAll('.wx-still:not(.wx-bar)');
       const host = still[0]?.parentElement;
       return {
         skies: still.length,
@@ -204,7 +204,7 @@ export default async function weatherPages({ withState, check, open, finished, e
       const got = await page.run(`new Promise((done) => {
         budget.pageWords.redraw(budget.stack.at(-1));
         requestAnimationFrame(() => done({
-          skies: budget.stack.at(-1).el.querySelectorAll('.wx-still').length,
+          skies: budget.stack.at(-1).el.querySelectorAll('.wx-still:not(.wx-bar)').length,
           places: budget.sky.state.places.filter((place) => place.name === 'page-trends').length,
         }));
       })`);
@@ -223,6 +223,43 @@ export default async function weatherPages({ withState, check, open, finished, e
       expect((await page.run('window.cuts_')) === 0, 'the piggy moving cut the sky anew');
       await page.run(`budget.stack.at(-1).el.querySelector('.deck-card .deck-in').append(kit.h('p', 'More words'))`);
       await page.until('window.cuts_ === 1', 'new words to be cut round');
+      await finished(page);
+    });
+
+    await check('weather-pages a scrolled card keeps its weather in the bar over it, clear of the words', async () => {
+      const page = await ready(dev);
+      const id = await account(page);
+      await byHand(page, scene('snow', 1));
+      await push(page, 'account', id);
+      const scroll = async (to, tight) => {
+        await page.run(`budget.stack.at(-1).el.scrollTop = ${to}`);
+        await page.until(`budget.stack.at(-1).el.classList.contains('tight') === ${tight}`, 'the page to have scrolled');
+        return run(page);
+      };
+      const down = await scroll(1e4, true);
+      expect(down['page-account-bar'] > 0 && !down['page-account'], `scrolled down they drew ${JSON.stringify(down)}`);
+      // Over the title, and over all of the bar, at many moments.
+      const [behind, all, told, stands] = await page.run(`(() => {
+        const el = budget.stack.at(-1).el;
+        const c = el.querySelector('.lead .wx-moving');
+        const lead = c.parentElement;
+        const [on, box] = [c.getBoundingClientRect(), lead.querySelector('h1').getBoundingClientRect()];
+        const k = c.width / on.width;
+        const inked = (x, y, w, h) => c.getContext('2d').getImageData(x * k, y * k, w * k, h * k).data.filter((v, i) => i % 4 === 3 && v > 60).length;
+        let behind = 0;
+        let all = 0;
+        for (let i = 0; i < 40; i++) {
+          budget.air.run(0.2);
+          behind += inked(box.left - on.left + 4, box.top - on.top + 4, box.width - 8, box.height - 8);
+          all += inked(0, 0, on.width, on.height);
+        }
+        const { sky } = [...budget.air.places].find((place) => place.name === 'page-account-bar');
+        return [behind, all, sky.y, lead.getBoundingClientRect().top - budget.app.getBoundingClientRect().top];
+      })()`);
+      expect(all > 100 && !behind, `of ${all} pixels of flakes in the bar ${behind} are behind its title`);
+      expect(told === stands, `the bar stands at ${stands} and its sky takes it for ${told}`);
+      const up = await scroll(0, false);
+      expect(up['page-account'] > 0 && !up['page-account-bar'], `scrolled back they drew ${JSON.stringify(up)}`);
       await finished(page);
     });
 
