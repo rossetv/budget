@@ -1182,7 +1182,7 @@ export default async function holding(helpers) {
     await answering(page, String.raw`/^\/api\/accounts$/`, `(a) => ({ ...a, assets: a.assets.map((one) => (one.id === ${quoted(id)} ? { ...one, old: true, price_day: '2027-03-12' } : one)) })`);
     await go(page, id);
     await drawn(page);
-    await shows(page, 'The price changed scale on 5 Mar, probably a split.');
+    await shows(page, 'The price moved by more than 40% on 5 Mar, which may be a split.');
     await shows(page, 'That price is old');
     const card = await page.run(`top_().querySelector('.deck-fig p:not(.what)').innerText`);
     expect(card.includes('12 Mar') && card.includes('That price is old'), card);
@@ -1280,12 +1280,12 @@ export default async function holding(helpers) {
 
   await charts('a split is named under the chart, and no percentage or gain is worked out across it', async (dev) => {
     const page = await chartPage(dev, 'Cedar Split Fund');
-    await shows(page, 'The price changed scale on 14 Oct 2026, probably a split.');
+    await shows(page, 'The price moved by more than 40% on 14 Oct 2026, which may be a split.');
     for (const mode of ['Price', 'Worth']) {
       await tap(page, 'label', mode);
       await drawn(page);
       const words = await said(page);
-      expect(words.includes('Changed scale on 14 Oct 2026') && !/%|paid/.test(words), words);
+      expect(words.includes('Moved over 40% on 14 Oct 2026') && !/%|paid/.test(words), words);
     }
     const foot = await page.run(`top_().querySelector('.deck-foot').innerText`);
     expect(foot.includes('You paid') && !/Grown|%/.test(foot), foot);
@@ -1472,7 +1472,7 @@ export default async function holding(helpers) {
       const page = await app(dev);
       await go(page, await idOf(page, 'Cedar Split Fund'));
       await drawn(page);
-      await shows(page, 'The price changed scale on 14 Oct 2026');
+      await shows(page, 'The price moved by more than 40% on 14 Oct 2026');
       const chart = await chartOf(page);
       expect(chart.pieces.length === 2 && !chart.marks.length && !chart.paid, `${chart.pieces.length} pieces, ${chart.marks.length} marks, ${chart.paid}`);
       expect(!/\b(bought|sold|paid)\b/i.test(await text(page)), await text(page));

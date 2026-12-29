@@ -150,7 +150,7 @@
     // The days of a jump after one day and up to another, and whether the gain up to a day is taken across one.
     const jumpedIn = (after, upTo) => data.jumps.filter((day) => day > after && day <= upTo);
     const crossed = (upTo) => data.jumps.some((jump) => jump <= upTo && data.own.moves.some((move) => move.kind === 'buy' && move.day < jump));
-    const scaleChanged = (days) => [h('b', 'Changed scale'), ` on ${kit.both(days.map(short))}`];
+    const bigMove = (days) => [h('b', 'Moved over 40%'), ` on ${kit.both(days.map(short))}`];
     const lastYear = () => data.years.find((period) => period.key === 'last-12');
 
     function rest() {
@@ -164,13 +164,13 @@
         // The server gives no gain across a jump, and then neither is one worked out here.
         against =
           money().grown == null && crossed(last.day)
-            ? scaleChanged(data.jumps)
+            ? bigMove(data.jumps)
             : [h('b', signed(over)), over < 0 ? ' under what you paid' : ' over what you paid'];
       } else {
         const jumped = year ? jumpedIn(year.from, year.to) : jumpedIn(first.day, last.day);
         // A range that reaches back past the first close says where it starts instead.
         const range = RANGES.find(([value]) => value === ui.range);
-        if (jumped.length) against = scaleChanged(jumped);
+        if (jumped.length) against = bigMove(jumped);
         else if (year?.change != null) against = [h('b', pct(year.change)), ' in a year'];
         else {
           const since = ui.range !== '1y' && first.whole ? range[3] : `since ${long(first.day)}`;
@@ -319,9 +319,9 @@
       tooFew.hidden = drawn || data.history !== 'ready';
       graph.hidden = !drawn;
       out.drawn = drawn;
-      const many = data.jumps.length > 1;
+      const may = data.jumps.length > 1 ? 'splits' : 'a split';
       note.hidden = !data.jumps.length;
-      note.textContent = note.hidden ? '' : `The price changed scale on ${kit.both(data.jumps.map(short))}, probably ${many ? 'splits' : 'a split'}.`;
+      note.textContent = note.hidden ? '' : `The price moved by more than 40% on ${kit.both(data.jumps.map(short))}, which may be ${may}.`;
       if (!drawn) return;
       drawSwitch();
       for (const button of ranges.children) button.setAttribute('aria-pressed', String(button.dataset.go === `holding-range/${ui.range}`));
