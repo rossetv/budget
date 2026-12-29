@@ -134,6 +134,8 @@ type Store interface {
 	// Disconnect deletes the connection, its session and the accounts no other connection reaches, with
 	// all their entries and traces. It first saves what keep gives, as Count does.
 	Disconnect(ctx context.Context, connection int64, keep func(Ledger) Kept) error
+	// Leaving gives, by Account.Hash, the accounts that Disconnect would delete.
+	Leaving(ctx context.Context, connection int64) ([]string, error)
 	// ChangeBudgets saves the plan that change gives from the Ledger as it is inside the transaction: the new
 	// list in place of the old, and the frozen periods the plan holds in place of the old. ErrNotFound, ErrSameDay and
 	// ErrOnlyBudget are what Rules.Plan gives, passed on.
@@ -540,6 +542,9 @@ type View interface {
 	// LosesTransfer says whether the budget, or a later one, could no longer follow its transfer if these
 	// accounts, by Account.Hash, were those that count.
 	LosesTransfer(ctx context.Context, counting []string) (bool, error)
+	// LosesTransferWithout asks the same of the accounts that would be left counting once this connection
+	// is disconnected.
+	LosesTransferWithout(ctx context.Context, connection int64) (bool, error)
 	// PreviewBudgets changes nothing. Its errors are those of Rules.Outlook.
 	PreviewBudgets(ctx context.Context, e BudgetEdit) (BudgetOutlook, error)
 	// PreviewTracking changes nothing. ErrFuture for a day after today.

@@ -309,6 +309,21 @@ func canCount(all []model.Account, people []int64, admin int64, choice model.Cou
 	return nil
 }
 
+// leaving picks the accounts that go with connection ?1: those no other approval, ?2 aside, reaches.
+const leaving = `FROM accounts WHERE hash IN (SELECT account FROM reached WHERE connection = ?1)
+	AND NOT EXISTS (SELECT 1 FROM reached WHERE account = hash AND connection <> ?1 AND state <> ?2)`
+
+// Leaving gives the accounts that disconnecting would delete.
+func (s *Store) Leaving(ctx context.Context, connection int64) (hashes []string, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		hashes, err = list(ctx, tx, func(scan func(...any) error) (h string, err error) {
+			return h, scan(&h)
+		}, `SELECT hash `+leaving, connection, model.AccountNotApproved)
+		return err
+	})
+	return hashes, err
+}
+
 func (s *Store) Disconnect(ctx context.Context, connection int64, keep func(model.Ledger) model.Kept) error {
 	return s.recut(ctx, func(tx *sql.Tx) error {
 		l, err := s.ledger(ctx, tx)
@@ -322,8 +337,7 @@ func (s *Store) Disconnect(ctx context.Context, connection int64, keep func(mode
 			return err
 		}
 		// What hangs on the accounts goes with them.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM accounts WHERE hash IN (SELECT account FROM reached WHERE connection = ?1)
-			AND NOT EXISTS (SELECT 1 FROM reached WHERE account = hash AND connection <> ?1 AND state <> ?2)`, connection, model.AccountNotApproved); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE `+leaving, connection, model.AccountNotApproved); err != nil {
 			return err
 		}
 		if err := changeOne(ctx, tx, `DELETE FROM connections WHERE id = ?`, connection); err != nil {

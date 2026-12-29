@@ -384,3 +384,39 @@ func TestSettingsGiveEarlierBudgetsTheRateOfTheFirstPeriodTheyWereUsedIn(t *test
 		}
 	}
 }
+
+func TestDisconnectingIsAskedAboutWhereTheAccountTheTransferComesIntoGoesWithTheBank(t *testing.T) {
+	t.Parallel()
+	var pay []model.Entry
+	for i, day := range []model.Date{"2027-04-12", "2027-04-19", "2027-04-26", "2027-05-03"} {
+		pay = append(pay, model.Entry{Account: "main", Reference: fmt.Sprint("pay-", i), Status: model.StatusBooked, Credit: true, Amount: 45000,
+			Currency: "EUR", Kind: model.EntryTransfer, BookingDate: day, Debtor: model.Party{Name: "Sample Studio", IBAN: "DE89370400440532013000"}})
+	}
+	h, first := oneAccount(t, "2027-05-04T12:00:00Z", 1000, pay...)
+	other := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("other", "Other", "IE29AIBK93115212340000"))
+	h.count("main", "other")
+	h.read(other, counted("other", 500))
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	if len(s.Budget.Transfers) != 1 {
+		t.Fatalf("transfers %+v", s.Budget.Transfers)
+	}
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Matched: true, Pick: s.Budget.Transfers[0].ID}}}}, nil
+	}))
+	loses := func(connection int64) bool {
+		got, err := h.LosesTransferWithout(t.Context(), connection)
+		h.must(err)
+		return got
+	}
+	if !loses(first) {
+		t.Error("disconnecting the bank the transfer comes into asks nothing")
+	}
+	if loses(other) {
+		t.Error("disconnecting a bank it has nothing to do with is asked about")
+	}
+	h.approve(0, "Second Bank", h.now.AddDate(0, 0, 90), account("main", "Main account", "IE29AIBK93115212345678"))
+	if loses(first) {
+		t.Error("an account that stays through another bank is asked about")
+	}
+}

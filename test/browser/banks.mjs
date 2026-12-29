@@ -649,6 +649,35 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
     });
   });
 
+  await withState('swipe', '', async (dev) => {
+    await check('disconnecting the bank the followed transfer comes into says the budget may need setting again', async () => {
+      const page = await open(dev.address, phone);
+      await shared(page, ['Rainy day']);
+      const status = await page.run(`fetch('/api/accounts').then((r) => r.json()).then(({ accounts }) => {
+        const [main, rainy] = ['Main account', 'Rainy day'].map((name) => accounts.find((a) => a.name === name).id);
+        return fetch('/api/accounts', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accounts: [main, rainy], confirm: [rainy], was: [main], agreed: true }) }).then((r) => r.status);
+      })`);
+      expect(status === 204, `putting one more in answered ${status}`);
+      const LOST = 'budget follows a regular transfer';
+      const asked = async (name) => {
+        const each = await open(dev.address, phone);
+        await bankPage(each, name);
+        await tap(each, 'button.quiet', 'Disconnect');
+        await each.until(heading(`Disconnect ${name}?`), name);
+        return [each, await each.run(`document.querySelector('.ask').textContent`)];
+      };
+      const [, other] = await asked('Sample Bank');
+      expect(!other.includes(LOST), other);
+      const [main, said] = await asked('Example Bank');
+      expect(said.includes(LOST) && said.includes('set the budget again'), said);
+      await snap(main, 'disconnect-loses-transfer');
+      await tap(main, 'button', 'Disconnect Example Bank', 'document');
+      await main.until(`fetch('/api/settings').then((r) => r.json()).then((s) => !s.banks.some((b) => b.name === 'Example Bank'))`, 'the bank gone');
+      await finished(main);
+    });
+  });
+
   await withState('several-accounts', '', async (dev) => {
     await check('a switch refused before its question, as things changed elsewhere, is read again', async () => {
       const page = await open(dev.address, phone);

@@ -358,9 +358,14 @@
     button.disabled = true;
     let bank;
     let plan;
+    let loses;
     try {
       // Without the plan read, the question keeps its words about it.
-      [, plan] = await Promise.all([readHouse(), api('GET', '/api/plan').catch(() => null)]);
+      [, plan, { loses }] = await Promise.all([
+        readHouse(),
+        api('GET', '/api/plan').catch(() => null),
+        api('DELETE', `/api/banks/${p.id}`, { check: true }),
+      ]);
       bank = house().banks.find((one) => one.id === p.id);
     } catch (failure) {
       return toast(words(failure));
@@ -381,11 +386,11 @@
     const stops = counts(bank) && !house().banks.some((one) => one !== bank && counts(one)) && house().budgets.current;
     budget.ask({
       heading: `Disconnect ${bank.name}?`,
-      body: `Its purchases are deleted, with their notes, receipts and categories, yours included.${othersAt(bank)}${stops ? ' The budget stops until another account counts.' : ''} ${bank.name} may not give older entries again.${planned ? ` If your plan has lines paid through ${bank.name}, they are then ticked off by hand.` : ''}`,
+      body: `Its purchases are deleted, with their notes, receipts and categories, yours included.${othersAt(bank)}${stops ? ' The budget stops until another account counts.' : ''} ${bank.name} may not give older entries again.${planned ? ` If your plan has lines paid through ${bank.name}, they are then ticked off by hand.` : ''}${loses ? ` ${budget.accountWords.LOSES}` : ''}`,
       yes: `Disconnect ${bank.name}`,
       no: 'Keep it',
       act: async () => {
-        await api('DELETE', `/api/banks/${bank.id}`);
+        await api('DELETE', `/api/banks/${bank.id}`, { agreed: loses });
         await readAgain();
         setTimeout(pop, 420);
       },
