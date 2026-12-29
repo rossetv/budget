@@ -24,7 +24,7 @@
   const TALLIES = {
     limits: ['/api/limits', (answer) => answer.rows.length],
     rules: ['/api/rules', (answer) => answer.rules.length],
-    regular: ['/api/regular', (answer) => answer.coming.length + answer.later.length],
+    regular: ['/api/regular', (answer) => answer.coming.length + answer.later.length + answer.stopped.length],
   };
   const tally = {};
   function count(p) {
