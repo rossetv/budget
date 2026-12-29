@@ -87,7 +87,7 @@ func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions 
 	found, err := list(ctx, tx, func(scan func(...any) error) (a model.Account, err error) {
 		var read, balanceRead, shownRead int64
 		err = scan(&a.Hash, &a.Holder, &a.Name, &a.Kind, &a.IBAN, &a.OtherID, &a.Currency, &a.Counts, &a.Owner, &a.CatchUp, &a.TracedFrom, &a.Ticks, &read, &balanceRead, &a.Amount, &a.Booked,
-			&a.Given, &a.Icon, &a.FullRefused, &shownRead, &a.Shown.Amount, &a.Shown.Booked)
+			&a.Given, &a.Icon, &a.FullRefused, &shownRead, &a.Shown.Amount, &a.Shown.Booked, &a.OwedSign)
 		for _, v := range viewers {
 			if v.account == a.Hash {
 				a.Viewers = append(a.Viewers, v.person)
@@ -108,7 +108,7 @@ func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions 
 		COALESCE(owner, (SELECT id FROM people WHERE admin = 1), 0), catch_up,
 		COALESCE(traced_from, ''),
 		ticks, last_read, balance_read, balance, booked,
-		given_name, icon, full_refused, shown_read, shown_balance, shown_booked FROM accounts ORDER BY rowid`)
+		given_name, icon, full_refused, shown_read, shown_balance, shown_booked, owed_sign / 2 FROM accounts ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}

@@ -445,8 +445,8 @@ export default async function piggyTouch(helpers) {
       expect(!led.ago && !led.scrolled && !led.pulled, `the page went with the finger: ${quoted(led)}`);
       await touch(page, 'touchEnd');
       await home(page, 'once the finger has gone');
-      await touchDrag(page, 80, y - 70, 220, 0, 5);
-      await page.until('budget.view.ago === 1', 'a swipe to turn the week');
+      await touchDrag(page, 300, y - 70, -220, 0, 5);
+      await page.until(`budget.deck.id === 'worth' && !budget.deck.moving`, 'a swipe to move to what they have');
       expect(!(await page.run('budget.piggy.led')), 'it is led by a swipe');
       await finished(page);
     });
@@ -932,6 +932,53 @@ export default async function piggyTouch(helpers) {
         return { hidden: pet.getAttribute('aria-hidden'), text: pet.textContent, stops: pet.shadowRoot.querySelectorAll('a, button, input, [tabindex]').length };
       })()`);
       expect(quoted(found) === quoted({ hidden: 'true', text: '', stops: 0 }), quoted(found));
+      await finished(page);
+    });
+  });
+
+  await withState('one-account', '', async (dev) => {
+    await check('piggy-touch with no other view, a swipe on the blue still turns the week', async () => {
+      const page = await standing(dev);
+      const { y } = await page.run('pig_()');
+      await touchDrag(page, 80, y - 70, 220, 0, 5);
+      await page.until('budget.view.ago === 1', 'a swipe to turn the week');
+      expect(!(await page.run('budget.piggy.led')), 'it is led by a swipe');
+      await finished(page);
+    });
+  });
+
+  await withState('swipe', 'alex', async (dev) => {
+    await check('piggy-touch on another view the bar is the view’s own: two taps on it drop nothing to eat', async () => {
+      const page = await standing(dev);
+      await page.run(`budget.deck.to('worth')`);
+      await page.until(`!budget.deck.moving && (pass_(), budget.piggy.at === 'bar' && !budget.piggy.pet.busy)`, 'it on the other view');
+      // Two taps at that height, told to the element itself, so that the view does nothing about them.
+      const fed = (selector, up) =>
+        page.run(`(() => {
+          const el = document.querySelector('${selector}');
+          const b = document.querySelector('.foot .bar').getBoundingClientRect();
+          const at = { bubbles: true, isPrimary: true, pointerId: 9, button: 0, clientX: b.left + 30, clientY: b.top + ${up} };
+          for (let i = 0; i < 2; i++) for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, at));
+          return budget.piggy.pet.bits.length;
+        })()`);
+      expect((await fed('.foot .bar', 20)) === 0, 'something dropped onto the bar');
+      expect((await fed('.hero', -60)) > 0, 'two taps on the open blue drop nothing');
+      await finished(page);
+    });
+
+    await check('piggy-touch lifted as the views turn, or held as a page opens, it comes home', async () => {
+      const page = await standing(dev);
+      const stands = (at) => `(pass_(), budget.piggy.at === '${at}' && !budget.piggy.pet.busy && !pig_().loose && pig_().h === 0)`;
+      await carry(page, -60, -200);
+      await page.run(`budget.deck.to('worth')`);
+      await touch(page, 'touchEnd');
+      await page.until(`!budget.deck.moving && ${stands('bar')}`, 'it on the other view');
+      await carry(page, -60, -200);
+      await page.run(`kit.api('GET', '/api/accounts').then((all) => budget.push('account', all.accounts.find((a) => a.name === 'Rainy day').id))`);
+      await page.until('budget.stack.length === 1', 'the account');
+      await touch(page, 'touchEnd');
+      await page.until(stands('months'), 'it on the account');
+      expect((await page.run('pig_().n')) === 1, 'there is more than one piggy');
       await finished(page);
     });
   });

@@ -141,8 +141,9 @@ export default async function smooth({
     await leftNothing(page, drawn);
     return page;
   }
-  await withState('several-accounts', '', async (dev) => {
-    await check('smooth: the Accounts placeholder gives way to the accounts without a jump', async () => {
+  // With something owed, so that the card grows as the figures come and the body has a way to travel.
+  await withState('swipe', '', (dev) =>
+    check('smooth: the Accounts placeholder gives way to the accounts without a jump', async () => {
       const page = await start(dev);
       await hold(page, '/api/accounts');
       await fromMenu(page, 'Accounts', 'Accounts');
@@ -151,8 +152,10 @@ export default async function smooth({
       even(await follow(page, body, release, `!!top_().querySelector('.acc-list')`), 'the body');
       await leftNothing(page, drawn);
       await finished(page);
-    });
+    }),
+  );
 
+  await withState('several-accounts', '', async (dev) => {
     await check('smooth: the Plan placeholder gives way to the plan without a jump', async () => {
       const page = await fromHeld(dev, 'Plan', '/api/plan', `!!top_().querySelector('.bones')`, `!top_().querySelector('.bones')`);
       await finished(page);

@@ -8,7 +8,8 @@ import (
 
 // The tables that held rows before goals came, to be found as they were after it.
 var beforeGoalsTables = []string{
-	`SELECT * FROM people ORDER BY id`, `SELECT * FROM accounts ORDER BY hash`, `SELECT * FROM exclusions ORDER BY account, key`,
+	`SELECT * FROM people ORDER BY id`, `SELECT hash, holder, name, kind, iban, other_id, currency, counts, ticks, last_read, balance_read, balance, booked,
+		owner, catch_up, traced_from, stopped, given_name, icon, full_refused, shown_balance, shown_booked, shown_read FROM accounts ORDER BY hash`, `SELECT * FROM exclusions ORDER BY account, key`,
 	`SELECT * FROM categories ORDER BY id`, `SELECT id, account, reference, amount, day, excluded FROM parked ORDER BY id`,
 }
 

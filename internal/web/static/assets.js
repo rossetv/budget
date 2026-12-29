@@ -1,7 +1,7 @@
 'use strict';
 // Things kept by hand.
 {
-  const { h, icons, decimalsOf, writeNumber, unitsOf } = kit;
+  const { h, decimalsOf, writeNumber, unitsOf } = kit;
 
   // An amount of a thing's own currency. The tenge's cents are left out where there are none.
   const amountOf = (amount, code) => {
@@ -16,12 +16,6 @@
   };
   const shortDay = (date) => kit.day(date, { day: 'numeric', month: 'short', ...kit.yearOf(date, budget.view.page.today) });
   const nameOf = (id) => budget.view.page.people.find((person) => person.id === id)?.name || 'Someone';
-
-  const drawings = {
-    shares: () => icons.trends(),
-    cash: () => kit.catIcon('cash'),
-    other: () => icons.uncat(),
-  };
 
   // Why there is no worth, or why it is not in the total, where a row has no room for more.
   const WHY = { 'no-price': 'No price yet', 'no-rate': 'No exchange rate', currencies: 'Not in the total', 'too-large': 'Too large to add up' };
@@ -50,8 +44,6 @@
     return asset.old ? `${at} on ${shortDay(asset.price_day)}` : at;
   }
 
-  const sharedWith = (asset) => (asset.mine ? budget.seenWords(asset.viewers || []) : `${nameOf(asset.owner)} shares it`);
-
   // What is said of a field that does not read as a number: one of figures alone may only be too large to keep.
   const notNumber = (typed, decimals) => {
     const figures = typed.replace(/[\s'’\p{Sc}]/gu, '');
@@ -62,31 +54,7 @@
       ? 'That is too large.'
       : null;
   };
-  budget.assetWords = { amountOf, priceOf, unitsOf, notNumber };
-
-  // How much the dated units of shares have grown, which only their owner is told.
-  function grown(asset) {
-    if (!asset.mine || asset.growth == null) return null;
-    const down = asset.growth < 0;
-    return h(`span.flag.acc-${down ? 'bad' : 'good'}`, `${down ? '−' : '+'}${(Math.abs(asset.growth) / 100).toFixed(1)}%`);
-  }
-
-  // currency is the one the list adds up in, which asset.worth is in.
-  function assetRow(asset, currency) {
-    const [figure, own] = pairOf(asset, currency);
-    const words = about(asset);
-    const marks = [sharedWith(asset), figure && WHY[asset.why]].filter(Boolean);
-    const warnings = [asset.old && 'Old price', asset.rate_day && 'Old rate'].filter(Boolean);
-    return h(
-      'button.reg',
-      { type: 'button', 'data-go': `asset/${asset.id}`, onclick: () => budget.push('asset', asset.id) },
-      h('span.acc-tile', { 'aria-hidden': 'true' }, drawings[asset.kind]()),
-      h('span.reg-text', h('span.reg-name', asset.name), words && h('small', words), budget.marks(marks, warnings, grown(asset))),
-      h('span.reg-end', figure ? h('b', figure) : h('small', WHY[asset.why] || 'No figure'), own && h('small', own)),
-    );
-  }
-
-  budget.assetRow = assetRow;
+  budget.assetWords = { amountOf, priceOf, unitsOf, notNumber, about, pairOf, WHY };
 
   // ---- money, as words and as typed
 
@@ -486,7 +454,7 @@
       }
       const ago = kit.daysBetween(asset.price_day, budget.view.page.today);
       const when = asset.typed
-        ? `${asset.mine ? 'your' : 'the'} price of ${shortDay(asset.price_day)}`
+        ? `set on ${kit.day(asset.price_day, { day: 'numeric', month: 'long', ...kit.yearOf(asset.price_day, budget.view.page.today) })}`
         : ago < 7
           ? `${kit.weekday(asset.price_day)}’s close`
           : `the close of ${shortDay(asset.price_day)}`;
@@ -785,7 +753,7 @@
         // A question still open names it too.
         if (asset) budget.shut();
         asset = controls = null;
-        holding.foot.hidden = true;
+        holding.forget();
         title.replaceChildren(word);
         word.textContent = 'Kept by hand';
         figure.textContent = line.textContent = what.textContent = ' ';
@@ -805,15 +773,17 @@
       };
       if (!first) return fill();
       // The card's figures stand empty until now: left out of the first count, they fade in.
-      const parts = () => [body.parentElement, ...body.children, ...holding.foot.children, ...(asset ? [what, figure, own, line] : [])];
+      const parts = () => [body.parentElement, ...body.children, holding.hero, ...holding.foot.children, ...(asset ? [what, figure, own, line] : [])];
       kit.swap(parts, fill, screen.querySelector('.deck-card'));
     }
+    p.chart = holding.chart;
     p.again = load;
     load();
     const screen = budget.screen({
       title,
-      card: [h('.deck-head', h('b', 'Worth'), what), h('.deck-fig', figure, own, line), holding.foot],
+      card: [h('.deck-head', h('b', 'Worth'), what), h('.deck-fig', figure, own, line), holding.hero, holding.foot],
       body,
+      look: '.sw',
     });
     // A long name is cut short in the heading, not let out of it.
     screen.classList.add('acc-page');

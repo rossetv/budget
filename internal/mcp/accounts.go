@@ -18,7 +18,7 @@ func accountTools() toolFamily {
 		writes: []string{"rename_account", "rename_card"},
 		register: func(t *tools, s *sdk.Server) {
 			t.nameWrites(s)
-			read(s, "list_accounts", "Every account this person may see, their own and those shared with them, whether or not it counts in the budget, and every thing kept by hand (shares, cash, other) they may see, with what each is worth and the total. growthPercent is how much shares' dated units have grown, given to their owner only. An account's balance is in its own currency and worth in the total's. kind is current, savings, pocket, card or loan. why says why one has no worth or is not in the total: card, loan, currencies, no-rate, no-balance (read, and the bank gave none), not-read (not read from the bank yet; for an account in several currencies why is that instead), no-price, too-large or gone (the bank no longer gives the account, so it is only named there and is not among the accounts). trouble is ended (the bank's access ended), old (read more than a day ago) or entries (the balance is newer than the transactions, which could not be read; read is when they last were). icon is the one its owner picked, and card when none; when the owner named the account, untrusted.name is that name and untrusted.bankName the bank's. The owner changes either with rename_account. seenBy names whom the owner ticked, and counts means everyone sees it and it is in the budget's figures. Nothing here changes who sees an account or a thing, or whose it is: the person does that in the app, under Accounts, by opening it and choosing \"Who sees\" or \"Whose account it is\". The admin can give an account of their own to a member, and only that member can give it back.", t.accounts)
+			read(s, "list_accounts", "Every account this person may see, their own and those shared with them, whether or not it counts in the budget, and every thing kept by hand (shares, cash, other) they may see, with what each is worth, and what they have, what they owe and their net worth. have is every worth added up, banks (at their banks) and kept (by hand) together; an overdrawn account lowers it, and no card or loan is in it. owed is every owes added up. net is have less owed: the net worth, the same as in the app. All three are in currency, and are left out when what is here has no one currency to add in, which is not the same as zero. growthPercent is how much shares' dated units have grown, given to their owner only. An account's balance is in its own currency and worth in the total's. kind is current, savings, pocket, card or loan. owes is what is owed on a card or a loan, in the total's currency: 0 or more, 0 also for a card the app has learnt is in the person's favour (which adds nothing to have). It has no worth. Its balance keeps the sign the bank gives it, which differs between banks, so say what is owed from owes and never from balance. why says why one has neither worth nor owes and is in no sum: card or loan (the bank gave an amount that can be the credit left, or a card's is above zero and the app has not yet learnt whether that is owed or in the person's favour: so what is owed is not known, which is not the same as nothing), currencies, no-rate, no-balance (read, and the bank gave none), not-read (not read from the bank yet; for an account in several currencies why is that instead), no-price, too-large or gone (the bank no longer gives the account, so it is only named there and is not among the accounts). trouble is ended (the bank's access ended), old (read more than a day ago) or entries (the balance is newer than the transactions, which could not be read; read is when they last were). icon is the one its owner picked, and card when none; when the owner named the account, untrusted.name is that name and untrusted.bankName the bank's. The owner changes either with rename_account. seenBy names whom the owner ticked, and counts means everyone sees it and it is in the budget's figures. Nothing here changes who sees an account or a thing, or whose it is: the person does that in the app, under Accounts, by opening it and choosing \"Who sees\" or \"Whose account it is\". The admin can give an account of their own to a member, and only that member can give it back.", t.accounts)
 			read(s, "list_account_transactions", "One account's statement by its id from list_accounts, newest first: every transaction this person may see of it, signed above 0 for money in. Where the account is in another currency than the person's, amounts are in the person's where there is a rate, with the account's own in inAccount. A move between two accounts the person may see has kind move and is excluded: it is not spending. It gives whole days; when more is true, ask again with before set to the last one's date. text looks through the whole statement for words. read is when the account was last read and trouble is ended (the bank's access ended), old (read more than a day ago) or entries (the balance is newer than the transactions, which could not be read, so they may be out of date). An owner gets all of their own account, also from before tracking began. since is there when the person's look-back limits this account: the first day they see of it, which is the later of where their look-back starts and, for an account that counts, the day tracking starts; it is given whether or not anything is older, so say that and not that the bank gave nothing. A transaction with private true is on an account that does not count: it is in no budget figure, and set_purchase_categories, set_purchase_note and the receipt tools work on it, but it cannot be left out.", t.accountEntries)
 		},
 	}
@@ -49,7 +49,8 @@ func (t *tools) accounts(ctx context.Context, _ struct{}) (any, string, error) {
 	}
 	who := names(now.People)
 	out := accountsAnswer{
-		Currency: page.Currency.Code, Total: amount(page.Total, page.Currency), Banks: amount(page.Banks, page.Currency),
+		Currency: page.Currency.Code, Have: sum(page.Have, page.Currency), Owed: sum(page.Owed, page.Currency),
+		Net: sum(page.Net, page.Currency), Banks: amount(page.Banks, page.Currency),
 		Kept: amount(page.Kept, page.Currency), Oldest: page.Oldest, Prices: page.Prices,
 		LeftOut: []leftOutLine{}, Accounts: []accountLine{}, Things: []thing{},
 	}
@@ -74,6 +75,7 @@ func (t *tools) accounts(ctx context.Context, _ struct{}) (any, string, error) {
 			w := amount(*a.Worth, page.Currency)
 			line.Worth = &w
 		}
+		line.Owes = sum(a.Owes, page.Currency)
 		out.Accounts = append(out.Accounts, line)
 	}
 	var kept model.Date
@@ -84,15 +86,15 @@ func (t *tools) accounts(ctx context.Context, _ struct{}) (any, string, error) {
 		out.Things = append(out.Things, thingOf(a, page.Currency, who))
 	}
 	said := fmt.Sprintf("%s and %s kept by hand", plural(len(out.Accounts), "account"), plural(len(out.Things), "thing"))
-	if page.Currency.Code != "" {
-		said += fmt.Sprintf(", %s in all", out.Total)
+	if out.Net != nil {
+		said += fmt.Sprintf(", net worth %s: %s they have less %s owed", out.Net, out.Have, out.Owed)
 	}
 	if len(out.LeftOut) > 0 {
-		said += fmt.Sprintf(" (%d not in the total: see leftOut)", len(out.LeftOut))
+		said += fmt.Sprintf(" (%d in none of the sums: see leftOut)", len(out.LeftOut))
 	}
 	said += "."
 	if page.Oldest != nil {
-		said += " The oldest bank balance in the total was read " + readSaid(ctx, *page.Oldest, now.Today) + "."
+		said += " The oldest bank balance in the sums was read " + readSaid(ctx, *page.Oldest, now.Today) + "."
 	}
 	if ended > 0 {
 		said += " The bank's access has ended for " + plural(ended, "account") + ", so those figures are out of date."
@@ -204,8 +206,10 @@ func (t *tools) accountEntries(ctx context.Context, in accountIn) (any, string, 
 }
 
 type accountsAnswer struct {
-	Currency string        `json:"currency"` // of the totals and of every worth; empty when there is none to add in
-	Total    money         `json:"total"`    // banks and kept together
+	Currency string        `json:"currency"`      // of the sums and of every worth and owes; empty when there is none to add in
+	Have     *money        `json:"have,omitzero"` // banks and kept together
+	Owed     *money        `json:"owed,omitzero"` // on cards and loans
+	Net      *money        `json:"net,omitzero"`  // have less owed
 	Banks    money         `json:"banks"`
 	Kept     money         `json:"kept"` // what is kept by hand
 	Oldest   *time.Time    `json:"oldest"`
@@ -229,6 +233,7 @@ type accountLine struct {
 	Currency string         `json:"currency"`
 	Balance  *money         `json:"balance"`
 	Worth    *money         `json:"worth"`
+	Owes     *money         `json:"owes,omitzero"` // on a card or a loan
 	RateDay  model.Date     `json:"rateDay,omitempty"`
 	Why      *string        `json:"why"`
 	Counts   bool           `json:"counts"`

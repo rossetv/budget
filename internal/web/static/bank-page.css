@@ -1,0 +1,133 @@
+/* A bank, and the switches for the accounts that count. */
+
+/* ---- a bank */
+.sw-figure {
+  margin: 4px 0 0;
+  font: 600 min(34px, 9cqw) / 1 var(--head);
+  letter-spacing: -0.01em;
+}
+.sw-figure b {
+  font: 600 min(80px, 21cqw) / 1 var(--head);
+}
+.sw-figure b.sw-words {
+  font-size: 36px !important;
+  line-height: 1.15;
+}
+.sw-since {
+  margin: 6px 0 0;
+}
+.sw-ahead {
+  position: relative;
+  height: 64px;
+  margin-top: 22px;
+  border-radius: 18px;
+  background: rgb(255 255 255/0.16);
+  overflow: hidden;
+}
+.sw-ahead i {
+  display: block;
+  width: var(--v);
+  height: 100%;
+  border-radius: 5px;
+  background: #fff;
+  transform-origin: 0 50%;
+  animation: sw-fill 0.8s 0.12s var(--ease) backwards;
+}
+.sw-ahead i.still {
+  animation: none;
+}
+@keyframes sw-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.sw-ahead b {
+  position: absolute;
+  top: 0;
+  left: calc(var(--v) + 14px);
+  font: 600 16px/64px var(--head);
+  white-space: nowrap;
+}
+.sw-ahead b.inside {
+  left: 18px;
+  color: #14205a;
+}
+.sw-months {
+  position: relative;
+  height: 20px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: rgb(255 255 255/0.88);
+}
+.sw-months span {
+  position: absolute;
+  left: var(--at);
+  translate: -50% 0;
+}
+.sw .deck-card .btn.wide {
+  margin-top: 22px;
+}
+.sw-acc button.t {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  min-height: 46px;
+}
+.sw-acc button.t::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+}
+.sw-acc .switch {
+  z-index: 1;
+}
+.sw-acc:has(button.t:active) {
+  background: var(--tint);
+}
+@media (hover: hover) {
+  .sw-acc:has(button.t:hover) {
+    background: var(--tint);
+  }
+}
+.sw-acc small {
+  display: flex;
+  align-items: center;
+}
+.sw-acc .val {
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: none;
+  font-family: var(--head);
+  font-weight: 500;
+  white-space: nowrap;
+  text-align: right;
+}
+.sw-acc .val small {
+  font-family: var(--text);
+  font-weight: 400;
+}
+.sw-noswitch {
+  flex: none;
+  width: 50px;
+}
+.sw-sees {
+  margin-right: 7px;
+  display: inline-flex;
+  flex: none;
+}
+.sw-sees:empty {
+  margin-right: 0;
+}
+.av.tiny {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
+.av.tiny + .av.tiny {
+  margin-left: -4px;
+  box-shadow: 0 0 0 1.5px var(--paper);
+}

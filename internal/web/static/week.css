@@ -264,11 +264,6 @@
 .menu svg {
   color: var(--mute);
 }
-.menu hr {
-  margin: 4px 10px;
-  border: 0;
-  border-top: 1px solid var(--line);
-}
 .menu :focus-visible {
   outline-color: var(--blue);
   outline-offset: -3px;

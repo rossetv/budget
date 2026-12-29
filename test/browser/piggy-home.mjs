@@ -598,7 +598,8 @@ export default async function piggyHome(helpers) {
         })()`);
       expect((await drawn()) > 10, 'it is not drawn on the bar');
       for (const [open, shut] of [
-        [`budget.push('accounts')`, `budget.pop()`],
+        // A page with no place for it.
+        [`budget.push('settings')`, `budget.pop()`],
         // A sheet with no place for it, as tall as the screen.
         [`budget.raise([document.createElement('h2')])`, `budget.shut()`],
       ]) {
@@ -1000,6 +1001,143 @@ export default async function piggyHome(helpers) {
         const after = await page.run(`(${wake}, [sleep_(10), budget.piggy.pet.mood])`);
         expect(after[0] > 100 && after[1] === 'sleep', `after ${what} it is drawn ${after[0]} times, ${after[1]}`);
       }
+      await finished(page);
+    });
+  });
+
+  await withState('swipe', 'alex', async (dev) => {
+    const turn = async (page, id) => {
+      await page.run(`budget.deck.to(${quoted(id)})`);
+      await page.until('!budget.deck.moving', `the view of ${id}`);
+    };
+    // What of the budget's can be seen on it and about it.
+    const worn = (page) =>
+      page.run(`(() => {
+        pass_();
+        const { pet } = budget.piggy;
+        const layers = Object.values(PiggyPiles.Heap.layers);
+        return { mood: pet.mood, bones: pet.bony, size: Math.round(pet.shaped * 10) / 10, snow: pet.outfit.startsWith('w-'),
+          pile: layers.some((el) => el.isConnected && el.style.visibility !== 'hidden') };
+      })()`);
+    const plain = { mood: 'fine', bones: false, size: 0, snow: false, pile: false };
+
+    await check('piggy-home away from the budget it has its ordinary size and nothing of the budget on it, which is all there once back', async () => {
+      const page = await standing(dev);
+      // Nothing is left of the week, there is snow and a pile lies on the bar.
+      await page.run(`Object.assign(PiggyClothes, { isLate: () => false, feastOn: () => '' })`);
+      await figures(page, `n.budgetLeft = 0; n.pace = { ...n.pace, kind: 'spent' }`);
+      await page.run(`budget.sky.set({ weather: 'snow', night: '', level: 0.5 }), budget.piggy.pile.lies('eating', 2)`);
+      const spent = { mood: 'flat', bones: true, size: -1, snow: true, pile: true };
+      const isSpent = `(pass_(), (({ pet }) => pet.bony && pet.mood === 'flat' && pet.outfit === 'w-bones' && !pet.busy)(budget.piggy))`;
+      await page.until(isSpent, 'it to be bones in the snow');
+      expect(quoted(await worn(page)) === quoted(spent), `on the budget it is ${quoted(await worn(page))}`);
+      for (const id of ['worth', 'savings', 'investments']) {
+        await turn(page, id);
+        const got = await worn(page);
+        expect(quoted(got) === quoted(plain), `on ${id} it is ${quoted(got)}`);
+      }
+      await page.run(`kit.api('GET', '/api/accounts').then((all) => budget.push('account', all.accounts.find((a) => a.name === 'Rainy day').id))`);
+      await page.until(`(pass_(), budget.piggy.at === 'months')`, 'it on the account');
+      const there = await worn(page);
+      expect(quoted(there) === quoted(plain), `on an account it is ${quoted(there)}`);
+      await page.run('history.back()');
+      await page.until(`!budget.stack.length`, 'the home');
+      await turn(page, 'budget');
+      await page.until(isSpent, 'it to be bones again');
+      await page.until(`(pass_(), Object.values(PiggyPiles.Heap.layers).some((el) => el.style.visibility !== 'hidden'))`, 'the pile again');
+      expect(quoted(await worn(page)) === quoted(spent), `back on the budget it is ${quoted(await worn(page))}`);
+      await finished(page);
+    });
+
+    // A finger's tap on what a selector finds on the screen on top, or in the document.
+    const touch = async (page, find, what) => {
+      // A page still sliding in or out is somewhere else by the time the finger lands.
+      await page.until(`top_() === (budget.stack.at(-1)?.el ?? budget.home) && !budget.stack.at(-1)?.x`, 'the page to be in its place');
+      await page.until(`!!(${find}) && !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity)`, what);
+      const [x, y] = await page.run(`(() => { const b = (${find}).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const fromMenu = async (page, name) => {
+      await touch(page, `document.querySelector('.cap button.me')`, 'the menu button');
+      await touch(page, `byText_('[role=menuitem]', ${quoted(name)}, document)`, name);
+      await page.until('budget.stack.length === 1', `the page of ${name}`);
+    };
+    const goBack = async (page) => {
+      await touch(page, `top_().querySelector('.backto')`, 'the way back');
+      await page.until('!budget.stack.length', 'the home');
+    };
+    // In its own time, with nothing here stepping it: a drawing that fails stops its clock for good. Hidden
+    // by a page, it rests once it has done what it was at, and only its clock goes on.
+    const lives = async (page, bones, where, hidden = false) => {
+      const [from, last] = await page.run('[budget.piggy.pet.t, performance.now()]');
+      await page.until(
+        hidden
+          ? `(({ covered, last, frame, timer }) => covered && last > ${last} && !!(frame || timer))(budget.piggy.pet)`
+          : `budget.piggy.pet.t > ${from} + 0.5`,
+        `it to move ${where}`,
+      );
+      const outfit = bones ? 'bare' : 'pyjamas';
+      await page.until(`budget.piggy.pet.bony === ${bones} && budget.piggy.pet.outfit === '${outfit}'`, `it ${bones ? 'in bones' : 'whole and dressed'} ${where}`);
+    };
+    // The week's money is spent, and it has something with cloth to wear.
+    const spentInCloth = async () => {
+      const page = await standing(dev);
+      await page.run(`PiggyClothes.outfitFor = () => 'pyjamas'`);
+      await figures(page, `n.budgetLeft = 0; n.pace = { ...n.pace, kind: 'spent' }`);
+      await lives(page, true, 'on the budget');
+      return page;
+    };
+
+    await check('piggy-home with the money spent, a page over another view leaves it whole, dressed and moving', async () => {
+      const page = await spentInCloth();
+      for (const id of ['worth', 'savings', 'investments']) {
+        await turn(page, id);
+        await lives(page, false, `on ${id}`);
+        await fromMenu(page, 'Settings');
+        await lives(page, false, `under Settings over ${id}`, true);
+        await goBack(page);
+        await lives(page, false, `back on ${id}`);
+      }
+      await turn(page, 'budget');
+      await lives(page, true, 'back on the budget');
+      await finished(page);
+    });
+
+    await check('piggy-home with the money spent, it is bones again however it comes back to the budget', async () => {
+      const page = await spentInCloth();
+      await fromMenu(page, 'Accounts');
+      await lives(page, false, 'on Accounts');
+      await touch(page, `top_().querySelector('[data-go^="account/"]')`, 'an account');
+      await page.until(`budget.stack.length === 2`, 'the page of the account');
+      await lives(page, false, 'on the account');
+      await touch(page, `top_().querySelector('.backto')`, 'the way back');
+      await page.until('budget.stack.length === 1', 'Accounts again');
+      await lives(page, false, 'back on Accounts');
+      await goBack(page);
+      await lives(page, true, 'back from Accounts');
+      // Dressed for the page before it was ever drawn there, and off again.
+      await page.run(`budget.push('accounts'), budget.piggy.hands.dress(), budget.pop()`);
+      await lives(page, true, 'back from a page it hardly saw');
+      // Out of its place, in a hand's way.
+      await turn(page, 'savings');
+      await lives(page, false, 'on Savings');
+      await page.run(`budget.piggy.hands.loosen(), budget.deck.to('budget'), budget.piggy.pet.paint()`);
+      await lives(page, true, 'back from being loose');
+      // The money comes while it is away.
+      await turn(page, 'worth');
+      await lives(page, false, 'on Net worth');
+      await figures(page, `n.budgetLeft = 9000; n.pace = { ...n.pace, kind: 'left' }`);
+      await turn(page, 'budget');
+      await lives(page, false, 'on the budget with money again');
+      await finished(page);
+    });
+
+    await check('piggy-home a card it holds up on the budget is gone as soon as the view turns', async () => {
+      const page = await standing(dev);
+      await page.run(`budget.piggy.play((pet) => pet.nears('cup', 0.9))`);
+      await page.until('(budget.piggy.pet.tick(0.1), !!budget.piggy.pet.coaching)', 'the card');
+      expect(!(await page.run(`(budget.deck.to('worth'), !!budget.piggy.pet.coaching)`)), 'the card goes along');
       await finished(page);
     });
   });

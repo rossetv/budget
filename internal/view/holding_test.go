@@ -263,7 +263,7 @@ func TestAHoldingWithNoPriceHistoryHasNoChartButKeepsItsPurchases(t *testing.T) 
 			id := setUp(h)
 			h.addMoves(id, buy("2026-04-01", 4*unit, 8_000_000))
 			page := h.page(h.alex, id)
-			if page.History != model.HistoryNone || len(page.Closes)+len(page.Years)+len(page.Months)+len(page.Own.Line) != 0 ||
+			if page.History != model.HistoryNone || len(page.Closes)+len(page.Years)+len(page.Months)+len(page.Own.Line)+len(page.Own.Steps)+len(page.Jumps) != 0 ||
 				len(page.Own.Moves) != 1 {
 				t.Errorf("got %s", h.json(page))
 			}
@@ -564,6 +564,113 @@ func TestTheMovesOfAHoldingTooLargeToSumAreGivenWhateverTheFeesComeTo(t *testing
 	own, err := holdingSight{figured: growth.Input{Today: "2027-04-20"}}.unsummed(l, nil)
 	if err != nil || len(own.Moves) != 1100 || own.Moves[0].Fee != model.MaxFigure {
 		t.Errorf("%d moves, %v", len(own.Moves), err)
+	}
+}
+
+func TestAHoldingTooLargeToSumHasNoStepsOnItsLine(t *testing.T) {
+	t.Parallel()
+	l := model.ShareLedger{Moves: []model.ShareMove{{ID: "a", Kind: model.MoveBuy, Day: "2027-04-01", Units: 1, Fee: 5}}}
+	h := holdingSight{history: model.HistoryReady, figured: growth.Input{Today: "2027-04-20"}}
+	own, err := h.unsummed(l, nil)
+	if err != nil || len(own.Steps) != 0 {
+		t.Errorf("steps %v, %v", own.Steps, err)
+	}
+}
+
+// splitFund is a fund split 10 for 1 on 31 January 2027, which Alex shares with Sam.
+func splitFund(t *testing.T) (*home, string) {
+	t.Helper()
+	h := newHome(t, "2027-04-20T12:00:00Z")
+	h.must(h.store.SetPriceKey(t.Context(), model.PriceKey{Key: "k", State: model.KeyWorking}))
+	id := h.addShares("EXSP.DEX", "EUR", 2*unit)
+	h.price("EXSP.DEX", "EUR", model.Close{Day: "2026-03-31", Price: 100_000_000}, model.Close{Day: "2026-12-31", Price: 120_000_000},
+		model.Close{Day: "2027-01-31", Price: 12_000_000}, model.Close{Day: "2027-03-31", Price: 13_000_000})
+	h.must(h.store.SetAssetViewers(t.Context(), h.alex, id, []int64{h.sam.ID}))
+	return h, id
+}
+
+func TestAViewerOfASplitHoldingGetsItsJumpsAndNothingOfTheOwners(t *testing.T) {
+	t.Parallel()
+	h, id := splitFund(t)
+	before := h.json(h.page(h.sam, id))
+	h.addMoves(id, buy("2026-04-01", unit, 105_000_000), buy("2027-02-01", unit, 12_500_000))
+	after := h.json(h.page(h.sam, id))
+	if after != before || !strings.Contains(after, `"jumps":["2027-01-31"]`) || !strings.Contains(after, `"own":null`) ||
+		strings.Contains(after, `"steps"`) {
+		t.Errorf("a viewer gets %s, was %s", after, before)
+	}
+}
+
+func TestASplitTakesTheGrowthOfAHoldingFromThePageAndTheList(t *testing.T) {
+	t.Parallel()
+	h, id := splitFund(t)
+	h.addMoves(id, buy("2026-04-01", unit, 105_000_000), buy("2027-02-01", unit, 12_500_000))
+	listed := func() *int64 {
+		list, err := h.Assets(t.Context(), h.alex)
+		h.must(err)
+		return *list.Assets[0].Growth
+	}
+	page := h.page(h.alex, id)
+	if page.Own.Growth != nil || page.Own.Grown != nil || *page.Asset.Growth != nil || listed() != nil {
+		t.Errorf("across the split: %s, listed %v", h.json(page), listed())
+	}
+	if got := h.json(page.Own); !strings.Contains(got, `"steps":[["2026-04-01",10500],["2027-02-01",11750]]`) ||
+		strings.Contains(got, `"jumps"`) {
+		t.Errorf("the owner gets %s", got)
+	}
+	// The oldest units go first, so that none from before the split are left.
+	h.addMoves(id, sell("2027-02-02", unit, 12_500_000))
+	page = h.page(h.alex, id)
+	if got := listed(); got == nil || page.Own.Growth == nil || *got != *page.Own.Growth || **page.Asset.Growth != *got || *got != 400 {
+		t.Errorf("after the split: %s, listed %v", h.json(page), got)
+	}
+}
+
+func TestASaleAcrossASplitIsGivenNoMadeRatherThanALoss(t *testing.T) {
+	t.Parallel()
+	h, id := splitFund(t)
+	change := h.addMoves(id, buy("2026-04-01", unit, 105_000_000), sell("2027-02-01", unit, 12_500_000))
+	for _, own := range []*model.OwnShares{&change.Own, h.page(h.alex, id).Own} {
+		if own.Made != nil || own.Moves[0].Made != nil || !strings.Contains(h.json(own), `"made":null`) {
+			t.Errorf("got %s", h.json(own))
+		}
+	}
+}
+
+func TestAHoldingWhoseLineIsTooLargeToSumDoesNotFailTheList(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, "2027-04-20T12:00:00Z")
+	h.must(h.store.SetPriceKey(t.Context(), model.PriceKey{Key: "k", State: model.KeyWorking}))
+	id := h.addShares("EXBG.DEX", "EUR", 40_000_000*unit)
+	h.price("EXBG.DEX", "EUR", model.Close{Day: "2027-03-31", Price: 1_000_000})
+	h.addMoves(id, buy("2027-01-05", 40_000_000*unit, 1_000_000))
+	// Today's worth fits, that at an earlier close does not.
+	h.price("EXBG.DEX", "EUR", model.Close{Day: "2027-01-31", Price: model.MaxFigure}, model.Close{Day: "2027-03-31", Price: 1_000_000})
+	list, err := h.Assets(t.Context(), h.alex)
+	h.must(err)
+	if got := list.Assets[0]; got.Growth == nil || *got.Growth != nil {
+		t.Errorf("listed %s", h.json(got))
+	}
+	h.page(h.alex, id)
+}
+
+func TestASplitHoldingInAnotherCurrencyHasNoGainAndKeepsItsSteps(t *testing.T) {
+	t.Parallel()
+	h, id := splitFund(t)
+	h.with(dayRates{day: "2027-04-10"})
+	currency := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &currency}))
+	h.addMoves(id, buy("2026-04-01", unit, 105_000_000))
+	own := h.page(h.alex, id).Theirs.Own
+	if own.Grown != nil || own.Growth != nil || !slices.Equal(own.Steps, []model.PaidPoint{{Day: "2026-04-01", Paid: 52_500}}) {
+		t.Errorf("theirs is %s", h.json(own))
+	}
+	// One bought before the split and one after: what both cost and are worth is known, what both grew is not.
+	got, err := h.AddMoves(t.Context(), h.alex, id, []model.ShareMove{buy("2026-05-01", unit, 105_000_000),
+		buy("2027-04-12", unit, 12_500_000)}, false, true)
+	h.must(err)
+	if added := got.Theirs.Added; added.Grown != nil || added.Paid == nil || added.Worth == nil {
+		t.Errorf("added %s", h.json(added))
 	}
 }
 

@@ -1,0 +1,339 @@
+/* Every page of Settings: colour from edge to edge with the paper drawn up over it, and under that plain lines,
+   each with what it is set to. */
+
+/* ---- a page in colour */
+.over:has(> .sw) {
+  padding: 0;
+}
+.over .sw > .lead,
+.sw .sw-form > .lead {
+  color: #fff;
+}
+.sw .deck-card {
+  touch-action: auto;
+}
+@container app ((max-width: 759.9px) or (max-height: 559.9px)) {
+  .over > .in.sw {
+    max-width: none;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .over .sw > .lead {
+    height: 60px;
+    min-height: 60px;
+    margin: 0 0 -60px;
+    padding: 6px calc(20px + var(--safe-right)) 4px calc(20px + var(--safe-left));
+    background: none;
+  }
+  .sw > .lead::before {
+    inset: 0;
+    z-index: -1;
+    background: var(--h1);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .over.tight .sw > .lead::before {
+    opacity: 1;
+  }
+  .sw > .lead .backto {
+    color: inherit;
+  }
+  .sw .deck-card {
+    flex: none;
+    margin: 0;
+    border-radius: 0;
+    overflow: clip;
+  }
+  .sw .deck-in {
+    width: 100%;
+    max-width: 560px;
+    margin: auto;
+    padding: 72px 24px 54px;
+  }
+  .sw .deck-body {
+    position: relative;
+    flex: 1;
+    margin-top: -28px;
+    padding: 20px calc(24px + var(--safe-right)) calc(40px + env(safe-area-inset-bottom)) calc(24px + var(--safe-left));
+    border-radius: 28px 28px 0 0;
+    background: var(--paper);
+  }
+  .sw .deck-body > * {
+    max-width: 512px;
+    margin-inline: auto;
+  }
+}
+@container app (min-width:760px) and (min-height:560px) {
+  .over .sw > .lead {
+    color: var(--ink);
+    background: var(--paper);
+  }
+  .sw .deck-in {
+    padding: 32px 30px;
+    justify-content: center;
+  }
+  .sw .deck-body {
+    max-width: 620px;
+  }
+}
+.sw-form {
+  display: contents;
+}
+.sw .deck-body > * + * {
+  margin-top: 0;
+}
+/* the two lines that say what a figure is */
+.sw-note {
+  margin: 0;
+  font-size: 15px;
+  color: rgb(255 255 255/0.88);
+}
+
+/* ---- headings and lines */
+.sw-sec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding-top: 22px;
+  box-sizing: content-box;
+}
+.sw .deck-body > .sw-sec:first-child {
+  padding-top: 0;
+}
+.sw-sec h2 {
+  font-size: 18px;
+}
+:is(.sw, .sw-plain) h2.sec {
+  margin: 30px 0 4px;
+  font-size: 18px;
+}
+.sw-plus {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-right: -12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--blue);
+  transition:
+    background 0.2s,
+    scale 0.35s var(--ease);
+}
+.sw-plus:active {
+  scale: 0.86;
+}
+@media (hover: hover) {
+  .sw-plus:hover {
+    background: var(--tint);
+  }
+}
+.facts {
+  margin: 0;
+}
+.facts.apart {
+  margin-top: 18px;
+}
+.over .facts .row,
+.over .sw-about .row {
+  position: relative;
+  min-height: 60px;
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 16px;
+}
+/* One line between two, and none beside the one under the finger. */
+.over .facts > .row::before,
+.over .facts > li > .row::before,
+.over .sw-fold .row::before {
+  content: '';
+  position: absolute;
+  inset: 0 10px auto;
+  left: 10px;
+  height: 1px;
+  background: var(--line);
+  transition: opacity 0.2s;
+}
+.over .facts > .row:first-child::before,
+.over .facts > li:first-child > .row::before {
+  display: none;
+}
+@media (hover: hover) {
+  .over .facts > button.row:hover::before,
+  .over .facts > button.row:hover + .row::before {
+    opacity: 0;
+  }
+}
+.over .facts > button.row:active::before,
+.over .facts > button.row:active + .row::before {
+  opacity: 0;
+}
+.row.fact {
+  gap: 10px;
+}
+.row.fact > .t {
+  flex: 1 1 auto;
+}
+.row small {
+  display: block;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--mute);
+}
+.row small.problem {
+  color: var(--over);
+}
+.row .val {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  max-width: 62%;
+  color: var(--mute);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+label.row.fact {
+  cursor: pointer;
+}
+.over button.row > svg {
+  flex: none;
+  margin-right: -4px;
+}
+.sw-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: light-dark(#1f9d55, #7fd6a4);
+}
+.sw-dot.off {
+  background: light-dark(#d9480f, #ff9c85);
+}
+.sw-words {
+  font-size: 26px !important;
+}
+:is(.sw, .sw-plain) .quiet.leave {
+  display: block;
+  margin: 30px auto 0;
+  min-height: 46px;
+}
+
+/* ---- Settings */
+.over .sw-grand {
+  margin: 6px -10px 0;
+  padding: 10px 10px 12px;
+  border-radius: 20px;
+}
+.sw-grand b {
+  font: 600 min(36px, 10cqw) / 1.15 var(--head);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.sw-grand u {
+  color: var(--blue);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sw-grand small {
+  margin-top: 4px;
+  font-size: 15px;
+}
+.sw-grand small.bankfig {
+  margin-left: 0;
+}
+.sw-folk {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 4px;
+  margin: 0 -8px;
+}
+.over .sw-folk > .row.sw-one {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 9px;
+  width: 100%;
+  margin: 0;
+  padding: 10px 4px 11px;
+  border-radius: 20px;
+  text-align: center;
+}
+.over .sw-folk > .row::before,
+.over .sw-folk > .row::after {
+  display: none;
+}
+.sw-folk .row b {
+  overflow-wrap: anywhere;
+}
+.av.large {
+  width: 72px;
+  height: 72px;
+  font-size: 30px;
+}
+.over .sw-bank {
+  gap: 14px;
+}
+.sw-runs {
+  flex: none;
+  width: 34%;
+  max-width: 180px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--well);
+  overflow: hidden;
+}
+.sw-runs i {
+  display: block;
+  width: var(--v, 0%);
+  height: 100%;
+  border-radius: 5px;
+  background: light-dark(#1d3fd1, #6f8dff);
+}
+
+/* ---- pages with no colour of their own */
+@container app ((max-width: 759.9px) or (max-height: 559.9px)) {
+  .over .sw-plain > .lead {
+    padding-left: calc(20px + var(--safe-left));
+  }
+}
+.sw-plain .searchbox input[type='text'].search,
+.sw-plain > input[type='text'].search,
+.sw-plain .field.tall input[type='text'].search {
+  height: 50px;
+  border-color: transparent;
+  border-radius: 16px;
+  background: var(--well);
+}
+.sw-plain :is(.searchbox input[type='text'].search, .field.tall input[type='text'].search):focus {
+  border-color: var(--blue);
+}
+.over .sw-plain h2.lab {
+  margin: 26px 0 0;
+  font: 600 18px/1.4 var(--head);
+  color: var(--ink);
+}
+.sw-plain .field {
+  border: 0;
+}
+
+/* every field on a page of Settings is a filled one */
+:is(.sw .deck-body, .sw-plain) :is(input[type='text'], input[type='email'], .select select):not(.titleedit, .switch):not(:focus) {
+  border-color: transparent;
+  background-color: var(--well);
+}
+:is(.sw .deck-body, .sw-plain) :is(.sw-cat.open, .lim.open, .rl-rule.open) :is(input[type='text'], .select select):not(:focus) {
+  background-color: var(--lift);
+}
+.sw .rl h2.sec,
+.sw .deck-body > .sw-sees-list > .sw-sec {
+  margin-top: 0;
+  padding-top: 0;
+}

@@ -21,8 +21,8 @@ const (
 	lookBackDays = 31
 )
 
-// availableOrder is the balance types that mean money one can spend, best first. bookedOrder is what
-// is taken, best first, from a bank that gives none of those.
+// availableOrder is the balance types that mean money one can spend, best first. bookedOrder is those of
+// what is booked or expected, best first. Balance says which list comes first.
 var (
 	availableOrder = []string{"ITAV", "CLAV", "OPAV", "FWAV"}
 	bookedOrder    = []string{"CLBD", "ITBD", "XPCD", "OPBD", "PRCD"}
@@ -44,7 +44,12 @@ func (c *Client) Balance(ctx context.Context, a model.Account, v *model.Visitor)
 	if err := c.do(ctx, http.MethodGet, "/accounts/"+url.PathEscape(a.UID)+"/balances", nil, nil, &out, v); err != nil {
 		return model.Balance{}, err
 	}
-	for _, want := range slices.Concat(availableOrder, bookedOrder) {
+	order := slices.Concat(availableOrder, bookedOrder)
+	// What is available on a card or a loan can be the credit left. The budget counts exactly that.
+	if (a.Kind == model.AccountCard || a.Kind == model.AccountLoan) && !a.Counts {
+		order = slices.Concat(bookedOrder, availableOrder)
+	}
+	for _, want := range order {
 		for _, b := range out.Balances {
 			if b.Type != want || (a.Currency != "" && b.Amount.Currency != a.Currency) {
 				continue

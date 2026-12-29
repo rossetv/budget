@@ -36,6 +36,7 @@
   let bigAt = 0; // when the last big reaction of this visit began
   let unsaid = false; // the skeleton's line, owed until it has been said
   let hiddenAt = 0;
+  let telling = null; // what it is saying now, until it has been up long enough to be read
   let laid = false; // whether the pile remembered has been put on this page
   let standing = 0; // with less motion, the timer that ends the pose it holds
   let timer = 0;
@@ -350,9 +351,11 @@
       holds,
       ...more,
       begin() {
+        const before = { bigAt, rec: { ...rec } };
         if (BIG.has(name)) bigAt = Date.now();
         begin?.();
         save();
+        if (STILL[name] || (more?.line && !calm())) telling = { name, before, after: { bigAt, rec: { ...rec } }, of: rec };
       },
     });
     const first = [];
@@ -386,7 +389,7 @@
       const due = () => same(rec.owed, owed) && !!view.page.coach && !!still(rec.owed, view.page);
       const told = () => {
         rec.owed = null;
-        if (owed.kind === 'over') rec.cards[owed.category] = { first: owed.first, merchant: owed.merchant };
+        if (owed.kind === 'over') rec.cards = { ...rec.cards, [owed.category]: { first: owed.first, merchant: owed.merchant } };
       };
       then.push(item(owed.kind, due, told, { of: owed, words: words(owed.kind, page, owed) }));
     }
@@ -418,6 +421,31 @@
     if (skyKnown() && skyDue()) then.push(item('weather', skyKnown, () => (rec.weather = today())));
     return [...first.map((i) => ({ ...i, before: true })), ...then];
   }
+
+  // ---- what it was saying when the budget was left
+
+  const gone = () => budget.stack.length > 0 || !!budget.deck?.away;
+
+  // It has been read, or something has cut it. Where a view or a page took the budget away meanwhile it is due again as
+  // if it had never begun; cut by a hand it counts as seen.
+  function heard() {
+    if (!telling) return;
+    const { name, before, after, of } = telling;
+    telling = null;
+    if (!gone() || rec !== of) return;
+    // A skeleton that has come since takes the place of what was said, and new life that of all but the trophy.
+    const { period } = view.page;
+    if (period?.now && fleshDue(period) && (broke(period) || name !== 'trophy')) return;
+    if (bigAt === after.bigAt) bigAt = before.bigAt;
+    for (const key of Object.keys(after.rec)) {
+      if (after.rec[key] !== before.rec[key] && rec[key] === after.rec[key]) rec[key] = before.rec[key];
+    }
+    if (name === 'comes') rec.pile ? PILE.lies(rec) : PILE.goes();
+    save();
+    todo = true;
+    schedule();
+  }
+  pet.said = heard;
 
   // ---- the acts
 
@@ -546,6 +574,7 @@
     standing = setTimeout(
       safely(() => {
         standing = 0;
+        heard();
         pet.stand = null;
         pet.rest();
         pet.up = 0;
@@ -632,6 +661,7 @@
   // not begun is still due.
   function tidy() {
     if (!last || running()) return;
+    heard();
     last = null;
     onStage = false;
     pet.hurry = false;
@@ -707,6 +737,7 @@
   const again = safely(pump);
   pet.each = (dt) => {
     each(dt);
+    if (telling && !standing && !running()) heard();
     if (waits && (waited += dt) >= 0.25) again();
   };
 

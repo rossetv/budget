@@ -34,6 +34,68 @@ export default async function holding(helpers) {
     await page.run(`budget.push('accounts'); budget.push('asset', ${quoted(id)})`);
   }
   const drawn = (page) => page.until(`!!top_().querySelector('.sh-range [aria-pressed=true]')`, 'the chart');
+
+  // ---- what the chart draws, measured
+
+  // The line's pieces and the marks on it, in the plot's own pixels, once nothing is bending any more.
+  async function chartOf(page) {
+    await page.settled();
+    await pause(700);
+    return page.run(`(() => {
+      const plot = top_().querySelector('.sh-plot');
+      const d = plot.querySelector('path.line').getAttribute('d');
+      return {
+        pieces: d.split('M').filter(Boolean).map((piece) => piece.replace('h.01', '').split('L').map((at) => at.split(' ').map(Number))),
+        marks: [...plot.querySelectorAll('circle.bought, circle.sold')].map((dot) => [dot.cx.baseVal.value, dot.cy.baseVal.value]),
+        paid: plot.querySelector('path.paid').getAttribute('d') || '',
+      };
+    })()`);
+  }
+
+  // Each mark's centre is on the line. One in a break or past the end stands at the height the line stopped at.
+  function marksOnLine({ pieces, marks }) {
+    const points = pieces.flat();
+    for (const [x, y] of marks) {
+      let at;
+      for (const piece of pieces) {
+        const i = piece.findIndex(([px], i) => i && piece[i - 1][0] <= x && px >= x);
+        if (i < 0) continue;
+        const [[ax, ay], [bx, by]] = [piece[i - 1], piece[i]];
+        at = ay + ((by - ay) * (x - ax)) / (bx - ax || 1);
+      }
+      at ??= points.findLast(([px]) => px <= x + 0.1)?.[1];
+      expect(Math.abs(y - at) <= 1, `a mark at ${x} stands at ${y}, the line at ${at}`);
+    }
+  }
+
+  // Each figure of the grid stands at the height of its own rule, and to the right of all the line.
+  async function figuresStand(page, days) {
+    const got = await page.run(`(() => {
+      const grid = [...top_().querySelectorAll('.sh-plot .grid > *')];
+      const end = Math.max(...top_().querySelector('.sh-plot path.line').getAttribute('d').match(/[ML][\\d.]+/g).map((at) => Number(at.slice(1))));
+      const rows = [];
+      for (let i = 0; i < grid.length; i += 2) {
+        const [rule, text] = [grid[i].getBBox(), grid[i + 1].getBBox()];
+        rows.push({ off: Math.abs(rule.y - (text.y + text.height / 2)), left: text.x - end, figure: Number(grid[i + 1].textContent.replace(/[^\\d.]/g, '')), y: rule.y });
+      }
+      return rows;
+    })()`);
+    expect(got.length > 2, `${got.length} figures for ${days} days`);
+    for (const row of got) expect(row.off <= 4 && row.left > 0, `a figure stands ${row.off} off its rule, ${row.left} past the line`);
+    // Read back off the figures, the grid is a scale: equal steps in money are equal steps in height.
+    const per = got.slice(1).map((row, i) => (got[i].y - row.y) / (row.figure - got[i].figure));
+    expect(per.every((one) => Math.abs(one - per[0]) / per[0] < 0.05), `the heights per euro are ${per}`);
+  }
+
+  const range = async (page, words) => {
+    await tap(page, 'button', words);
+    await drawn(page);
+  };
+  const DAYS = (from, to) => (Date.parse(to) - Date.parse(from)) / 864e5;
+  // The states of the swiping home stand on their own day.
+  const charts = (name, work, as = '') => withState('swipe-charts', as, (dev) => check(`holding chart ${name}`, () => work(dev)));
+  const chartPage = async (dev, name, size = phone) => (await on(dev, name, size)).page;
+  const said = (page) => page.run(`top_().querySelector('.sh-said').innerText.replace(/\\s+/g, ' ')`);
   async function on(dev, name = FUND, size, dark) {
     const page = await app(dev, size, dark);
     const id = await idOf(page, name);
@@ -974,39 +1036,18 @@ export default async function holding(helpers) {
     }; }`);
   const HOLDING = String.raw`/^\/api\/assets\/[^/]+$/`;
 
-  await run('shares-history', 'the lowest price stands inside the plot, moves off the line, and goes below only when it must', async (dev) => {
+  await run('shares-history', 'a price far under the rest keeps each figure at its own height and clear of the line', async (dev) => {
     const page = await app(dev, { width: 360, height: 640 });
     const id = await idOf(page, FUND);
-    // Which closes of all there are get a price far under the rest, so that the line ends where the figure stands.
     await answering(page, HOLDING, `(a) => {
       const low = Math.min(...a.closes.map(([, price]) => price)) / 2;
-      return { ...a, closes: a.closes.map(([day, price], i) => [day, (window.lows || []).includes(i - (i ? a.closes.length : 0)) ? low : price]) };
+      return { ...a, closes: a.closes.map(([day, price], i) => [day, i === a.closes.length - 1 ? low : price]) };
     }`);
-    for (const [lows, want] of [[[], 'right'], [[-1], 'left'], [[0, -1], 'under']]) {
-      await page.run(`window.lows = ${JSON.stringify(lows)}`);
-      await go(page, id);
-      await drawn(page);
-      await tap(page, 'button', 'All');
-      await page.settled();
-      const got = await page.run(`(() => {
-        const plot = top_().querySelector('.sh-plot').getBoundingClientRect();
-        const label = top_().querySelector('.sh-y.low').getBoundingClientRect();
-        const line = top_().querySelector('.sh-plot path.line');
-        const to = line.getScreenCTM();
-        const length = line.getTotalLength();
-        let covered = false;
-        for (let at = 0; at <= length; at += length / 20000) {
-          const { x, y } = line.getPointAtLength(at).matrixTransform(to);
-          covered ||= x > label.left && x < label.right && y > label.top && y < label.bottom;
-        }
-        const where = label.top >= plot.bottom ? 'under' : label.left - plot.left < 1 ? 'left' : plot.right - label.right < 1 ? 'right' : 'astray';
-        return { where, covered, height: top_().querySelector('.sh-chart').offsetHeight };
-      })()`);
-      expect(got.where === want && !got.covered, `with a low at ${lows} the figure is ${got.where}${got.covered ? ', on the line' : ''}`);
-      expect(got.height === (want === 'under' ? 228 : 210), `the chart is ${got.height} pixels tall with the figure ${want}`);
-      await page.run(`budget.leave(); budget.leave()`);
-      await page.until(`!top_().querySelector('.sh-chart')`, 'the page to close');
-    }
+    await go(page, id);
+    await drawn(page);
+    await tap(page, 'button', 'All');
+    await page.settled();
+    await figuresStand(page, (await holdingOf(page, id)).closes.length);
     await finished(page);
   });
 
@@ -1035,7 +1076,8 @@ export default async function holding(helpers) {
       })()`);
       expect(got.lines === 2, `at ${width} the words take ${got.lines} lines`);
       expect(got.rest[0] === got.pointed[0], `at ${width} the chart moves ${got.pointed[0] - got.rest[0]} pixels under the finger`);
-      expect(got.rest[1] <= 42 && got.pointed[1] === got.rest[1], `at ${width} the row is ${got.rest[1]} and then ${got.pointed[1]} pixels tall`);
+      // The figure, what it counts, and two lines of words.
+      expect(got.rest[1] <= 77 && got.pointed[1] === got.rest[1], `at ${width} the row is ${got.rest[1]} and then ${got.pointed[1]} pixels tall`);
       expect(onPrice === got.rest[1], `at ${width} the row is ${onPrice} pixels tall on Price and ${got.rest[1]} on Worth`);
       await page.run(`budget.leave(); budget.leave()`);
       await page.until(`!top_().querySelector('.sh-chart')`, 'the page to close');
@@ -1136,11 +1178,11 @@ export default async function holding(helpers) {
   await run('shares-history', 'a jump in the price and an old price are both said, with their day', async (dev) => {
     const page = await app(dev);
     const id = await idOf(page, FUND);
-    await answering(page, HOLDING, `(a) => ({ ...a, own: { ...a.own, jumps: ['2027-03-05'] } })`);
+    await answering(page, HOLDING, `(a) => ({ ...a, jumps: ['2027-03-05'] })`);
     await answering(page, String.raw`/^\/api\/accounts$/`, `(a) => ({ ...a, assets: a.assets.map((one) => (one.id === ${quoted(id)} ? { ...one, old: true, price_day: '2027-03-12' } : one)) })`);
     await go(page, id);
     await drawn(page);
-    await shows(page, 'The price jumped by more than 40% on 5 Mar 2027. If the fund split its units, growth across that day may be wrong.');
+    await shows(page, 'The price changed scale on 5 Mar, probably a split.');
     await shows(page, 'That price is old');
     const card = await page.run(`top_().querySelector('.deck-fig p:not(.what)').innerText`);
     expect(card.includes('12 Mar') && card.includes('That price is old'), card);
@@ -1196,5 +1238,290 @@ export default async function holding(helpers) {
     expect(!printsMissing.test(sheet) && !zeroMoney.test(sheet), sheet);
     await snap(page, 'holding-too-large-move');
     await finished(page);
+  });
+
+  // ---- the chart with what is hard to draw
+
+  await charts('marks stand on the line at their own day, and the points are evenly spaced', async (dev) => {
+    for (const name of ['Cedar Split Fund', 'Juniper Index', 'Alder Trust', 'Hazel Fund']) {
+      const page = await chartPage(dev, name);
+      for (const words of ['1M', '6M', '1Y', '3Y', 'All']) {
+        await range(page, words);
+        const chart = await chartOf(page);
+        marksOnLine(chart);
+        if (words === '1M') continue;
+        // The last step is the part of a week or a month there is so far.
+        const steps = chart.pieces.flatMap((piece) => piece.slice(1, -1).map(([x], i) => x - piece[i][0])).sort((a, b) => a - b);
+        const usual = steps[steps.length >> 1];
+        // Beside a break both closes stay, which are a day or two apart.
+        const uneven = steps.filter((step) => step > usual * 1.25 || step < usual * 0.75);
+        expect(uneven.length <= 2 * (chart.pieces.length - 1), `${name} at ${words} steps by ${steps.map(Math.round)}`);
+      }
+      await finished(page);
+    }
+  });
+
+  await charts('the line stops at a split and at a stretch with no prices', async (dev) => {
+    for (const [name, days] of [['Cedar Split Fund', 7], ['Juniper Index', 7]]) {
+      const page = await chartPage(dev, name);
+      for (const words of ['1Y', 'All']) {
+        await range(page, words);
+        const { pieces } = await chartOf(page);
+        expect(pieces.length === 2, `${name} at ${words} is in ${pieces.length} pieces`);
+        // Nothing is drawn over what is between them: no stroke longer than the usual step, nor one as tall as a split.
+        const wide = pieces[0].at(-1)[0] - pieces[0].at(-2)[0];
+        const tall = await page.run(`top_().querySelector('.sh-plot').clientHeight`);
+        const bad = pieces.flatMap((piece) => piece.slice(1).filter(([x, y], i) => x - piece[i][0] > wide * 2.5 || Math.abs(y - piece[i][1]) > tall * 0.4));
+        expect(!bad.length && pieces[1][0][0] > pieces[0].at(-1)[0], `${name} at ${words} crosses its break`);
+      }
+      await finished(page);
+    }
+  });
+
+  await charts('a split is named under the chart, and no percentage or gain is worked out across it', async (dev) => {
+    const page = await chartPage(dev, 'Cedar Split Fund');
+    await shows(page, 'The price changed scale on 14 Oct 2026, probably a split.');
+    for (const mode of ['Price', 'Worth']) {
+      await tap(page, 'label', mode);
+      await drawn(page);
+      const words = await said(page);
+      expect(words.includes('Changed scale on 14 Oct 2026') && !/%|paid/.test(words), words);
+    }
+    const foot = await page.run(`top_().querySelector('.deck-foot').innerText`);
+    expect(foot.includes('You paid') && !/Grown|%/.test(foot), foot);
+    for (const name of ['Last 12 months', '2026']) {
+      const row = await page.run(`byText_('.tr-top li', ${quoted(name)}, top_()).innerText`);
+      expect(row.includes('No figure') && !/[%€]/.test(row), `the row of ${name} reads ${row}`);
+    }
+    // Before the split the gain still holds.
+    await pressKey(page, 'Tab');
+    await page.run(`top_().querySelector('.sh-chart').focus()`);
+    await pressKey(page, 'Home');
+    expect(/[+−]⁠?€/.test(await said(page)), `the first day reads ${await said(page)}`);
+    await pressKey(page, 'End');
+    expect(!/[+−]⁠?€/.test(await said(page)), `the last day reads ${await said(page)}`);
+    await finished(page);
+  });
+
+  await charts('what is typed beyond a split shows no gain and says why a sale has none', async (dev) => {
+    const page = await chartPage(dev, 'Cedar Split Fund');
+    await onPage(page, 'holding-buy/');
+    await pickDay(page, DAY, '2026-05-04');
+    await put(page, 'input[name=units]', '1');
+    await summed(page, 'Worth €130.00');
+    const bought = await page.run(`${SHEET}.querySelector('.mv-sum').innerText`);
+    expect(!/[+−]⁠?€|%|null/.test(bought), bought);
+    await close(page);
+    await onPage(page, 'holding-sell/');
+    await put(page, 'input[name=units]', '1');
+    await summed(page, 'the price changed scale since those units were bought');
+    await close(page);
+    await onPage(page, 'holding-several/');
+    await paste(page, '.mv-row:not(.mv-top) input', '04/05/2026\t1\t1200');
+    await summed(page, 'Worth €130.00');
+    const several = await page.run(`${SHEET}.querySelector('.mv-sum').innerText`);
+    expect(!several.includes('€0') && !/[+−]⁠?€/.test(several), several);
+    await finished(page);
+  });
+
+  await charts('a purchase after the last close stands at its own day, and the piggy leaves it in sight', async (dev) => {
+    const page = await chartPage(dev, 'Alder Trust');
+    for (const words of ['1M', '1Y']) {
+      await range(page, words);
+      const { pieces, marks } = await chartOf(page);
+      const [x, y] = pieces.at(-1).at(-1);
+      const late = marks.reduce((far, mark) => (mark[0] > far[0] ? mark : far));
+      expect(late[0] > x && Math.abs(late[1] - y) <= 1, `the mark stands at ${late}, the line ends at ${[x, y]}`);
+      const axis = await page.run(`[...top_().querySelectorAll('.sh-axis span')].map((s) => s.textContent)`);
+      expect(/10 Feb|Feb 2027/.test(axis[1]), `the axis ends at ${axis[1]}`);
+    }
+    await range(page, '1M');
+    const { marks } = await chartOf(page);
+    // The piggy rests at what the chart gives it as the end of its line, and is some 60 pixels wide.
+    const rests = await page.run('budget.stack.at(-1).chart.end');
+    const late = Math.max(...marks.map(([x]) => x));
+    expect(late - rests >= 30, `the piggy rests at ${rests}, over the purchase at ${late}`);
+    await finished(page);
+  });
+
+  await charts('the piggy rests clear of every figure of the grid and of the prices at the end of the line', async (dev) => {
+    const hidden = [];
+    for (const size of [phone, { width: 320, height: phone.height }]) {
+      const page = await app(dev, size);
+      // Standing still, it is at once where it belongs.
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const shares = (await asJson(page, '/api/accounts')).assets.filter((asset) => asset.kind === 'shares');
+      for (const { id, name } of shares) {
+        await go(page, id);
+        await page.until(`!!top_().querySelector('[data-go="holding-several/"]') && heading_() === ${quoted(name)}`, name);
+        const offered = await page.run(`[...top_().querySelectorAll('.sh-range button')].filter((b) => b.offsetParent).map((b) => b.innerText)`);
+        for (const words of offered) {
+          await range(page, words);
+          const at = `top_().querySelector('.sh-plot .pet')`;
+          await page.until(`!!${at} && Math.abs(budget.piggy.pet.x - budget.stack.at(-1).chart.end) < 1`, `the piggy on ${name}`);
+          await pause(150);
+          const got = await page.run(`(() => {
+            const plot = top_().querySelector('.sh-plot');
+            const pig = ${at}.shadowRoot.querySelector('[data-p=root]').getBoundingClientRect();
+            const under = (x, y, slack) => x > pig.left + slack && x < pig.right - slack && y > pig.top + slack && y < pig.bottom - slack;
+            const figures = [...plot.querySelectorAll('.grid text')].filter((text) => {
+              const box = text.getBoundingClientRect();
+              return box.left < pig.right - 2 && box.right > pig.left + 2 && box.top < pig.bottom - 2 && box.bottom > pig.top + 2;
+            }).map((text) => text.textContent);
+            const line = plot.querySelector('path.line');
+            const to = line.getScreenCTM();
+            const length = line.getTotalLength();
+            // Its feet stand on the line and hide a little of it.
+            const prices = Array.from({ length: 801 }, (_, i) => line.getPointAtLength((length * i) / 800).matrixTransform(to))
+              .filter((point) => under(point.x, point.y + 8, 4)).length;
+            return { figures, prices };
+          })()`);
+          if (got.figures.length || got.prices) hidden.push(`${name} ${words} at ${size.width}: ${got.figures} and ${got.prices} places of the line`);
+        }
+        await page.run(`budget.pop(); budget.pop()`);
+        await page.until(`!budget.stack.length`, 'home');
+      }
+      await finished(page);
+    }
+    expect(!hidden.length, `under the piggy:\n${hidden.join('\n')}`);
+  });
+
+  await charts('a year on the chart is the year of the list, and begins where it does', async (dev) => {
+    const page = await app(dev);
+    // A figure the closes on the page would not give, so that it can only be the server's.
+    await answering(page, HOLDING, `(a) => ({ ...a, years: a.years.map((one) => (one.key === 'last-12' ? { ...one, change: 1230 } : one)) })`);
+    // Bought from before the year began, so that the line of worth can begin there too.
+    const id = await idOf(page, 'Harbour World ETF');
+    await go(page, id);
+    await drawn(page);
+    const year = (await holdingOf(page, id)).years.find((one) => one.key === 'last-12');
+    const listed = await page.run(`byText_('.tr-top li', 'Last 12 months', top_()).innerText`);
+    expect((await said(page)).includes('+12.3% in a year') && listed.includes('+12.3%'), `${await said(page)} beside ${listed}`);
+    await page.run(`top_().querySelector('.sh-chart').focus()`);
+    for (const mode of ['Price', 'Worth']) {
+      await tap(page, 'label', mode);
+      await drawn(page);
+      await page.run(`top_().querySelector('.sh-chart').focus()`);
+      await pressKey(page, 'Home');
+      expect((await said(page)).includes(await dayWords(page, year.from)), `${mode} begins: ${await said(page)}, not at ${year.from}`);
+    }
+    await finished(page);
+  });
+
+  await charts('what was paid stays level and steps on the day of a trade', async (dev) => {
+    const page = await chartPage(dev, 'Hazel Fund');
+    const id = await idOf(page, 'Hazel Fund');
+    await tap(page, 'label', 'Worth');
+    await range(page, 'All');
+    const { paid } = await chartOf(page);
+    expect(/^M[\d.]+ [\d.]+(H[\d.]+V[\d.]+)*H[\d.]+$/.test(paid), `what was paid is drawn as ${paid}`);
+    const { steps, line } = (await holdingOf(page, id)).own;
+    const at = [...paid.matchAll(/H([\d.]+)V/g)].map(([, x]) => Number(x));
+    const [from, to] = [line[0][0], line.at(-1)[0]];
+    const [left, right] = await page.run(`(() => {
+      const xs = top_().querySelector('.sh-plot path.line').getAttribute('d').match(/[ML][\\d.]+/g).map((a) => Number(a.slice(1)));
+      return [xs[0], xs.at(-1)];
+    })()`);
+    const due = steps.filter(([day]) => day > from).map(([day]) => left + (DAYS(from, day) / DAYS(from, to)) * (right - left));
+    expect(at.length === due.length && at.every((x, i) => Math.abs(x - due[i]) < 1.5), `it steps at ${at}, the trades are at ${due.map(Math.round)}`);
+    await finished(page);
+  });
+
+  await charts('each figure stands at its price and clear of the line, and a price typed too high moves nothing', async (dev) => {
+    const page = await chartPage(dev, 'Hazel Fund');
+    const id = await idOf(page, 'Hazel Fund');
+    const { closes } = await holdingOf(page, id);
+    await range(page, 'All');
+    await figuresStand(page, closes.length);
+    const { pieces } = await chartOf(page);
+    const ys = pieces.flat().map(([, y]) => y);
+    const tall = await page.run(`top_().querySelector('.sh-plot').clientHeight`);
+    expect(Math.max(...ys) - Math.min(...ys) > tall / 2, `the line is flattened into ${Math.max(...ys) - Math.min(...ys)} pixels`);
+    await finished(page);
+  });
+
+  await charts('a finger reads the value and the day, and at a mark what was bought', async (dev) => {
+    const page = await chartPage(dev, 'Juniper Index');
+    const chart = await chartOf(page);
+    const [x, y] = chart.marks.reduce((far, mark) => (mark[0] > far[0] ? mark : far));
+    await page.run(`(() => {
+      const box = top_().querySelector('.sh-chart');
+      const { left, top } = top_().querySelector('.sh-plot').getBoundingClientRect();
+      box.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: left + ${x}, clientY: top + ${y} }));
+    })()`);
+    const words = await said(page);
+    expect(/Bought 6 units/.test(words) && words.includes('5 Jan 2027') && words.includes('€'), words);
+    await finished(page);
+  });
+
+  await charts('one price is too few to draw, and a price typed by hand has its day and a field', async (dev) => {
+    const page = await chartPage(dev, 'Rowan Newco');
+    await shows(page, 'Not enough prices to draw yet');
+    expect(!(await page.run(`!!top_().querySelector('.sh-chart').offsetParent`)), 'an empty chart is drawn');
+    await finished(page);
+    const typed = await chartPage(dev, 'Samplecoin');
+    await shows(typed, '€61,200.00, set on 15 January');
+    const state = await typed.run(`[!!top_().querySelector('.sh-chart')?.offsetParent, !!top_().querySelector('input[name=price]')?.offsetParent]`);
+    expect(!state[0] && state[1], `chart ${state[0]}, a field to change it ${state[1]}`);
+    await finished(typed);
+  });
+
+  await charts(
+    'someone it is shared with sees the break and nothing bought',
+    async (dev) => {
+      const page = await app(dev);
+      await go(page, await idOf(page, 'Cedar Split Fund'));
+      await drawn(page);
+      await shows(page, 'The price changed scale on 14 Oct 2026');
+      const chart = await chartOf(page);
+      expect(chart.pieces.length === 2 && !chart.marks.length && !chart.paid, `${chart.pieces.length} pieces, ${chart.marks.length} marks, ${chart.paid}`);
+      expect(!/\b(bought|sold|paid)\b/i.test(await text(page)), await text(page));
+      await finished(page);
+    },
+    'sam',
+  );
+
+  await charts('a range that begins where there are no prices says since when the line does', async (dev) => {
+    const page = await app(dev);
+    await answering(page, HOLDING, `(a) => ({ ...a, closes: a.closes.filter(([day]) => day < '2026-10-15' || day > '2027-01-20') })`);
+    await go(page, await idOf(page, 'Harbour World ETF'));
+    await drawn(page);
+    for (const words of ['1M', '6M']) {
+      await range(page, words);
+      const read = await said(page);
+      if (words === '1M') expect(read.includes('since 14 Oct 2026') && !read.includes('in a month'), read);
+      // Six months back there are prices, so the range is named.
+      else expect(read.includes('in six months'), read);
+    }
+    await finished(page);
+  });
+
+  await charts('the spoken summary of worth names the highest and lowest worth, not what was paid', async (dev) => {
+    const page = await chartPage(dev, 'Hazel Fund');
+    const { line } = (await holdingOf(page, await idOf(page, 'Hazel Fund'))).own;
+    await tap(page, 'label', 'Worth');
+    await range(page, 'All');
+    const spoken = await page.run(`top_().querySelector('p.sr').textContent`);
+    const [, high, low] = spoken.match(/Highest (\S+), lowest (\S+\.\d\d)\./);
+    const worths = line.map(([, worth]) => worth);
+    expect(high === (await moneyWords(page, Math.max(...worths))) && low === (await moneyWords(page, Math.min(...worths))), spoken);
+    await finished(page);
+  });
+
+  await charts('an investment that goes while its chart is being read leaves no error', async (dev) => {
+    const { page, id } = await on(dev, 'Juniper Index');
+    await drawn(page);
+    await page.run(`top_().querySelector('.sh-chart').focus()`);
+    await pressKey(page, 'End');
+    const [status] = await ask(page, 'DELETE', `/api/assets/${id}`);
+    expect(status === 204, `removing answered ${status}`);
+    await page.run('budget.reread().then(() => {})');
+    await shows(page, 'This is no longer here');
+    await page.run(`(() => {
+      const box = top_().querySelector('.sh-chart');
+      box?.dispatchEvent(new PointerEvent('pointerleave'));
+      box?.blur();
+    })()`);
+    await finished(page, ['404']);
   });
 }

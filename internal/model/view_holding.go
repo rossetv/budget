@@ -18,6 +18,7 @@ type HoldingPage struct {
 	Asset   AssetRow      `json:"asset"`
 	History string        `json:"history"`
 	Closes  []ClosePoint  `json:"closes"` // oldest first
+	Jumps   []Date        `json:"jumps"`  // days whose close is over 40% from the one before
 	Years   []SharePeriod `json:"years"`
 	Months  []SharePeriod `json:"months"`
 	Own     *OwnShares    `json:"own"`             // only for the owner
@@ -92,8 +93,17 @@ type OwnShares struct {
 	Provisional  bool         `json:"provisional"` // units with no date remain, so dating them may change figures
 	Moves        []OwnMove    `json:"moves"`       // newest first
 	Line         []WorthPoint `json:"line"`
-	Jumps        []Date       `json:"jumps"` // days whose close is over 40% from the one before
+	Steps        []PaidPoint  `json:"steps"` // oldest first
+	Jumps        []Date       `json:"-"`     // the page's, kept here for the answer to a change
 }
+
+// PaidPoint is what had been paid for the units held after a day with a purchase or a sale, written as [day, paid].
+type PaidPoint struct {
+	Day  Date
+	Paid Cents
+}
+
+func (p PaidPoint) MarshalJSON() ([]byte, error) { return json.Marshal([]any{p.Day, p.Paid}) }
 
 // TypedCount is the number of units a person typed, and the day it was true.
 type TypedCount struct {

@@ -249,14 +249,16 @@ export default async function home(helpers) {
     await page.run(`document.querySelector('button.me').click()`);
     await page.until(`!!byText_('[role=menuitem]', 'Plan')`, 'the menu');
   };
-  const inMenu = `[...document.querySelector('.menu:not([hidden])').children].map((e) => e.tagName === 'HR' ? '-' : e.textContent)`;
+  // The person's own line carries their initial and name, so it is known by what it says under them.
+  const NAMED = `((e) => (e.matches('.mn-you') ? e.querySelector('small') : e).textContent)`;
+  const inMenu = `[...document.querySelectorAll('.menu:not([hidden]) [role=menuitem]')].map(${NAMED})`;
 
-  await everyLook('home the menu runs from what one has to what was spent, then oneself', 'several-accounts', 'sam', async (dev, size, dark) => {
+  await everyLook('home the menu runs from oneself to the pages looked at most, then the rest', 'several-accounts', 'sam', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await page.settled();
     await openMenu(page);
     const lines = await page.run(inMenu);
-    const wanted = ['Accounts', 'Plan', 'Goals', 'Limits', '-', 'Trends', 'Regular payments', 'Category rules', '-', 'Your profile'];
+    const wanted = ['Your profile', 'Plan', 'Goals', 'Limits', 'Trends', 'Accounts', 'Regular payments', 'Category rules'];
     expect(quoted(lines) === quoted(wanted), `the menu holds ${quoted(lines)}`);
     await snap(page, 'menu');
     await fits(page);
@@ -270,13 +272,13 @@ export default async function home(helpers) {
       await openMenu(page);
       const press = (key) =>
         page.run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${quoted(key)}, bubbles: true }))`);
-      const focused = () => page.run(`document.activeElement.textContent`);
+      const focused = () => page.run(`(${NAMED})(document.activeElement)`);
       const walked = [await focused()];
       for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) {
         await press(key);
         walked.push(await focused());
       }
-      const wanted = ['Accounts', 'Plan', 'Goals', 'Plan', 'Accounts', 'Your profile'];
+      const wanted = ['Your profile', 'Plan', 'Goals', 'Plan', 'Your profile', 'Category rules'];
       expect(quoted(walked) === quoted(wanted), `the focus went ${quoted(walked)}`);
       await finished(page);
     });
@@ -286,8 +288,8 @@ export default async function home(helpers) {
 
   const HEADINGS = { Accounts: 'Accounts', Plan: 'Plan', Goals: 'Goals', 'Your profile': 'Your profile', Settings: 'Settings' };
   for (const [state, heading, lines] of [
-    ['new-admin', 'to start', ['Accounts', 'Plan', 'Goals', '-', 'Your profile', 'Settings']],
-    ['new-member', 'Nearly ready', ['Accounts', 'Plan', 'Goals', '-', 'Your profile']],
+    ['new-admin', 'to start', ['Your profile', 'Plan', 'Goals', 'Accounts', 'Settings']],
+    ['new-member', 'Nearly ready', ['Your profile', 'Plan', 'Goals', 'Accounts']],
   ]) {
     await withState(state, '', async (dev) => {
       for (const size of [phone, computer]) {
@@ -297,7 +299,7 @@ export default async function home(helpers) {
           await page.until(`(${said}).includes(${quoted(heading)})`, 'the screen');
           // A page of its own stands in for Goals: only the way there and back is checked here.
           await page.run(`budget.register('goals', () => budget.screen({ title: 'Goals', card: [], body: [] }))`);
-          for (const item of lines.filter((line) => line !== '-')) {
+          for (const item of lines) {
             await page.run(`document.querySelector('.first button.me').click()`);
             const shown = await page.run(inMenu);
             expect(quoted(shown) === quoted(lines), `the menu holds ${quoted(shown)}`);
@@ -765,8 +767,9 @@ export default async function home(helpers) {
     await check('home a save under way keeps its button, turning, and takes no second press', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);
-      await tap(page, 'button.row', 'Tracking everything');
-      await page.until(`heading_() === 'Tracking from'`, 'the page of the first day');
+      await tap(page, 'button.row', 'every');
+      await tap(page, 'button.row', 'Purchases since');
+      await page.until(`heading_() === 'Purchases'`, 'the page of the first day');
       await pickDay(page, 'button[name=from]', await dayFrom(page, -3));
       await page.run(`(() => {
         window.sent_ = 0;
@@ -930,7 +933,7 @@ export default async function home(helpers) {
       const rows = await page.run(split);
       expect(quoted(rows) === quoted(['Spent this week €42.00']), `the rows are ${quoted(rows)}`);
       await page.run(`document.querySelector('.setit').click()`);
-      await page.until(`heading_() === 'Budgets'`, 'Budgets');
+      await page.until(`heading_() === 'Budget'`, 'the budget');
       await finished(page);
     });
 

@@ -148,7 +148,11 @@
   position: relative;
   height: 132px;
   /* clear of a piggy in a tall hat on the highest column */
-  margin-top: 60px;
+  margin-top: 64px;
+}
+/* One on a bar far over its budget stands higher by that bar's figure. */
+.ip-bars:has(.ip-current.ip-far) {
+  margin-top: 80px;
 }
 .ip-budget {
   position: absolute;
@@ -200,6 +204,31 @@
 .ip-bar.ip-current .base {
   background: var(--now);
 }
+/* Far over its budget, the part over the line is cut twice, and says how many times over it is. */
+.ip-bar.ip-far {
+  position: relative;
+}
+.ip-bar.ip-far .top {
+  mask: linear-gradient(165deg, #000 calc(50% - 8px), #0000 0 calc(50% - 4px), #000 0 calc(50% + 4px), #0000 0 calc(50% + 8px), #000 0);
+}
+.ip-bar .ip-times {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  bottom: calc(var(--b) + var(--o) + 2px);
+  width: auto;
+  font: 600 12px/14px var(--head);
+  font-style: normal;
+  text-align: center;
+  color: var(--ink);
+}
+/* Today's bar is enough to stand on, and the piggy stands clear of it, its shadow too. */
+.ip-bars:has(.pet) .ip-bar.ip-current .base {
+  min-height: 10px;
+}
+.trends .pet[data-at='trends'] {
+  translate: 0 -4px;
+}
 .ip-bar.ip-future .base,
 .ip-bar.ip-hidden .base {
   background: var(--well);
@@ -214,7 +243,7 @@
   font-variant-numeric: tabular-nums;
 }
 /* The bar of a week seen only in part is narrow, so that it does not pass for a whole one. */
-.ip-bar.ip-part i {
+.ip-bar.ip-part i:not(.ip-times) {
   width: 44%;
   align-self: center;
 }
@@ -302,14 +331,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A category's name takes as many lines as it has words; a word too long for the column ends in dots. */
 .ip-cats .ip-name {
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
 }
 .ip-sum {
   font-size: 13px;
   color: var(--mute);
+}
+.ip-sum :is(.ip-amt, b) {
   white-space: nowrap;
+}
+/* On a narrow phone the two lists stand one under the other. */
+@container app (max-width: 349.9px) {
+  .ip-two {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .ip-sort:not(:has(.ip-vs))::after {
+    content: none;
+  }
 }
 .ip-amt {
   font: 500 14px/1.35 var(--head);

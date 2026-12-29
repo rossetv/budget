@@ -188,8 +188,8 @@ func TestABalanceReadWithoutEntriesShowsOnTheAccountsPagesAndChangesNoBudgetFigu
 	page, err := h.Accounts(t.Context(), h.alex)
 	h.must(err)
 	row := page.Accounts[0]
-	if row.Balance == nil || *row.Balance != 4200 || row.Worth == nil || *row.Worth != 4200 || page.Total != 4200 {
-		t.Errorf("shows %v, worth %v, total %d", row.Balance, row.Worth, page.Total)
+	if row.Balance == nil || *row.Balance != 4200 || row.Worth == nil || *row.Worth != 4200 || *page.Have != 4200 {
+		t.Errorf("shows %v, worth %v, have %d", row.Balance, row.Worth, *page.Have)
 	}
 	if row.Trouble == nil || *row.Trouble != model.TroubleEntries || row.Read == nil || !row.Read.Equal(entriesRead) {
 		t.Errorf("trouble %v, read %v", row.Trouble, row.Read)

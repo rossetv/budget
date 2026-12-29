@@ -296,6 +296,15 @@
       return [Math.max(4, Math.min(most, Math.round((spent / full) * LINE))), 0];
     }
 
+    // Past twice its budget, how many times over a bar is, rounded as a limit's tag is.
+    function timesOver(b, scale) {
+      const full = b.budget?.amount > 0 ? b.budget.amount : scale;
+      const n = (b.spent?.amount ?? 0) / full;
+      if (!b.over || !(n > 2)) return 0;
+      const round = Math.round(n * 10) / 10;
+      return round >= 10 ? Math.round(round) : round;
+    }
+
     function drawBars(d, rise) {
       const { currency, buckets } = d;
       eachName.textContent = d.unit === 'week' ? 'Each week' : 'Each day';
@@ -316,17 +325,24 @@
           const part = d.unit === 'week' && isPart(b);
           if (part) bar.classList.add('ip-part');
           if (over) bar.classList.add('capped');
+          const times = timesOver(b, scale);
+          if (times) {
+            bar.classList.add('ip-far');
+            // Ahead of the parts of the bar, so that a piggy on the bar stands on the figure and leaves it in sight.
+            bar.prepend(h('i.ip-times', `${times}×`));
+          }
+          const overWords = times ? `, over budget, ${times} times the budget` : b.over ? ', over budget' : '';
           if (opens) {
             bar.classList.add('open');
             bar.type = 'button';
             bar.dataset.go = `trends-day/${b.first}`;
             bar.addEventListener('click', () => budget.busy(bar, sheet('purchases', { day: b.first })));
             const spent = text(b.spent ?? cents(0, true), currency);
-            bar.setAttribute('aria-label', `${whichOf(b, d.unit)}, ${spent}${b.over ? ', over budget' : ''}`);
+            bar.setAttribute('aria-label', `${whichOf(b, d.unit)}, ${spent}${overWords}`);
           } else {
             const said = dated ? text(b.spent, currency) : stateOf(b, currency);
             bar.setAttribute('role', 'img');
-            bar.setAttribute('aria-label', `${whichOf(b, d.unit)}${part ? `, ${daysIn(b)}` : ''}: ${said}${b.over && dated ? ', over budget' : ''}`);
+            bar.setAttribute('aria-label', `${whichOf(b, d.unit)}${part ? `, ${daysIn(b)}` : ''}: ${said}${dated || times ? overWords : ''}`);
           }
           vars(bar, { '--b': base + 'px', '--o': over + 'px' });
           if (rise && !calm()) move(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], { duration: 800, delay: i * 50 });

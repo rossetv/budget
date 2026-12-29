@@ -27,7 +27,7 @@ func (t *tools) houseWrites(s *sdk.Server) {
 	write(s, "set_counted_accounts", "Admin only. Choose which accounts count in everyone's figures: accounts is every account that counts from now on, by the ids that "+
 		"what_is_not_counted lists, with every account's id. At least one, all in one currency, all open. An account can be newly counted only if everyone "+
 		"already sees it (otherwise its owner shares it first, in the app: Accounts, open it, \"Who sees\"), and one no longer counted stays seen by everyone, which its owner changes in the same place. This asks no bank anything: "+
-		"an account newly counted shows figures only once the app next reads its bank on its own. The answer lists the counted accounts before and after.", true, t.setCounted)
+		"an account newly counted shows figures only once the app next reads its bank on its own. The answer lists the counted accounts before and after, and says when the budget can no longer follow the regular transfer it followed.", true, t.setCounted)
 	write(s, "change_my_profile", "Change the signed-in person's own name, currency or time zone (nobody else's). Leave out what stays. "+
 		"currency is a code the app offers or the account's own, and an empty string goes back to the account's currency; time_zone is an IANA name such as Europe/Dublin, "+
 		"and an empty string follows the device. The answer gives the profile before and after.", false, t.changeProfile)
@@ -433,6 +433,10 @@ func (t *tools) setCounted(ctx context.Context, in countedIn) (any, string, erro
 	if sameIDs(before, in.Accounts) {
 		return countedChanged{Before: before, After: before}, "Nothing changed: those accounts already count.", nil
 	}
+	loses, err := t.view.LosesTransfer(ctx, in.Accounts)
+	if err != nil {
+		return nil, "", err
+	}
 	if err := t.reader.CountQuietly(ctx, in.Accounts); err != nil {
 		return nil, "", refused(err, badInput{"accounts", "One of those ids is no account here: use the ids that what_is_not_counted lists."})
 	}
@@ -441,6 +445,9 @@ func (t *tools) setCounted(ctx context.Context, in countedIn) (any, string, erro
 		return nil, "", err
 	}
 	said := fmt.Sprintf("Now counting %s.", plural(len(after), "account"))
+	if loses {
+		said += " The budget followed a regular transfer and no longer can with these accounts: it follows another one now, or none. Tell the person, and check the budget with them."
+	}
 	fresh := 0
 	for _, a := range after {
 		if !slices.ContainsFunc(before, func(b countedAccount) bool { return b.ID == a.ID }) {

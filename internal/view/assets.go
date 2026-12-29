@@ -34,7 +34,67 @@ func (v *View) Assets(ctx context.Context, p model.Person) (model.AssetList, err
 	if err != nil {
 		return model.AssetList{}, err
 	}
-	return s.assetList(ctx, stored, ledgers, s.assetCurrency(stored))
+	list, err := s.assetList(ctx, stored, ledgers, s.assetCurrency(stored))
+	if err != nil {
+		return model.AssetList{}, err
+	}
+	return list, v.breakGrowth(ctx, s, stored, ledgers, list.Assets)
+}
+
+// breakGrowth works the growth of each row out again beside its closes, so that there is none across a jump in the
+// price and the row says what the holding's page says. rows are those of stored, in its order.
+func (v *View) breakGrowth(ctx context.Context, s *sight, stored []model.Asset, ledgers map[string]model.ShareLedger, rows []model.AssetRow) error {
+	for i, a := range stored {
+		row := &rows[i]
+		if row.Growth == nil || *row.Growth == nil {
+			continue
+		}
+		latest := &growth.Close{Day: row.PriceDay, Price: *row.Price}
+		_, closes, err := v.closesOf(ctx, s.me, a, latest)
+		if err != nil {
+			return err
+		}
+		f, err := growth.Work(growth.Input{Ledger: ledgers[a.ID], Currency: model.CurrencyOf(a.Currency),
+			Closes: closes, Latest: latest, Today: s.money.rules.Today()})
+		// The line's sums can be too large where the row's are not: the row then has no growth, as the page has none.
+		if err != nil && !errors.Is(err, growth.ErrTooLarge) {
+			return err
+		}
+		*row.Growth = f.Growth
+	}
+	return nil
+}
+
+// closesOf says what is known of a holding's price history, and gives its closes up to the latest price.
+func (v *View) closesOf(ctx context.Context, person model.Person, a model.Asset, latest *growth.Close) (string, []growth.Close, error) {
+	key, err := v.store.PriceKey(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	other := a.Quote != nil && a.Quote.Currency != "" && prices.Currency(a.Quote.Currency) != a.Currency
+	if a.Symbol == "" || other || key.Key == "" {
+		return model.HistoryNone, nil, nil
+	}
+	ready, err := v.store.HasHistory(ctx, person, a.ID)
+	if err != nil {
+		return "", nil, err
+	}
+	history := model.HistoryComing
+	if ready {
+		history = model.HistoryReady
+	}
+	closes, err := v.store.Closes(ctx, person, a.ID)
+	if err != nil {
+		return "", nil, err
+	}
+	// A close newer than the price shown would have the chart disagree with the worth beside it.
+	var out []growth.Close
+	for _, c := range closes {
+		if latest != nil && c.Day <= latest.Day {
+			out = append(out, growth.Close(c))
+		}
+	}
+	return history, out, nil
 }
 
 // CheckChange is CheckAsset for a thing already kept.

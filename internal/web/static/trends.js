@@ -42,7 +42,27 @@
       return every(7, 7) ? 'week' : every(28, 31) ? 'month' : 'period';
     };
     const calendarMonth = (bar) => bar.first.endsWith('-01') && bar.first.slice(0, 7) === bar.last.slice(0, 7) && kit.addDays(bar.last, 1).endsWith('-01');
-    const money = (cents) => cash(Math.abs(cents), data.currency, true);
+    // With its own sign; a difference, whose sign or word is said beside it, is handed in without one.
+    const money = (cents) => cash(cents, data.currency, true);
+    const apart = (cents) => money(Math.abs(cents));
+
+    // At most five characters where the currency's sign allows it: "€1.2k", "−€12k". It gives up the decimal and
+    // then the sign before it gives up a figure.
+    function shortMoney(cents) {
+      const whole = Math.round(Math.abs(cents) / 10 ** data.currency.decimals);
+      const units = ['', 'k', 'm', 'b'];
+      let at = 0;
+      let figure = whole;
+      while (figure >= 999.5 && at < units.length - 1) {
+        figure /= 1000;
+        at++;
+      }
+      const sign = cents < 0 && whole ? '−' : '';
+      const symbol = cash(0, data.currency, true).replace('0', '');
+      const tenths = at && figure < 9.95 ? Math.round(figure * 10) / 10 : Math.round(figure);
+      const text = (mark, n) => `${sign}${mark}${n}${units[at]}`;
+      return [text(symbol, tenths), text(symbol, Math.round(figure))].find((one) => one.length <= 5) ?? text('', Math.round(figure));
+    }
     // As the server writes a bar's label, which en-GB does not for September.
     const date = (iso) => `${Number(iso.slice(8))} ${new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })}`;
     const when = (bar) => {
@@ -72,7 +92,7 @@
       data = null;
       chart.removeAttribute('role');
       chart.removeAttribute('aria-label');
-      chart.classList.remove('crowded');
+      chart.classList.remove('short', 'refunds');
       chart.replaceChildren(h('.tr-plot.waiting', h('p', 'Loading…')));
       running = null;
       compare.removeAttribute('aria-live');
@@ -137,11 +157,13 @@
 
     function drawChart() {
       const value = average();
-      const top = Math.max(1, value ?? 0, ...data.bars.flatMap((bar) => [bar.total, bar.line ?? 0])) * 1.12;
+      const above = Math.max(1, value ?? 0, ...data.bars.flatMap((bar) => [bar.total, bar.line ?? 0])) * 1.12;
+      // A week that got back more than it spent hangs below the base line, in room taken from the same height.
+      const deep = Math.max(0, ...data.bars.map((bar) => -bar.total));
+      const top = above + deep;
+      chart.classList.toggle('refunds', deep > 0);
+      vars(chart, { '--deep': String(deep / top) });
       const budgets = data.line === 'budget';
-      const amounts = data.bars.map((bar) => money(bar.total));
-      // Eight wide amounts do not fit side by side on a narrow screen.
-      chart.classList.toggle('crowded', data.bars.length > 6 && amounts.some((text) => text.length > 5));
       const shown = (bar, i) => {
         if (data.by === 'week' && calendarMonth(bar)) return when(bar);
         const [day, month] = bar.label.split(' ');
@@ -158,15 +180,18 @@
           return h(
             'button.tr-bar',
             { type: 'button', 'data-go': `trends-bar/${bar.first}`, 'aria-pressed': String(i === picked), 'aria-label': spoken.filter(Boolean).join(', '), onclick: () => pick(i) },
-            h('span.tr-amt', { 'aria-hidden': 'true' }, amounts[i]),
-            vars(h('span', { class: `tr-fill${bar.soFar ? ' sofar' : ''}${bar.over ? ' above' : ''}` }), { '--v': String(Math.max(0, bar.total) / top) }),
+            h('span.tr-amt', { 'aria-hidden': 'true' }, money(bar.total)),
+            vars(h('span', { class: `tr-fill${bar.soFar ? ' sofar' : ''}${bar.over ? ' above' : ''}${bar.total < 0 ? ' below' : ''}` }), {
+              '--v': String(Math.abs(bar.total) / top),
+            }),
             label,
             budgets && bar.line != null && tick(bar, top),
           );
         }),
       );
       const kids = [plot];
-      if (value != null) kids.push(vars(h('.tr-line'), { '--at': String(value / top) }));
+      if (deep > 0) kids.push(h('.tr-base', { 'aria-hidden': 'true' }));
+      if (value != null) kids.push(vars(h('.tr-line'), { '--at': String(Math.max(0, value) / top) }));
       // The line's figure sits in the margin above the chart, where no bar, amount or mark reaches: the average,
       // or the newest budget's.
       const newest = data.bars.findLast((bar) => bar.line != null);
@@ -177,7 +202,21 @@
       chart.setAttribute('role', 'group');
       chart.setAttribute('aria-label', `Spending by ${unit()}`);
       chart.removeAttribute('aria-busy');
+      fitAmounts();
       nameRunning();
+    }
+
+    // The amounts are whole where each stands clear of its neighbour, and all short where one would not.
+    function fitAmounts() {
+      const bars = [...chart.querySelectorAll('.tr-bar')];
+      if (!bars[0]?.clientWidth) return;
+      const write = (short) => {
+        chart.classList.toggle('short', short);
+        bars.forEach((button, i) => (button.querySelector('.tr-amt').textContent = (short ? shortMoney : money)(data.bars[i].total)));
+      };
+      write(false);
+      const gap = parseFloat(getComputedStyle(bars[0].parentElement).columnGap) || 0;
+      if (bars.some((button) => button.querySelector('.tr-amt').offsetWidth > button.clientWidth + gap - 2)) write(true);
     }
 
     // The bar still running is named as the page calls it, where its narrow column has the room.
@@ -187,7 +226,10 @@
       label.textContent = name;
       if (label.scrollWidth > label.clientWidth) label.textContent = 'So far';
     }
-    new ResizeObserver(nameRunning).observe(chart);
+    new ResizeObserver(() => {
+      fitAmounts();
+      nameRunning();
+    }).observe(chart);
 
     function pick(i) {
       picked = i;
@@ -204,18 +246,18 @@
       const same = h('em', 'about the same');
       const up = found.diff > 0;
       if (data.line !== 'budget') {
-        return row(`vs average ${money(found.against)}`, found.same ? same : by(up ? 'up' : 'down', `${up ? '+' : '−'}${money(found.diff)}`));
+        return row(`vs average ${money(found.against)}`, found.same ? same : by(up ? 'up' : 'down', `${up ? '+' : '−'}${apart(found.diff)}`));
       }
       // A week still running with nothing left has a difference of nothing, and that is its "Left".
       if (bar.soFar && !up) {
         // A running month's budget of another rhythm is a sum of shares, and nobody has that much left.
         const shares = data.by === 'month' && budget.view.page.period?.every !== 'month';
-        return shares ? null : row('Left', by('down', money(found.diff)));
+        return shares ? null : row('Left', by('down', apart(found.diff)));
       }
       // The card above calls a week so far over by any amount, so this does too.
       const sliver = found.same && bar.soFar && up;
       if (found.same && !sliver) return row(`vs ${money(found.against)} budget`, same);
-      const amount = sliver ? kit.wholeCash(found.diff, data.currency) : money(found.diff);
+      const amount = sliver ? kit.wholeCash(found.diff, data.currency) : apart(found.diff);
       return row(up ? 'Over budget' : 'Under budget', by(up ? 'up' : 'down', amount));
     }
 
@@ -250,7 +292,7 @@
                     h('span', one.name),
                     one.same
                       ? h('em', 'about the same')
-                      : h('b', { class: one.diff > 0 ? 'up' : 'down' }, `${one.diff > 0 ? '+' : '−'}${money(one.diff)}`),
+                      : h('b', { class: one.diff > 0 ? 'up' : 'down' }, `${one.diff > 0 ? '+' : '−'}${apart(one.diff)}`),
                   ),
                 ),
               ),
