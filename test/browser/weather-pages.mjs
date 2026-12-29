@@ -717,6 +717,38 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    await check('weather-pages the sky of Category rules is cut to the half of the form that is folded only once it opens', async () => {
+      const page = await ready(dev);
+      await byHand(page, scene('rain'));
+      await push(page, 'rules');
+      // Each cut from here on, by whether it keeps the folded words clear. They are laid out as they will stand.
+      const folded = await page.run(`(() => {
+        const el = budget.stack.at(-1).el;
+        const { sky } = [...budget.air.places].find((place) => place.name === 'page-rules');
+        const label = [...el.querySelectorAll('.rl-more *')].find((one) => !one.children.length && one.textContent.trim() === 'Category');
+        const clear = () => {
+          const [at, card] = [label, sky.still.parentNode].map((one) => one.getBoundingClientRect());
+          const [x, y] = [at.left - card.left + 4, at.top - card.top + at.height / 2];
+          return sky.lines.some((r) => x > r.left && x < r.left + r.width && y > r.top && y < r.top + r.height);
+        };
+        window.cuts = [];
+        window.clear_ = clear;
+        const own = sky.cut;
+        sky.cut = (lines) => (own(lines), cuts.push(clear()));
+        return { hidden: getComputedStyle(label).visibility === 'hidden', clear: clear() };
+      })()`);
+      expect(folded.hidden && !folded.clear, `folded, it is ${JSON.stringify(folded)}`);
+      await page.run(`(() => {
+        const name = budget.stack.at(-1).el.querySelector('.rl-field > input');
+        name.value = 'cafe';
+        name.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await page.until(`cuts.length > 1 && !budget.stack.at(-1).el.querySelector('.rl-more').getAnimations().length`, 'the form to open');
+      const cuts = await page.run('cuts');
+      expect(cuts.every(Boolean) && (await page.run('clear_()')), `as it opened its words were clear: ${cuts}`);
+      await finished(page);
+    });
+
     await check('weather-pages the weather that goes and comes while a page is open takes its sky along', async () => {
       const page = await ready(dev);
       await push(page, 'settings');

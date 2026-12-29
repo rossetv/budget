@@ -173,8 +173,9 @@
   }
 
   // Where there are words, line by line. A figure's digits stand on reels: only the one in sight counts.
-  // root is what they are in, which a selector of what counts. In the window, as the browser has them.
-  function words(root, which) {
+  // root is what they are in, which a selector of what counts, and counts may leave out more. In the window, as the
+  // browser has them.
+  function words(root, which, counts = () => true) {
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
     const lines = [];
@@ -190,7 +191,7 @@
     const reels = new Set();
     while (walk.nextNode()) {
       const el = walk.currentNode.parentElement;
-      if (el.closest('.sr, .was, [hidden]') || !el.closest(which)) continue;
+      if (el.closest('.sr, .was, [hidden]') || !el.closest(which) || !counts(el)) continue;
       const reel = el.closest('s');
       if (reel) {
         if (!reels.has(reel)) add(reel.getBoundingClientRect());

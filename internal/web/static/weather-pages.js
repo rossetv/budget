@@ -41,13 +41,15 @@
     return { sort: over ? 'card' : 'inset', host: card, paper: over && body };
   }
 
+  // What is folded away has its place all the same.
+  const visible = (el) => getComputedStyle(el).visibility === 'visible';
   // Adds what is kept clear under root, from the corner of a sky that stands at left and top in the window.
   function keep(all, root, left, top) {
-    const rects = skyArt.words(root, '*');
+    const rects = skyArt.words(root, '*', visible);
     for (const one of $$(KEEP, root)) {
       if (one.closest('.pet, .wx')) continue;
       const r = one.getBoundingClientRect();
-      if (r.width < 2 || r.height < 6) continue;
+      if (r.width < 2 || r.height < 6 || !visible(one)) continue;
       // In slices, or the soft edge of a tall box would be cut as deep as that of a large figure.
       for (let y = 0; y < r.height; y += 40) rects.push({ left: r.left, top: r.top + y, width: r.width, height: Math.min(40, r.height - y) });
     }
@@ -284,7 +286,9 @@
     const [W, H] = [host.offsetWidth, host.offsetHeight];
     if (W === sky.W && H === sky.H) return;
     if (covered(spot)) return void (spot.stale = true);
-    const { lines } = sky;
+    // What unfolds with it is there to be read from the first frame on.
+    const to = !glide && hostOf(spot);
+    const lines = to?.host === host ? atEnd(spot, () => boxes(spot, to, host.getBoundingClientRect())) : sky.lines;
     sky.size({ ...skyArt.at(host), W, H, barY: H - (sky.H - sky.barY) });
     sky.cut(glide ? glide.lines((H - glide.from) / (glide.to - glide.from)) : lines);
     sky.paint();
