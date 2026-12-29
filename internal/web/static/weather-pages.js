@@ -148,11 +148,12 @@
   const covered = (spot) => budget.covered(spot.page ? spot.el : home);
   const atRest = (spot) => !spot.page || spot.page.x === 0;
   // The large ones, each page's own. An amount that is typed is a field: the unseen copy that sizes it is measured.
-  const FIGURES = '.fig, .sw-followed, .sw-typed:not(:has(input:placeholder-shown)), .sw-figure b:not(.sw-words), .gl-big > span:not(.gl-ofall), .ip-big';
+  const FIGURES = '.fig, .sw-followed, .sw-typed:not(:has(input:placeholder-shown)), .sw-figure b:not(.sw-words)';
   const figures = (host) => $$(FIGURES, host).filter((fig) => fig.offsetHeight);
   const wording = (host) => figures(host).map((fig) => fig.textContent).join();
-  // Snow lies on a figure where paper is drawn up under its card, and on every card of a computer.
-  const capped = ({ sort }) => sort === 'full' || sort === 'card' || (sort === 'inset' && computer());
+  // Snow lies on a figure where paper is drawn up under its card, and on a computer on the cards of pages in colour and
+  // of Search too. The cards of Plan, Trends and Goals stay bare.
+  const capped = ({ sort }, el) => sort === 'full' || sort === 'card' || (sort === 'inset' && computer() && !!$(':scope > :is(.sw, .srch)', el));
 
   // What has settled, which is as deep as the weather.
   function lie(spot) {
@@ -345,7 +346,7 @@
       if (foot.parentNode !== host) sky.moving.after(foot);
       edge.remove();
     }
-    if (capped(to)) {
+    if (capped(to, el)) {
       fitCanvas(caps, W, H);
       if (caps.parentNode !== host) host.append(caps);
     } else caps.remove();

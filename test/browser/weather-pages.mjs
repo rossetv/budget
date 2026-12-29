@@ -218,7 +218,7 @@ export default async function weatherPages({ withState, check, open, finished, e
         const wanted = [
           ['settings', { in: 'bar', edge: true, foot: false, caps: false }, false],
           ['profile', { in: 'card', edge: small, foot: !small }, true],
-          ['trends', { in: 'card', edge: false, foot: true, caps: !small }, false],
+          ['trends', { in: 'card', edge: false, foot: true, caps: false }, false],
           ['account', { in: 'card', edge: small, foot: !small, caps: true }, false],
         ];
         for (const [of, has, pale] of wanted) {
@@ -246,14 +246,23 @@ export default async function weatherPages({ withState, check, open, finished, e
       const { data } = c.getContext('2d').getImageData((r.left - box.left) * k, (r.top - box.top - 10) * k, r.width * k, (r.height + 10) * k);
       return data.filter((v, i) => i % 4 === 3 && v > 100).length;
     })()`;
-    for (const [name, size, more] of [['a phone', phone, []], ['a computer', computer, [['goals', '.gl-big'], ['trends', '.ip-big']]]]) {
-      await check(`weather-pages snow lies on the large figure of every page that has one on ${name}`, async () => {
+    for (const [name, size] of [['a phone', phone], ['a computer', computer]]) {
+      await check(`weather-pages snow lies on the large figure of a page in colour and not of Plan, Trends or Goals on ${name}`, async () => {
         const page = await ready(dev, { size });
         const bank = await page.run('budget.askHouse().then((house) => house.banks[0].id)');
         await byHand(page, scene('snow'));
-        for (const [of, which, id] of [['budgets', '.sw-followed'], ['bank', '.sw-figure b', bank], ...more]) {
+        for (const [of, which, id] of [['budgets', '.sw-followed'], ['bank', '.sw-figure b', bank]]) {
           await push(page, of, id);
           await page.until(`${snowOn(which)} > 40`, `snow on the figure of ${of}`);
+          await page.run('budget.pop(0, true)');
+        }
+        for (const [of, which] of [['plan', '.fig'], ['trends', '.ip-big'], ['goals', '.gl-big']]) {
+          await push(page, of, '');
+          await page.until(`!!budget.stack.at(-1).el.querySelector('${which}') && !!budget.stack.at(-1).el.querySelector('.deck-card .wx-still')`, `the card of ${of}`);
+          // Time for what lies on a figure to be measured, once the page stands.
+          await pause(600);
+          expect((await page.run(snowOn(which))) === -1, `snow lies on the figure of ${of}`);
+          expect((await ink(page, '.over .wx-edge, .over .wx-foot')) > 40, `no snow lies along the bottom of the card of ${of}`);
           await page.run('budget.pop(0, true)');
         }
         await finished(page);
