@@ -940,8 +940,10 @@
     if (!again) return show(false, first, had);
     if (pending !== null) return;
     // With less motion a new depth is there in one step.
-    if (calm() && air.level !== level) redraw();
-    else {
+    if (calm() && air.level !== level) {
+      redraw();
+      fitLow();
+    } else {
       // The ball is out by day.
       if (air.night !== dark) ball = newBall();
       recut();

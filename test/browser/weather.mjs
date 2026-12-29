@@ -1020,6 +1020,24 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather with less motion the small header takes the night and its depth at once', async () => {
+      const page = await home(dev, { calm: true });
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await page.run('budget.home.scrollTop = 9999');
+      await page.until(`!!document.querySelector('.cap.tight .capbg .wx-still')`, 'the small header');
+      const sky = `document.querySelector('.capbg .wx-still').toDataURL()`;
+      const [day, night, anew] = await page.run(`(() => {
+        const day = ${sky};
+        budget.sky.set(${scene('snow', { night: 'clear', level: 0.8 })});
+        const night = ${sky};
+        budget.sky.recut();
+        return [day, night, ${sky}];
+      })()`);
+      expect(night !== day, 'the header keeps the sky of the day');
+      expect(night === anew, 'the header has another sky than it is cut to anew');
+      await finished(page);
+    });
+
     await check('weather cut to the words again it makes no new canvas as large as the sky', async () => {
       const page = await home(dev);
       await byHand(page, scene('snow'));
