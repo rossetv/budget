@@ -64,6 +64,13 @@ export default async function weather(helpers) {
     await pause(1400);
     expect((await frames(page)) === before, `the weather is drawn ${when}`);
   }
+  // The phone is turned, and the page has heard of it.
+  async function turn(page, width, height) {
+    await page.run(`void (window.turned_ = new Promise((done) => addEventListener('resize', done, { once: true })))`);
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+    await page.run('turned_.then(() => {})');
+  }
+  const WIDTHS = `['.hero .wx-still', '.hero'].map((at) => document.querySelector(at).clientWidth)`;
   // The weather by a clock of the check's own.
   const byHand = (page, weather) => page.run(`(budget.sky.set(${weather}), budget.air.hold())`);
   // The home's drawing of what moves, as a picture.
@@ -957,10 +964,34 @@ export default async function weather(helpers) {
       await page.run(`budget.sky.set(${scene('snow')})`);
       await page.run(`budget.push('settings')`);
       await page.until('budget.stack[0].x === 0', 'the page');
-      await page.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
-      await page.until('innerWidth === 844', 'the phone to be turned');
-      const [sky, hero] = await page.run(`(budget.pop(), ['.hero .wx-still', '.hero'].map((at) => document.querySelector(at).clientWidth))`);
+      await turn(page, 844, 390);
+      const [sky, hero] = await page.run(`(budget.pop(), ${WIDTHS})`);
       expect(hero !== 390 && sky === hero, `the sky is ${sky} wide on ${hero}`);
+      await finished(page);
+    });
+
+    await check('weather a phone turned under a page has the sky at its new width while a finger drags the page back', async () => {
+      const page = await home(dev);
+      await page.run('budget.askHouse()');
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await page.run(`budget.push('settings')`);
+      const touch = (type, x) => page.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 200 }] });
+      const widths = [];
+      for (const size of [[844, 390], [390, 844]]) {
+        await page.until('budget.stack[0].x === 0', 'the page to stand');
+        await turn(page, ...size);
+        await touch('touchStart', 5);
+        for (const x of [30, 60, 90]) await touch('touchMove', x);
+        await page.until('budget.stack[0].x > 0', 'the page to be dragged');
+        const [sky, hero] = await page.run(WIDTHS);
+        expect(sky === hero, `turned to ${size[0]}, the sky is ${sky} wide on ${hero}`);
+        widths.push(hero);
+        // Let go of near where it stood, it stays.
+        for (const x of [60, 30, 10]) await touch('touchMove', x);
+        await touch('touchEnd');
+      }
+      expect(widths[0] !== widths[1], 'the home is as wide either way');
+      await page.until('budget.stack[0]?.x === 0', 'the page to stay');
       await finished(page);
     });
 

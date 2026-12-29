@@ -1071,13 +1071,15 @@
   // they are other than what it was cut to. Never while the page is covered or pulled, when they are not where they will
   // be. While it is scrolled, the sky alone is cut to where the words have got to.
   let later = 0;
+  let turned = false; // whether the window has another size than when this was last measured
   function soon(wait = 1150) {
     if (!air.kind) return;
     clearTimeout(later);
     later = setTimeout(refit, wait);
   }
   function refit() {
-    if (!air.kind || budget.deck?.moving || budget.stack.length || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
+    if (!air.kind || budget.deck?.moving || budget.covered(home) || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
+    turned = false;
     if (home.scrollTop >= 1) {
       fitLow();
       if (pending !== null) return;
@@ -1133,11 +1135,12 @@
   const watch = new MutationObserver(heard);
   watch.observe(app, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'data-tone'] });
   watch.observe(budget.sheet, { attributeFilter: ['hidden'] });
-  addEventListener('resize', () => soon(250));
-  // A phone turned while a page was open: the new width is there before the page uncovers it.
-  budget.pageMoves.on((what) => {
-    if (what === 'left' && Math.abs(hero.getBoundingClientRect().width - sky.W) >= 0.5) refit();
+  addEventListener('resize', () => {
+    turned = true;
+    soon(250);
   });
+  // A phone turned while a page was open: the new size is there as soon as the page uncovers any of it.
+  budget.pageMoves.on(() => turned && refit());
   home.addEventListener('scroll', () => soon(250), { passive: true });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', anew);
   document.fonts.ready.then(anew);
