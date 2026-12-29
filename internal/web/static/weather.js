@@ -911,6 +911,11 @@
       recut();
       // What lies there now is of another kind.
       if (air.lying() !== had) lay(!begins);
+      // The wind may have risen or dropped. Full motion has its own.
+      if (!air.left) {
+        settles();
+        pet.wake();
+      }
     }
     draw();
   }

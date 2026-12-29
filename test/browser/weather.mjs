@@ -852,6 +852,15 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather the wind that drops under the same sky leaves the piggy’s ears', async () => {
+      const page = await home(dev);
+      await byHand(page, scene('sun', { windy: true }));
+      expect((await page.run('budget.piggy.pet.wind')) === 0.25, 'no wind');
+      await page.run(`budget.sky.set(${scene('sun')})`);
+      expect((await page.run('budget.piggy.pet.wind')) === 0, 'the wind still blows');
+      await finished(page);
+    });
+
     await check('weather figures that change, whoever changes them, are cut to again', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('snow')})`);
