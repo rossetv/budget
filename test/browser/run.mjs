@@ -160,6 +160,10 @@ async function sideBySide(count) {
     }),
   );
   removeFolder(scratch);
+  if (process.env.ONLY && !ran && !failed.length) {
+    console.log(`\nONLY=${process.env.ONLY} matches no check`);
+    return 1;
+  }
   console.log(failed.length ? `\n${failed.length} failed, ${ran} checks run:\n${failed.join('\n')}` : `\nall ${ran} checks passed`);
   return failed.length ? 1 : 0;
 }
