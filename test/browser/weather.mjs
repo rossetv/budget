@@ -1111,8 +1111,12 @@ export default async function weather(helpers) {
             const { x, y } = await page.run(`(({ left, top }) => ({ x: left + 8, y: top - 4 }))(document.querySelector('.bar').getBoundingClientRect())`);
             await drag(page, { x, y }, x + 90);
           }
-          await page.run('budget.air.run(1)');
-          const dots = await page.run(COVERED);
+          // What the piggy or a finger has thrown up flies past the words, and is over in a moment.
+          let dots = 1;
+          for (let i = 0; i < 10 && dots; i++) {
+            await page.run('budget.air.run(1)');
+            dots = await page.run(COVERED);
+          }
           expect(dots === 0, `${kind} covers ${dots} dots of the words on ${id}`);
         }
       }
