@@ -408,8 +408,7 @@
     // Past three, two are named and the rest counted, so that long names don't fill a phone's screen.
     const some = (names) => both(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names);
     const gone = data.left_out.filter((one) => one.why === 'gone').map((one) => one.name);
-    // A card or a loan is not left out: what is owed on it comes off, or its row says it is not known.
-    const without = data.left_out.filter((one) => !['gone', 'card', 'loan'].includes(one.why)).map((one) => one.name);
+    const without = data.left_out.filter((one) => one.why !== 'gone').map((one) => one.name);
     const add = h(
       'button.row.add',
       { type: 'button', 'data-go': 'add-asset/', onclick: () => budget.push('add-asset') },
