@@ -1008,6 +1008,38 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather a turned phone has the sky at its new width before words that changed are waited for, and no snow on moving digits', async () => {
+      const page = await home(dev);
+      // So long that it is set smaller on a phone held upright.
+      await page.run(`budget.roll(document.querySelector('.big'), '€1,234,567.89', true)`);
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await calmed(page);
+      await page.until(`!document.querySelector('.week').matches('.rolls')`, 'the figure to rest');
+      // The digits roll again when the figure's size changes.
+      await page.run(`document.querySelector('.big .num').classList.remove('still')`);
+      for (const size of [[844, 390], [390, 844]]) {
+        // What there is as the sky takes the width, and whether that was sooner than words are waited for: both by the page's own clock.
+        await page.run(`void (window.seen_ = new Promise((done) => addEventListener('resize', () => {
+          let late = false;
+          setTimeout(() => (late = true), 800);
+          const look = () => {
+            const [sky, hero] = ${WIDTHS};
+            if (sky !== hero) return setTimeout(look, 10);
+            const moving = document.querySelector('.big').getAnimations({ subtree: true }).some((a) => a.transitionProperty === 'width');
+            done({ late, moving, bare: getComputedStyle(document.querySelector('.wx-caps')).opacity === '0' });
+          };
+          setTimeout(look, 10);
+        }, { once: true })))`);
+        await turn(page, ...size);
+        const { late, moving, bare } = await page.run('seen_');
+        expect(!late, `turned to ${size[0]}, the sky keeps its old width`);
+        expect(moving, `turned to ${size[0]}, the digits stand still, which shows nothing`);
+        expect(bare, `turned to ${size[0]}, snow lies on digits that still move`);
+        await page.until(`getComputedStyle(document.querySelector('.wx-caps')).opacity === '1'`, 'the snow to lie on the figure again');
+      }
+      await finished(page);
+    });
+
     await check('weather a phone turned under a page has the sky at its new width as the page goes', async () => {
       const page = await home(dev);
       await page.run('budget.askHouse()');

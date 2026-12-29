@@ -1112,6 +1112,8 @@
   }
   function refit() {
     if (!air.kind || budget.deck?.moving || budget.covered(home) || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
+    // A figure set in another size to fit the window has its digits move to their new places.
+    if (turned && cap.getAnimations({ subtree: true }).some((a) => a.transitionProperty === 'width')) rolls();
     turned = false;
     if (home.scrollTop >= 1) {
       fitLow();
@@ -1163,7 +1165,8 @@
       shown = figures();
       rolls();
     }
-    if (elements.some(([el, name]) => name === 'inert' || el === week || el === budget.sheet || el?.closest(`${WORDS}, ${SHEETS}`))) soon();
+    // At another size it does not wait for words to rest, unless the first figures are still to roll in.
+    if (elements.some(([el, name]) => name === 'inert' || el === week || el === budget.sheet || el?.closest(`${WORDS}, ${SHEETS}`))) soon(turned && pending === null ? 250 : undefined);
   }
   const watch = new MutationObserver(heard);
   watch.observe(app, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'data-tone'] });
