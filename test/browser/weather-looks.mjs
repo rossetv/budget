@@ -5,6 +5,10 @@ const scene = (weather, night = '') => JSON.stringify({ weather, night, level: w
 
 // In the page: the lines of words that lie on a piece of sky, each with the colour of its letters, in window pixels.
 const LINES = `(() => {
+  // What takes no touch is found by a point too, or words that take none would pass for covered.
+  const seen = new CSSStyleSheet();
+  seen.replaceSync('* { pointer-events: auto !important } .wx { pointer-events: none !important }');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, seen];
   const skies = [...budget.air.places].filter((place) => place.seen()).map((place) => place.sky.still.getBoundingClientRect());
   const walk = document.createTreeWalker(document.querySelector('#app'), NodeFilter.SHOW_TEXT);
   const range = document.createRange();
@@ -27,10 +31,13 @@ const LINES = `(() => {
       const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
       const on = skies.some((s) => x > s.left && x < s.right && y > s.top && y < s.bottom);
       const hit = on && document.elementFromPoint(x, y);
-      if (!hit || r.width < 2 || r.height < 6 || !(el.contains(hit) || hit.contains(el))) continue;
+      // A reel is pointed at as a whole: the digit walked here is not the one in sight.
+      const whole = reel || el;
+      if (!hit || r.width < 2 || r.height < 6 || !(whole.contains(hit) || hit.contains(whole))) continue;
       lines.push({ text: walk.currentNode.data.trim().slice(0, 24), x: r.left, y: r.top, w: r.width, h: r.height, colour: colour.slice(0, 3), alpha: (colour[3] ?? 1) * fade });
     }
   }
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== seen);
   return lines;
 })()`;
 
@@ -102,6 +109,11 @@ export default async function weatherLooks({ withState, check, open, finished, e
     },
     holding: (page) => row(page, 'investments', 'asset'),
     profile: (page) => push(page, 'profile'),
+    'profile scrolled': async (page) => {
+      await push(page, 'profile');
+      await page.run('budget.stack.at(-1).el.scrollTop = 500');
+      await page.until(`budget.stack.at(-1).el.classList.contains('tight')`, 'the bar over the card');
+    },
     person: async (page) => {
       await push(page, 'settings');
       await page.run(`[...budget.stack.at(-1).el.querySelectorAll('button')].find((one) => one.textContent.includes('Sam')).click()`);

@@ -133,6 +133,14 @@
     return { deep, card, most: [most(deep, card, 0.5), most(deep, card, 0.24)] };
   }
 
+  // Any colour the page gives, as a canvas paints it: the bar's own is a mix of two.
+  function painted(colour) {
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, 1, 1);
+    return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+  }
+
   function fitCanvas(canvas, w, hh) {
     if (canvas.style.width !== `${w}px` || canvas.style.height !== `${hh}px`) skyArt.size(canvas, w, hh);
   }
@@ -230,6 +238,12 @@
     const lines = keep([], lead, room.left, room.top);
     const pale = isPale(lead);
     const tint = pale ? tintOf(lead) : null;
+    // The bar is paler than its card, and flat: what may lie on it is by its own colour, with the hills, which are as
+    // high as its words, already on it.
+    if (tint) {
+      const under = painted(getComputedStyle(lead, '::before').backgroundColor).map((v, i) => v * 0.87 + tint.deep[i] * 0.13);
+      tint.most = Array(2).fill(most(tint.deep, under, 0));
+    }
     spot.bar ||= barOf(spot);
     const { sky } = spot.bar;
     Object.assign(sky, { pale, tint });
