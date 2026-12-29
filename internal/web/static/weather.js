@@ -3,7 +3,7 @@
 // the list, and on top of the figures and the picture, and what the piggy and a hand do to it. It plays at full for
 // a few seconds, and then gently for as long as it is seen.
 {
-  const { $, calm } = kit;
+  const { $, calm, vars } = kit;
   const { home, app, cap, air, skyArt } = budget;
   const { pet, play, hands } = budget.piggy;
   const { layer, size, stamp, bit } = skyArt;
@@ -119,7 +119,7 @@
     const b = bar.getBoundingClientRect();
     [W, H, barY, barW] = [outer.width, outer.height, b.top - outer.top, b.width];
     const to = { ...skyArt.at(hero), W, H, barY };
-    if (to.W === sky.W && to.H === sky.H) Object.assign(sky, to);
+    if (to.W === sky.W && to.H === sky.H && to.barY === sky.barY) Object.assign(sky, to);
     else sky.size(to);
     fit(ground, W, UP + DOWN);
     fit(edge, W, 60);
@@ -1060,7 +1060,16 @@
     if (!air.kind || budget.deck?.moving || budget.stack.length || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
     if (home.scrollTop >= 1) {
       fitLow();
-      if (pending !== null || !seen()) return;
+      if (pending !== null) return;
+      // Another size is taken here too, measured as it all stands unscrolled.
+      const outer = hero.getBoundingClientRect();
+      if (Math.abs(outer.width - sky.W) >= 0.5 || Math.abs(outer.height - sky.H) >= 0.5 || otherWidth()) {
+        const p = cap.style.getPropertyValue('--p');
+        vars(cap, { '--p': 0 });
+        takeSize();
+        vars(cap, { '--p': p });
+      }
+      if (!seen()) return;
       cutSky(from(hero.getBoundingClientRect(), budgetWords()));
       sky.paint();
       drawn = '';
@@ -1068,8 +1077,12 @@
     }
     if (pending !== null) return show(pending);
     if (shape() === drawn) return;
-    // On another width what lies there is laid again.
-    if (Math.abs(bar.getBoundingClientRect().width - barW) < 0.5) return recut();
+    takeSize();
+  }
+  const otherWidth = () => Math.abs(bar.getBoundingClientRect().width - barW) >= 0.5;
+  // On another width what lies there is laid again.
+  function takeSize() {
+    if (!otherWidth()) return recut();
     redraw(!begins);
     draw();
   }

@@ -39,7 +39,7 @@ const CONTRAST = `async (shot) => {
 }`;
 
 export default async function weather(helpers) {
-  const { withState, check, open, finished, expect, pause, phone } = helpers;
+  const { withState, check, open, finished, expect, pause, phone, computer } = helpers;
 
   // A page with its figures in place, and no weather yet.
   async function home(dev, { size = phone, dark = false, calm = false } = {}) {
@@ -858,6 +858,35 @@ export default async function weather(helpers) {
       expect((await page.run('budget.piggy.pet.wind')) === 0.25, 'no wind');
       await page.run(`budget.sky.set(${scene('sun')})`);
       expect((await page.run('budget.piggy.pet.wind')) === 0, 'the wind still blows');
+      await finished(page);
+    });
+
+    await check('weather a bar that moves takes the hills with it', async () => {
+      const page = await home(dev, { size: computer });
+      await byHand(page, scene('snow'));
+      // How far down the highest of the hills is at the right edge.
+      const crest = () =>
+        page.run(`(() => {
+          const c = document.querySelector('.wx-still');
+          const { data } = c.getContext('2d').getImageData(c.width - 6, 0, 1, c.height);
+          for (let y = c.height / 2; y < c.height; y++) if (data[y * 4] > 60) return y / (c.width / c.clientWidth);
+        })()`);
+      const stands = () => page.run(`document.querySelector('.bar').getBoundingClientRect().top`);
+      const [hill, bar] = [await crest(), await stands()];
+      await page.run(`document.querySelector('.week .foot').style.paddingBottom = '60px', budget.sky.recut()`);
+      const [by, moved] = [(await stands()) - bar, (await crest()) - hill];
+      expect(by < -20 && Math.abs(moved - by) < 4, `the bar moved by ${by}, and the hills by ${moved}`);
+      await finished(page);
+    });
+
+    await check('weather another width is taken while the page is scrolled', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await calmed(page);
+      await page.run('budget.home.scrollTop = 60');
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
+      await page.until(`document.querySelector('.wx-still').clientWidth === 320`, 'the sky to take the width');
+      expect((await page.run('budget.home.scrollTop')) > 30, 'the page did not stay scrolled');
       await finished(page);
     });
 
