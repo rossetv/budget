@@ -189,6 +189,7 @@ func TestTrendMemberSeesOnlyPeriodsWhollyInsideTheLookBack(t *testing.T) {
 	t.Parallel()
 	h := shopped(t)
 	h.weekly(40000)
+	h.read(h.connection(), counted("main", 100000, bought("2027-03-30", "1111", 500))) // the bars begin with the oldest purchase in reach
 	h.limit(h.sam, model.LookBackMonth)
 	weeks := h.trends(h.sam, model.TrendWeek, model.CategoryEatingOut)
 	if len(weeks.Bars) != 6 || weeks.Bars[0].First != "2027-03-29" {
