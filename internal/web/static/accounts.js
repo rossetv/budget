@@ -305,7 +305,7 @@
       else kit.swap(() => [body, ...body.children, ...(early ? [] : [...card.children].slice(1))], fill, card.closest('.deck-card'));
       shown = true;
       p.el.scrollTop = scrollTop;
-      if (focused) body.querySelector(`[data-go="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+      if (focused) screen.querySelector(`[data-go="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     }
     function wait() {
       card.replaceChildren(...(early || [h('.deck-head', h('b', label)), h('.deck-fig', h('span.fig', '\u00a0'))]));

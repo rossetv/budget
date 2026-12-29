@@ -1653,6 +1653,19 @@ export default async function accounts({
   );
 
   await withState('swipe', '', (dev) =>
+    check('accounts a month’s bar keeps the focus when the page reads again', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openAccounts(page);
+      await openAccount(page, 'Rainy day');
+      await page.run(`{ const bar = top_().querySelector('.am-bars button'); window.was = bar; bar.focus(); budget.stack.at(-1).again(); }`);
+      await page.until(`!window.was.isConnected`, 'the page drawn again');
+      expect(await page.run(`document.activeElement.dataset.go === window.was.dataset.go`), 'the focus is lost');
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
     check('accounts what a row says under its name is all there on a narrow phone, the day of an old figure with it', async () => {
       // The rows on show that say less than they hold, and how many were looked at.
       const cut = (page, rows) =>
