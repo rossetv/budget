@@ -488,6 +488,7 @@
     // Its words are cut round anew once they have been scrolled.
     $(':scope > .sheet-body', panel).addEventListener('scroll', () => later(spot), { passive: true });
     fit(spot);
+    air.opens();
   }
   new MutationObserver(() => {
     gone();

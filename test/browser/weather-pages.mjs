@@ -618,6 +618,27 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    await check('weather-pages a recap opens in full motion long after its page did, and a sheet does not', async () => {
+      const page = await ready(dev);
+      await page.run(`(budget.sky.set(${scene('snow')}), budget.air.hold())`);
+      const calmed = async () => {
+        await run(page, 20);
+        expect((await page.run('budget.air.pace')) === 'gentle', 'the motion goes on in full');
+      };
+      await calmed();
+      await page.run(`budget.raise([kit.h('h2', { id: 'sheet-title' }, 'A list')])`);
+      // As long as the sky of a panel takes to be there.
+      await page.run('new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))');
+      expect((await page.run('budget.air.pace')) === 'gentle', 'a sheet opens in full motion');
+      await page.run('budget.shut()');
+      await page.until(`!document.querySelector('#sheet .panel')`, 'the sheet to go');
+      await calmed();
+      await panel(page, RECAP);
+      await page.until(`!!document.querySelector('#sheet .slab .wx-still')`, 'its sky');
+      expect((await page.run('budget.air.pace')) === 'full', 'a recap opens in gentle motion');
+      await finished(page);
+    });
+
     await check('weather-pages with less motion the recap holds a still picture', async () => {
       const page = await ready(dev, { calm: true });
       await page.run(`budget.sky.set(${scene('snow')})`);
