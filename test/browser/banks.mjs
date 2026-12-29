@@ -534,8 +534,17 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
       const openBudget = async () => {
         page = await open(dev.address, phone);
         await inSettings(page);
+        // Until it has read who sees them, every account is asked about as if it were private.
+        await page.run(`(() => {
+          const ask = window.fetch;
+          window.fetch = async (url, options) => {
+            const answer = await ask(url, options);
+            if (String(url) === '/api/accounts' && (options?.method || 'GET') === 'GET') answer.clone().text().then(() => setTimeout(() => (window.known_ = true)));
+            return answer;
+          };
+        })()`);
         await tap(page, 'button[data-go="budget/current"]', '');
-        await page.until(`!!${box('Current account')}`, 'the switches');
+        await page.until(`!!${box('Current account')} && !!window.known_`, 'the switches, and who sees each account');
       };
       await openBudget();
       const before = await counting(page);
