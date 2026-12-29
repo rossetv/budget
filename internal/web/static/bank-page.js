@@ -29,6 +29,7 @@
   // Saves are made in turn, as each sends the whole list: the second starts from what the first one saved.
   let turns = Promise.resolve();
   const changed = new Set();
+  let refused = false; // its words stay up until the next press
   function send(account, on, more) {
     const was = allAccounts().filter((one) => one.counts).map((one) => one.id);
     return api('PUT', '/api/accounts', { accounts: on ? [...was, account.id] : was.filter((id) => id !== account.id), was, confirm: [], ...more });
@@ -39,11 +40,12 @@
   function countIt(account, on, confirm, agreed) {
     const press = { on };
     pending.set(account.id, press);
+    refused = false;
     const saved = turns.then(async () => {
       await send(account, on, { confirm: confirm ? [account.id] : [], agreed });
       for (const one of allAccounts()) if (one.id === account.id) one.counts = on;
       changed.add(account.id);
-      toast(`${account.name || 'The account'} is ${on ? 'in' : 'out of'} the budget`, true);
+      if (!refused) toast(`${account.name || 'The account'} is ${on ? 'in' : 'out of'} the budget`, true);
     });
     const settled = (failure) => {
       if (pending.get(account.id) === press) pending.delete(account.id);
@@ -164,7 +166,10 @@
         input.checked = true;
         return toast('The budget needs one account');
       }
-      const failed = (failure) => toast(`Not saved. ${words(failure)}`);
+      const failed = (failure) => {
+        refused = true;
+        toast(`Not saved. ${words(failure)}`);
+      };
       let loses = false;
       if (on && !share) {
         // Nothing is asked but where the budget would lose its transfer, which the save itself says.

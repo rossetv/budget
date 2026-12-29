@@ -490,6 +490,32 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
     });
   });
 
+  await withState('swipe', '', async (dev) => {
+    await check('a refused switch still says so after another pressed with it is saved', async () => {
+      const page = await open(dev.address, phone);
+      await shared(page, ['Rainy day', 'Holiday pocket']);
+      await inSettings(page);
+      await tap(page, 'button[data-go="budget/current"]', '');
+      const box = (name) => `top_().querySelector('input[aria-label="${name} in the budget"]')`;
+      await page.until(`!!${box('Rainy day')} && !!${box('Holiday pocket')}`, 'the switches');
+      await page.run(`(() => {
+        const send = window.fetch;
+        let puts = 0;
+        window.fetch = async (url, options) => {
+          if (url === '/api/refresh') window.followed = true;
+          if (url === '/api/accounts' && options?.method === 'PUT' && !puts++)
+            return new Response('{"error":"refused"}', { status: 500, headers: { 'Content-Type': 'application/json' } });
+          return send(url, options);
+        };
+      })()`);
+      await page.run(`${box('Rainy day')}.click(), ${box('Holiday pocket')}.click()`);
+      // The read that follows comes after the second save has said what it says.
+      await page.until(`window.followed`, 'the second saved');
+      const said = await page.run(`document.getElementById('toast').textContent`);
+      expect(said.startsWith('Not saved.'), `the refusal gave way to: ${said}`);
+    });
+  });
+
   // In swipe the budget follows the transfer from Current account into Main account.
   await withState('swipe', '', async (dev) => {
     await check('a switch that takes the followed transfer from the budget says so first, in one question', async () => {
