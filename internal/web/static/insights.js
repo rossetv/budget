@@ -430,6 +430,7 @@
     // Takes every figure of another range off the page before this one's arrive.
     function waiting(range) {
       shown = null;
+      drawn = null;
       failed.hidden = true;
       failed.replaceChildren();
       figures.hidden = barsSection.hidden = where.hidden = false;

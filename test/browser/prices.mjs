@@ -65,10 +65,17 @@ export default async function prices({
       await until(page, 'the row following', '/Alpha Vantage\\s+Working/');
       await tap(page, 'button.row', 'Alpha Vantage');
 
+      await type(page, '#price-key', 'another');
+      await tap(page, 'button.btn.main', 'Save and try it');
+      await until(page, 'the refusal again', '/refused that key/');
       await tap(page, 'button.quiet', 'Remove the key');
       await tap(page, 'button.btn.danger', 'Remove the key', 'document');
       await until(page, 'no key again', '/Your key/');
       expect((await asJson(page, '/api/price-key')).state === 'none', 'the key is still there');
+      expect((await page.run(`top_().querySelector('#price-key').value`)) === '', 'the refused key stays in the field');
+      expect(!/refused/.test(await text(page)), 'the refusal stays under it');
+      await tap(page, 'button.backto', 'Settings');
+      await page.until(`heading_() === 'Settings' && document.getElementById('sheet').hidden`, 'Settings, with nothing asked');
       await finished(page, ['409 (Conflict)']);
     });
   });

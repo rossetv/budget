@@ -360,6 +360,33 @@ export default async function insights({ everyLook, withState, check, open, fini
   };
   const tops = (page) => page.run(`['.ip-each', '.ip-where', '.tr-over'].map((s) => Math.round(top_().querySelector(s).getBoundingClientRect().top))`);
 
+  await withState('insights', '', async (dev) => {
+    await check('insights draws no week again over the month still on its way', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('.cap .acct button.me')`, 'the week page');
+      await page.settled();
+      // The card's own read of the period waits, and so does the month.
+      await page.run(`{
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          if (String(url).includes('/api/insights?range=month')) return new Promise(() => {});
+          if (!String(url).includes('/api/period?ago=0')) return send(url, options);
+          const answer = await send(url, options);
+          await new Promise((done) => (window.letGo_ = done));
+          return answer;
+        };
+      }`);
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`!!window.letGo_ && !!top_().querySelector('.ip-lines dd')`, 'the week');
+      await tap(page, '.segment button', 'Month');
+      await page.run(`letGo_()`);
+      await pause(300);
+      const card = await textOf(page, '.ip-card h2');
+      expect(card === 'Loading…', `the card reads ${card}`);
+      await finished(page);
+    });
+  });
+
   await everyLook('insights says it is loading at first, and nothing moves when the figures arrive', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await page.until(`!!document.querySelector('.cap .acct button.me')`, 'the week page');

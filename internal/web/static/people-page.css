@@ -160,17 +160,6 @@
 .sw-tick :disabled ~ .tickbox {
   opacity: 0.45;
 }
-.sw-sees-list h3 {
-  margin: 18px 0 0;
-  color: var(--mute);
-  font: 600 14px var(--head);
-}
-.sw-sees-list h3:first-child {
-  margin-top: 4px;
-}
-.sw-own {
-  margin-top: 18px;
-}
 .sw-about {
   margin-top: 0;
 }

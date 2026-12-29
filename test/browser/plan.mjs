@@ -347,6 +347,7 @@ export default async function plan(helpers) {
       const cases = [
         ['Short', { in: 331000, out: 381000, paid: 137030, to_pay: 243970, left: -50000 }, [137030, 193970, 50000], 381000],
         ['Short', { in: 331000, out: 381000, paid: 350000, to_pay: 31000, left: -50000 }, [331000, 0, 50000], 381000],
+        ['Short', { in: 1000000, out: 1000100, paid: 500000, to_pay: 500100, left: -100 }, [500000, 500000, 100], 1000100],
         ['Left over', { in: 400000, out: 381000, paid: 137030, to_pay: 243970, left: 19000 }, [137030, 243970, 19000], 400000],
       ];
       for (const [word, sums, parts, whole] of cases) {
@@ -355,6 +356,8 @@ export default async function plan(helpers) {
         const drawn = await page.run(`[...top_().querySelectorAll('.plan-bar i')].map((e) => parseFloat(e.style.width))`);
         const wanted = parts.map((n) => (n / whole) * 100);
         expect(drawn.length === 3 && wanted.every((n, i) => Math.abs(drawn[i] - n) < 0.01), `the bar is ${quoted(drawn)}, not ${quoted(wanted)}`);
+        const seen = await page.run(`top_().querySelectorAll('.plan-bar i')[2].getBoundingClientRect().width`);
+        expect(word !== 'Short' || seen >= 4, `the short part is ${seen}px wide`);
         const keys = await page.run(`[...top_().querySelectorAll('.plan-legend div')].map((e) => [...e.querySelectorAll('span, b')].map((c) => c.textContent))`);
         const money = (n) => `€${(n / 100).toLocaleString('en-GB', { minimumFractionDigits: n % 100 ? 2 : 0 })}`;
         const legend = [['Paid', money(sums.paid)], ['Still to pay or set aside', money(sums.to_pay)], [word, money(Math.abs(sums.left))]];

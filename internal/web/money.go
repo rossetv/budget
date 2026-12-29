@@ -78,7 +78,7 @@ func (s *server) count(w http.ResponseWriter, r *http.Request, me model.Person) 
 	if err != nil {
 		return err
 	}
-	if done, err := s.askTransfer(w, r, c.Accounts, c.TransferAnswer); done || err != nil {
+	if done, err := s.askTransfer(w, r, s.losesWith(c.Accounts), c.TransferAnswer); done || err != nil {
 		return err
 	}
 	if err := s.reader.Count(r.Context(), model.CountChoice{Accounts: c.Accounts, Confirmed: c.Confirm, Was: was}, visitor(r)); err != nil {
@@ -87,12 +87,17 @@ func (s *server) count(w http.ResponseWriter, r *http.Request, me model.Person) 
 	return noContent(w)
 }
 
-// askTransfer refuses a choice of accounts that takes from the budget the transfer it follows, until the admin has
+// losesWith asks askTransfer's question of a choice of accounts.
+func (s *server) losesWith(counting []string) func(context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) { return s.view.LosesTransfer(ctx, counting) }
+}
+
+// askTransfer refuses a change that takes from the budget the transfer it follows, until the admin has
 // agreed to that. Where they only check, it answers and is done.
-func (s *server) askTransfer(w http.ResponseWriter, r *http.Request, counting []string, answer model.TransferAnswer) (done bool, err error) {
+func (s *server) askTransfer(w http.ResponseWriter, r *http.Request, ask func(context.Context) (bool, error), answer model.TransferAnswer) (done bool, err error) {
 	loses := false
 	if answer.Check || !answer.Agreed {
-		if loses, err = s.view.LosesTransfer(r.Context(), counting); err != nil {
+		if loses, err = ask(r.Context()); err != nil {
 			return false, err
 		}
 	}
@@ -168,6 +173,17 @@ func (s *server) banks(w http.ResponseWriter, r *http.Request, _ model.Person) e
 func (s *server) disconnect(w http.ResponseWriter, r *http.Request, _ model.Person) error {
 	id, err := pathID(r)
 	if err != nil {
+		return err
+	}
+	var answer model.TransferAnswer
+	// With no body, nothing has been agreed to.
+	if r.ContentLength != 0 {
+		if err := decode(r, &answer); err != nil {
+			return err
+		}
+	}
+	loses := func(ctx context.Context) (bool, error) { return s.view.LosesTransferWithout(ctx, id) }
+	if done, err := s.askTransfer(w, r, loses, answer); done || err != nil {
 		return err
 	}
 	if err := s.reader.Disconnect(r.Context(), id, visitor(r)); err != nil {

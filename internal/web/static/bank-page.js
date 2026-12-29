@@ -29,6 +29,7 @@
   // Saves are made in turn, as each sends the whole list: the second starts from what the first one saved.
   let turns = Promise.resolve();
   const changed = new Set();
+  let refused = false; // its words stay up until the next press
   function send(account, on, more) {
     const was = allAccounts().filter((one) => one.counts).map((one) => one.id);
     return api('PUT', '/api/accounts', { accounts: on ? [...was, account.id] : was.filter((id) => id !== account.id), was, confirm: [], ...more });
@@ -39,11 +40,12 @@
   function countIt(account, on, confirm, agreed) {
     const press = { on };
     pending.set(account.id, press);
+    refused = false;
     const saved = turns.then(async () => {
       await send(account, on, { confirm: confirm ? [account.id] : [], agreed });
       for (const one of allAccounts()) if (one.id === account.id) one.counts = on;
       changed.add(account.id);
-      toast(`${account.name || 'The account'} is ${on ? 'in' : 'out of'} the budget`, true);
+      if (!refused) toast(`${account.name || 'The account'} is ${on ? 'in' : 'out of'} the budget`, true);
     });
     const settled = (failure) => {
       if (pending.get(account.id) === press) pending.delete(account.id);
@@ -86,7 +88,12 @@
   // Draws the pages with switches again, keeping the focus on the one it was on.
   function drawSwitches() {
     for (const p of stack) {
-      if (!['bank', 'budget', 'budgets'].includes(p.name) || $('form[data-changed]', p.el)) continue;
+      if (!['bank', 'budget', 'budgets'].includes(p.name)) continue;
+      // What is typed stays, and its page only says what became of the budget.
+      if ($('form[data-changed]', p.el)) {
+        p.changed?.();
+        continue;
+      }
       const on = p.el.contains(document.activeElement) && document.activeElement.name === 'account' && document.activeElement.value;
       redraw(p);
       if (on) $(`input[name=account][value="${CSS.escape(on)}"]`, p.el)?.focus({ preventScroll: true });
@@ -107,9 +114,11 @@
       if (theirs && account.currency !== theirs) return `In ${account.currency}, the budget is in ${theirs}`;
       return '';
     }
+    function owners(account) {
+      return `${house().people.find((one) => one.id === account.owner)?.name || 'Someone'}’s`;
+    }
     function whose(account) {
-      const name = house().people.find((one) => one.id === account.owner)?.name || 'Someone';
-      return `${name}’s${isIn(account) ? '' : ', not seen by everyone'}`;
+      return `${owners(account)}${isIn(account) ? '' : ', not seen by everyone'}`;
     }
 
     function row(bank, account) {
@@ -117,7 +126,8 @@
       // Of someone else's account only its name and whose it is are known here.
       const reason = account.owner ? whose(account) : why(account);
       const able = isIn(account) || !reason;
-      if (!full && !able) return null;
+      // Another’s has its row only once the read names it.
+      if (!full && !able && !account.owner) return null;
       const ending = account.ending ? `Ending ${account.ending}` : kind;
       const [name] = account.owner ? nameApart(account) : [reason ? nameOfAccount(account, bank.accounts) : account.name || kind];
       const sees = full && !account.owner && h('span.sw-sees');
@@ -136,7 +146,8 @@
       const gap = h('i.sw-noswitch');
       const label = h('span.t', h('b', name), small);
       const line = full ? h('.row.fact.sw-acc', label, holds, able ? input : gap) : h('label.row.fact', label, input);
-      return { account, line, label, sees, holds, input, gap };
+      line.hidden = !full && !able;
+      return { account, line, label, small, sees, holds, input, gap };
     }
 
     async function turn(account, name, input) {
@@ -159,7 +170,10 @@
         input.checked = true;
         return toast('The budget needs one account');
       }
-      const failed = (failure) => toast(`Not saved. ${words(failure)}`);
+      const failed = (failure) => {
+        refused = true;
+        toast(`Not saved. ${words(failure)}`);
+      };
       let loses = false;
       if (on && !share) {
         // Nothing is asked but where the budget would lose its transfer, which the save itself says.
@@ -207,12 +221,18 @@
     readAccounts().then(
       ({ accounts }) => {
         seen = new Map(accounts.map((account) => [account.id, account]));
-        for (const { account, line, label, sees, holds, input, gap } of rows) {
+        for (const { account, line, label, small, sees, holds, input, gap } of rows) {
           const known = seen.get(account.id);
           if (!known) continue;
           if (account.owner && gap.isConnected) {
             input.disabled = false;
             gap.replaceWith(input);
+          }
+          // Named, it is no longer one that not everyone sees.
+          if (account.owner) {
+            small.textContent = owners(account);
+            input.disabled = false;
+            line.hidden = false;
           }
           if (!full) continue;
           holds.replaceChildren(...held(known));
@@ -338,9 +358,14 @@
     button.disabled = true;
     let bank;
     let plan;
+    let loses;
     try {
       // Without the plan read, the question keeps its words about it.
-      [, plan] = await Promise.all([readHouse(), api('GET', '/api/plan').catch(() => null)]);
+      [, plan, { loses }] = await Promise.all([
+        readHouse(),
+        api('GET', '/api/plan').catch(() => null),
+        api('DELETE', `/api/banks/${p.id}`, { check: true }),
+      ]);
       bank = house().banks.find((one) => one.id === p.id);
     } catch (failure) {
       return toast(words(failure));
@@ -361,11 +386,11 @@
     const stops = counts(bank) && !house().banks.some((one) => one !== bank && counts(one)) && house().budgets.current;
     budget.ask({
       heading: `Disconnect ${bank.name}?`,
-      body: `Its purchases are deleted, with their notes, receipts and categories, yours included.${othersAt(bank)}${stops ? ' The budget stops until another account counts.' : ''} ${bank.name} may not give older entries again.${planned ? ` If your plan has lines paid through ${bank.name}, they are then ticked off by hand.` : ''}`,
+      body: `Its purchases are deleted, with their notes, receipts and categories, yours included.${othersAt(bank)}${stops ? ' The budget stops until another account counts.' : ''} ${bank.name} may not give older entries again.${planned ? ` If your plan has lines paid through ${bank.name}, they are then ticked off by hand.` : ''}${loses ? ` ${budget.accountWords.LOSES}` : ''}`,
       yes: `Disconnect ${bank.name}`,
       no: 'Keep it',
       act: async () => {
-        await api('DELETE', `/api/banks/${bank.id}`);
+        await api('DELETE', `/api/banks/${bank.id}`, { agreed: loses });
         await readAgain();
         setTimeout(pop, 420);
       },

@@ -375,9 +375,18 @@ async function sharingAndCounting({
       const pocket = (await asSam('/api/accounts')).accounts.find((a) => a.name === 'Pocket money').id;
       const everyone = people.map((one) => one.id).filter((id) => id !== sam);
       await asSam(`/api/accounts/${encodeURIComponent(pocket)}/viewers`, 'PUT', { people: everyone, was: [], counted: false, counts: false });
+      // The budget’s page has its switch too.
+      const budget = await open(dev.address, phone);
+      await inSettings(budget);
+      await tap(budget, 'button[data-go="budget/current"]', '');
+      await budget.until(`!!top_().querySelector('input[aria-label="Pocket money in the budget"]:enabled')?.checkVisibility()`, 'its row on the budget’s page');
+      await finished(budget);
       const theirs = await open(dev.address, phone);
       await bankPage(theirs, 'Sample Bank');
       await theirs.until(`!!${row('Pocket money')}.querySelector('input:enabled')`, 'the switch of another’s');
+      // Everyone sees it, so only whose it is is said.
+      const under = await theirs.run(`${row('Pocket money')}.querySelector('small').textContent`);
+      expect(under === 'Sam’s', `under its name: ${under}`);
       await flip(theirs, 'Pocket money');
       await theirs.until(`document.getElementById('toast').textContent.includes('in the budget')`, 'the save');
       await tap(theirs, 'button.quiet', 'Disconnect');
@@ -487,6 +496,32 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
       );
       await page.until(`${box('Rainy day')}.checked && ${box('Holiday pocket')}.checked`, 'both switches on');
       await finished(page);
+    });
+  });
+
+  await withState('swipe', '', async (dev) => {
+    await check('a refused switch still says so after another pressed with it is saved', async () => {
+      const page = await open(dev.address, phone);
+      await shared(page, ['Rainy day', 'Holiday pocket']);
+      await inSettings(page);
+      await tap(page, 'button[data-go="budget/current"]', '');
+      const box = (name) => `top_().querySelector('input[aria-label="${name} in the budget"]')`;
+      await page.until(`!!${box('Rainy day')} && !!${box('Holiday pocket')}`, 'the switches');
+      await page.run(`(() => {
+        const send = window.fetch;
+        let puts = 0;
+        window.fetch = async (url, options) => {
+          if (url === '/api/refresh') window.followed = true;
+          if (url === '/api/accounts' && options?.method === 'PUT' && !puts++)
+            return new Response('{"error":"refused"}', { status: 500, headers: { 'Content-Type': 'application/json' } });
+          return send(url, options);
+        };
+      })()`);
+      await page.run(`${box('Rainy day')}.click(), ${box('Holiday pocket')}.click()`);
+      // The read that follows comes after the second save has said what it says.
+      await page.until(`window.followed`, 'the second saved');
+      const said = await page.run(`document.getElementById('toast').textContent`);
+      expect(said.startsWith('Not saved.'), `the refusal gave way to: ${said}`);
     });
   });
 
@@ -611,6 +646,35 @@ async function switching({ withState, check, open, finished, phone, expect, tap,
       await page.until(`document.getElementById('sheet').hidden && ${box}.checked`, 'the save');
       expect((await counting(page)).includes('Current account'), 'it did not go in');
       await finished(page, ['409']);
+    });
+  });
+
+  await withState('swipe', '', async (dev) => {
+    await check('disconnecting the bank the followed transfer comes into says the budget may need setting again', async () => {
+      const page = await open(dev.address, phone);
+      await shared(page, ['Rainy day']);
+      const status = await page.run(`fetch('/api/accounts').then((r) => r.json()).then(({ accounts }) => {
+        const [main, rainy] = ['Main account', 'Rainy day'].map((name) => accounts.find((a) => a.name === name).id);
+        return fetch('/api/accounts', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accounts: [main, rainy], confirm: [rainy], was: [main], agreed: true }) }).then((r) => r.status);
+      })`);
+      expect(status === 204, `putting one more in answered ${status}`);
+      const LOST = 'budget follows a regular transfer';
+      const asked = async (name) => {
+        const each = await open(dev.address, phone);
+        await bankPage(each, name);
+        await tap(each, 'button.quiet', 'Disconnect');
+        await each.until(heading(`Disconnect ${name}?`), name);
+        return [each, await each.run(`document.querySelector('.ask').textContent`)];
+      };
+      const [, other] = await asked('Sample Bank');
+      expect(!other.includes(LOST), other);
+      const [main, said] = await asked('Example Bank');
+      expect(said.includes(LOST) && said.includes('set the budget again'), said);
+      await snap(main, 'disconnect-loses-transfer');
+      await tap(main, 'button', 'Disconnect Example Bank', 'document');
+      await main.until(`fetch('/api/settings').then((r) => r.json()).then((s) => !s.banks.some((b) => b.name === 'Example Bank'))`, 'the bank gone');
+      await finished(main);
     });
   });
 

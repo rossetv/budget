@@ -183,6 +183,27 @@ async function swiping(helpers) {
       await finished(page);
     });
 
+    await check('deck an age line that has faded out with the scroll takes no press', async () => {
+      const page = await home(dev.address, phone);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      const pressed = `(() => {
+        const age = document.querySelector('.cap .sync');
+        const { left, top, width, height } = age.getBoundingClientRect();
+        return age.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      })()`;
+      expect(await page.run(pressed), 'it cannot be pressed while it shows');
+      // Part of the way up: scrolled right up, it is put away altogether.
+      for (let top = 20; (await page.run(`+document.querySelector('.cap').style.getPropertyValue('--p')`)) < 0.4; top += 20) {
+        await page.run(`budget.home.scrollTop = ${top}`);
+        await pause(50);
+      }
+      await page.until(`+getComputedStyle(document.querySelector('.cap .sync')).opacity === 0`, 'the age to fade out');
+      expect(!(await page.run(pressed)), 'it is pressed unseen');
+      await page.run(`budget.home.scrollTop = 0`);
+      await page.until(pressed, 'it to be there to press again');
+      await finished(page);
+    });
+
     await check('deck back on an earlier week no age of the figures lies over its title', async () => {
       const page = await home(dev.address, phone, (p) => p.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
         const every = window.setInterval;
@@ -338,6 +359,20 @@ async function figures(helpers) {
       await finished(page);
     });
 
+    await check('deck the savings and the investments name what their own figure leaves out', async () => {
+      const page = await home(dev.address, phone, onNew(answers(`/^\\/api\\/accounts$/`, `(all) => ({
+        ...all,
+        left_out: [...all.accounts.filter((a) => a.kind === 'savings'), ...all.assets.filter((a) => a.kind === 'shares').slice(0, 2)].map((a) => ({ id: a.id, name: a.name, why: 'rate' })),
+      })`)));
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      for (const id of ['savings', 'investments']) {
+        await to(page, id);
+        const [line, rows] = await page.run(`[document.querySelector('.sw-panel.here .sw-left')?.textContent || '', [...document.querySelectorAll('.sw-panel.here .sw-line b')].map((b) => b.textContent)]`);
+        expect(line.startsWith('Without ') && rows.some((name) => line.includes(name)), `the ${id} say “${line}”`);
+      }
+      await finished(page);
+    });
+
     await check('deck what never moved money, or no known amount, is not among what went in and out', async () => {
       const page = await home(dev.address, phone, onNew(answers(`/\\/entries$/`, `(got) => ({
         ...got,
@@ -393,6 +428,22 @@ async function reading(helpers) {
       await page.run(`budget.deck.load()`);
       await page.settled();
       expect((await page.run(besides)) === read, 'the same accounts had them read again');
+      await finished(page);
+    });
+
+    await check('deck coming back from a page reads the accounts again, and the view and its place stay', async () => {
+      const page = await home(dev.address, phone);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      await to(page, 'worth');
+      await page.run(`budget.home.scrollTop = 420`);
+      const scrolled = await page.run(`budget.home.scrollTop`);
+      await page.run(`${row('Company pension')}.click()`);
+      await page.until(`heading_() === 'Company pension'`, 'the pension');
+      await page.run(answers(`/^\\/api\\/accounts$/`, `(all) => ({ ...all, accounts: all.accounts.map((a) => (a.name === 'Rainy day' ? { ...a, name: 'Added elsewhere' } : a)) })`));
+      await page.run(`history.back()`);
+      await page.until(`${list}.includes('Added elsewhere')`, 'what was added elsewhere');
+      await there(page, 'worth');
+      expect((await page.run(`budget.home.scrollTop`)) === scrolled, 'the list has moved');
       await finished(page);
     });
 

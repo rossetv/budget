@@ -206,7 +206,7 @@ func (s *server) setViewers(w http.ResponseWriter, r *http.Request, me model.Per
 		if counts {
 			choice.Accounts, choice.Confirmed = append(choice.Accounts, id), []string{id}
 		}
-		if done, err := s.askTransfer(w, r, choice.Accounts, in.TransferAnswer); done || err != nil {
+		if done, err := s.askTransfer(w, r, s.losesWith(choice.Accounts), in.TransferAnswer); done || err != nil {
 			return err
 		}
 		err = s.reader.Count(ctx, choice, visitor(r))

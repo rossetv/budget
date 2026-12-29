@@ -670,6 +670,23 @@ export default async function insightsSheets(shared) {
     expect(said[0] === '€0' && said[2] === '−€45', `the figures read ${said}`);
   });
 
+  // The strip's last week is the current one; each amount is given by how far its week is from it.
+  for (const [which, amounts] of [
+    ['tallest', { 3: 987654321, 2: -123456789, 0: 100 }],
+    ['current', { 3: 987654321, 1: -123456789, 0: 23456789 }],
+  ]) {
+    await inTrends(`a wide refund beside the ${which} week runs into no other figure`, async (page) => {
+      await reshape(page, '/insights\\/purchases\\?/', `(b) => b.weeks.forEach((w, i) => { w.amount = (${JSON.stringify(amounts)})[b.weeks.length - 1 - i] ?? 100; })`);
+      await openList(page, await firstRow(page, 'category'));
+      await pause(1500);
+      const [said, over] = await page.run(`(() => {
+        const figures = [...${panel}.querySelectorAll('.sx-strip .sx-col b')].filter((b) => b.textContent).map((b) => b.getBoundingClientRect());
+        return [figures.length, figures.slice(1).map((r, i) => Math.round(figures[i].right - r.left)).filter((px) => px > 0)];
+      })()`);
+      expect(said === 3 && !over.length, `${said} figures, running ${over} into one another`);
+    });
+  }
+
   await inTrends('a week that may not be all of it keeps its whole bar, and its days are not counted', async (page) => {
     await reshape(page, '/insights\\/purchases\\?/', `(b) => Object.assign(b.weeks[0], { first: '2026-11-23', last: '2026-11-29', part: true })`);
     await openList(page, await firstRow(page, 'category'));

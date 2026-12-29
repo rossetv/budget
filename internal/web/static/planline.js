@@ -389,6 +389,8 @@
     // The payment last picked for a due day. The server keeps its day and amount, so of two alike it cannot say which.
     const tapped = new Map();
     let busy = false;
+    // The data-k of the button greyed for a save that is out, which the times drawn again keep grey.
+    let out = null;
     let answered = false;
     const box = h('.plan-line-times');
     const short = (date) => day(date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(date, today) });
@@ -446,12 +448,23 @@
       return [line.incoming ? 'Not arrived yet' : 'Not paid yet'];
     }
 
+    const buttonOf = (k) => box.querySelector(`[data-k="${k}"]`);
+    const greyOut = () => {
+      const button = out && buttonOf(out);
+      if (button) button.disabled = true;
+    };
+
     async function tick(t, body, button) {
       if (busy) return;
       busy = true;
       const keyed = button && document.activeElement === button;
       // Greyed only once the save is slow, so that nothing flashes at a quick one.
-      const slow = button && setTimeout(() => (button.disabled = true), 150);
+      const slow =
+        button &&
+        setTimeout(() => {
+          out = button.dataset.k;
+          greyOut();
+        }, 150);
       try {
         await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, ...body });
         keepTapped(t, body.payment);
@@ -461,10 +474,12 @@
         toast(words(failure));
       }
       clearTimeout(slow);
-      if (button?.disabled) {
-        button.disabled = false;
+      const greyed = out && buttonOf(out);
+      out = null;
+      if (greyed) {
+        greyed.disabled = false;
         // Greying it dropped the focus, which the page drawn again takes along.
-        if (keyed && document.activeElement === document.body) button.focus({ preventScroll: true });
+        if (keyed && document.activeElement === document.body) greyed.focus({ preventScroll: true });
       }
       busy = false;
     }
@@ -628,6 +643,7 @@
       const earlier = [...(line.late_before || []), ...(line.done_before || [])].sort((a, b) => a.due.localeCompare(b.due));
       const parts = [[before, earlier], [line.incoming ? 'Arrived' : 'Paid', ticked], ['This month', line.times]];
       box.replaceChildren(...parts.flatMap(([title, times]) => (times.length ? [h('h2.sec', title), ...times.map(row)] : [])));
+      greyOut();
       if (focused) box.querySelector(`[data-k="${focused}"]`)?.focus({ preventScroll: true });
     }
 

@@ -150,7 +150,7 @@
     // The days of a jump after one day and up to another, and whether the gain up to a day is taken across one.
     const jumpedIn = (after, upTo) => data.jumps.filter((day) => day > after && day <= upTo);
     const crossed = (upTo) => data.jumps.some((jump) => jump <= upTo && data.own.moves.some((move) => move.kind === 'buy' && move.day < jump));
-    const scaleChanged = (days) => [h('b', 'Changed scale'), ` on ${kit.both(days.map(short))}`];
+    const bigMove = (days) => [h('b', 'Moved over 40%'), ` on ${kit.both(days.map(short))}`];
     const lastYear = () => data.years.find((period) => period.key === 'last-12');
 
     function rest() {
@@ -164,13 +164,13 @@
         // The server gives no gain across a jump, and then neither is one worked out here.
         against =
           money().grown == null && crossed(last.day)
-            ? scaleChanged(data.jumps)
+            ? bigMove(data.jumps)
             : [h('b', signed(over)), over < 0 ? ' under what you paid' : ' over what you paid'];
       } else {
         const jumped = year ? jumpedIn(year.from, year.to) : jumpedIn(first.day, last.day);
         // A range that reaches back past the first close says where it starts instead.
         const range = RANGES.find(([value]) => value === ui.range);
-        if (jumped.length) against = scaleChanged(jumped);
+        if (jumped.length) against = bigMove(jumped);
         else if (year?.change != null) against = [h('b', pct(year.change)), ' in a year'];
         else {
           const since = ui.range !== '1y' && first.whole ? range[3] : `since ${long(first.day)}`;
@@ -197,7 +197,7 @@
         ...(done || []),
         h(
           'span',
-          long(stop.day),
+          long(stop.of ?? stop.day),
           worthShown() && !crossed(stop.day) && `, ${signed(stop.value - stop.paid)}`,
           stop.moves?.length > 2 && ` and ${stop.moves.length - 2} more`,
         ),
@@ -319,9 +319,9 @@
       tooFew.hidden = drawn || data.history !== 'ready';
       graph.hidden = !drawn;
       out.drawn = drawn;
-      const many = data.jumps.length > 1;
+      const may = data.jumps.length > 1 ? 'splits' : 'a split';
       note.hidden = !data.jumps.length;
-      note.textContent = note.hidden ? '' : `The price changed scale on ${kit.both(data.jumps.map(short))}, probably ${many ? 'splits' : 'a split'}.`;
+      note.textContent = note.hidden ? '' : `The price moved by more than 40% on ${kit.both(data.jumps.map(short))}, which may be ${may}.`;
       if (!drawn) return;
       drawSwitch();
       for (const button of ranges.children) button.setAttribute('aria-pressed', String(button.dataset.go === `holding-range/${ui.range}`));
@@ -338,7 +338,11 @@
       // Only the owner has moves to mark, the ones of a day together.
       const byDay = new Map();
       for (const move of worth ? [] : data.own?.moves || []) if (move.day >= first.day) byDay.set(move.day, [...(byDay.get(move.day) || []), move]);
-      marks = [...byDay].map(([day, moves]) => ({ day, moves, value: (all.findLast((point) => point.day <= day) || first).value }));
+      // A mark reads the last close up to its day, and says that close's day.
+      marks = [...byDay].map(([day, moves]) => {
+        const close = all.findLast((point) => point.day <= day) || first;
+        return { day, moves, value: close.value, of: close.day };
+      });
       // One made after the last close stands past the end of the line, so the chart reaches its day.
       const end = marks.reduce((latest, mark) => (mark.day > latest ? mark.day : latest), last.day);
 
@@ -411,7 +415,13 @@
           ? `${paid.map(([day, cents], i) => `${i ? `H${xOf(day).toFixed(1)}V` : `M${xOf(day).toFixed(1)} `}${yOf(cents).toFixed(1)}`).join('')}H${right.toFixed(1)}`
           : '',
       );
+      // One made after the last close is joined to the line, level: no price is known since.
+      const last = points.at(-1);
+      const late = marks.find((mark) => mark.day > last.day); // the newest comes first
+      const level = late && draws('path', 'level');
+      level?.setAttribute('d', `M${last.x.toFixed(1)} ${last.y.toFixed(1)}H${late.x.toFixed(1)}`);
       dots.replaceChildren(
+        ...(level ? [level] : []),
         ...marks.map((mark) => {
           const dot = draws('circle', mark.moves.some((move) => move.kind === 'buy') ? 'bought' : 'sold');
           dot.setAttribute('cx', mark.x.toFixed(1));
@@ -447,17 +457,22 @@
       step(begun);
       budget.piggy?.moved();
     }
-    // The place nearest the end of the line where the piggy hides no figure of the grid and no price over its feet.
+    // The place nearest the end of the line where the piggy hides no figure of the grid, no price over its feet and no
+    // mark; where every place has a mark, the marks give way.
     function clearOf(figures) {
+      let marked;
       for (let x = far; x >= 20; x--) {
         const y = lineAt(x);
         const [left, right] = [x - PIGGY.left, x + PIGGY.right];
         const onFigure = figures.some((box) => box.x < right && box.x + box.width > left && box.y < y && box.y + box.height > y - PIGGY.tall);
         if (onFigure) continue;
         const prices = [lineAt(left), lineAt(right), ...points.filter((point) => point.x > left && point.x < right).map((point) => point.y)];
-        if (prices.every((price) => price >= y - PIGGY.feet)) return x;
+        if (!prices.every((price) => price >= y - PIGGY.feet)) continue;
+        // A mark is some 5 pixels from its middle to its rim.
+        if (!marks.some((mark) => mark.x + 5 > left && mark.x - 5 < right && mark.y - 5 < y && mark.y + 5 > y - PIGGY.tall)) return x;
+        marked ??= x;
       }
-      return far;
+      return marked ?? far;
     }
 
     let placed = '';

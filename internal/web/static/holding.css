@@ -123,6 +123,11 @@
   stroke: #fff;
   stroke-width: 2.2;
 }
+.sh-plot .level {
+  stroke: rgb(255 255 255/0.6);
+  stroke-width: 2;
+  stroke-dasharray: 3 3;
+}
 .sh-plot .paid {
   stroke: #ffd166;
   stroke-width: 1.8;
