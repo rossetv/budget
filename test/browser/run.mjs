@@ -335,18 +335,22 @@ try {
     }
   }
 
+  // pressPicture presses the person's picture once their menu is shut: one still closing ignores the press.
+  async function pressPicture(page) {
+    await page.until(`!!document.querySelector('button.me') && !document.querySelector('.menu:not([hidden])')`, 'the page, its menu shut');
+    await page.run(`document.querySelector('button.me').click()`);
+  }
+
   // inProfile opens Your profile from the menu, which a member has as well.
   async function inProfile(page) {
-    await page.until(`!!document.querySelector('button.me')`, 'the page');
-    await page.run(`document.querySelector('button.me').click()`);
+    await pressPicture(page);
     await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
     await page.run(`byText_('[role=menuitem]', 'Your profile').click()`);
   }
 
   // inSettings opens Settings from the menu of the admin's page.
   async function inSettings(page) {
-    await page.until(`!!document.querySelector('button.me')`, 'the page');
-    await page.run(`document.querySelector('button.me').click()`);
+    await pressPicture(page);
     await page.until(`!!byText_('[role=menuitem]', 'Settings')`, 'the menu');
     await page.run(`byText_('[role=menuitem]', 'Settings').click()`);
     await page.until(`heading_() === 'Settings'`, 'Settings');
@@ -2607,8 +2611,7 @@ try {
   // ---- search, from the home page and the menu
 
   async function fromMenu(page, item, heading) {
-    await page.until(`!!document.querySelector('button.me')`, 'the page');
-    await page.run(`document.querySelector('button.me').click()`);
+    await pressPicture(page);
     await tap(page, '[role=menuitem]', item, 'document');
     await page.until(`heading_() === ${quoted(heading)}`, heading);
   }
