@@ -183,10 +183,12 @@
     const to = { x: at.x + cap.offsetLeft, y: at.y, W: wide, H: high, barY: high };
     if (to.W === low.W && to.H === low.H) Object.assign(low, to);
     else low.size(to);
-    lowCuts = standing((sheets) => ({
-      names: mask(low, []),
-      views: [[$('h1', cap), $('.big', cap)], ...sheets.map(({ name, sum }) => [name, sum])].map((heads) => mask(low, from(outer, heads.flatMap((el) => skyArt.words(el, '*'))))),
-    }));
+    lowCuts = standing((sheets) => {
+      const views = [[$('h1', cap), $('.big', cap)], ...sheets.map(({ name, sum }) => [name, sum])].map((heads) => from(outer, heads.flatMap((el) => skyArt.words(el, '*'))));
+      const me = $('.me', cap);
+      low.words = [...views.flat(), ...(me ? from(outer, [me.getBoundingClientRect()]) : [])];
+      return { names: mask(low, []), views: views.map((boxes) => mask(low, boxes)) };
+    });
     place(low, lowCuts);
     if (low.still.parentNode !== capbg) capbg.append(low.still, low.moving);
     low.paint();

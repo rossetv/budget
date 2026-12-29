@@ -2,7 +2,7 @@
 // The sky on the pages over the home, and on "nothing to show". Each is one more window onto the weather there is, so
 // that nothing starts again as a page slides in or is dragged back. It takes no touch, and is drawn only while in sight.
 {
-  const { $, $$, calm } = kit;
+  const { $, $$, h, calm } = kit;
   const { air, app, home, skyArt } = budget;
   const LIP = 28; // how far the paper is drawn up over a sky
   const ABOVE = 24; // the edge's drawing begins so far above the paper
@@ -10,7 +10,7 @@
   const BAR = 60; // of a phone's bar, which hides what goes under it once the page is scrolled
   const STILL = 250; // milliseconds that what a page shows stays put before it is cut to anew
   // Fields, controls, charts and pictures are kept clear as words are, whole.
-  const KEEP = 'svg, img, input, select, textarea, button, .seg, .segment, .am-bars, .sh-plot, .bar, .me, .av';
+  const KEEP = 'svg, img, input, select, textarea, .seg, .segment, .am-bars, .sh-plot, .bar, .me, .av';
   // What changes at every step, and the weather's own: none of it is a reason to cut anew.
   const BUSY = '.pet, .sh-plot, .am-bars, .wx';
 
@@ -99,10 +99,38 @@
     return tops;
   }
 
+  const rgb = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map(Number);
   // One whose words are dark is a pale one.
   function isPale(el) {
-    const [r, g, b] = getComputedStyle(el).color.match(/[\d.]+/g).map(Number);
+    const [r, g, b] = rgb(getComputedStyle(el).color);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+  }
+
+  const bright = ([r, g, b]) => {
+    const lin = (c) => (c <= 10.31 ? c / 3294.6 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  };
+  // How much of the words' own colour may lie on a card so that they still read, at 4.7 to 1, where the card is `white`
+  // of the way to white.
+  function most(deep, own, white) {
+    const reads = (a) => (bright(own.map((v, i) => (v + (255 - v) * white) * (1 - a) + deep[i] * a)) + 0.05) / (bright(deep) + 0.05) >= 4.7;
+    let a = 0.4;
+    while (a > 0.02 && !reads(a)) a -= 0.01;
+    return a;
+  }
+  // The colours a pale card's sky is drawn in: a person's two. Read anew each time, as the theme may have changed.
+  function tintOf(el) {
+    if (!el.closest('.sw-person')) return null;
+    const probe = h('i.wx', { hidden: true });
+    el.append(probe);
+    const read = (name) => {
+      probe.style.color = `var(${name})`;
+      return rgb(getComputedStyle(probe).color);
+    };
+    const [deep, card] = [read('--say'), read('--card')];
+    probe.remove();
+    // Half way down the card is whiter than at its foot, by what is laid over its floor.
+    return { deep, card, most: [most(deep, card, 0.5), most(deep, card, 0.24)] };
   }
 
   function fitCanvas(canvas, w, hh) {
@@ -201,9 +229,10 @@
     const [W, H] = [lead.offsetWidth, lead.offsetHeight];
     const lines = keep([], lead, room.left, room.top);
     const pale = isPale(lead);
+    const tint = pale ? tintOf(lead) : null;
     spot.bar ||= barOf(spot);
     const { sky } = spot.bar;
-    sky.pale = pale;
+    Object.assign(sky, { pale, tint });
     place(sky, lead, { W, H, barY: H });
     if (sky.still.parentNode !== lead) lead.append(sky.still, sky.moving);
     sky.cut(lines);
@@ -226,6 +255,7 @@
     const barY = sort === 'card' || sort === 'band' ? H - LIP : H;
     const lines = boxes(spot, to, outer);
     const pale = (sort === 'card' || sort === 'inset') && isPale(host);
+    const tint = pale ? tintOf(host) : null;
     // Only where the paper is drawn up over the card does the bar take the card's colour as it goes under it.
     spot.lead = sort === 'card' ? $('.lead', el) : null;
     const me = sort === 'full' && $('.me', el)?.getBoundingClientRect();
@@ -235,7 +265,7 @@
     spot.key = key();
     el.classList.remove('wx-measures');
 
-    Object.assign(sky, { sort, pale });
+    Object.assign(sky, { sort, pale, tint });
     place(sky, host, { W, H, barY });
     if (sky.still.parentNode !== host) {
       const blue = $(':scope > .sky', host);
