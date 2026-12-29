@@ -1209,27 +1209,6 @@ mark.hit {
   font: 600 14px/1.4 var(--text);
   color: var(--mute);
 }
-.over button.row.current {
-  width: 100%;
-  margin: 8px 0 0;
-  padding: 16px 18px;
-  border-radius: 20px;
-  background: var(--tint);
-}
-.over button.row.current:hover,
-.over button.row.current:active {
-  background: light-dark(#e4e9fb, #212a48);
-}
-.over button.row.current b {
-  font: 600 22px/1.2 var(--head);
-}
-.over button.row.current::after {
-  display: none;
-}
-.over .adds {
-  margin-top: 10px;
-  border-top: 1px solid var(--line);
-}
 .over .btn.soft {
   display: grid;
   margin-top: 14px;
