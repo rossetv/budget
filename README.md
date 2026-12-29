@@ -10,7 +10,7 @@ The household can also save up in it for bigger things.
 
 The piggy stands at the end of what is left, hands a coin to each new purchase and catches the money that
 comes back. It grows fat or thin with the budget, turns skeleton when it is gone, cheers and scolds, and, if you
-turn weather on, dresses for the weather where you are.
+allow your location, dresses for the weather where you are.
 
 ## Try it
 

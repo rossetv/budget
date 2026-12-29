@@ -1,15 +1,16 @@
 // Turning the weather on, and where it is from. The device and what it says it may do are stood in for, and every
 // place is made up, in open sea.
 
-// The device: localStorage.at_ is where it says it is ("lost" for nowhere), localStorage.said_ what it says about the
-// permission ("none" where it cannot say at all). Kept there so that they hold over a reload.
+// The device: localStorage.at_ is where it says it is ("lost" for nowhere, "waits" until answer_ is called),
+// localStorage.said_ what it says about the permission ("none" where it cannot say at all, "refuses" where it is
+// still to ask and the person will say no). Kept there so that they hold over a reload.
 const DEVICE = `{
   window.asked_ = 0;
   window.sent_ = [];
   const said = () => localStorage.said_ || 'prompt';
   Object.defineProperty(navigator, 'permissions', {
     configurable: true,
-    get: () => (said() === 'none' ? undefined : { query: async () => ({ state: said() }) }),
+    get: () => (said() === 'none' ? undefined : { query: async () => ({ state: said() === 'refuses' ? 'prompt' : said() }) }),
   });
   Object.defineProperty(navigator, 'geolocation', {
     configurable: true,
@@ -17,8 +18,9 @@ const DEVICE = `{
       getCurrentPosition(yes, no) {
         window.asked_++;
         const at = JSON.parse(localStorage.at_ || '[50.04321,-34.98765]');
+        if (at === 'waits') return void (window.answer_ = () => yes({ coords: { latitude: 50.04321, longitude: -34.98765 } }));
         setTimeout(() => {
-          if (said() === 'denied') no({ code: 1 });
+          if (said() === 'denied' || said() === 'refuses') no({ code: 1 });
           else if (at === 'lost') no({ code: 3 });
           else yes({ coords: { latitude: at[0], longitude: at[1] } });
         }, 20);
@@ -34,6 +36,9 @@ const DEVICE = `{
     return ask(url, options);
   };
 }`;
+
+// Weather switched off before the first opening, and only then.
+const OFF = `if (!sessionStorage.seen_) { sessionStorage.seen_ = 1; localStorage.weather = 'off'; }`;
 
 // The pretend service has sun at 50.0, -35.0, which the device's place rounds to.
 const EXACT = [50.04321, -34.98765];
@@ -90,7 +95,7 @@ export default async function weatherPlace(helpers) {
   const { withState, check, open, reload, finished, expect, quoted, inProfile, pause } = helpers;
   const narrow = { width: 390, height: 844 };
 
-  const device = async (dev, setup = '') => {
+  const device = async (dev, setup = OFF) => {
     const page = await open(dev.address, narrow, false, (p) => p.send('Page.addScriptToEvaluateOnNewDocument', { source: setup + DEVICE }));
     await page.until(`!!document.querySelector('.week:not(.blank)')`, 'the figures');
     return page;
@@ -142,11 +147,11 @@ export default async function weatherPlace(helpers) {
   });
 
   await withState('usual', '', async (dev) => {
-    await check('weather is off until tapped, then only the rounded place is kept and sent, and home shows it', async () => {
+    await check('weather switched off asks nothing until tapped, then only the rounded place is kept and sent, and home shows it', async () => {
       const page = await device(dev);
-      expect(quoted(await state(page)) === quoted([null, [], 0, '']), `before the tap: ${quoted(await state(page))}`);
+      expect(quoted(await state(page)) === quoted(['off', [], 0, '']), `before the tap: ${quoted(await state(page))}`);
       await profile(page);
-      expect((await on(page)) === false, 'the switch starts on');
+      expect((await on(page)) === false, 'the switch is on');
       expect((await section(page)).includes('Asks for this phone’s location'), await section(page));
       expect((await state(page))[2] === 0, 'opening the profile asked the device');
       await flip(page);
@@ -155,6 +160,18 @@ export default async function weatherPlace(helpers) {
       expect(kept === ROUNDED, `kept ${kept}`);
       expect(quoted(sent) === quoted([ROUNDED]), `sent ${quoted(sent)}`);
       expect(asked === 1, `the device was asked ${asked} times`);
+      expect((await on(page)) && (await section(page)).includes('For about where this phone is'), await section(page));
+      await finished(page);
+    });
+
+    await check('weather is on from the first opening, with only the rounded place kept and sent', async () => {
+      const page = await device(dev, `if (!sessionStorage.seen_) { sessionStorage.seen_ = 1; localStorage.removeItem('weather'); localStorage.at_ = '"waits"'; }`);
+      await page.until('!!window.answer_', 'the device to be asked');
+      await profile(page);
+      expect((await section(page)).includes('Asking for this phone’s location'), await section(page));
+      await page.run('answer_()');
+      await shows(page);
+      expect(quoted(await state(page)) === quoted([ROUNDED, [ROUNDED], 1, 'sun']), quoted(await state(page)));
       expect((await on(page)) && (await section(page)).includes('For about where this phone is'), await section(page));
       await finished(page);
     });
@@ -175,6 +192,43 @@ export default async function weatherPlace(helpers) {
   });
 
   await withState('usual', '', async (dev) => {
+    const first = (said, at) => `if (!sessionStorage.seen_) { sessionStorage.seen_ = 1; localStorage.removeItem('weather'); localStorage.said_ = '${said}'; localStorage.at_ = '${at}'; }`;
+    const HERE = '[50.04321,-34.98765]';
+
+    await check('weather refused at the first opening is off and not asked for again', async () => {
+      const page = await device(dev, first('refuses', HERE));
+      await page.until(`localStorage.weather === 'off'`, 'the no to be kept');
+      expect(quoted(await state(page)) === quoted(['off', [], 1, '']), quoted(await state(page)));
+      await again(page);
+      await page.settled();
+      expect(quoted(await state(page)) === quoted(['off', [], 0, '']), `after a reload: ${quoted(await state(page))}`);
+      await finished(page);
+    });
+
+    await check('weather blocked by the browser comes on by itself once allowed', async () => {
+      const page = await device(dev, first('denied', HERE));
+      await page.settled();
+      expect(quoted(await state(page)) === quoted([null, [], 0, '']), quoted(await state(page)));
+      await page.run(`localStorage.said_ = 'granted'`);
+      await again(page);
+      await shows(page);
+      await finished(page);
+    });
+
+    await check('weather with no position at the first opening is asked for at the next', async () => {
+      const page = await device(dev, first('prompt', '"lost"'));
+      await page.until('window.asked_ === 1 && !budget.whereabouts.finding', 'the device to give up');
+      expect(quoted(await state(page)) === quoted([null, [], 1, '']), quoted(await state(page)));
+      await profile(page);
+      expect((await section(page)).includes('could not say where it is'), await section(page));
+      await page.run(`localStorage.at_ = '${HERE}'`);
+      await again(page);
+      await shows(page);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('weather switched off forgets the place and the scene, and stays off', async () => {
       const page = await device(dev);
       await profile(page);
@@ -182,12 +236,12 @@ export default async function weatherPlace(helpers) {
       await shows(page);
       await flip(page);
       await page.until(`!budget.sky.kind`, 'the scene to go');
-      expect((await state(page))[0] === null, 'the place is still kept');
+      expect((await state(page))[0] === 'off', 'the place is still kept');
       expect((await section(page)).includes('Asks for this phone’s location'), await section(page));
       await page.until(`/^Weather is off on this phone/.test(document.getElementById('toast').textContent)`, 'the word');
       await again(page);
       await page.settled();
-      expect(quoted(await state(page)) === quoted([null, [], 0, '']), `after a reload: ${quoted(await state(page))}`);
+      expect(quoted(await state(page)) === quoted(['off', [], 0, '']), `after a reload: ${quoted(await state(page))}`);
       await finished(page);
     });
   });
@@ -202,10 +256,10 @@ export default async function weatherPlace(helpers) {
       await flip(page);
       await page.until(`!!top_().querySelector('.weather .alerts-guide')`, 'the guide');
       expect((await section(page)).includes('Location is blocked') && !(await page.run(`!!top_().querySelector('.weather input')`)), await section(page));
-      expect((await state(page))[0] === null, 'a place is kept');
+      expect((await state(page))[0] === 'off', 'a place is kept');
       await again(page);
       await page.settled();
-      expect(quoted(await state(page)) === quoted([null, [], 0, '']), `after a reload: ${quoted(await state(page))}`);
+      expect(quoted(await state(page)) === quoted(['off', [], 0, '']), `after a reload: ${quoted(await state(page))}`);
       await inProfile(page);
       await page.until(`!!top_()?.querySelector('.weather .alerts-guide')`, 'the guide, as refused before');
       expect((await state(page))[2] === 0, 'the device was asked again');
@@ -223,12 +277,12 @@ export default async function weatherPlace(helpers) {
 
     await check('weather where no position comes says so and stays off', async () => {
       const page = await device(dev);
-      await page.run(`localStorage.said_ = 'prompt'; localStorage.at_ = '"lost"'; localStorage.removeItem('weather')`);
+      await page.run(`localStorage.said_ = 'prompt'; localStorage.at_ = '"lost"'`);
       await profile(page);
       await flip(page);
       await page.until(`/could not say/.test(top_().querySelector('.weather').innerText)`, 'the word');
       expect((await on(page)) === false, 'the switch stayed on');
-      expect(quoted((await state(page)).slice(0, 2)) === quoted([null, []]), quoted(await state(page)));
+      expect(quoted((await state(page)).slice(0, 2)) === quoted(['off', []]), quoted(await state(page)));
       await finished(page);
     });
   });
