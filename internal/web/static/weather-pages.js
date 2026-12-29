@@ -350,13 +350,18 @@
   budget.pageMoves.on((what, p) => {
     if (what === 'opened') fit(add(`page-${p.name}`, p.el, p));
     if (what !== 'slid') air.opens();
-    // What was put off while a page slid, or while nobody could see it, is made up for once it rests in sight.
+    catchUp();
+  });
+  // What was put off while a page slid, or while nobody could see it, is made up for once it rests in sight.
+  function catchUp() {
     for (const spot of spots) {
       if (!atRest(spot) || covered(spot)) continue;
       if (spot.stale) fit(spot);
       else if (spot.due) settleFigures(spot);
     }
-  });
+  }
+  // The receipt photo, and a sheet that fills the window, cover a page with no page moving.
+  new MutationObserver(catchUp).observe(budget.sheet, { subtree: true, childList: true, attributeFilter: ['inert'] });
   // A page that has gone takes its place with it.
   new MutationObserver(() => {
     for (const spot of spots) {

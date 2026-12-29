@@ -305,6 +305,18 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    await check('weather-pages weather that changed under the receipt photo is there as it closes', async () => {
+      const page = await ready(dev);
+      const id = await account(page);
+      await byHand(page, scene('rain'));
+      await push(page, 'account', id);
+      await page.run(`(budget.sheet.append(kit.h('div.viewer')), budget.sky.set(${scene('snow')}))`);
+      expect((await ink(page, '.over .wx-edge')) === 0, 'it was drawn under the photo');
+      await page.run(`budget.sheet.querySelector('.viewer').remove()`);
+      expect((await ink(page, '.over .wx-edge')) > 100, 'the page is left with the old weather');
+      await finished(page);
+    });
+
     await check('weather-pages with less motion a page holds a still picture', async () => {
       const page = await ready(dev, { calm: true });
       await page.run(`budget.sky.set(${scene('snow')})`);
@@ -320,6 +332,15 @@ export default async function weatherPages({ withState, check, open, finished, e
   });
 
   await withState('new-admin', '', async (dev) => {
+    await check('weather-pages nothing to show takes up the weather that changed under the receipt photo', async () => {
+      const page = await ready(dev);
+      await byHand(page, scene('rain'));
+      await page.run(`(budget.sheet.append(kit.h('div.viewer')), budget.sky.set(${scene('snow')}))`);
+      await page.run(`budget.sheet.querySelector('.viewer').remove()`);
+      expect((await ink(page, '.first .wx-foot')) > 100, 'it is left with the old weather');
+      await finished(page);
+    });
+
     await check('weather-pages the screen with nothing to show has the whole sky, under its button and picture', async () => {
       const page = await ready(dev);
       await byHand(page, scene('snow'));
