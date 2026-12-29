@@ -1634,6 +1634,25 @@ export default async function accounts({
   );
 
   await withState('swipe', '', (dev) =>
+    check('accounts a card with what is owed not known shows no zero on its own page', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await answered(page, /\/api\/accounts(\/[^/]+)?$/, `
+        for (const a of data.accounts || [data]) {
+          if (a.name !== 'Credit card') continue;
+          delete a.owes;
+          delete a.converted;
+          Object.assign(a, { why: 'card', balance: 0 });
+        }`);
+      await openAccounts(page);
+      await openAccount(page, 'Credit card');
+      const card = await page.run(`top_().querySelector('.deck-fig').textContent`);
+      expect(card.includes('isn’t known') && !card.includes('0.00'), `the card reads ${card}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
     check('accounts what a row says under its name is all there on a narrow phone, the day of an old figure with it', async () => {
       // The rows on show that say less than they hold, and how many were looked at.
       const cut = (page, rows) =>

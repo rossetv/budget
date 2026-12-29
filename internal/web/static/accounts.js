@@ -713,13 +713,14 @@
 
   // The card of one account.
   function balanceCard(a) {
-    const [figure, own] = amountsOf(a, a.worth_in);
+    const bare = budget.worth.bare(a);
+    const [figure, own] = bare ? [] : amountsOf(a, a.worth_in);
     const debt = a.owes > 0 ? 'What is owed on it comes off your net worth.' : a.owes === 0 ? 'Nothing is owed on it.' : !unknown(a) && doubtful(a) && 'What is owed on it isn’t known.';
     return [
       h('.deck-head', h('b', 'Balance'), h('small', place(a)), a.bank_name && h('small', `The bank calls it ${a.bank_name}`)),
       h(
         '.deck-fig',
-        figure ? figureOf(figure) : h('span.fig.acc-none', noFigure(a)),
+        figure ? figureOf(figure) : !bare && h('span.fig.acc-none', noFigure(a)),
         own && h('p.what', own),
         h('p', a.counts ? 'Counts in the shared budget.' : 'Doesn’t count in the shared budget.'),
         debt && h('p', debt),
