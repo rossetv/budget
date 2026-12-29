@@ -592,21 +592,66 @@ export default async function weatherPages({ withState, check, open, finished, e
         return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('.shut');
       })()`);
       expect(closes, 'Close is covered');
-      // The sun is in the sky, clear of the round of Close.
-      await byHand(page, scene('sun'));
-      const [sun, behind] = await page.run(`(() => {
-        const c = document.querySelector('#sheet .wx-moving');
-        const [on, r] = [c.getBoundingClientRect(), document.querySelector('#sheet .shut').getBoundingClientRect()];
-        const k = c.width / on.width;
-        const inked = (...box) => c.getContext('2d').getImageData(...box.map((v) => v * k)).data.filter((v, i) => i % 4 === 3 && v > 20).length;
-        return [inked(0, 0, on.width, on.height), inked(r.left - on.left, r.top - on.top, r.width, r.height)];
-      })()`);
-      expect(sun > 1000 && !behind, `of ${sun} pixels of the sun ${behind} are behind Close`);
       await page.run('budget.shut()');
       expect((await run(page)).home > 0, 'the home does not draw as it closes');
       await page.until(`!budget.sky.state.places.some((place) => place.name === 'panel')`, 'its place to go');
       await finished(page);
     });
+
+    for (const [which, size] of [['tall', phone], ['short', { width: 320, height: 340 }]]) {
+      await check(`weather-pages on a ${which} phone the recap has a whole sun beside Close, wherever it is scrolled to`, async () => {
+        const page = await ready(dev, { size });
+        await byHand(page, scene('sun'));
+        await panel(page, RECAP);
+        await page.until(`!!document.querySelector('#sheet .slab .wx-still')`, 'its sky');
+        // Where the sun is drawn, how much of it on either side of its middle, and the room it has.
+        const look = () =>
+          page.run(`(() => {
+            budget.air.run(0.1);
+            const c = document.querySelector('#sheet .wx-moving');
+            const on = c.getBoundingClientRect();
+            const k = c.width / on.width;
+            const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+            const inked = [];
+            for (let i = 0; i < c.width * c.height; i++) if (data[i * 4 + 3] > 20) inked.push([(i % c.width) / k, Math.floor(i / c.width) / k]);
+            const [xs, ys] = [0, 1].map((n) => inked.map((at) => at[n]));
+            const ends = (all) => all.reduce(([a, b], v) => [Math.min(a, v), Math.max(b, v)], [Infinity, -Infinity]);
+            const [[left, right], [top, foot]] = [ends(xs), ends(ys)];
+            const before = xs.filter((x) => x < (left + right) / 2).length;
+            const words = document.createRange();
+            words.selectNodeContents(document.querySelector('#sheet .sheet-head p'));
+            const shut = document.querySelector('#sheet .shut');
+            return {
+              left, right, top, foot, before, after: xs.length - before,
+              words: words.getBoundingClientRect().right - on.left,
+              // Its round is 5 smaller than the button.
+              round: shut.offsetLeft + 5, level: shut.offsetTop + shut.offsetHeight / 2,
+            };
+          })()`);
+        const holds = (at, when) => {
+          expect(at.before > 500 && Math.abs(at.before - at.after) < at.before / 20, `${when} the sun is not whole: ${JSON.stringify(at)}`);
+          expect(at.left > at.words && at.right < at.round && at.round - at.right < 20, `${when} the sun is not between the date and Close: ${JSON.stringify(at)}`);
+          expect(at.top >= 0 && Math.abs((at.top + at.foot) / 2 - at.level) < 3, `${when} the sun is not level with Close: ${JSON.stringify(at)}`);
+        };
+        const first = await look();
+        holds(first, 'at the top');
+        if (which === 'short') {
+          const scrolls = await page.run(`(() => {
+            const { sky } = [...budget.air.places].find((place) => place.name === 'panel');
+            window.cutBefore = sky.lines;
+            const body = document.querySelector('#sheet .sheet-body');
+            body.scrollTop = 999;
+            return body.scrollTop > 0;
+          })()`);
+          expect(scrolls, 'the recap does not scroll');
+          await page.until(`[...budget.air.places].find((place) => place.name === 'panel').sky.lines !== cutBefore`, 'its sky to be cut anew');
+          const then = await look();
+          holds(then, 'scrolled down');
+          expect(Math.abs(then.left - first.left) < 3 && Math.abs(then.top - first.top) < 3, `the sun went from ${JSON.stringify(first)} to ${JSON.stringify(then)}`);
+        }
+        await finished(page);
+      });
+    }
 
     await check('weather-pages nothing lies along a recap that scrolls, and it has nothing with the weather off', async () => {
       const page = await ready(dev, { size: { width: 360, height: 340 } });
