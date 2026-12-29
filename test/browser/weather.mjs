@@ -241,8 +241,7 @@ export default async function weather(helpers) {
     await check('weather leaves wait while the home is out of sight, and go on when it is back', async () => {
       const page = await home(dev);
       await byHand(page, scene('leaves'));
-      await page.run('budget.sky.plays(), budget.air.run(1), budget.home.scrollTop = 9999');
-      await page.until(`document.querySelector('.cap.tight')`, 'the small header');
+      await page.run(`budget.sky.plays(), budget.air.run(1), budget.sheet.append(Object.assign(document.createElement('div'), { className: 'viewer' }))`);
       const [before, after] = await page.run(`(() => {
         const state = () => [budget.air.time, budget.air.falls.length].join();
         const before = state();
@@ -250,7 +249,7 @@ export default async function weather(helpers) {
         return [before, state()];
       })()`);
       expect(before === after, `unseen it went from ${before} to ${after}`);
-      await page.run('budget.home.scrollTop = 0');
+      await page.run(`budget.sheet.querySelector('.viewer').remove()`);
       await page.until('budget.sky.state.moving', 'it to go on');
       expect((await page.run('(budget.air.run(1), budget.air.time)')) > Number(after.split(',')[0]) + 0.9, 'it does not go on');
       await finished(page);
@@ -295,10 +294,11 @@ export default async function weather(helpers) {
       await page.run(`(() => {
         const { sky } = [...budget.air.places].find(({ name }) => name === 'home');
         const { cut } = sky;
-        sky.cut = (lines) => ((window.cut_ = lines), cut(lines));
+        window.cut_ = [];
+        sky.cut = (lines) => (window.cut_.push(...lines), cut(lines));
         budget.home.scrollTop = 60;
       })()`);
-      await page.until(`window.cut_ && (() => {
+      await page.until(`window.cut_.length && (() => {
         const hero = document.querySelector('.hero').getBoundingClientRect();
         const say = document.querySelector('.say').getBoundingClientRect();
         return window.cut_.some((line) => Math.abs(line.top - (say.top - hero.top)) < 8);
@@ -400,15 +400,17 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
-    await check('weather an earlier week has none', async () => {
+    await check('weather an earlier week has it too', async () => {
       const page = await home(dev);
-      await page.run(`budget.sky.set(${scene('snow')})`);
-      const seen = `[...document.querySelectorAll('.wx')].filter((c) => getComputedStyle(c).visibility === 'visible').length`;
-      expect((await page.run(seen)) === 5, 'not all of it shows this week');
-      await page.run(`document.querySelector('.week').dataset.tone = 'past'`);
-      expect((await page.run(seen)) === 0, 'it shows in an earlier week');
+      await page.run(`budget.sky.set(${scene('rain')})`);
+      await page.run(`dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))`);
+      await page.until('budget.view.ago === 1 && !budget.view.settle', 'the week before');
+      await page.until(`budget.sky.state.places.find(({ name }) => name === 'home').seen`, 'the weather to be in sight');
+      const before = await frames(page);
+      await page.until(`budget.sky.stats.total > ${before + 5}`, 'it to be drawn');
+      expect(await page.run(`getComputedStyle(document.querySelector('.wx-moving')).visibility === 'visible'`), 'it is hidden');
       await page.run('budget.piggy.blue()');
-      expect(!(await state(page)).left, 'it plays in an earlier week');
+      expect((await state(page)).left > 4, 'a tap plays nothing there');
       await finished(page);
     });
 
@@ -653,7 +655,6 @@ export default async function weather(helpers) {
         await page.run(show);
         await page.until('budget.sky.state.moving', `it to go on, after ${when}`);
       };
-      await unseen('under the small header', 'budget.home.scrollTop = 9999', 'budget.home.scrollTop = 0');
       await unseen('with the app in the background',
         `Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange'))`,
         `delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))`);
@@ -684,13 +685,121 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
-    await check('weather on another view the piggy leaves the snow on the budget’s bar as it lies', async () => {
+    // A view of the deck at rest, with the piggy stood where it goes.
+    async function toView(page, id) {
+      await page.run(`budget.deck.to('${id}')`);
+      await page.until(`budget.deck.id === '${id}' && !budget.deck.moving && !budget.piggy.pet.act && !budget.piggy.pet.queue.length`, `the ${id} view`);
+    }
+    // How much of the mask covers what is on show, at its least, near each end and in the middle: 255 is all of it,
+    // so that nothing falls there.
+    const cleared = (name, selector) => `(() => {
+      const { sky } = [...budget.air.places].find((place) => place.name === '${name}');
+      const outer = document.querySelector('${name === 'home' ? '.hero' : '.capbg'}').getBoundingClientRect();
+      const boxes = [...document.querySelectorAll('${selector}')].map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width && r.right > outer.left + 8 && r.left < outer.right - 8);
+      return boxes.map((r) => {
+        const [from, to] = [Math.max(r.left, outer.left) - outer.left, Math.min(r.right, outer.right) - outer.left];
+        const y = r.top + r.height / 2 - outer.top;
+        return Math.min(...[0.06, 0.5, 0.94].map((u) => Math.max(0, ...sky.masks.map((m) => {
+          const k = m.canvas.width / sky.W;
+          const at = Math.round((from + (to - from) * u - m.x) * k);
+          return at < 0 || at >= m.canvas.width ? 0 : m.canvas.getContext('2d').getImageData(at, Math.round(y * k), 1, 1).data[3];
+        }))));
+      });
+    })()`;
+    const WORDS_ON = '.sw-sum:not([hidden]), .cap .big';
+    const shown = (boxes) => boxes.filter((a) => a !== undefined);
+
+    await check('weather one sky stands behind the four views, and opens about the words of each as they slide', async () => {
       const page = await home(dev);
+      await page.until(`budget.deck.on && !!document.querySelector('.sw-sum .num s')`, 'the views');
+      await byHand(page, scene('snow'));
+      const where = `(({ x, y }) => [x, y].join())(document.querySelector('.wx-moving').getBoundingClientRect())`;
+      const stood = await page.run(where);
+      let ground;
+      for (const id of ['worth', 'savings', 'investments', 'budget']) {
+        await toView(page, id);
+        await page.until('!document.querySelector(".week.rolls")', 'the figures to have rolled');
+        await page.run('budget.sky.recut()');
+        expect((await state(page)).places.find(({ name }) => name === 'home').seen, `no sky on ${id}`);
+        expect((await state(page)).kind === 'snow' && (await page.run('budget.sky.kind')) === 'snow', `the piggy is told of no weather on ${id}`);
+        const found = shown(await page.run(cleared('home', id === 'budget' ? '.cap .big .num s:first-child' : '.sw-face:not([hidden]) .sw-sum')));
+        expect(found.length && found.every((a) => a > 200), `on ${id} the figure is covered by ${found}`);
+        expect((await page.run(where)) === stood, `on ${id} the sky stands elsewhere`);
+      }
+      await toView(page, 'worth');
+      await page.until('!document.querySelector(".week.rolls")', 'the figures to have rolled');
+      await page.run('budget.sky.recut()');
+      const lies = `document.querySelector('.wx-ground').toDataURL()`;
+      ground = await page.run(lies);
+      // Held half way to the next one.
+      await page.run('budget.deck.start(), budget.deck.drag(-document.querySelector(".hero").clientWidth / 2)');
+      expect((await page.run(where)) === stood, 'the sky slides with the figures');
+      expect((await page.run(lies)) === ground, 'the ground changes under a swipe');
+      const both = shown(await page.run(cleared('home', '.sw-face:not([hidden]) .sw-sum')));
+      expect(both.length === 2 && both.every((a) => a > 200), `half way the two figures are covered by ${both}`);
+      const [figure, snow] = await page.run(`(() => {
+        const moved = (el) => parseFloat(el.style.translate) || 0;
+        return [[...document.querySelectorAll('.sw-face')].map(moved), [...document.querySelectorAll('.wx-caps:not(.wx-face)')].slice(1).map(moved)];
+      })()`);
+      expect(figure.length === 3 && figure.slice(0, 2).every((x, i) => Math.abs(x - snow[i]) < 1), `the figures are at ${figure}, their snow at ${snow}`);
+      await page.run('budget.deck.drop(0)');
+      await finished(page);
+    });
+
+    await check('weather it plays as another view opens, and a full show plays on any of them', async () => {
+      const page = await home(dev);
+      await page.until('budget.deck.on', 'the views');
+      await byHand(page, scene('snow'));
+      await page.run('budget.air.run(20)');
+      expect((await state(page)).left === 0, 'it plays of itself');
+      await toView(page, 'worth');
+      expect((await state(page)).left > 3, 'a view opens and nothing plays');
+      await page.run('budget.air.run(20), budget.sky.show()');
+      const { left } = await state(page);
+      expect(left === PLAYS.snow, `a full show plays ${left} seconds`);
+      await finished(page);
+    });
+
+    await check('weather a finger that starts in the snow sweeps it on a view, and on the bar it swipes and opens', async () => {
+      const page = await home(dev);
+      await page.until('budget.deck.on', 'the views');
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await toView(page, 'worth');
+      await calmed(page);
+      const bar = await page.run(`(({ left, top, width }) => ({ x: left + 30, y: top - 4, top, width }))(document.querySelector('.bar').getBoundingClientRect())`);
+      const before = await inked(page);
+      await drag(page, bar, bar.x + bar.width - 60);
+      await calmed(page);
+      expect((await inked(page)) < before * 0.7, 'the snow is not swept');
+      expect((await page.run('budget.deck.id')) === 'worth', 'the sweep turned the view');
+      // On a part of the bar a press goes to what it names, as it does with no weather.
+      const [x, y] = await page.run(`(({ left, top, width, height }) => [left + width / 2, top + height / 2])(
+        [...document.querySelectorAll('.sw-tag.all')].find((tag) => tag.textContent.startsWith('Savings')).getBoundingClientRect())`);
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.until(`budget.deck.id === 'savings' && !budget.deck.moving`, 'the press to go to the savings');
+      await calmed(page);
+      const tall = await page.run(`document.querySelector('.bar').getBoundingClientRect().top + 30`);
+      await drag(page, { x: 320, y: tall }, 40);
+      await page.until(`budget.deck.id === 'investments' && !budget.deck.moving`, 'a swipe that starts on the bar to turn the view');
+      await finished(page);
+    });
+
+    await check('weather the piggy treads the snow on each view, and leaves it alone on a page', async () => {
+      const page = await home(dev);
+      await page.until('budget.deck.on', 'the views');
       await byHand(page, scene('snow', { level: 1 }));
-      const lies = async () => {
-        await page.run('budget.air.run(0.1)');
-        return page.run(`document.querySelector('.wx-ground').toDataURL()`);
-      };
+      // Painted again also while a page covers it, or what was stirred would not show.
+      const lies = () =>
+        page.run(`(() => {
+          const { covered } = budget;
+          budget.covered = () => false;
+          // Without a moment passing, in which snow falls and fills what was trodden.
+          budget.sky.recut();
+          budget.covered = covered;
+          return document.querySelector('.wx-ground').toDataURL();
+        })()`);
       // The piggy walks to and fro along the bar, drawn at every step.
       const walk = () =>
         page.run(`(() => {
@@ -700,17 +809,47 @@ export default async function weather(helpers) {
             for (let i = 0; i < 200 && pet.busy; i++) pet.tick(0.034);
           }
         })()`);
-      const trodden = async () => {
-        const before = await lies();
-        await walk();
-        return (await lies()) !== before;
-      };
-      await page.run(`budget.deck.to('worth')`);
-      await page.until('!budget.deck.moving', 'the other view');
-      expect(!(await trodden()), 'the snow is trodden from another view');
-      await page.run(`budget.deck.to('budget')`);
-      await page.until('!budget.deck.moving', 'the budget');
-      expect(await trodden(), 'on the budget a walk leaves no tracks');
+      await toView(page, 'worth');
+      const before = await lies();
+      await walk();
+      expect((await lies()) !== before, 'on a view a walk leaves no tracks');
+      await page.run(`budget.push('settings')`);
+      await page.until('budget.stack[0].x === 0', 'the page');
+      const kept = await lies();
+      await walk();
+      await page.run('budget.sky.shed(150, 1)');
+      expect((await lies()) === kept, 'from a page it stirs the snow on the bar');
+      await finished(page);
+    });
+
+    await check('weather the small header has a sky of its own, and the big one rests under it', async () => {
+      const page = await home(dev);
+      await page.until('budget.deck.on', 'the views');
+      await byHand(page, scene('snow'));
+      const drawn = () => page.run('budget.air.run(0.5)');
+      // At once: two frames on, the header that has come has its sky, or there is a blink.
+      await page.run('budget.home.scrollTop = 9999, new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))))');
+      expect(await page.run(`!!document.querySelector('.cap.tight .capbg .wx-moving')`), 'the header comes with no sky');
+      const small = await drawn();
+      expect(small.cap > 0 && small.home === 0, `scrolled, the header drew ${small.cap} times and the sky ${small.home}`);
+      expect(await page.run(`document.querySelector('.capbg .wx-still').getContext('2d').getImageData(5, 5, 1, 1).data[3] > 0`), 'the header is bare');
+      const found = shown(await page.run(cleared('cap', '.cap .big .num s:first-child')));
+      expect(found.length && found.every((a) => a > 200), `the figure in the header is covered by ${found}`);
+      await page.run('budget.home.scrollTop = 0');
+      await page.until(`!document.querySelector('.cap.tight')`, 'the header to go');
+      const back = await drawn();
+      expect(back.cap === 0 && back.home > 0, `scrolled back, the header drew ${back.cap} times and the sky ${back.home}`);
+      await finished(page);
+    });
+
+    await check('weather figures that change, whoever changes them, are cut to again', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await calmed(page);
+      await page.until('!document.querySelector(".week.rolls")', 'the figures to have rolled');
+      await page.run(`budget.roll(document.querySelector('.cap .big'), '€1,234.56')`);
+      await page.until('document.querySelector(".week.rolls")', 'what lies on the figure to be put away');
+      await page.until('!document.querySelector(".week.rolls")', 'it to be cut to the new figure');
       await finished(page);
     });
   });

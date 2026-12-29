@@ -24,41 +24,96 @@
   const MARGIN = 24;
 
   const sky = budget.skyIn({ name: 'home', sort: 'home' });
-  const [ground, edge, caps] = ['ground', 'edge', 'caps'].map(layer);
-  const layers = [sky.still, sky.moving, ground, edge, caps];
+  // The blue of the small header of a scrolled screen is a low sky of its own: the big one is not seen then.
+  const low = budget.skyIn({ name: 'cap', sort: 'band' });
+  for (const one of [sky, low]) one.scratch = one.masks[0].canvas;
+  const [ground, edge, caps, pictured] = ['ground', 'edge', 'caps', 'caps'].map(layer);
+  // What lies on the picture stands still with it, and what lies on a figure goes with the figure.
+  pictured.classList.add('wx-face');
+  const layers = [sky.still, sky.moving, ground, edge, caps, pictured, low.still, low.moving];
+  let others = []; // what lies on the figure of each view but the budget's: { canvas, tops }
   const week = $('.week', home);
   const hero = $('.hero', home);
   const foot = $('.foot', home);
   const bar = $('.bar', foot);
   const paper = $('.paper', home);
-  const [G, E, C] = [ground, edge, caps].map((c) => c.getContext('2d'));
+  const capbg = $('.capbg', cap);
+  const [G, E, C, F] = [ground, edge, caps, pictured].map((c) => c.getContext('2d'));
 
   let [W, H, barY, barW] = [0, 0, 0, 0];
   let lastLine = 0; // how far the last line of words above the bar goes
   const stats = { frames: 0, total: 0 };
 
-  // The earlier weeks and months are not today's: nothing of the weather there.
-  const past = () => week.dataset.tone === 'past' || !!budget.deck?.away;
   let pending = null; // there are no figures to cut it to yet: whether it is to play when there are
   let drawn = ''; // what it was cut to
   let bits = []; // whatever falls or flies here and nowhere else, by where it is in this sky
   let begins = false; // whether it stands as its scene begins, which is still to play
   let dirty = false; // what lies on the bar has changed
 
-  let tops = []; // the upper edges of the digits
   let face = null; // the picture: { x, y, r }
+  // Of the budget's view, as last seen at rest there: the words and the upper edges of the digits.
+  let own = null;
+  // What is cut out of each sky: the names of the views, which stay, and the words of each view, which go by.
+  let cuts = null;
+  let lowCuts = null;
+  let at = 0; // where the views were, as last drawn
 
   // ---- its measure
 
   const WORDS = '.cap h1, .sync, .big, .say, .split';
-  const words = () => skyArt.words(week, `${WORDS}, .sw-names`);
+  const SHEETS = '.sw-names, .sw-face, .sw-say';
   // Sizing a canvas empties it, which would be seen.
   const fit = (canvas, w, hh) => (canvas.style.width === `${w}px` && canvas.style.height === `${hh}px`) || size(canvas, w, hh);
-  // Where the words are, from the corner of the sky.
-  function lines() {
-    const outer = hero.getBoundingClientRect();
-    return words().map(({ left, right, top, width, height }) => ({ left: left - outer.left, right: right - outer.left, top: top - outer.top, width, height }));
+  // From the corner of what a sky is in.
+  const from = (outer, boxes) => boxes.map(({ left, right, top, width, height }) => ({ left: left - outer.left, right: right - outer.left, top: top - outer.top, width, height }));
+  const budgetWords = () => skyArt.words(week, WORDS);
+  const names = () => skyArt.words(cap, '.sw-names');
+  const sheetWords = ({ name, face: title, say }) => [
+    // Its name is only said in the small header.
+    ...(+getComputedStyle(name).opacity ? skyArt.words(name, '*') : []),
+    ...skyArt.words(title, '.sw-age, .sw-sum'),
+    ...skyArt.words(say, '*'),
+  ];
+  const digits = (sheet) => (sheet ? sheet.sum : $('.big', cap)).querySelectorAll('.num s');
+  const figures = () => [...cap.querySelectorAll('.big .num s, .sw-sum .num s')].map((s) => s.style.getPropertyValue('--n') + (s.matches('.d') ? '' : s.textContent)).join();
+
+  // The other views stand aside or are hidden: each is measured where it will stand.
+  function standing(work) {
+    const before = watch.takeRecords();
+    const sheets = budget.deck?.sheets || [];
+    const moved = sheets.flatMap(({ face: title, say }) => [title, say]);
+    const was = moved.map((el) => [el.hidden, el.style.translate]);
+    for (const el of moved) [el.hidden, el.style.translate] = [false, ''];
+    const found = work(sheets);
+    moved.forEach((el, i) => ([el.hidden, el.style.translate] = was[i]));
+    // The measuring itself is no change to listen to.
+    watch.takeRecords();
+    if (before.length) heard(before);
+    return found;
   }
+
+  // A mask of those boxes, on a canvas of its own.
+  function mask(one, boxes, canvas = document.createElement('canvas')) {
+    one.cut(boxes);
+    [canvas.width, canvas.height] = [one.scratch.width, one.scratch.height];
+    canvas.getContext('2d').drawImage(one.scratch, 0, 0);
+    return canvas;
+  }
+  // The words of the views go by as their figures do: the sky opens about them wherever they are.
+  function place(one, { names: stays, views }) {
+    const p = budget.deck?.where || 0;
+    one.masks = [{ canvas: stays, x: 0 }, ...views.flatMap((canvas, n) => (Math.abs(n - p) < 1 ? [{ canvas, x: (n - p) * one.W }] : []))];
+  }
+  function cutSky(words) {
+    const outer = hero.getBoundingClientRect();
+    cuts = standing((sheets) => ({
+      names: mask(sky, from(outer, names())),
+      views: [words, ...sheets.map((sheet) => from(outer, sheetWords(sheet)))].map((boxes) => mask(sky, boxes)),
+    }));
+    place(sky, cuts);
+    at = budget.deck?.where || 0;
+  }
+
   function measure() {
     const outer = hero.getBoundingClientRect();
     const b = bar.getBoundingClientRect();
@@ -69,26 +124,91 @@
     fit(ground, W, UP + DOWN);
     fit(edge, W, 60);
     fit(caps, W, H);
+    fit(pictured, W, H);
     ground.style.top = `${bar.offsetTop - UP}px`;
-    tops = skyArt.tops(cap.querySelectorAll('.big .num s'), outer);
+    // While another view is on, the budget's own things are pushed about.
+    if (!own || own.W !== W || (!budget.deck?.away && !budget.deck?.moving)) own = { W, lines: from(outer, budgetWords()), tops: skyArt.tops(digits(), outer) };
     const me = $('.me', cap)?.getBoundingClientRect();
     face = me && { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 };
-    const cut = lines();
     lastLine = 0;
-    for (const { top, right } of cut) if (top < barY && top > barY - 90) lastLine = right;
-    sky.cut(cut);
+    for (const { top, right } of own.lines) if (top < barY && top > barY - 90) lastLine = right;
+    cutSky(own.lines);
+    const tops = standing((sheets) => sheets.map((sheet) => skyArt.tops(digits(sheet), outer)));
+    for (const { canvas } of others.splice(tops.length)) canvas.remove();
+    tops.forEach((found, i) => {
+      others[i] = { canvas: others[i]?.canvas || layer('caps'), tops: found };
+      fit(others[i].canvas, W, H);
+      if (!others[i].canvas.isConnected) cap.append(others[i].canvas);
+    });
+    layCaps();
+    shown = figures();
     drawn = shape();
+  }
+
+  // What lies on the figures goes with them.
+  function layCaps() {
+    const p = budget.deck?.where || 0;
+    [caps, ...others.map((one) => one.canvas)].forEach((canvas, n) => {
+      const by = (n - p) * W;
+      canvas.style.translate = by ? `${by.toFixed(1)}px 0` : '';
+      // Nothing of it goes beyond the colour: on a computer the list stands beside that.
+      canvas.style.clipPath = by ? `inset(0 ${Math.max(0, by).toFixed(1)}px 0 ${Math.max(0, -by).toFixed(1)}px)` : '';
+      canvas.style.visibility = Math.abs(n - p) < 1 ? '' : 'hidden';
+    });
   }
 
   // All that the drawings are cut to: the room, the words and the digits, and the colour of the page under them.
   function shape() {
     const outer = hero.getBoundingClientRect();
     const b = bar.getBoundingClientRect();
+    const words = [...budgetWords(), ...standing((sheets) => sheets.flatMap(sheetWords))];
     return [
       outer.width, outer.height, Math.round(b.top - outer.top), b.width, getComputedStyle(paper).backgroundColor, week.dataset.tone,
-      ...words().map((r) => [r.left - outer.left, r.top - outer.top, r.width, r.height].map(Math.round)),
-      ...[...cap.querySelectorAll('.big .num s')].map((s) => s.style.getPropertyValue('--n') + (s.matches('.d') ? '' : s.textContent)),
+      ...words.map((r) => [r.left - outer.left, r.top - outer.top, r.width, r.height].map(Math.round)),
+      figures(),
     ].join();
+  }
+
+  // ---- the small header
+
+  function fitLow() {
+    if (!air.kind || pending !== null || !cap.classList.contains('tight')) return;
+    const outer = capbg.getBoundingClientRect();
+    const [wide, high] = [capbg.offsetWidth, capbg.offsetHeight];
+    const at = skyArt.at(home);
+    const to = { x: at.x + cap.offsetLeft, y: at.y, W: wide, H: high, barY: high };
+    if (to.W === low.W && to.H === low.H) Object.assign(low, to);
+    else low.size(to);
+    lowCuts = standing((sheets) => ({
+      names: mask(low, []),
+      views: [[$('h1', cap), $('.big', cap)], ...sheets.map(({ name, sum }) => [name, sum])].map((heads) => mask(low, from(outer, heads.flatMap((el) => skyArt.words(el, '*'))))),
+    }));
+    place(low, lowCuts);
+    if (low.still.parentNode !== capbg) capbg.append(low.still, low.moving);
+    low.paint();
+    drawLow();
+  }
+  const lowSeen = () => (air.kind && low.still.isConnected && cap.classList.contains('tight') && !budget.covered?.(home) ? [0, low.H] : null);
+  function drawLow(part = lowSeen()) {
+    if (part) low.draw(part);
+  }
+
+  // A view slides to another: the sky and the ground stand still, and what is cut out and what lies on figures go by.
+  function slides() {
+    const p = budget.deck?.where || 0;
+    if (p === at) return;
+    at = p;
+    if (!air.kind || pending !== null || !cuts) return;
+    layCaps();
+    mask(sky, from(hero.getBoundingClientRect(), names()), cuts.names);
+    place(sky, cuts);
+    sky.compose();
+    dirty = true;
+    draw();
+    if (!lowSeen() || !lowCuts) return;
+    place(low, lowCuts);
+    low.compose();
+    drawLow();
   }
 
   // ---- what lies on the bar
@@ -190,7 +310,7 @@
   function lay(full) {
     const r = seeded(3);
     [snow, pile, puddle, ball, cloud, blown, hand, sky.holes] = [[], [], null, null, null, [], null, []];
-    const at = felt ? felt.x : spotOf();
+    const at = felt ? felt.x : (budget.deck?.stand(spotOf(), barW) ?? spotOf());
     const lies = air.lying();
     deep = air.level;
     if (lies === 'snow' && air.level > 0) {
@@ -230,6 +350,9 @@
     G.clearRect(0, 0, W, UP + DOWN);
     G.save();
     G.translate(MARGIN, UP);
+    // The taller bar of the other views has round ends, and the snow follows them.
+    const round = 10 * clamp(budget.deck?.where || 0, 0, 1);
+    const corner = (x) => (Math.min(x, barW - x) >= round ? 0 : round - Math.sqrt(Math.max(0, round * round - (round - Math.min(x, barW - x)) ** 2)));
     // It stands in the snow, not on it.
     if (ball) drawBall();
     if (snow.length) {
@@ -241,8 +364,9 @@
         const at = (n) => snow[clamp(n, 0, snow.length - 1)];
         return (at(i - 2) + 2 * at(i - 1) + 3 * at(i) + 2 * at(i + 1) + at(i + 2)) / 9;
       };
-      snow.forEach((s, i) => i > 1 && i < snow.length - 2 && G.lineTo(i * STEP, s > 0.25 || soft(i) > 0.4 ? -soft(i) : 1.2));
-      G.lineTo(barW - 3, 1.2);
+      snow.forEach((s, i) => i > 1 && i < snow.length - 2 && G.lineTo(i * STEP, corner(i * STEP) + (s > 0.25 || soft(i) > 0.4 ? -soft(i) : 1.2)));
+      G.lineTo(barW - 3, corner(barW - 3) + 1.2);
+      for (let x = barW - 3; round && x > 3; x -= 3) G.lineTo(x, corner(x) + 1.2);
       G.closePath();
       const g = G.createLinearGradient(0, -Math.max(8, air.level * 24), 0, 1.5);
       g.addColorStop(0, '#ffffff');
@@ -352,7 +476,11 @@
     skyArt.edge(E, W, { dark: getComputedStyle(paper).backgroundColor !== 'rgb(255, 255, 255)' });
     E.restore();
   }
-  const drawCaps = () => skyArt.caps(C, W, H, tops, face);
+  function drawCaps() {
+    skyArt.caps(C, W, H, own.tops, null);
+    skyArt.caps(F, W, H, [], face);
+    for (const { canvas, tops } of others) skyArt.caps(canvas.getContext('2d'), W, H, tops, null);
+  }
 
   // ---- what moves
 
@@ -478,9 +606,9 @@
     for (const b of bits) if (!b.front) bit(ctx, b, b.x, b.y);
   };
   // The part of the sky in sight, from its top down: none of it under a page, the receipt photo or the small header,
-  // which is a plain blue of its own, nor where the paper has slid up over it.
+  // which has a sky of its own, nor where the paper has slid up over it.
   function seen() {
-    if (!air.kind || pending !== null || budget.covered?.(home) || cap.classList.contains('tight') || week.classList.contains('sw-gone') || week.dataset.tone === 'past') return null;
+    if (!air.kind || pending !== null || budget.covered?.(home) || cap.classList.contains('tight')) return null;
     const [sheet, under] = [hero.getBoundingClientRect(), paper.getBoundingClientRect()];
     const from = Math.max(0, app.getBoundingClientRect().top - sheet.top);
     // On a computer the paper stands beside it. Elsewhere the sky shows in the notches of its round corners.
@@ -598,6 +726,8 @@
   }
   // What the piggy shakes off lands beside it, on the bar.
   function shed(x, much) {
+    // On a page, a sheet or the small header it is not over the bar.
+    if (budget.stack.length || !budget.sheet.hidden || cap.classList.contains('tight')) return;
     if (air.kind === 'leaves') {
       for (let i = 0; i < 1 + much * 4; i++) bits.push({ t: 'leaf', x: x + MARGIN + rand(-16, 16), y: barY - rand(24, 44), z: 1, vx: (i % 2 ? 1 : -1) * rand(40, 110), vy: rand(-130, -60), k: 0.8, r: rand(0, 6), vr: rand(-9, 9), p: rand(0, TAU), s: Math.floor(rand(0, 15)), a: 1, kicked: true, front: i % 2 === 0 });
     } else if (snow.length) {
@@ -650,6 +780,8 @@
     },
   });
 
+  air.places.add({ name: 'cap', sky: low, step() {}, draw: drawLow, seen: lowSeen });
+
   // ---- the piggy and it
 
   let felt = null; // where the piggy is on the bar, by its last drawing: { x, up, v }
@@ -657,8 +789,8 @@
   let trodden = null;
   function feel(p) {
     if (!air.kind || !barW) return;
-    // Away from the budget, or carried there, it leaves what lies on the bar alone.
-    if (budget.deck?.away || budget.deck?.moving || budget.piggy.visiting) return void (felt = null);
+    // On a page, or carried along by a swipe, it leaves what lies on the bar alone.
+    if (budget.stack.length || budget.deck?.moving) return void (felt = null);
     let [x, up] = [p.x, p.h + p.up];
     if (hands.free) {
       const offset = foot.getBoundingClientRect().left - app.getBoundingClientRect().left;
@@ -720,7 +852,7 @@
     }
   }
 
-  const free = () => hands.under === 'bar' && !hands.free && !past();
+  const free = () => hands.under === 'bar' && !hands.free;
   const SCENE = {
     snow: () => (pet.bony ? [...pet.chatter(), ...pet.chatter()] : [...pet.shiver(1.3), ...pet.catchFlake()]),
     rain: () => [pet.wait(0.5, 'wow', [1, -4]), ...(pet.bony ? pet.chatter() : pet.splash(puddle.x))],
@@ -797,12 +929,25 @@
     } else start(seconds, true);
   }
 
+  // The full show, on whichever view is on, without the piggy's part.
+  let owes = false; // to be played once there are figures
+  function showAll() {
+    if (!air.kind || calm()) return;
+    if (pending !== null) return void (owes = true);
+    begins = false;
+    start(PLAYS[air.kind], true);
+  }
+
   // Takes all of it off the page.
   function clear() {
     pending = null;
+    owes = false;
     clearInterval(waits);
     clearTimeout(later);
-    for (const canvas of layers) canvas.remove();
+    clearTimeout(rolling);
+    week.classList.remove('rolls');
+    for (const canvas of [...layers, ...others.map((one) => one.canvas)]) canvas.remove();
+    [others, own, cuts, lowCuts] = [[], null, null, null];
     [snow, pile, puddle, ball, cloud, blown, hand, sky.holes, deep, dirty] = [[], [], null, null, null, [], null, [], 0, false];
     Object.assign(pet, { wind: 0, load: 0, laden: '' });
     pet.wake();
@@ -813,7 +958,7 @@
     $('.sky', hero).append(sky.still, sky.moving);
     foot.append(ground);
     paper.append(edge);
-    cap.append(caps);
+    cap.append(caps, pictured);
   }
 
   // A copy of a picture as it is now, over the picture itself, which goes.
@@ -839,18 +984,22 @@
     [bits, ripples, owed, shower] = [[], [], 0, 0];
     pet.laden = '';
     // What stood there goes over into the new picture; without it, both would be gone for a moment.
-    if (!first && !calm()) layers.forEach(fades);
+    if (!first && !calm()) [...layers, ...others.map((one) => one.canvas)].forEach(fades);
     if (playing) begins = false;
     redraw(calm() || !(playing || begins));
     draw();
+    fitLow();
     // Only now that it is laid out is it in sight, and goes on.
     if (!calm()) air.go();
     // What it measured may still be on its way into place.
     soon();
     if (!playing) {
       clearInterval(waits);
+      if (owes) showAll();
+      owes = false;
       return flyOff(off);
     }
+    owes = false;
     start(PLAYS[air.kind]);
     perform();
     flyOff(off);
@@ -876,6 +1025,19 @@
     drawCaps();
     dirty = true;
     draw();
+    fitLow();
+  }
+
+  // Figures are about to roll in: what lies on the digits goes, and the words are measured again after.
+  let rolling = 0;
+  let shown = ''; // the figures as last seen
+  function rolls() {
+    week.classList.add('rolls');
+    clearTimeout(rolling);
+    rolling = setTimeout(() => {
+      week.classList.remove('rolls');
+      recut();
+    }, 1100);
   }
 
   // Words, digits, width, colour and fonts change under it: once they have come to rest it is cut to them anew, if
@@ -888,10 +1050,11 @@
     later = setTimeout(refit, wait);
   }
   function refit() {
-    if (!air.kind || past() || budget.stack.length || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
+    if (!air.kind || budget.deck?.moving || budget.stack.length || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
     if (home.scrollTop >= 1) {
+      fitLow();
       if (pending !== null || !seen()) return;
-      sky.cut(lines());
+      cutSky(from(hero.getBoundingClientRect(), budgetWords()));
       sky.paint();
       drawn = '';
       return draw();
@@ -907,14 +1070,27 @@
     drawn = '';
     soon(200);
   };
-  const watch = new MutationObserver((all) => {
+  let small = false; // whether the small header stood, as last seen
+  function heard(all) {
     // Back on the budget, or on this week.
     if (all.some(({ target }) => target === week)) air.go();
-    if (air.kind && all.some(({ target, attributeName }) => {
-      const el = target.nodeType === 1 ? target : target.parentElement;
-      return attributeName === 'inert' || el === week || el === budget.sheet || el?.closest(WORDS);
-    })) soon();
-  });
+    // The header comes or goes: it has its sky at once, and the big one is drawn again as it shows.
+    if (cap.classList.contains('tight') !== small) {
+      small = !small;
+      if (small) fitLow();
+      else draw();
+      air.go();
+    }
+    if (!air.kind) return;
+    const elements = all.map(({ target, attributeName }) => [target.nodeType === 1 ? target : target.parentElement, attributeName]);
+    // Whoever changed them.
+    if (pending === null && elements.some(([el]) => el?.closest('.big, .sw-sum')) && figures() !== shown) {
+      shown = figures();
+      rolls();
+    }
+    if (elements.some(([el, name]) => name === 'inert' || el === week || el === budget.sheet || el?.closest(`${WORDS}, ${SHEETS}`))) soon();
+  }
+  const watch = new MutationObserver(heard);
   watch.observe(app, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'data-tone'] });
   watch.observe(budget.sheet, { attributeFilter: ['hidden'] });
   addEventListener('resize', () => soon(250));
@@ -931,18 +1107,19 @@
     const outer = hero.getBoundingClientRect();
     return [e.clientX - outer.left - MARGIN, barY - (e.clientY - outer.top)];
   }
-  const able = () => air.kind && pending === null && !past() && home.scrollTop < 40 && !budget.stack.length && budget.sheet.hidden;
+  const able = () => air.kind && pending === null && home.scrollTop < 40 && !budget.stack.length && budget.sheet.hidden;
 
   function take(e) {
     if (!able() || !e.isPrimary || e.button || e.target.closest('.pet, .thing, button, a, input, .menu, .notice, .paper')) return;
     const [x, up] = where(e);
-    const onBar = up < 26 && up > -24;
-    if (snow.length && onBar) hand = { does: 'brush' };
-    else if (ball && Math.hypot(x - ball.x, up - 11 - ball.up) < 26) hand = { does: 'ball' };
-    else if (cloud && Math.hypot(x + MARGIN - cloud.x, (barY - up - cloud.y) * 1.4) < 46) hand = { does: 'cloud' };
-    else if (puddle && onBar && Math.abs(x - puddle.x) < puddle.w + 6) hand = { does: 'puddle' };
-    else if (up < 38 && up > -22 && pile.some((l) => Math.abs(l.x - x) < 14)) hand = { does: 'pile' };
-    else if (air.kind === 'fog' && up < 52 && up > -20) hand = { does: 'fog' };
+    // Only above the top of the bar: a touch on the bar itself opens it or swipes, as without weather.
+    const over = up > -2;
+    if (snow.length && over && up < Math.max(14, groundAt(x) + 8)) hand = { does: 'brush' };
+    else if (ball && over && Math.hypot(x - ball.x, up - 11 - ball.up) < 26) hand = { does: 'ball' };
+    else if (cloud && over && Math.hypot(x + MARGIN - cloud.x, (barY - up - cloud.y) * 1.4) < 46) hand = { does: 'cloud' };
+    else if (puddle && over && up < 26 && Math.abs(x - puddle.x) < puddle.w + 6) hand = { does: 'puddle' };
+    else if (over && pile.some((l) => Math.abs(l.x - x) < 14 && up < l.y + 12)) hand = { does: 'pile' };
+    else if (air.kind === 'fog' && over && up < 52) hand = { does: 'fog' };
     else hand = { does: 'sky' };
     Object.assign(hand, { id: e.pointerId, x, up, x0: x, up0: up, t: e.timeStamp, v: 0, path: 0 });
     if (hand.does === 'sky') return;
@@ -1086,12 +1263,14 @@
     if (type === 'touchmove' && e.cancelable) e.preventDefault();
   }, { capture: true, passive: false });
 
-  // The weather there is, which the piggy goes by too, on the budget and nowhere else.
+  // The weather there is, which the piggy goes by too.
   budget.sky = {
-    set, plays, shed,
+    set, plays, shed, rolls,
+    show: showAll,
+    slide: slides,
     flicker: air.flicker,
     get kind() {
-      return budget.piggy.visiting ? '' : air.kind;
+      return air.kind;
     },
     get night() {
       return air.night;
@@ -1106,15 +1285,6 @@
     get windy() {
       return air.windy();
     },
-    // New figures are about to roll in: what lies on the digits goes, and the words are measured again after.
-    rolls() {
-      const week = $('.week', home);
-      week.classList.add('rolls');
-      setTimeout(() => {
-        week.classList.remove('rolls');
-        recut();
-      }, 1100);
-    },
     // The fog about the piggy, blown away.
     part: (dx, up, r) => felt && (part(felt.x + MARGIN + dx, barY - up, r), air.go()),
     star() {
@@ -1123,7 +1293,7 @@
     },
     // How deep the snow is that it stands in.
     get deep() {
-      return snow.length && !budget.piggy.visiting ? air.level * DEEPEST : 0;
+      return snow.length && !budget.stack.length ? air.level * DEEPEST : 0;
     },
     get level() {
       return air.level;

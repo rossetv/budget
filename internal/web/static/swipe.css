@@ -282,17 +282,17 @@
 .week.sw-gone :is(.cap h1, .big, .stay > .say, .setit, .split),
 .week[data-view]:not(.busy, .pulled) .sync,
 .week:is(.busy, .pulled) .sw-age,
-.week.sw-gone :is(.wx, .petheap) {
+.week.sw-gone .petheap {
   visibility: hidden;
 }
-.week.sw-gone .paper > :not(.sw-lists) {
+.week.sw-gone .paper > :not(.sw-lists, .wx) {
   display: none;
 }
 .week[data-view] ~ .now,
 #home:has(.week[data-view]) ~ .now {
   display: none;
 }
-.sw-moving :is(.wx, .petheap) {
+.sw-moving .petheap {
   opacity: var(--here, 1);
 }
 .week[data-view] .foot[hidden],
@@ -318,8 +318,9 @@
   inset: 0 0 auto;
   min-height: calc(100cqh - 68px - 44px);
 }
+/* Sideways only: the snow on its upper edge stands over it. */
 .sw-moving .paper {
-  overflow: clip;
+  overflow-x: clip;
 }
 .week[data-view] .sw-panel.here {
   position: relative;

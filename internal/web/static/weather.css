@@ -23,12 +23,8 @@
   transform: translateY(var(--y));
 }
 .cap:has(.menu:not([hidden])) .wx.wx-caps,
-.week.rolls .wx.wx-caps {
+.week.rolls .wx.wx-caps:not(.wx-face) {
   opacity: 0;
-}
-/* the weather is today's: an earlier week or month has none */
-.week[data-tone='past'] .wx {
-  visibility: hidden;
 }
 /* in a computer's window the list stands beside the colour, not under it, and stays as it is */
 @container app (min-width:760px) and (min-height:560px) {

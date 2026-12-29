@@ -383,6 +383,7 @@
     // Drawn anew at rest on the budget's view, nothing has moved for the piggy, which may be asleep.
     if (moving || at) budget.piggy?.moved();
     budget.deck.onMove?.(p);
+    budget.sky?.slide?.();
     if (!left && p > 0.02) {
       left = true;
       besides();
@@ -444,6 +445,8 @@
     // Whether the age of the figures is said depends on the view: an earlier week has none.
     if (view.page.period) budget.sayAge(true);
     budget.deck.onTurn?.(views[at]);
+    // Another view opens: the weather plays at full for a moment.
+    budget.air?.opens();
   }
   // Which view is on, for the styles, the keyboard and who reads the page aloud.
   function settled() {
@@ -713,6 +716,10 @@
       return at ? sheets[at - 1].sum : undefined;
     },
     whole: () => ({ bar, parts, camera: () => camera(p) }),
+    // Of each view but the budget's, for what is drawn about its words.
+    get sheets() {
+      return on() ? sheets : [];
+    },
     row: (id) => groups.flatMap((one) => one.items).find((row) => row.id === id),
   };
 }
