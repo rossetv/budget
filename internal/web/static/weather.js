@@ -592,7 +592,8 @@
       restack(true);
       pet.blown(ends);
     }
-    pet.load = calm() && (kind === 'snow' || kind === 'leaves') ? level : 0;
+    pet.load = full && (kind === 'snow' || kind === 'leaves') ? level : 0;
+    pet.wake();
     [drawnLevel, dirty] = [-1, true];
   }
   function fill() {

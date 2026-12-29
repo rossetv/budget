@@ -104,6 +104,15 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather that stands whole lies on the piggy too', async () => {
+      const page = await home(dev);
+      for (const kind of ['snow', 'leaves']) {
+        await page.run(`budget.sky.set(${scene(kind)})`);
+        await page.until(`budget.piggy.pet.load > 0.5 && budget.piggy.pet.laden.startsWith('${kind} 0.')`, `${kind} on the piggy`);
+      }
+      await finished(page);
+    });
+
     await check('weather a tap on the blue plays it again, and a light is never close upon another', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('thunder')})`);
