@@ -314,6 +314,110 @@ export default async function weather(helpers) {
   }
 
   await withState('swipe', 'alex', async (dev) => {
+    // A second piece of sky, in the bar of Settings, beside the home's; no words are cut out of either, so that what
+    // falls can be compared. The clock goes by hand.
+    async function twoSkies(page) {
+      await page.run('budget.askHouse()');
+      await page.run(`budget.sky.set(${scene('snow')}); budget.air.hold(); budget.air.start(1000)`);
+      await page.run(`(() => {
+        const { air, skyIn, skyArt } = budget;
+        window.home_ = [...air.places].find(({ name }) => name === 'home');
+        home_.sky.masks = [];
+        window.add_ = (name, measures) => {
+          const sky = skyIn({ name, sort: 'band' });
+          sky.masks = [];
+          sky.size(measures);
+          const place = { name, sky, seen: () => [0, sky.H], step() {}, draw: (seen) => sky.draw(seen), alive: () => false };
+          air.places.add(place);
+          return place;
+        };
+        budget.push('settings');
+        const lead = document.querySelector('.screen.over .lead');
+        window.band_ = add_('band', { ...skyArt.at(lead), W: lead.clientWidth, H: 100, barY: 80 });
+        lead.prepend(band_.sky.moving);
+        // Of the part both show, with room for a flake that lies on the floor of the band: whether it is the same, and how
+        // much there is in it. Drawn at another place on its canvas, a flake comes out a shade other.
+        window.both_ = () => {
+          const [a, b] = [home_, band_].map(({ sky }) => sky.moving.getContext('2d').getImageData(0, band_.sky.y - sky.y, sky.W, 65).data);
+          return { same: a.every((v, i) => Math.abs(v - b[i]) < 16), ink: a.reduce((n, v, i) => n + (i % 4 === 3 && v > 100), 0) };
+        };
+      })()`);
+    }
+
+    await check('weather two screens in sight show the same flakes, on the way in and in a drag back', async () => {
+      const page = await home(dev);
+      await twoSkies(page);
+      const touch = (type, x) => page.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 400 }] });
+      const moment = async (when) => {
+        const { drawn, same, ink } = await page.run(`(() => ({ drawn: budget.air.run(0.2), ...both_() }))()`);
+        expect(drawn.home === 12 && drawn.band === 12, `${when} the home drew ${drawn.home} times and the bar ${drawn.band} times in 12 frames`);
+        expect(ink > 20, `${when} next to nothing falls: ${ink}`);
+        expect(same, `${when} the two show other flakes`);
+      };
+      for (let i = 0; i < 3; i++) await moment('on the way in');
+      await page.until('budget.stack[0].x === 0', 'Settings to stand');
+      await moment('at rest');
+      const [told, stands] = await page.run(`[band_.sky.y, document.querySelector('.screen.over .lead').getBoundingClientRect().top - budget.app.getBoundingClientRect().top]`);
+      expect(told === stands, `the bar stands at ${stands} and its sky takes it for ${told}`);
+      await touch('touchStart', 5);
+      for (const x of [60, 120, 195]) {
+        await touch('touchMove', x);
+        await moment('in the drag');
+      }
+      expect((await page.run('budget.stack[0].x')) > 100, 'the page is not dragged');
+      await touch('touchEnd');
+      for (let i = 0; i < 3; i++) await moment('let go of');
+      await finished(page);
+    });
+
+    await check('weather a flake lands on the floor of each sky, and falls on in a deeper one', async () => {
+      const page = await home(dev);
+      await twoSkies(page);
+      const { landed, floors, seen } = await page.run(`(() => {
+        const { air } = budget;
+        const deep = add_('deep', { x: 0, y: 0, W: 390, H: 800, barY: 780 });
+        const flake = { ...air.falls[0], big: false, z: 1, k: 1, a: 1, vy: 400, sway: 0, x: 200, y: 20 };
+        air.falls = [flake];
+        const landed = [];
+        for (const { name, sky } of [home_, band_, deep]) {
+          const { lands } = sky;
+          sky.lands = (b) => (b === flake && landed.push([name, b.y]), lands(b));
+        }
+        const inks = ({ sky }) => {
+          const { a: k } = sky.moving.getContext('2d').getTransform();
+          return sky.moving.getContext('2d').getImageData(Math.round((flake.x - sky.x) * k), Math.round((flake.y - sky.y) * k), 1, 1).data[3] > 100;
+        };
+        for (let i = 0; i < 120 && landed.length < 2; i++) air.run(1 / 60);
+        air.run(0.05);
+        return { landed, floors: { home: home_.sky.y + home_.sky.barY, band: band_.sky.y + 80 }, seen: [home_, deep].map(inks) };
+      })()`);
+      expect(landed.map(([name]) => name).join() === 'band,home', `it landed in ${JSON.stringify(landed)}`);
+      // It falls 7 pixels a frame, and the snow on the bar is some 20 deep.
+      for (const [name, y] of landed) expect(Math.abs(y - floors[name]) < 32, `in ${name} it landed at ${y}, and the floor is at ${floors[name]}`);
+      expect(!seen[0] && seen[1], `once it lay on the home, it showed there: ${seen[0]}, and in the deeper sky: ${seen[1]}`);
+      await finished(page);
+    });
+
+    await check('weather it lies deeper while the home is out of sight, and the home comes back to that', async () => {
+      const page = await home(dev);
+      await twoSkies(page);
+      await page.run('budget.air.run(0.1)');
+      const before = await inked(page);
+      const { drawn, rose } = await page.run(`(() => {
+        const { seen } = home_;
+        home_.seen = () => null;
+        const { level } = budget.air;
+        const drawn = budget.air.run(20);
+        home_.seen = seen;
+        return { drawn, rose: budget.air.level - level };
+      })()`);
+      expect(drawn.home === 0 && drawn.band === 1200, `out of sight the home drew ${drawn.home} times, and the bar ${drawn.band} times`);
+      expect(rose > 0.1, `the level rose by ${rose}`);
+      await page.run('budget.air.run(0.1)');
+      expect((await inked(page)) > before * 1.1, 'the snow on the bar is as low as it was');
+      await finished(page);
+    });
+
     await check('weather on another view the piggy leaves the snow on the budget’s bar as it lies', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('snow', { level: 1 })})`);
