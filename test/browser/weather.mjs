@@ -57,8 +57,8 @@ const COVERED = `(() => {
 export default async function weather(helpers) {
   const { withState, check, open, finished, expect, pause, phone, computer } = helpers;
 
-  // A page with its figures in place, and no weather yet.
-  async function home(dev, { size = phone, dark = false, calm = false } = {}) {
+  // A page with its figures in place, and no weather. fresh: it has had none yet, and moves in full as the first comes.
+  async function home(dev, { size = phone, dark = false, calm = false, fresh = false } = {}) {
     const page = await open(dev.address, size, dark, calm && ((p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })));
     await page.until(`!!budget.view.page && document.querySelector('.bar').clientWidth > 0 && !document.querySelector('.week.blank')`, 'the figures');
     // The figures roll in.
@@ -67,6 +67,7 @@ export default async function weather(helpers) {
     // a time of its own choosing: to it the weather is still being asked for.
     await page.run(`budget.piggy.pet.fidget = 1e9, Object.defineProperty(budget.whereabouts, 'asking', { get: () => true })`);
     await page.until('!budget.piggy.entering && !budget.piggy.pet.act && !budget.piggy.pet.queue.length', 'the piggy to stand');
+    if (!fresh) await page.run(`(budget.sky.set(${scene('sun')}), budget.air.rest(), budget.sky.set(null))`);
     return page;
   }
   const state = (page) => page.run('budget.sky.state');
@@ -127,6 +128,30 @@ export default async function weather(helpers) {
         expect(!before, `${kind} plays without being asked`);
         expect(left > PLAYS[kind] - 0.5 && left <= PLAYS[kind], `${kind} plays ${left} seconds`);
       }
+      await finished(page);
+    });
+
+    await check('weather that comes as the app opens moves in full for a moment, and told again or back later it does not', async () => {
+      const page = await home(dev, { fresh: true });
+      const [came, again, other, back] = await page.run(`(() => {
+        const left = (weather) => {
+          budget.sky.set(weather);
+          const { left } = budget.sky.state;
+          budget.air.run(8);
+          return left;
+        };
+        budget.air.hold();
+        return [left(${scene('snow')}), left(${scene('snow', { level: 0.7 })}), left(${scene('rain')}), (left(null), left(${scene('snow')}))];
+      })()`);
+      expect(came > 2 && came < PLAYS.snow, `as it came it had ${came} seconds of full motion`);
+      expect(!again && !other && !back, `later it had ${again}, ${other} and ${back}`);
+      await finished(page);
+    });
+
+    await check('weather whose show is still to come has no other opening before it', async () => {
+      const page = await home(dev, { fresh: true });
+      await byHand(page, `${scene('snow')}, true`);
+      expect((await state(page)).left === 0, 'it plays before its show');
       await finished(page);
     });
 

@@ -927,6 +927,7 @@
     air.start(seconds);
   }
 
+  let came = false; // whether there has been weather since the app was opened
   // The weather there is, or none.
   // begin: it is to play soon, and lies there until then as it does at the start of that.
   function set(next, begin = false) {
@@ -937,7 +938,14 @@
     air.set(next, begins && !again);
     if (!air.kind) return clear();
     mount();
-    if (!again) return show(false, first, had);
+    const opens = !came && !begins;
+    came = true;
+    if (!again) {
+      show(false, first, had);
+      // As a page does when it opens. A show that is to come is the opening itself.
+      if (opens) air.opens();
+      return;
+    }
     if (pending !== null) return;
     // With less motion a new depth is there in one step.
     if (calm() && air.level !== level) {
