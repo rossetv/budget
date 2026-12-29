@@ -852,6 +852,37 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather told again under a dry sky, what fell since reaches the bar, and what was swept away stays away', async () => {
+      const page = await home(dev);
+      const cloudy = (kind, level, more) => scene('cloud', { wet: { kind, level }, ...more });
+      const high = (weather) => page.run(`(budget.sky.set(${weather}), budget.air.run(0.1), ${HEIGHT})`);
+      for (const kind of ['snow', 'rain']) {
+        await byHand(page, 'null');
+        await byHand(page, cloudy(kind, 0.8));
+        await page.run('budget.air.run(0.1)');
+        const fresh = await page.run(HEIGHT);
+        await page.run('budget.sky.set(null)');
+        const before = await high(cloudy(kind, 0.1));
+        const after = await high(cloudy(kind, 0.8));
+        expect(before < fresh / 2 && after > fresh * 0.8, `${kind} stood ${before} high, then ${after}, and laid afresh ${fresh}`);
+      }
+      // None was left by day.
+      await high(scene('sun', { wet: { kind: 'snow', level: 0.6 }, thaw: 0 }));
+      expect((await high(scene('sun', { wet: { kind: 'snow', level: 0.6 }, thaw: 0, night: '1' }))) > 8, 'snow on a bar that had none');
+
+      await high(cloudy('snow', 0.6));
+      const whole = await inked(page);
+      const bar = await page.run(`(({ left, right, top }) => ({ left, right, y: top - 5 }))(document.querySelector('.bar').getBoundingClientRect())`);
+      await drag(page, { x: bar.left + 40, y: bar.y }, bar.right - 10);
+      await page.run('budget.air.run(2)');
+      const swept = await inked(page);
+      expect(swept < whole * 0.7, `of ${whole} there is ${swept} after sweeping`);
+      await high(cloudy('snow', 0.6, { windy: true }));
+      await page.run('budget.air.run(2)');
+      expect((await inked(page)) < swept * 1.1, `told again, ${swept} became ${await inked(page)}`);
+      await finished(page);
+    });
+
     await check('weather the wind that drops under the same sky leaves the piggy’s ears', async () => {
       const page = await home(dev);
       await byHand(page, scene('sun', { windy: true }));

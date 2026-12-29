@@ -187,7 +187,7 @@
       const views = [[$('h1', cap), $('.big', cap)], ...sheets.map(({ name, sum }) => [name, sum])].map((heads) => from(outer, heads.flatMap((el) => skyArt.words(el, '*'))));
       const me = $('.me', cap);
       low.words = [...views.flat(), ...(me ? from(outer, [me.getBoundingClientRect()]) : [])];
-      return { names: mask(low, []), views: views.map((boxes) => mask(low, boxes)) };
+      return { names: mask(low, [], lowCuts?.names), views: views.map((boxes, i) => mask(low, boxes, lowCuts?.views[i])) };
     });
     place(low, lowCuts);
     if (low.still.parentNode !== capbg) capbg.append(low.still, low.moving);
@@ -671,6 +671,7 @@
   function gather(dt) {
     const was = deep;
     deep = air.level;
+    const falls = air.falling() && ['snow', 'rain', 'thunder', 'leaves'].includes(air.kind);
     if (deep < was) {
       // The sun takes it, and it drips.
       snow.forEach((s, i) => (snow[i] = (s * deep) / was < 0.3 ? 0 : (s * deep) / was));
@@ -679,11 +680,12 @@
       dirty = true;
       if (air.kind === 'sun') owed += dt * 7;
       for (; owed > 1; owed--) drip();
-    } else if (['snow', 'rain', 'thunder', 'leaves'].includes(air.kind) && (air.falling() || deep > was)) {
-      const pace = air.falling() ? dt * air.slow() : 0;
+    } else if (falls || deep > was) {
+      // Under a dry sky there is only what came down since it was last told.
+      const pace = falls ? dt * air.slow() : 0;
       const more = Math.max(pace, (deep - was) / air.GROWS) * FILLS;
       // What is heaped higher than the depth gives sinks as fast as what is missing fills.
-      if (air.kind === 'snow') snow.forEach((s, i) => {
+      snow.forEach((s, i) => {
         const most = lain(i * STEP);
         const now = s < most ? Math.min(most, s + more) : Math.max(most, s - pace * FILLS);
         if (now === s) return;
@@ -695,7 +697,7 @@
         dirty = true;
       }
       // On a piggy that stands still it comes to lie as well.
-      if (air.falling() && !air.rainy() && felt && Math.abs(felt.v) < 25 && felt.up < 2 && !hands.free && !budget.piggy.entering && pet.load < air.level) pet.load = Math.min(air.level, pet.load + (dt * air.slow() * (0.5 + air.level * 0.5)) / 8);
+      if (falls && !air.rainy() && felt && Math.abs(felt.v) < 25 && felt.up < 2 && !hands.free && !budget.piggy.entering && pet.load < air.level) pet.load = Math.min(air.level, pet.load + (dt * air.slow() * (0.5 + air.level * 0.5)) / 8);
     }
     // The wind takes one heap to the other end, a few leaves at a time.
     if (blown.length) {
@@ -920,8 +922,8 @@
       // The ball is out by day.
       if (air.night !== dark) ball = air.kind === 'sun' && !air.night ? { x: beside(30), v: 0, up: 0, vu: 0, r: 0 } : null;
       recut();
-      // What lies there now is of another kind.
-      if (air.lying() !== had) lay(!begins);
+      // What lies there now is of another kind, or there was none. More of the same is added as it goes on.
+      if (air.lying() !== had || (!level && air.level > 0)) lay(!begins);
       // The wind may have risen or dropped. Full motion has its own.
       if (!air.left) {
         settles();
