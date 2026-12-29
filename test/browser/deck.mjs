@@ -338,6 +338,20 @@ async function figures(helpers) {
       await finished(page);
     });
 
+    await check('deck the savings and the investments name what their own figure leaves out', async () => {
+      const page = await home(dev.address, phone, onNew(answers(`/^\\/api\\/accounts$/`, `(all) => ({
+        ...all,
+        left_out: [...all.accounts.filter((a) => a.kind === 'savings'), ...all.assets.filter((a) => a.kind === 'shares').slice(0, 2)].map((a) => ({ id: a.id, name: a.name, why: 'rate' })),
+      })`)));
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      for (const id of ['savings', 'investments']) {
+        await to(page, id);
+        const [line, rows] = await page.run(`[document.querySelector('.sw-panel.here .sw-left')?.textContent || '', [...document.querySelectorAll('.sw-panel.here .sw-line b')].map((b) => b.textContent)]`);
+        expect(line.startsWith('Without ') && rows.some((name) => line.includes(name)), `the ${id} say “${line}”`);
+      }
+      await finished(page);
+    });
+
     await check('deck what never moved money, or no known amount, is not among what went in and out', async () => {
       const page = await home(dev.address, phone, onNew(answers(`/\\/entries$/`, `(got) => ({
         ...got,

@@ -85,24 +85,31 @@
   const rows = (items, rich) =>
     h('ul', items.map((row) => budget.worth.line(row, data.currency, { rich, closes: more.get(row.id)?.closes, jumps: more.get(row.id)?.jumps })));
 
+  // A name said under the figure is not said again, unless the list has the reason for it.
+  function missing(id) {
+    const own = id !== 'worth' && new Set(group(id).items.map((row) => row.id));
+    const out = data.left_out.filter((one) => !own || own.has(one.id));
+    return budget.worth.left(oneShort(leftOf(id)) ? out.filter((one) => one.why === 'gone') : out);
+  }
   const PANELS = {
     worth: () => [
       ...bankBoxes(data.accounts),
       top('Everything', 'Add something you own'),
       groups.map((one) => h('section', { 'data-group': one.id }, h('.day', h('h3', one.name), h('span', known(one.id) ? amount(one.worth) : '')), rows(one.items))),
-      // A name said under the figure is not said again, unless the list has the reason for it.
-      budget.worth.left(oneShort(leftOf('worth')) ? data.left_out.filter((one) => one.why === 'gone') : data.left_out),
+      missing('worth'),
     ],
     savings: () => [
       ...bankBoxes(group('savings').items.map((row) => row.of)),
       top('Accounts'),
       rows(group('savings').items),
+      missing('savings'),
       flows(),
     ],
     investments: () => [
       top('Holdings', 'Add a holding'),
       h('p.sw-cols', { 'aria-hidden': 'true' }, h('span', 'A year'), h('span', 'Since bought')),
       rows(group('investments').items, true),
+      missing('investments'),
     ],
   };
   // What went into the savings and out of them, the latest first. What never moved money is in neither, nor is what
