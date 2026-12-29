@@ -169,6 +169,23 @@ export default async function piggyPiles({ withState, check, open, finished, pho
       await finished(page);
     });
 
+    await check('piggy piles: a pile that gives way to another, or drops a step, fades out', async () => {
+      const page = await home();
+      for (const [what, step] of [['shopping', 3], ['eating', 1]]) {
+        const got = await page.run(`(() => {
+          budget.piggy.pile.lies('eating', 3);
+          pass_(1);
+          window.old_ = things_();
+          budget.piggy.pile.lies(${quoted(what)}, ${step});
+          return { old: old_.length, fading: old_.filter((el) => el.isConnected && el.getAnimations().length).length };
+        })()`);
+        expect(got.old && got.fading === got.old, `${what} ${step}: ${quoted(got)}`);
+        await page.until(`!old_.some((el) => el.isConnected)`, 'the pile before it to be gone');
+        await page.run(`budget.piggy.pile.goes()`);
+      }
+      await finished(page);
+    });
+
     await check('piggy piles: a first line that speaks of a limit is not said where none is set', async () => {
       const page = await home();
       const said = await page.run(`(() => {

@@ -96,7 +96,7 @@
   function set(next, much) {
     const grows = next === what && much > step;
     clean();
-    if (!grows) Heap.clear();
+    if (!grows) Heap.fade();
     [what, step] = [next, much];
   }
 
