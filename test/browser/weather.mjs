@@ -47,8 +47,9 @@ export default async function weather(helpers) {
     await page.until(`!!budget.view.page && document.querySelector('.bar').clientWidth > 0 && !document.querySelector('.week.blank')`, 'the figures');
     // The figures roll in.
     await pause(1500);
-    // Nothing of the piggy's own accord: its steps stir what lies on the bar.
-    await page.run('budget.piggy.pet.fidget = 1e9');
+    // Nothing of the piggy's own accord: its steps stir what lies on the bar. Nor does its visit play the weather, at
+    // a time of its own choosing: to it the weather is still being asked for.
+    await page.run(`budget.piggy.pet.fidget = 1e9, Object.defineProperty(budget.whereabouts, 'asking', { get: () => true })`);
     await page.until('!budget.piggy.entering && !budget.piggy.pet.act && !budget.piggy.pet.queue.length', 'the piggy to stand');
     return page;
   }
