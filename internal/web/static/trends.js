@@ -61,7 +61,7 @@
       const symbol = cash(0, data.currency, true).replace('0', '');
       const tenths = at && figure < 9.95 ? Math.round(figure * 10) / 10 : Math.round(figure);
       const text = (mark, n) => `${sign}${mark}${n}${units[at]}`;
-      return [text(symbol, tenths), text(symbol, Math.round(figure))].find((one) => one.length <= 5) ?? text('', Math.round(figure));
+      return [text(symbol, tenths), text(symbol, Math.round(figure)), text('', tenths)].find((one) => one.length <= 5) ?? text('', Math.round(figure));
     }
     // As the server writes a bar's label, which en-GB does not for September.
     const date = (iso) => `${Number(iso.slice(8))} ${new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })}`;

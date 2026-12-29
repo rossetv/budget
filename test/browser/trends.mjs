@@ -319,6 +319,23 @@ export default async function trends({
   });
 
   await withState('trends', 'alex', async (dev) => {
+    await check('trends keep the tenth of a short amount by leaving out a currency written as letters', async () => {
+      const francs = telling(`(path, found) => {
+        if (!path.includes('/trends')) return;
+        found.currency = { code: 'CHF', decimals: 2 };
+        for (const bar of found.bars) bar.total = bar.compare.total = 123456700;
+      }`);
+      const page = await open(dev.address, phone, false, francs);
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`top_().querySelectorAll('.tr-bar').length === 8`, 'the weeks');
+      await page.settled();
+      const said = await page.run(`top_().querySelector('.tr-amt').textContent`);
+      expect(said === '1.2m', `the amount reads ${said}`);
+      await finished(page);
+    });
+  });
+
+  await withState('trends', 'alex', async (dev) => {
     await check('trends hang a week of net refunds below the base line, with its minus', async () => {
       const refunded = telling(`(path, found) => {
         if (!path.includes('/trends')) return;
