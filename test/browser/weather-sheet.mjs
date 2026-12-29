@@ -60,8 +60,19 @@ export default async function weatherSheet({ withState, check, open, finished, p
       await page.run(`budget.sky.set({ weather: 'snow', night: '', level: 0.3 })`);
       const thin = await page.run(ABOVE);
       expect(thin > 0, 'snow that came with the sheet open does not lie on it');
-      await page.run(`budget.sky.set({ weather: 'snow', night: '', level: 1 })`);
-      expect((await page.run(ABOVE)) > thin * 1.5, 'deeper snow does not lie deeper');
+      // Told of more snow, it gets there as time goes by, which is passed here by hand: first in full motion.
+      await page.run(`budget.air.hold(), budget.sky.set({ weather: 'snow', night: '', level: 0.7 }), budget.air.start(60)`);
+      await page.run(`budget.air.run(20)`);
+      const partly = await page.run(ABOVE);
+      expect(partly > thin * 1.1, `the edge does not grow with the snow: ${thin} then ${partly}`);
+      await page.run(`budget.air.run(40)`);
+      const [level, deep] = [await page.run(`budget.air.level`), await page.run(ABOVE)];
+      expect(level === 0.7 && deep > partly * 1.1, `the edge stops short: ${partly} then ${deep} at ${level}`);
+      // The same depth, there from the start.
+      await page.run(`budget.sky.set({ weather: '' }), budget.sky.set({ weather: 'snow', night: '', level: 0.7 })`);
+      const atOnce = await page.run(ABOVE);
+      expect(Math.abs(deep - atOnce) < atOnce * 0.02, `grown to ${deep}, set at once ${atOnce}`);
+      await page.run(`budget.air.hold(false)`);
       await page.send('Emulation.setDeviceMetricsOverride', { ...computer, deviceScaleFactor: 2, mobile: false });
       await page.until(`${PANEL}.clientWidth === 440 && ${covered} === 1`, 'the snow to take the sheet’s new width');
       await page.run(`budget.sky.set({ weather: '' })`);
