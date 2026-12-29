@@ -1,8 +1,13 @@
 /* The sky on the pages over the home, and on "nothing to show". None of it takes a touch. */
 
-/* on the paper drawn up over it, on a computer too */
+/* on the paper drawn up over it, on a computer too; held by the card's foot, so that it goes along as the card grows */
 .wx.wx-edge.wx-page {
   display: block;
+  top: auto;
+  bottom: -8px;
+}
+.wx-foot {
+  bottom: 0;
 }
 .deck-card > .wx-edge {
   z-index: 1;
@@ -41,11 +46,15 @@
   white-space: pre;
   font-variant-numeric: tabular-nums;
 }
-/* measured where it will stand, not on its way in */
+/* measured where it will stand, not on its way in, and a card that is growing as high as it will be */
 .wx-measures,
 .wx-measures * {
   translate: none !important;
 }
+.deck-card.wx-ends {
+  height: auto !important;
+}
+.wx-ends,
 .first.wx-measures * {
   transform: none !important;
 }

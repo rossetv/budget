@@ -137,6 +137,61 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    // Opens a page halfway in and stops it as its answer takes the place of the bones and its card begins to grow. Then
+    // the card is put at some moments of its way, and on the frame of each this is told of it, in pixels: its height,
+    // how far the sky's end is from its own and the edge from the paper's, and which words the sky is not cut round.
+    const growing = (page, name, id) =>
+      page.run(`(async () => {
+        const passing = () => p.el.getAnimations({ subtree: true }).filter((one) => one.effect.getComputedTiming().endTime !== Infinity);
+        const card = () => [...p.el.querySelectorAll('.deck-card')].find((one) => one.offsetHeight);
+        budget.push('${name}', '${id}');
+        const p = budget.stack.at(-1);
+        p.stop();
+        budget.place(p, 195);
+        await new Promise((done) => {
+          const look = () => {
+            if (!card()?.getAnimations().some((one) => 'height' in one.effect.getKeyframes()[0])) return;
+            watch.disconnect();
+            for (const one of passing()) one.pause();
+            done();
+          };
+          const watch = new MutationObserver(look);
+          watch.observe(p.el, { subtree: true, childList: true });
+          look();
+        });
+        const told = [];
+        for (const far of [0, 0.1, 0.3, 1]) {
+          for (const one of passing()) one.currentTime = far * one.effect.getComputedTiming().endTime;
+          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const { sky } = [...budget.air.places].find((place) => place.name === 'page-${name}');
+          const host = card();
+          const box = host.getBoundingClientRect();
+          const edge = host.querySelector('.wx-edge');
+          const still = host.querySelector('.wx-still').getBoundingClientRect();
+          const crossed = budget.skyArt.words(host, '*').filter((word) => !sky.lines.some((line) => Math.abs(line.top - (word.top - box.top)) < 2 && Math.abs(line.left - (word.left - box.left)) < 30));
+          told.push({
+            tall: Math.round(box.height),
+            sky: Math.round(still.bottom - box.bottom),
+            edge: edge ? Math.round(edge.getBoundingClientRect().top + 24 - p.el.querySelector('.deck-body').getBoundingClientRect().top) : 0,
+            crossed: crossed.length,
+          });
+        }
+        return told;
+      })()`);
+    await check('weather-pages the sky ends where the card does on every frame as a page fills while it slides in', async () => {
+      const page = await ready(dev);
+      const id = await account(page);
+      await byHand(page, scene('snow'));
+      // The first two with paper drawn up over the card, the third a card that ends in itself.
+      for (const [name, its] of [['account', id], ['accounts', ''], ['plan', '']]) {
+        const told = await growing(page, name, its);
+        expect(told.at(-1).tall > told[0].tall + 25, `${name} did not grow, so nothing was tried: ${JSON.stringify(told)}`);
+        expect(told.every(({ sky, edge, crossed }) => Math.abs(sky) < 2 && Math.abs(edge) < 2 && !crossed), `${name} on its way: ${JSON.stringify(told)}`);
+        await page.run('budget.pop(0, true)');
+      }
+      await finished(page);
+    });
+
     for (const [name, size] of [['a phone', phone], ['a computer', computer]]) {
       await check(`weather-pages each page holds its sky where it belongs on ${name}`, async () => {
         const page = await ready(dev, { size });

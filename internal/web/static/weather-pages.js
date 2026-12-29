@@ -253,6 +253,42 @@
     sky.paint();
   }
 
+  // What makes a card's height travel to where it ends up, as when what a page read takes the place of its bones.
+  const travels = (host) => host.getAnimations().find((one) => one.effect.getKeyframes().some((frame) => 'height' in frame));
+  // Gives what read() finds once all that glides in host has come to its end.
+  function atEnd(host, read) {
+    const gliding = host.getAnimations({ subtree: true }).filter((one) => one.effect.getKeyframes().at(-1)?.transform === 'none').map((one) => one.effect.target);
+    const all = [host, ...gliding];
+    for (const one of all) one.classList.add('wx-ends');
+    const found = read();
+    for (const one of all) one.classList.remove('wx-ends');
+    return found;
+  }
+
+  // The card is of another height than its sky. The browser tells before it draws the frame, so the sky ends where the
+  // card does on each; the words are taken to be as far on their way as its edge is.
+  function follow(spot) {
+    const { sky, glide } = spot;
+    const host = sky.still.parentNode;
+    if (!host) return;
+    const [W, H] = [host.offsetWidth, host.offsetHeight];
+    if (W === sky.W && H === sky.H) return;
+    if (covered(spot)) return void (spot.stale = true);
+    const { lines } = sky;
+    sky.size({ ...skyArt.at(host), W, H, barY: H - (sky.H - sky.barY) });
+    sky.cut(glide ? glide.lines((H - glide.from) / (glide.to - glide.from)) : lines);
+    sky.paint();
+    draw(spot);
+    if (!glide) later(spot);
+    else if (H === glide.to) {
+      spot.glide = null;
+      if (spot.due && atRest(spot)) settleFigures(spot);
+    }
+  }
+  // Between where the lines are and where they end up. Where they are not the same ones, they count as there already.
+  const between = (now, end) => (far) =>
+    now.length !== end.length ? end : end.map((line, i) => ({ ...line, left: line.left + (now[i].left - line.left) * (1 - far), top: line.top + (now[i].top - line.top) * (1 - far) }));
+
   // Puts the sky where it goes on what is shown now, and cuts it to that. All is read before anything is written.
   function fit(spot) {
     clearTimeout(spot.timer);
@@ -268,6 +304,12 @@
     const [W, H] = [host.offsetWidth, host.offsetHeight];
     const barY = sort === 'card' || sort === 'band' ? H - LIP : H;
     const lines = boxes(spot, to, outer);
+    const motion = travels(host);
+    spot.glide = null;
+    if (motion) {
+      const [end, tall] = atEnd(host, () => [boxes(spot, to, host.getBoundingClientRect()), host.offsetHeight]);
+      if (tall !== H) spot.glide = { motion, from: H, to: tall, lines: between(lines, end) };
+    }
     const pale = (sort === 'card' || sort === 'inset') && isPale(host);
     const tint = pale ? tintOf(host) : null;
     // Only where the paper is drawn up over the card does the bar take the card's colour as it goes under it.
@@ -278,6 +320,8 @@
     spot.words = wording(host);
     spot.key = key();
     el.classList.remove('wx-measures');
+    // Its own marks are no news.
+    spot.watch.takeRecords();
 
     Object.assign(sky, { sort, pale, tint });
     place(sky, host, { W, H, barY });
@@ -292,12 +336,10 @@
     const onPaper = sort === 'card' || sort === 'band';
     if (onPaper) {
       fitCanvas(edge, W, HIGH);
-      edge.style.top = `${barY - ABOVE}px`;
       if (edge.parentNode !== host) host.append(edge);
       foot.remove();
     } else {
       fitCanvas(foot, W, HIGH);
-      foot.style.top = `${H - HIGH}px`;
       if (foot.parentNode !== host) sky.moving.after(foot);
       edge.remove();
     }
@@ -309,7 +351,7 @@
     sky.paint();
     fitBar(spot);
     spot.tops = [];
-    if (caps.isConnected && atRest(spot)) settleFigures(spot);
+    if (caps.isConnected && atRest(spot) && !spot.glide) settleFigures(spot);
     else {
       spot.due = caps.isConnected;
       lie(spot);
@@ -357,14 +399,18 @@
       spot.tops = [];
       lie(spot);
     }
-    later(spot);
+    // While the page slides, or where its card is or gets another height, words would be crossed until then.
+    const motion = travels(to.host);
+    const now = motion ? motion !== spot.glide?.motion : !atRest(spot) || to.host.offsetHeight !== spot.sky.H;
+    if (now && !covered(spot)) fit(spot);
+    else later(spot);
   }
 
   function add(name, el, page) {
     const sky = budget.skyIn({ name, sort: page ? 'card' : 'full' });
     const [edge, foot, caps] = ['edge', 'foot', 'caps'].map(skyArt.layer);
     edge.classList.add('wx-page');
-    const spot = { el, page, sky, edge, foot, caps, tops: [], face: null, key: '', tight: false };
+    const spot = { el, page, sky, edge, foot, caps, tops: [], face: null, key: '', tight: false, glide: null };
     spot.place = {
       name,
       sky,
@@ -380,10 +426,7 @@
       step() {},
       draw: (seen) => sky.draw(seen),
     };
-    spot.sizes = new ResizeObserver(() => {
-      const host = sky.still.parentNode;
-      if (host && (host.offsetWidth !== sky.W || host.offsetHeight !== sky.H)) later(spot);
-    });
+    spot.sizes = new ResizeObserver(() => follow(spot));
     spot.watch = new MutationObserver((records) => changed(spot, records));
     spot.watch.observe(el, { subtree: true, childList: true, characterData: true, attributeFilter: ['hidden', 'class'] });
     spots.add(spot);
@@ -401,7 +444,7 @@
     for (const spot of spots) {
       if (!atRest(spot) || covered(spot)) continue;
       if (spot.stale) fit(spot);
-      else if (spot.due) settleFigures(spot);
+      else if (spot.due && !spot.glide) settleFigures(spot);
     }
   }
   // The receipt photo, and a sheet that fills the window, cover a page with no page moving.
