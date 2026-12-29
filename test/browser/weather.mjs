@@ -126,6 +126,15 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather leaves fly off the bar as the sky turns dry', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('leaves')})`);
+      await atRest(page);
+      const flying = await page.run(`(budget.sky.set(${scene('sun')}), budget.sky.state)`);
+      expect(flying.bits > 20 && flying.moving, `${flying.bits} leaves are in the air`);      await page.until('!budget.sky.state.moving && !budget.sky.state.bits', 'them to be gone');
+      await finished(page);
+    });
+
     await check('weather a tap on the blue plays it again, and a light is never close upon another', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('thunder')})`);
