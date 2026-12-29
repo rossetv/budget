@@ -207,7 +207,8 @@ export default async function piggyTouch(helpers) {
       }
       await pause(760);
       const told = await page.run(`(told_.length = 0, Array.from({ length: 11 }, () => tap_(12, 14)), told_)`);
-      expect(told.join().startsWith('giggle,giggle,giggle,huff,faint'), `eleven taps in a row make it ${quoted(told)}`);
+      // The first two bring a trick each, some of which are noted too.
+      expect(told.join().includes('giggle,giggle,giggle,huff,faint'), `eleven taps in a row make it ${quoted(told)}`);
       await home(page, 'after it played dead');
       await finished(page);
     });
@@ -820,6 +821,23 @@ export default async function piggyTouch(helpers) {
         expect(tricks.filter((name) => name === 'party').length === party, `${kind}: in 22 tricks it throws ${quoted(tricks)}`);
         await finished(page);
       }
+    });
+
+    await check('piggy-touch a second quick tap keeps it where the third will find it', async () => {
+      const page = await built(dev, 900, 27000, 'use-extra', ['tickled']);
+      const got = await page.run(`(() => {
+        let high = 0;
+        const watch = () => {
+          for (let i = 0; i < 18; i++) (budget.piggy.pet.each(1 / 60), budget.piggy.pet.tick(1 / 60), (high = Math.max(high, pig_().h)));
+        };
+        const x = pig_().x;
+        tap_(14, 14), watch(), tap_(14, 14), watch();
+        const off = { high, moved: Math.abs(pig_().x - x) };
+        tap_(14, 14);
+        return { ...off, tickled: told_.includes('tickled') };
+      })()`);
+      expect(got.high < 5 && got.moved < 5 && got.tickled, `starving, three taps: ${quoted(got)}`);
+      await finished(page);
     });
 
     // ---- how it is built and dressed

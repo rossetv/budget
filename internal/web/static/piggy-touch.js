@@ -48,6 +48,8 @@
   ];
   // Those that need the room above the bar.
   const TALL = ['flip', 'twirl', 'juggle', 'cool', 'butterfly', 'sing', 'football', 'stroll', 'costume', 'party'];
+  // Those that take it from where it was tapped, and would leave the third tap of a run nothing to find.
+  const AWAY = ['flip', 'twirl', 'football', 'stroll', 'party'];
   let trick = 0;
   let streak = 0; // taps in quick succession
   let tapped = 0; // when the last one was
@@ -62,6 +64,7 @@
       if (name === 'costume' && pet.roomy) return costume();
       // No party for bones, nor while it shows something of the coach's.
       if (name === 'party' && (pet.bony || pet.coaching)) continue;
+      if (streak === 2 && AWAY.includes(name)) continue;
       if (pet.roomy || !TALL.includes(name)) return pet[name]();
     }
   }
