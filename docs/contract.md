@@ -19,7 +19,7 @@ types cannot say.
 | Before an update | the copy as it was goes into `backups/budget-version-N.db` (N the version it was), made with SQLite. Once there are 14 daily copies, one older (by file time) than the oldest of them is removed, never the newest such copy. If it cannot be made the update does not start. Nothing is copied for a new or current database |
 | Putting a copy back | stop the app, delete a leftover `budget.db-journal` (left by a crash; SQLite would replay it over the copy), put the copy in the place of `budget.db`, owned by user 65532; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
-| Outgoing | `api.enablebanking.com`, the Access team's host, `nationalbank.kz`, once the admin sets a price key `www.alphavantage.co`, once someone switches weather on `api.open-meteo.com` (a rounded place and nothing else; see [Weather](#weather)) and, once someone switches alerts on, the push service of their device (`*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`), all over HTTPS, through `HTTPS_PROXY` when set. A copy to an app in `BUDGET_HANDOVER` goes to its inside address over plain HTTP and never through the proxy. `nationalbank.kz` is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request; the price source is under [Share prices](#share-prices) |
+| Outgoing | `api.enablebanking.com`, the Access team's host, `nationalbank.kz`, once the admin sets a price key `www.alphavantage.co`, once someone allows their location `api.open-meteo.com` (a rounded place and nothing else; see [Weather](#weather)) and, once someone switches alerts on, the push service of their device (`*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`), all over HTTPS, through `HTTPS_PROXY` when set. A copy to an app in `BUDGET_HANDOVER` goes to its inside address over plain HTTP and never through the proxy. `nationalbank.kz` is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request; the price source is under [Share prices](#share-prices) |
 | Lost admin account | `budget admin <new address>`, run in the container. It uses a method of `internal/store` that is not in the `Store` interface, as nothing else may change that address |
 
 Every setting not marked optional is required. One that is missing or malformed is named in the log and the app exits.
@@ -692,6 +692,8 @@ No tool changes who sees anything or whose an account is, or reads or sets the p
 
 ## Weather
 
+- It is on by default. `localStorage.weather` is the rounded place, or `off` once switched off or refused; with neither,
+  the page asks the device as it opens, once the figures are there, unless the browser says location is blocked.
 - The place is rounded on the device and refused, not rounded, by the server: latitude in tenths of a degree,
   longitude in steps of `max(1, ceil(0.9 / cos(latitude)))` tenths, so a step is never under 10 km. It goes in the
   body, as addresses end up in the logs of proxies.

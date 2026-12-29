@@ -1,6 +1,6 @@
 'use strict';
-// Weather on this phone: one switch in Your profile (budget.weather), above Alerts. Its tap is the only place where the
-// phone's location is asked for. A no leaves the home screen as it always was.
+// Weather on this phone: one switch in Your profile (budget.weather), above Alerts. It is on until switched
+// off or refused; weather-place.js asks for the location as the app first opens, and a tap here asks again.
 {
   const { h, toast } = kit;
   // The one line of alerts.js, which keeps it to itself.
@@ -9,7 +9,12 @@
   budget.weather = () => {
     const phone = apple || matchMedia('(pointer: coarse)').matches ? 'phone' : 'computer';
     const holder = h('.field.plain.weather');
-    let state = budget.whereabouts.kept() ? 'on' : 'off'; // off, asking, on, refused or lost
+    const now = () => {
+      const { kept, off, finding, lost } = budget.whereabouts;
+      return kept() ? 'on' : off() ? 'off' : finding ? 'asking' : lost ? 'lost' : 'off';
+    };
+    let state = now(); // off, asking, on, refused or lost
+    let opening = state === 'asking'; // asked as the app opened, not by a tap here
     const box = h('input.switch', { type: 'checkbox', role: 'switch', onchange: () => (box.checked ? ask() : stop()) });
     const detail = h('small');
     const row = h('label.alerts-row', h('span.alerts-text', h('span', 'Show it on the home screen'), detail), box);
@@ -23,11 +28,19 @@
     function tell() {
       detail.textContent = state === 'on' && budget.whereabouts.failed ? 'The weather can’t be reached right now' : DETAILS[state] || '';
     }
-    budget.whereabouts.ended = tell;
+    budget.whereabouts.ended = () => {
+      const next = now();
+      const tapped = state === 'asking' && !opening;
+      if (tapped || next === state || !(opening || state === 'on' || next === 'on' || next === 'asking')) return tell();
+      state = next;
+      opening = next === 'asking';
+      draw();
+    };
 
     function draw() {
       box.checked = state === 'on' || state === 'asking';
-      row.inert = state === 'asking';
+      // A question nobody answers can still be called off.
+      row.inert = state === 'asking' && !opening;
       row.setAttribute('aria-busy', String(state === 'asking'));
       tell();
       holder.replaceChildren(
@@ -50,18 +63,21 @@
           budget.whereabouts.look();
         },
         ({ code }) => {
+          if (code === 1) budget.whereabouts.turnOff();
           forget();
           state = code === 1 ? 'refused' : 'lost';
           draw();
         },
       );
     }
-    // The place goes, and the weather with it.
+    // The place goes, and the weather with it. A no is kept.
     function forget() {
       budget.whereabouts.keep(null);
       budget.whereabouts.look();
     }
     function stop() {
+      opening = false;
+      budget.whereabouts.turnOff();
       forget();
       state = 'off';
       draw();

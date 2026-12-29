@@ -3,7 +3,8 @@
 // device gives it, so that nothing else ever holds a finer one.
 {
   const { api } = kit;
-  const KEPT = 'weather';
+  const KEPT = 'weather'; // the place, or OFF; with neither, weather is on and has no place yet
+  const OFF = 'off';
   const AWAY = 30 * 60000; // hidden this long, what stands may be out of date
   const LATE = 20 * 1000; // an answer that takes longer is no longer waited for
 
@@ -24,10 +25,23 @@
       return null;
     }
   }
+  function off() {
+    try {
+      return localStorage.getItem(KEPT) === OFF;
+    } catch {
+      return true; // a no could not be kept either, so it would be asked at every opening
+    }
+  }
+  // No place given: the one there is goes, and a no stays a no.
   function keep(place) {
     try {
       if (place) localStorage.setItem(KEPT, JSON.stringify(place));
-      else localStorage.removeItem(KEPT);
+      else if (!off()) localStorage.removeItem(KEPT);
+    } catch {}
+  }
+  function turnOff() {
+    try {
+      localStorage.setItem(KEPT, OFF);
     } catch {}
   }
 
@@ -58,6 +72,8 @@
   const unanswered = () => (shownOn === today() ? undefined : null);
   let turn = 0; // what was asked before the latest look no longer counts
   let asking = false; // while it is, what is on show may be yesterday's, and is not to play
+  let finding = false; // the device is being asked for its first place
+  let lost = false; // it was asked for that and had none to give
   let late = 0;
   let failed = false; // the latest look that ended could not reach the weather
 
@@ -104,21 +120,30 @@
     if (mine === turn) ends(scene, missed);
   }
 
-  // As the app opens the kept place is renewed, but only where that raises no question.
+  // As the app opens the kept place is renewed, but only where that raises no question. With none kept the device is
+  // asked, once the figures are there, unless weather was switched off or refused.
   async function open() {
-    if (!kept()) return;
+    if (off()) return;
+    const first = !kept();
+    if (first) await figures();
     const mine = turn;
     let said;
     try {
       said = (await navigator.permissions.query({ name: 'geolocation' })).state;
     } catch {}
-    if (mine !== turn) return;
+    if (mine !== turn || off()) return;
     if (said === 'denied') return keep(null);
-    if (said === 'granted') {
-      const place = await find().catch(() => null);
+    if (said === 'granted' || first) {
+      let refused = false;
+      finding = first;
+      if (first) budget.whereabouts.ended?.();
+      const place = await find().catch(({ code }) => void (refused = code === 1));
+      finding = false;
       if (mine !== turn) return;
       // Another tab may have switched it off while the device was asked.
-      if (place && kept()) keep(place);
+      if (place && !off()) keep(place);
+      else if (first && refused) turnOff();
+      lost = first && !place && !refused;
     }
     look();
   }
@@ -126,11 +151,17 @@
   let hidden = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) hidden = Date.now();
-    else if (hidden && Date.now() - hidden >= AWAY) look();
+    else if (!finding && hidden && Date.now() - hidden >= AWAY) look();
   });
 
   budget.whereabouts = {
-    kept, keep, find, look,
+    kept, keep, off, turnOff, find, look,
+    get finding() {
+      return finding;
+    },
+    get lost() {
+      return lost;
+    },
     get asking() {
       return asking;
     },
