@@ -181,6 +181,13 @@ export default async function piggyPiles({ withState, check, open, finished, pho
           budget.piggy.pile.comes('shopping', 1, true);
           pass_(12);
         }
+        // One of the same pile, with a limit but nothing spent this week, does not speak for it.
+        const [one, two] = budget.view.page.categories.filter((c) => c !== bag);
+        Object.assign(one, { icon: 'bus' }), Object.assign(two, { icon: 'car' });
+        budget.view.page.coach = { week: '', lines: [{ category: one.id, set: true, step: 1, spent: false }, { category: two.id, set: false, step: 1, spent: true }] };
+        budget.piggy.pile.goes();
+        budget.piggy.pile.comes('transport', 1, true);
+        pass_(12);
         return said;
       })()`);
       expect(quoted(said) === quoted(['One bag over the line.']), `it said ${quoted(said)}`);

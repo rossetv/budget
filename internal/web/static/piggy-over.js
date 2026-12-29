@@ -33,7 +33,7 @@
   function unlimited(next, much) {
     if (much !== 1 || !SPEAKS_OF_LIMIT[next]) return false;
     const page = view.page;
-    const over = page.coach?.lines.find((l) => l.step > 0 && SPEAKS_OF_LIMIT[next].includes(page.categories.find((c) => c.id === l.category)?.icon));
+    const over = page.coach?.lines.find((l) => l.step > 0 && l.spent && SPEAKS_OF_LIMIT[next].includes(page.categories.find((c) => c.id === l.category)?.icon));
     return !!over && !over.set;
   }
 
