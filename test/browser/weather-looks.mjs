@@ -182,6 +182,18 @@ export default async function weatherLooks({ withState, check, open, finished, e
       });
     }
 
+    // From the ninth person on the picture is dark, and the card's two colours change places.
+    await check('weather-looks words read on a person of a dark colour, light', async () => {
+      const page = await ready(dev);
+      await SCREENS.person(page);
+      await page.run(`(() => {
+        const its = budget.stack.at(-1).el.querySelector('.sw-person') || budget.stack.at(-1).el.closest('.sw-person');
+        its.className = its.className.replace(/\\bc\\d+\\b/, 'c13');
+      })()`);
+      await reads(page, 'a person of a dark colour');
+      await finished(page);
+    });
+
     // What moves, as a picture, of each place in sight.
     const moving = `[...budget.air.places].filter((place) => place.seen()).map((place) => place.sky.moving.toDataURL()).join()`;
     const inked = `[...budget.air.places].filter((place) => place.seen()).some((place) => [place.sky.still, place.sky.moving].some((c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 20)))`;
@@ -236,7 +248,7 @@ export default async function weatherLooks({ withState, check, open, finished, e
       expect(full[0] <= 1.7, `the first comes ${full[0]} s into the storm`);
       const gaps = full.slice(1).map((t, i) => t - full[i]);
       expect(gaps.length >= 3 && gaps.every((gap) => gap >= 3.9 && gap <= 6.2), `in full motion they come ${gaps.map((g) => g.toFixed(1))} apart`);
-      await page.run('budget.air.left = 0');
+      await page.run('budget.air.left = 0.01');
       const gentle = await lights(90);
       const apart = gentle.slice(1).map((t, i) => t - gentle[i]);
       expect(apart.length >= 1 && apart.every((gap) => gap >= 19.5 && gap <= 36), `in gentle motion they come ${apart.map((g) => g.toFixed(1))} apart`);
