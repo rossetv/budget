@@ -569,6 +569,16 @@ export default async function weatherPages({ withState, check, open, finished, e
         return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('.shut');
       })()`);
       expect(closes, 'Close is covered');
+      // The sun is in the sky, clear of the round of Close.
+      await byHand(page, scene('sun'));
+      const [sun, behind] = await page.run(`(() => {
+        const c = document.querySelector('#sheet .wx-moving');
+        const [on, r] = [c.getBoundingClientRect(), document.querySelector('#sheet .shut').getBoundingClientRect()];
+        const k = c.width / on.width;
+        const inked = (...box) => c.getContext('2d').getImageData(...box.map((v) => v * k)).data.filter((v, i) => i % 4 === 3 && v > 20).length;
+        return [inked(0, 0, on.width, on.height), inked(r.left - on.left, r.top - on.top, r.width, r.height)];
+      })()`);
+      expect(sun > 1000 && !behind, `of ${sun} pixels of the sun ${behind} are behind Close`);
       await page.run('budget.shut()');
       expect((await run(page)).home > 0, 'the home does not draw as it closes');
       await page.until(`!budget.sky.state.places.some((place) => place.name === 'panel')`, 'its place to go');

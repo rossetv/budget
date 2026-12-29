@@ -418,6 +418,7 @@
     const SOFT = 14;
     function cut(lines) {
       sky.lines = lines;
+      if (sky.under) sink();
       const m = mask.getContext('2d');
       m.clearRect(0, 0, W, H);
       m.fillStyle = '#000';
@@ -579,6 +580,7 @@
       sun(S) {
         if (air.night) return;
         const [x, y, k] = SUN();
+        if (y === undefined) return;
         const g = S.createRadialGradient(x, y, 40 * k, x, y, 160 * k);
         [[0, 0.55], [0.3, 0.24], [0.6, 0.07], [1, 0]].forEach(([at, a]) => g.addColorStop(at, `rgb(${tint() ? '255 214 120' : '255 246 226'}/${a})`));
         S.fillStyle = g;
@@ -616,7 +618,18 @@
     // What is laid over a pale card, of its own colour, and never more than what its words can bear.
     const PALE = { snow: [0.1, 0.05], rain: [0.18, 0.1], thunder: [0.27, 0.16], fog: [0.12, 0.14], cloud: [0.08, 0.04], leaves: [0.04, 0.02], sun: [0, 0], night: [0.32, 0.22] };
     // Where the sun is, and of what size: smaller where there is less room.
-    const SUN = () => (low() ? [W - 36, 28, 0.56] : paged() ? [W - 30, 32, 0.8] : [W - 32, 34, 1]);
+    const SUN = () => (low() ? [W - 36, 28, 0.56] : paged() ? [W - 30, 32, 0.8] : [W - 32, sunY, 1]);
+    // On a whole panel it goes straight down from the button in its corner, to where no word or picture is within 12 of
+    // its rays. Where there is no such place there is no sun: sunY is then undefined.
+    const RAYS = 82; // how far they reach from its middle
+    let sunY = 34;
+    function sink() {
+      const x = W - 32;
+      const near = (y) => sky.lines.some((r) => Math.hypot(Math.max(r.left - x, x - r.left - r.width, 0), Math.max(r.top - y, y - r.top - r.height, 0)) < RAYS + 12);
+      sunY = sky.under + RAYS;
+      while (sunY <= barY - RAYS && near(sunY)) sunY += 4;
+      if (sunY > barY - RAYS) sunY = undefined;
+    }
 
     // What is wiped behind the words, on S.
     function lights(S) {
@@ -673,6 +686,7 @@
 
     function rays() {
       const [x, y, k] = SUN();
+      if (y === undefined) return;
       M.save();
       M.translate(x, y);
       M.scale(k, k);
@@ -847,6 +861,7 @@
       x: 0, y: 0, W: 0, H: 0, barY: 0,
       tint: null,
       lines: [], // what it was last cut to
+      under: 0, // how far down the sun has to stay clear of a button in its corner
       words: null, // or what the moon stays clear of, where that is more
       masks: [{ canvas: mask, x: 0 }],
       holes: [], // where the fog is wiped clear: { x, y, r, a }

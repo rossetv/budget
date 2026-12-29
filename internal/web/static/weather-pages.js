@@ -9,6 +9,7 @@
   const ABOVE = 24; // the edge's drawing begins so far above the paper
   const HIGH = 60; // and is so high, as the drift along a foot is
   const BAR = 60; // of a phone's bar, which hides what goes under it once the page is scrolled
+  const CLEAR = 7; // from the button that closes a panel, which is 5 larger than its round, to the rays of the sun
   const STILL = 250; // milliseconds that what a page shows stays put before it is cut to anew
   // Fields, controls, charts and pictures are kept clear as words are, whole.
   const KEEP = 'svg, img, input, select, textarea, .seg, .segment, .am-bars, .sh-plot, .bar, .me, .av';
@@ -315,10 +316,12 @@
     const end = atEnd(spot, () => {
       const outer = host.getBoundingClientRect();
       const me = sort === 'full' && !spot.panel && $('.me', el)?.getBoundingClientRect();
+      const shut = spot.panel && $(':scope > .shut', el)?.getBoundingClientRect();
       return {
         tall: host.offsetHeight,
         lines: boxes(spot, to, outer),
         face: me ? { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 } : null,
+        under: shut ? shut.bottom - outer.top + CLEAR : 0,
       };
     });
     spot.face = end.face;
@@ -332,7 +335,7 @@
     spot.words = wording(host);
     spot.key = key();
 
-    Object.assign(sky, { sort, pale, tint });
+    Object.assign(sky, { sort, pale, tint, under: end.under });
     place(sky, host, { W, H, barY });
     if (sky.still.parentNode !== host) {
       const blue = $(':scope > .sky', host);
