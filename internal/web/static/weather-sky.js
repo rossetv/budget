@@ -397,14 +397,12 @@
     const [still, moving] = ['still', 'moving'].map(layer);
     const [bright, shade, mask] = [0, 0, 0].map(() => document.createElement('canvas'));
     const M = moving.getContext('2d');
-    const S = bright.getContext('2d'); // what is wiped behind the words
-    const D = shade.getContext('2d'); // what only darkens
     let [W, H, barY] = [0, 0, 0];
 
     function measures(to) {
       Object.assign(sky, to);
       ({ W, H, barY } = to);
-      for (const canvas of [still, moving, bright, shade, mask]) size(canvas, W, H);
+      for (const canvas of [still, moving, mask]) size(canvas, W, H);
     }
 
     // The colours of a pale card, or nothing where the sky is on blue.
@@ -443,25 +441,19 @@
     // ---- the sky, which stands still
 
     // On a pale card it is its own colour that darkens, and it goes on to the foot, thinner.
-    const dark = (top, mid) => {
+    const dark = (ctx, top, mid) => {
       const colour = tint()?.deep.join(' ') || '6 9 34';
-      D.save();
-      D.globalCompositeOperation = 'destination-over';
-      const g = D.createLinearGradient(0, 0, 0, H);
+      const g = ctx.createLinearGradient(0, 0, 0, H);
       g.addColorStop(0, `rgb(${colour}/${top})`);
       g.addColorStop(0.62, `rgb(${colour}/${mid})`);
       g.addColorStop(1, `rgb(${colour}/${tint() ? mid * 0.6 : 0})`);
-      D.fillStyle = g;
-      D.fillRect(0, 0, W, H);
-      D.restore();
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
     };
 
     // Hills behind the bar, darker than the sky, so that words over them stand out more and never less.
     const crest = (x, i) => barY - 13 - i * 10 + Math.sin(x / 58 + 1.6 + i * 2.3) * (9 - i * 2) + Math.sin(x / 23 + i) * 1.8;
-    function hills(white) {
-      const ctx = white ? S : D;
-      ctx.save();
-      if (!white) ctx.globalCompositeOperation = 'destination-over';
+    function hills(ctx, white) {
       for (const i of [1, 0]) {
         const line = () => {
           ctx.beginPath();
@@ -483,13 +475,12 @@
         ctx.fill();
         ctx.restore();
       }
-      ctx.restore();
     }
 
     // Clouds one before the other, seen through as one.
-    function bank(s, a, all) {
+    function bank(S, s, a, all) {
       const c = document.createElement('canvas');
-      [c.width, c.height] = [bright.width, bright.height];
+      [c.width, c.height] = [still.width, still.height];
       const ctx = c.getContext('2d');
       ctx.setTransform(S.getTransform());
       for (const [x, y, k] of all) stamp(ctx, s, x, y, { k });
@@ -509,7 +500,7 @@
       return places.find(([x, y]) => y < barY - 24 && !near.some((r) => x > r.left - 34 && x < r.left + r.width + 34 && y > r.top - 26 && y < r.top + r.height + 26));
     }
     let glints = [];
-    function heavens() {
+    function heavens(S) {
       const r = seeded(31);
       const at = moonAt();
       const [mx, my] = at || [-99, -99];
@@ -550,10 +541,10 @@
       return air.night ? [dusk, air.kind === 'cloud' ? 0.8 : 0.78] : [day, air.kind === 'cloud' ? 0.6 : 0.62];
     }
     const SCENES = {
-      thunder() {
-        SCENES.rain();
+      thunder(S) {
+        SCENES.rain(S);
       },
-      fog() {
+      fog(S) {
         // Far off it lies along the hills, and does not move.
         const g = S.createLinearGradient(0, barY - (low() ? 30 : 76), 0, barY + 12);
         const pale = !!tint();
@@ -561,11 +552,11 @@
         S.fillStyle = g;
         S.fillRect(0, 0, W, H);
       },
-      snow() {
-        hills(true);
+      snow(S) {
+        hills(S, true);
       },
-      rain() {
-        bank(...cloudOfSky(dull), rainClouds());
+      rain(S) {
+        bank(S, ...cloudOfSky(dull), rainClouds());
         // Rain further off, which stays when the near rain has passed.
         const r = seeded(11);
         const from = low() ? 14 : 60;
@@ -581,7 +572,7 @@
           S.stroke();
         }
       },
-      sun() {
+      sun(S) {
         if (air.night) return;
         const [x, y, k] = SUN();
         const g = S.createRadialGradient(x, y, 40 * k, x, y, 160 * k);
@@ -589,12 +580,12 @@
         S.fillStyle = g;
         S.fillRect(0, 0, W, H);
       },
-      cloud() {
+      cloud(S) {
         // Over a page they sway, and are drawn with what moves.
         if (paged()) return;
-        bank(...cloudOfSky(fair), [[70, -12, 0.9], [W - 140, 2, 0.95], [W + 4, 156, 0.72], [W - 26, 108, 1.05]]);
+        bank(S, ...cloudOfSky(fair), [[70, -12, 0.9], [W - 140, 2, 0.95], [W + 4, 156, 0.72], [W - 26, 108, 1.05]]);
       },
-      leaves() {
+      leaves(S) {
         // A branch that comes in at the side; in the low bar, a twig of it.
         const y = 106;
         S.save();
@@ -623,18 +614,41 @@
     // Where the sun is, and of what size: smaller where there is less room.
     const SUN = () => (low() ? [W - 36, 28, 0.56] : paged() ? [W - 30, 32, 0.8] : [W - 32, 34, 1]);
 
-    // In two layers, put together about the words where those are now.
-    function paint() {
-      for (const ctx of [S, D]) ctx.clearRect(0, 0, W, H);
-      if (air.night) heavens();
-      SCENES[air.kind]?.();
-      if (['leaves', 'rain', 'thunder', 'sun', 'fog'].includes(air.kind) || (air.night && air.kind === 'cloud')) hills(false);
+    // What is wiped behind the words, on S.
+    function lights(S) {
+      if (air.night) heavens(S);
+      SCENES[air.kind]?.(S);
+    }
+    // And what only darkens, which is laid under it.
+    function darks(ctx) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-over';
+      if (['leaves', 'rain', 'thunder', 'sun', 'fog'].includes(air.kind) || (air.night && air.kind === 'cloud')) hills(ctx, false);
       const day = DARKER[air.kind] || [0, 0];
       const pale = tint();
       let most = air.night ? day.map((a, i) => 1 - (1 - a * 0.35) * (1 - DARK[i])) : day;
       if (pale) most = (air.night ? PALE.night : PALE[air.kind] || day).map((a, i) => Math.min(a, pale.most[i]));
-      if (most[0]) dark(...most);
-      compose();
+      if (most[0]) dark(ctx, ...most);
+      ctx.restore();
+    }
+    // Where words slide by, each view with a mask of its own, the two are kept as layers and put together about the
+    // words where those are now. Any other sky is painted straight, as each layer costs a page time to open.
+    const slides = () => !sky.masks.some(({ canvas }) => canvas === mask);
+    function paint() {
+      if (slides()) {
+        for (const [canvas, draws] of [[bright, lights], [shade, darks]]) {
+          if (canvas.width !== still.width || canvas.height !== still.height) size(canvas, W, H);
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, W, H);
+          draws(ctx);
+        }
+        return compose();
+      }
+      const P = still.getContext('2d');
+      P.clearRect(0, 0, W, H);
+      lights(P);
+      wipe(P);
+      darks(P);
     }
     function compose() {
       const P = still.getContext('2d');
