@@ -312,10 +312,16 @@ export default async function accounts({
       // No amount beside it: a zero would read as nothing owed.
       expect(credit.includes('Owed not known') && !/[₸$€]/.test(credit), `in ${code} the credit card reads ${credit}`);
       if (code === 'KZT') await snap(page, 'accounts-tenge');
+      const figures = () => page.run(`[...top_().querySelectorAll('.deck-fig :is(.fig, .what)')].map((e) => e.textContent).join(' ')`);
       await openAccount(page, 'Credit card');
+      expect((await figures()) === '', `in ${code} the card's page reads ${await figures()}`);
+      await back(page);
+      await page.until(`heading_() === 'Accounts'`, 'Accounts');
       // The person's own currency large, the bank's under it only where it is another.
-      const amounts = await page.run(`[...top_().querySelectorAll('.deck-fig :is(.fig, .what)')].map((e) => e.textContent).join(' ')`);
-      expect(amounts === { KZT: '₸0 €0.00', USD: '$0.00 €0.00', EUR: '€0.00' }[code], `in ${code} the account's card reads ${amounts}`);
+      const euros = (await asJson(page, '/api/accounts')).accounts.find((a) => a.currency === 'EUR' && a.kind === 'current');
+      await openAccount(page, euros.name);
+      const amounts = await figures();
+      expect(code === 'EUR' ? /^€[\d,.]+$/.test(amounts) : amounts.startsWith(sign) && / €[\d,.]+$/.test(amounts), `in ${code} the account's card reads ${amounts}`);
       await back(page);
       await page.until(`heading_() === 'Accounts'`, 'Accounts');
       await back(page);
