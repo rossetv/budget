@@ -1390,8 +1390,9 @@
     }
     // Coming in, it steps over what is there for later.
     if (budget.piggy.entering) return;
-    if (pile.length && up < 16) {
-      if (landed) kickLeaves(x, 40, 0, pet.idling ? 3 : 26);
+    // A fidget of its own leaves them lying: it would set them going while nothing happens.
+    if (pile.length && up < 16 && !pet.idling) {
+      if (landed) kickLeaves(x, 40, 0, 26);
       else if (walks && Math.random() < 0.35) kickLeaves(x + Math.sign(v) * 14, 16, v * 0.6, 3);
     }
     if (ball && !ball.held && up < 14 && walks && Math.abs(x - ball.x) < 27 && Math.sign(ball.x - x) === Math.sign(v)) {
