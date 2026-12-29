@@ -345,6 +345,7 @@
     Object.assign(puddle, { w: 24 + air.level * 128, h: 1.6 + air.level * 4.6 });
   }
 
+  let near; // the fog before the bar, drawn apart
   function drawGround() {
     dirty = false;
     G.clearRect(0, 0, W, UP + DOWN);
@@ -414,9 +415,13 @@
     for (let i = pile.length - 1; i >= 0; i--) stamp(G, leaves[pile[i].s], pile[i].x, -pile[i].y, { r: pile[i].r, k: pile[i].k });
     // Fog lies before it as well, down to the bar and not over it.
     if (air.kind === 'fog') {
-      const near = document.createElement('canvas');
-      [near.width, near.height] = [ground.width, ground.height];
+      // One canvas for all its drawings, of which there are many.
+      near ||= document.createElement('canvas');
+      if (near.width !== ground.width || near.height !== ground.height) [near.width, near.height] = [ground.width, ground.height];
       const n = near.getContext('2d');
+      n.resetTransform();
+      n.clearRect(0, 0, near.width, near.height);
+      n.globalCompositeOperation = 'source-over';
       n.setTransform(G.getTransform());
       for (let i = 0; i < 5; i++) stamp(n, mist, ((i * 118 + air.drift * 13) % 590) - 110, -9 + Math.sin(i * 2.3) * 4, { k: 0.72, a: 0.85 * air.thick() });
       sky.clearings(n, MARGIN, barY);

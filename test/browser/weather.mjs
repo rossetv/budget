@@ -890,6 +890,21 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather fog makes no new canvas at each drawing', async () => {
+      const page = await home(dev);
+      await byHand(page, scene('fog'));
+      const made = await page.run(`(() => {
+        budget.air.run(1);
+        const make = document.createElement.bind(document);
+        let n = 0;
+        document.createElement = (tag, ...rest) => (tag === 'canvas' && n++, make(tag, ...rest));
+        budget.air.run(1);
+        return n;
+      })()`);
+      expect(made === 0, `${made} canvases in a second`);
+      await finished(page);
+    });
+
     await check('weather figures that change, whoever changes them, are cut to again', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('snow')})`);
