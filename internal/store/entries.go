@@ -18,6 +18,9 @@ import (
 // traceOverlapDays is how far an ordinary read goes back over the one before it.
 const traceOverlapDays = 14
 
+// lateDays is how far behind its entries a card's balance is taken to run at most.
+const lateDays = 7
+
 const entryColumns = `account, key, reference, status, credit, amount, currency, kind, booking_date, transaction_date, value_date,
 	creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other, card_last4, card_network, text, exchange, merchant_code`
 
@@ -255,6 +258,9 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 			}
 		}
 	}
+	if err := learnOwedSign(ctx, tx, a, read, entries, stored, renamed); err != nil {
+		return nil, err
+	}
 	if err := saveEntries(ctx, tx, entries); err != nil {
 		return nil, err
 	}
@@ -303,6 +309,65 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		}
 	}
 	return uncategorised(ctx, tx, a.Hash, isNew)
+}
+
+// learnOwedSign learns which sign of a card's booked balance means money owed, from a balance that has moved by
+// exactly what the newly booked entries come to: a minus where money out made it lower, a plus where it made it
+// higher. A sign is believed once two such moves agree with none against between them; one against forgets it.
+// A balance can run late, and then moves by older entries, which looks like the other convention where those went
+// the other way. So the new entries must all go one way, with no money the other way on the card in the days
+// before. Credit can also stand under a booked label, so the balance before the move must have the very sign that
+// is learnt. a is the account as it was before this read.
+func learnOwedSign(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, entries []model.Entry,
+	stored []storedKey, renamed map[string]string) error {
+	// Only where the stored balance came with entries are the new ones those between it and this one.
+	if a.Kind != model.AccountCard || a.Currency == "" || read.NoBalance || !read.Booked || !a.Shown.Booked ||
+		a.ShownRead.IsZero() || !a.ShownRead.Equal(a.LastRead) {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, k := range stored {
+		known[k.key] = true
+	}
+	for _, key := range renamed {
+		known[key] = true
+	}
+	var in, out model.Cents
+	for _, e := range entries {
+		if e.Status != model.StatusBooked || known[e.Key] {
+			continue
+		}
+		if e.Currency != a.Currency {
+			return nil
+		}
+		if e.Credit {
+			in += e.Amount
+		} else {
+			out += e.Amount
+		}
+	}
+	if (in == 0) == (out == 0) {
+		return nil
+	}
+	owed := 0
+	switch moved := read.Amount - a.Shown.Amount; moved {
+	case in - out:
+		owed = -1
+	case out - in:
+		owed = 1
+	}
+	if owed == 0 || cmp.Compare(a.Shown.Amount, 0) != owed {
+		return nil
+	}
+	var otherWay bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM entries
+		WHERE account = ? AND status = ? AND credit = ? AND amount > 0 AND booking_date >= ?)`,
+		a.Hash, model.StatusBooked, in == 0, model.DateOf(a.LastRead.UTC()).AddDays(-lateDays)).Scan(&otherWay); err != nil || otherWay {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE accounts SET owed_sign =
+		CASE WHEN owed_sign = 0 THEN ?1 WHEN owed_sign * ?1 > 0 THEN 2 * ?1 ELSE 0 END WHERE hash = ?2`, owed, a.Hash)
+	return err
 }
 
 // traceKept gives a trace to every stored entry that history would make one of, and leaves stored traces be.

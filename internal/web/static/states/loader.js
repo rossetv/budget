@@ -302,6 +302,7 @@
       return { hidden: from ? days.flatMap((day) => day.purchases).filter((one) => one.date < from).length : 0 };
     }
     if (path.startsWith('/api/budgets')) return budgets(method, path, body);
+    if (path.startsWith('/api/accounts') && method === 'PUT' && JSON.parse(body).check) return { loses: false };
     if (path === '/api/accounts') return void (changes.counted = JSON.parse(body).accounts);
     if (path.startsWith('/api/banks?')) return read('banks');
     if (path.startsWith('/api/banks/')) return void changes.disconnected.push(id);

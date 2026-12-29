@@ -48,7 +48,7 @@ export default async function insightsSheets(shared) {
   }
 
   // In tenge the amounts are at their widest, which leaves the names the least room.
-  for (const size of [{ width: 360, height: 640 }, { width: 390, height: 844 }]) {
+  for (const size of [{ width: 320, height: 640 }, { width: 360, height: 640 }, { width: 390, height: 844 }]) {
     await withState('tenge', 'sam', (dev) => check(`insights-sheets category list gives each share as a bare figure and breaks no word of a name at ${size.width}`, async () => {
       const page = await open(dev.address, size, false);
       await ready(page);
@@ -62,7 +62,8 @@ export default async function insightsSheets(shared) {
             const range = document.createRange();
             range.setStart(name, word.index);
             range.setEnd(name, word.index + word[0].length);
-            if (range.getClientRects().length > 1) broken.push(word[0]);
+            // A word cut off with dots has a rectangle for each part, on the one line.
+            if (new Set([...range.getClientRects()].map((r) => r.top)).size > 1) broken.push(word[0]);
           }
         }
         return [rows.map((r) => r.querySelector('small').textContent), broken];
@@ -654,6 +655,19 @@ export default async function insightsSheets(shared) {
     expect(await page.run(`!${panel}.querySelector('.sx-spark') && !${panel}.textContent.includes('Each week')`), 'the categories keep their strips or their head');
     await openRow(page, '.sx-row', `!!${panel}.querySelector('.sx-buy')`);
     expect(await page.run(`!${panel}.querySelector('.sx-strip')`), 'the category keeps its strip');
+  });
+
+  await inTrends('a week with nothing spent has no bar, and refunds show their minus', async (page) => {
+    await reshape(page, '/insights\\/purchases\\?/', `(b) => [0, 5300, -4500, 2, null].forEach((v, i) => { b.weeks[i].amount = v; })`);
+    await openList(page, await firstRow(page, 'category'));
+    await pause(1500);
+    const [tall, said] = await page.run(`(() => {
+      const cols = [...${panel}.querySelectorAll('.sx-strip .sx-col')].slice(0, 5);
+      return [cols.map((c) => c.querySelector('span').getBoundingClientRect().height), cols.map((c) => c.querySelector('b').textContent)];
+    })()`);
+    expect(tall[0] <= 1 && tall[2] <= 1, `weeks with nothing or less have bars of ${tall[0]} and ${tall[2]} pixels`);
+    expect(tall[3] >= 4 && tall[4] >= 3, `the smallest week has ${tall[3]} pixels and the unknown one ${tall[4]}`);
+    expect(said[0] === '€0' && said[2] === '−€45', `the figures read ${said}`);
   });
 
   await inTrends('a week that may not be all of it keeps its whole bar, and its days are not counted', async (page) => {

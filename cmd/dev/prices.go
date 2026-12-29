@@ -26,6 +26,9 @@ var listed = []struct {
 	{model.Listing{Symbol: "EXBD.LON", Name: "Example Bond Fund (Dist)", Exchange: "London", Currency: "EUR"}, "96.4000", ""},
 	{model.Listing{Symbol: "EXBI", Name: "Example Bond Index Inc", Exchange: "New York", Currency: "USD"}, "48.7000", ""},
 	{model.Listing{Symbol: "SMEN.DEX", Name: "Sample Energy Trust", Exchange: "Frankfurt", Currency: "EUR"}, "20.0000", "2027-01-29"},
+	{worldFund, "138.2000", ""},
+	{bondFund, "52.1000", ""},
+	{techShare, "184.6800", ""},
 	{model.Listing{Symbol: model.ProbeSymbol, Name: "Sample Machines", Exchange: "New York", Currency: "USD"}, "100.0000", ""},
 }
 
@@ -120,6 +123,9 @@ func (h *household) quotes(w http.ResponseWriter, r *http.Request) {
 			series := map[model.Date]map[string]string{}
 			for _, day := range of.days(last) {
 				series[day] = madeUp(l.close, day, last)
+				if l.Listing == worldFund || l.Listing == bondFund || l.Listing == techShare {
+					series[day]["4. close"] = strconv.FormatFloat(livelyOn(l.Listing, day, last), 'f', 2, 64)
+				}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"Meta Data": map[string]string{"2. Symbol": l.Symbol}, of.field: series})
 			return

@@ -43,6 +43,10 @@ func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage
 	if pricesOn(key) {
 		page.Prices = "on"
 	}
+	if err := v.breakGrowth(ctx, s, stored, ledgers, assets.Assets); err != nil {
+		return model.AccountsPage{}, err
+	}
+	var owed model.Cents
 	for _, a := range seen {
 		if leftByRenewal(a) {
 			name, _ := s.called(a.Account, s.short(a.Account))
@@ -53,18 +57,25 @@ func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage
 		if err != nil {
 			return model.AccountsPage{}, err
 		}
-		if row.Worth != nil {
+		switch {
+		case row.Worth != nil:
 			page.Banks += *row.Worth
-			if read := s.updated(a.ShownRead); page.Oldest == nil || read.Before(*page.Oldest) {
-				page.Oldest = read
-			}
-		} else {
+		case row.Owes != nil:
+			owed += *row.Owes
+		default:
 			page.LeftOut = append(page.LeftOut, model.LeftOut{ID: row.ID, Name: row.Name, Why: *row.Why})
+		}
+		if read := s.updated(a.ShownRead); row.Why == nil && (page.Oldest == nil || read.Before(*page.Oldest)) {
+			page.Oldest = read
 		}
 		page.Accounts = append(page.Accounts, row)
 	}
 	page.LeftOut = append(page.LeftOut, assets.LeftOut...)
-	page.Total = page.Banks + page.Kept
+	if in.Code != "" {
+		have := page.Banks + page.Kept
+		net := have - owed
+		page.Have, page.Owed, page.Net = &have, &owed, &net
+	}
 	return page, nil
 }
 
@@ -118,13 +129,28 @@ func (v *View) accountSight(ctx context.Context, p model.Person) (*sight, []seen
 // totalsCurrency is the currency of the totals and of every worth, "" when there is none to add in.
 func (s *sight) totalsCurrency(seen []seenAccount, stored []model.Asset) model.Currency {
 	// With no currency chosen and no shared budget, the accounts that could be in the total have a say too.
-	all := slices.Clone(stored)
+	all, debts := slices.Clone(stored), []model.Asset{}
 	for _, a := range seen {
-		if !leftByRenewal(a) && a.Currency != "" && a.Kind != model.AccountCard && a.Kind != model.AccountLoan {
-			all = append(all, model.Asset{AssetInput: model.AssetInput{Currency: a.Currency}})
+		if leftByRenewal(a) || a.Currency == "" {
+			continue
+		}
+		one := model.Asset{AssetInput: model.AssetInput{Currency: a.Currency}}
+		if owable(a.Kind) {
+			debts = append(debts, one)
+		} else {
+			all = append(all, one)
 		}
 	}
+	// Cards and loans choose only where there is nothing else, so that one owed abroad takes no total away.
+	if len(all) == 0 {
+		all = debts
+	}
 	return s.assetCurrency(all)
+}
+
+// owable says that what an account of this kind holds is money owed, not money had.
+func owable(kind model.AccountKind) bool {
+	return kind == model.AccountCard || kind == model.AccountLoan
 }
 
 // leftByRenewal says that a bank's renewal left the account out, so that it is read no more. As in Settings,
@@ -133,7 +159,7 @@ func leftByRenewal(a seenAccount) bool { return a.State == model.AccountNotAppro
 
 func accountKind(a model.Account) string {
 	switch {
-	case a.Kind == model.AccountCard || a.Kind == model.AccountLoan:
+	case owable(a.Kind):
 	case a.Number() == "":
 		return "pocket"
 	case a.Kind != model.AccountSavings:
@@ -207,24 +233,7 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 		row.Why = &why
 		return row, nil
 	}
-	// A card or a loan is in no total, yet its balance is shown in the list's currency like the others.
-	uncounted := func(why string) (model.AccountRow, error) {
-		if known && in.Code != "" && in.Code != a.Currency {
-			converted, rateDay, err := s.worthIn(ctx, a.Shown.Amount, model.CurrencyOf(a.Currency), in, s.money.rules.Today())
-			switch {
-			case err == nil:
-				row.Converted, row.RateDay = &converted, rateDay
-			case !errors.Is(err, model.ErrNoRate) && !errors.Is(err, errTooLarge):
-				return model.AccountRow{}, err
-			}
-		}
-		return left(why)
-	}
 	switch {
-	case a.Kind == model.AccountCard && !never:
-		return uncounted(model.WhyCard)
-	case a.Kind == model.AccountLoan && !never:
-		return uncounted(model.WhyLoan)
 	case a.Currency == "" || in.Code == "":
 		return left(model.WhyCurrencies)
 	case never:
@@ -232,17 +241,70 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 	case !known:
 		return left(model.WhyNoBalance)
 	}
-	worth, rateDay, err := s.worthIn(ctx, a.Shown.Amount, model.CurrencyOf(a.Currency), in, s.money.rules.Today())
-	if errors.Is(err, model.ErrNoRate) {
-		return left(model.WhyNoRate)
+	if owable(a.Kind) {
+		return s.debtRow(ctx, a, row, in)
 	}
-	if errors.Is(err, errTooLarge) {
-		return left(model.WhyTooLarge)
+	worth, rateDay, err := s.worthIn(ctx, a.Shown.Amount, model.CurrencyOf(a.Currency), in, s.money.rules.Today())
+	if why := whyNot(err); why != "" {
+		return left(why)
 	}
 	if err != nil {
 		return model.AccountRow{}, err
 	}
 	row.Worth, row.RateDay = &worth, rateDay
+	return row, nil
+}
+
+// whyNot is why an amount could not be turned into the list's currency, or "" for no such reason.
+func whyNot(err error) string {
+	switch {
+	case errors.Is(err, model.ErrNoRate):
+		return model.WhyNoRate
+	case errors.Is(err, errTooLarge):
+		return model.WhyTooLarge
+	}
+	return ""
+}
+
+// debtRow says what is owed on a card or a loan with a known balance. Banks differ in the sign they give it, so a
+// booked balance of a loan, and one of a card below zero, is owed. A card's above zero can be a debt, money in the
+// person's favour or the credit left, which a bank may label booked: it says nothing until the card's movement has
+// shown which sign is owed. In the person's favour, nothing is owed, and it is still no money they have. An
+// available amount of zero or more can be the credit left too.
+func (s *sight) debtRow(ctx context.Context, a seenAccount, row model.AccountRow, in model.Currency) (model.AccountRow, error) {
+	amount := a.Shown.Amount
+	card := a.Kind == model.AccountCard
+	unknown := !a.Shown.Booked && amount >= 0 || card && amount > 0 && a.OwedSign == 0
+	// Converted as a size, so that one too large is caught on either side of zero.
+	size, rateDay, err := s.worthIn(ctx, max(amount, -amount), model.CurrencyOf(a.Currency), in, s.money.rules.Today())
+	why := whyNot(err)
+	if err != nil && why == "" {
+		return model.AccountRow{}, err
+	}
+	if why == "" {
+		row.RateDay = rateDay
+		if a.Currency != in.Code {
+			converted := size
+			if amount < 0 {
+				converted = -size
+			}
+			row.Converted = &converted
+		}
+	}
+	if unknown {
+		why = model.WhyLoan
+		if card {
+			why = model.WhyCard
+		}
+	}
+	if why != "" {
+		row.Why = &why
+		return row, nil
+	}
+	if card && a.Shown.Booked && a.OwedSign != 0 && cmp.Compare(amount, 0) != a.OwedSign {
+		size = 0
+	}
+	row.Owes = &size
 	return row, nil
 }
 
@@ -305,6 +367,16 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 		n = end
 	}
 	out := model.AccountEntries{Currency: in, Entries: []model.AccountEntry{}, More: n < len(rows)}
+	if before == "" && text == "" && account.Currency != "" {
+		// Nothing is known past the last read of the entries, so no month after it is given, not even as zero.
+		until := s.money.rules.Today()
+		if read := account.LastRead; !read.IsZero() {
+			until = min(until, model.DateOf(read.In(model.TimeZone(ctx))))
+		} else if len(rows) > 0 {
+			until = min(until, rows[0].Date)
+		}
+		out.Months = monthSums(rows, until)
+	}
 	// Said whether or not anything is older, so that it tells nothing of what is hidden.
 	if !account.Mine && s.money.since != "" {
 		out.Since = account.Since
@@ -339,6 +411,52 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 		out.Entries = append(out.Entries, entry)
 	}
 	return out, nil
+}
+
+// monthCount is how many months an account's page draws.
+const monthCount = 6
+
+// monthSums adds up what moved on an account in each of the latest months up to that of until, from all its rows,
+// newest first, that the person may see. The month the oldest row is in may lack its first days, which the bank or
+// a look-back did not give, so the months begin after it unless that row is on the first.
+func monthSums(rows []model.Purchase, until model.Date) []model.MonthSum {
+	if len(rows) == 0 {
+		return nil
+	}
+	monthOf := func(day model.Date) time.Time {
+		first, _ := time.Parse(time.DateOnly, string(day)[:7]+"-01")
+		return first
+	}
+	oldest := rows[len(rows)-1].Date
+	from, last := monthOf(oldest), monthOf(until)
+	if string(oldest)[8:] != "01" {
+		from = from.AddDate(0, 1, 0)
+	}
+	if earliest := last.AddDate(0, 1-monthCount, 0); from.Before(earliest) {
+		from = earliest
+	}
+	var out []model.MonthSum
+	at := map[string]int{}
+	for month := from; !month.After(last); month = month.AddDate(0, 1, 0) {
+		at[month.Format("2006-01")] = len(out)
+		out = append(out, model.MonthSum{Month: month.Format("2006-01")})
+	}
+	for _, row := range rows {
+		switch row.Kind {
+		case model.KindCancelled, model.KindDeclined, model.KindScheduled, model.KindCheck, model.KindOther, model.KindForeign:
+			continue
+		}
+		i, ok := at[string(row.Date)[:7]]
+		if !ok {
+			continue
+		}
+		if row.Amount > 0 {
+			out[i].Out += row.Amount
+		} else {
+			out[i].In -= row.Amount
+		}
+	}
+	return out
 }
 
 // ticked gives, by Purchase.ID, the name of the line of the person's own plan that each of these rows of an

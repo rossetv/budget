@@ -26,7 +26,7 @@
     !budget.wide() &&
     $('.pet', budget.home)?.getBoundingClientRect().top - 30 > $('.paper', budget.home).getBoundingClientRect().top;
   const atHome = () =>
-    ['bar', 'cap'].includes(budget.piggy.at) && budget.sheet.hidden && !budget.stack.length && !behindList();
+    ['bar', 'cap'].includes(budget.piggy.at) && !budget.deck?.away && budget.sheet.hidden && !budget.stack.length && !behindList();
   const waiting = () => purchases.length > 0 || refunds.length > 0 || topUp;
 
   // Drawn unseen and no more: the row is still there to be read and tapped, and the animation ends by itself.

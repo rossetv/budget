@@ -4,11 +4,11 @@ export default async function accounts({
   quoted, backWord, inProfile, fromMenu, ask, printsMissing, zeroMoney, sheetOpen, phone, browser, type, pressKey,
 }) {
   const groups = (page) =>
-    page.run(`[...top_().querySelectorAll('.acc-list .reg-head h2')].map((h) => h.textContent)`);
+    page.run(`[...top_().querySelectorAll('.acc-list .day h3')].map((h) => h.textContent)`);
   const rows = (page) =>
-    page.run(`[...top_().querySelectorAll('.acc-list button.reg')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
+    page.run(`[...top_().querySelectorAll('.acc-list button.sw-line')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
   const text = (page) => page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
-  const list = (page) => page.until(`!!top_().querySelector('.acc-list button.reg')`, 'the accounts');
+  const list = (page) => page.until(`!!top_().querySelector('.acc-list button.sw-line')`, 'the accounts');
   const cardsLine = `top_().querySelector('[data-go="cards/"]')`;
   const picked = (page) => page.run(`top_().querySelector('.coin :checked').value`);
   async function openProfile(page) {
@@ -21,7 +21,9 @@ export default async function accounts({
     await list(page);
     await page.settled();
   }
-  const row = (name) => `[...top_().querySelectorAll('button.reg')].find((r) => r.querySelector('.reg-name').textContent === ${quoted(name)})`;
+  const row = (name) => `[...top_().querySelectorAll('button.sw-line')].find((r) => r.querySelector('.t b').textContent === ${quoted(name)})`;
+  // Who else sees a row, as it is said to one who cannot see its faces or its lock.
+  const seen = (page, name) => page.run(`${row(name)}.querySelector('.dk-sees')?.getAttribute('aria-label') ?? ''`);
   async function openAccount(page, name) {
     await page.run(`${row(name)}.click()`);
     await page.until(`heading_() === ${quoted(name)} && !!top_().querySelector('.deck-fig p')`, name);
@@ -56,19 +58,21 @@ export default async function accounts({
   const answer = (page, word) => page.run(`byText_('#sheet button', ${quoted(word)}, document).click()`);
   const back = (page) => page.run(`top_().querySelector('button.backto').click()`);
 
-  await everyLook('accounts show everything a person may see, apart by who else sees it', 'several-accounts', '', async (dev, size, dark) => {
+  await everyLook('accounts show everything a person may see, by what it is, with who else sees it', 'several-accounts', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await openAccounts(page);
     const heads = await groups(page);
-    expect(heads.join('|') === 'Shared by you|Only you|Kept by hand', `the groups read ${heads.join('|')}`);
+    expect(heads.join('|') === 'Everyday|Savings|Investments|Owed', `the groups read ${heads.join('|')}`);
     const all = await rows(page);
-    expect(all.some((r) => /Main account.*Shared budget.*€342\.80/.test(r)), `the Main account reads ${all[0]}`);
-    expect(!all.some((r) => /Budget Example Bank, pocket.*Shared budget/.test(r)), 'a private account is tagged as counting');
+    expect(all.some((r) => /^Main account.*Budget, .*€342\.80$/.test(r)), `the Main account reads ${all[0]}`);
+    expect(!all.some((r) => /^Budget .*Budget, /.test(r)), 'a private account is tagged as counting');
+    expect(await seen(page, 'Main account') === 'Sam and Jamie see it', `the Main account is seen: ${await seen(page, 'Main account')}`);
+    expect(await seen(page, 'Budget') === 'Only you see it', `the private account is seen: ${await seen(page, 'Budget')}`);
     const shown = await text(page);
-    for (const words of ['Everything here', 'At your banks', 'Kept by hand', 'Add something you own', 'Card, not in the total']) {
+    for (const words of ['Net worth', 'Add something you own', 'Owed not known']) {
       expect(shown.includes(words), `the page lacks “${words}”: ${shown.slice(0, 500)}`);
     }
-    expect(!/Only you see this total|Not in the total/.test(shown), 'the card explains its total');
+    expect(!/Only you see this total|Not in the total|At your banks|Kept by hand/.test(shown), 'the card explains its total');
     expect(!printsMissing.test(shown), 'the page prints a missing value');
     await fits(page);
     await snap(page, 'accounts-usual');
@@ -101,14 +105,11 @@ export default async function accounts({
   await everyLook('accounts give a member only what is shared with them or theirs', 'several-accounts', 'sam', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await openAccounts(page);
-    const heads = await groups(page);
-    expect(heads.join('|') === 'Only you|Shared by Alex|Kept by hand', `the groups read ${heads.join('|')}`);
     const shown = await text(page);
     for (const private_ of ['Current account', 'Savings Sample', 'Example Bond Fund']) {
       expect(!shown.includes(private_), `Sam sees “${private_}”: ${shown}`);
     }
-    const under = await page.run(`[...top_().querySelectorAll('.acc-list > *')].find((g) => g.querySelector('.reg-head h2')?.textContent === 'Shared by Alex').textContent`);
-    expect(under.includes('Dollar savings'), `what Alex shares reads ${under}`);
+    expect(await seen(page, 'Dollar savings') === 'Alex shares it', `what Alex shares says ${await seen(page, 'Dollar savings')}`);
     await fits(page);
     await snap(page, 'member-accounts');
     await openAccount(page, 'Main account');
@@ -183,7 +184,7 @@ export default async function accounts({
       await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
       const other = await idOf(page, 'Budget');
       const everyone = (await server(page, other)).people.filter((one) => !one.admin).map((one) => one.id);
-      const [status] = await ask(page, 'PUT', `/api/accounts/${encodeURIComponent(other)}/viewers`, { people: everyone, was: [], counted: false, counts: true });
+      const [status] = await ask(page, 'PUT', `/api/accounts/${encodeURIComponent(other)}/viewers`, { people: everyone, was: [], counted: false, counts: true, agreed: true });
       expect(status < 300, `counting the second account answered ${status}`);
       await tick(page, 'Sam');
       await page.until(`!document.getElementById('sheet').hidden`, 'the question');
@@ -261,7 +262,7 @@ export default async function accounts({
       }
       // Three more go by with it left open: the words move on and nothing else is drawn again.
       await page.run(`(() => {
-        window.kept = top_().querySelector('.acc-list button.reg');
+        window.kept = top_().querySelector('.acc-list button.sw-line');
         window.kept.focus();
         window.hours = 8;
       })()`);
@@ -293,7 +294,7 @@ export default async function accounts({
   await everyLook('accounts are in the menu, and follow the currency picked on the profile', 'several-accounts', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await openAccounts(page);
-    expect(await backWord(page) === 'Home', `Accounts leads back to ${await backWord(page)}`);
+    expect(await backWord(page) === 'Budget', `Accounts leads back to ${await backWord(page)}`);
     await back(page);
     await page.until(`!document.querySelector('#app > .screen.over')`, 'home');
     for (const [code, sign] of [['KZT', '₸'], ['USD', '$'], ['EUR', '€']]) {
@@ -308,7 +309,8 @@ export default async function accounts({
       expect(card.includes(sign) && (code === 'EUR' || !card.includes('€')), `in ${code} the card reads ${card}`);
       await fits(page);
       const credit = (await rows(page)).find((r) => r.startsWith('Credit card'));
-      expect(credit.includes({ KZT: '₸0', USD: '$0.00', EUR: '€0.00' }[code]), `in ${code} the credit card reads ${credit}`);
+      // No amount beside it: a zero would read as nothing owed.
+      expect(credit.includes('Owed not known') && !/[₸$€]/.test(credit), `in ${code} the credit card reads ${credit}`);
       if (code === 'KZT') await snap(page, 'accounts-tenge');
       await openAccount(page, 'Credit card');
       // The person's own currency large, the bank's under it only where it is another.
@@ -489,8 +491,7 @@ export default async function accounts({
       }
       const page = await open(dev.address, phone);
       await openAccounts(page);
-      const heads = await groups(page);
-      expect(heads.includes('Shared by Sam'), `the groups read ${heads.join('|')}`);
+      expect(await seen(page, 'Current account') === 'Sam shares it', `it says ${await seen(page, 'Current account')}`);
       await openAccount(page, 'Current account');
       const shown = await text(page);
       expect(shown.includes('Sam’s account') && !shown.includes('Whose account') && !shown.includes('decides who sees'), `Alex reads ${shown}`);
@@ -607,13 +608,12 @@ export default async function accounts({
   });
 
   await withState('several-accounts', '', (dev) =>
-    check('accounts with nobody else in the household, one that counts is under Only you', async () => {
+    check('accounts with nobody else in the household, no row says who sees it', async () => {
       const current = await account(dev, 'Current account');
       for (const id of [current.sam, current.jamie]) await did(dev, 'alex', `/api/people/${id}`, 'DELETE');
       const page = await open(dev.address, phone);
       await openAccounts(page);
-      const heads = await groups(page);
-      expect(heads.join('|') === 'Only you|Kept by hand', `the groups read ${heads.join('|')}`);
+      expect(await page.run(`!top_().querySelector('.acc-list .dk-sees')`), 'a row says who sees it');
       await finished(page);
     }),
   );
@@ -689,10 +689,14 @@ export default async function accounts({
       await tick(page, 'Sam');
       await page.until(`!top_().querySelector('input.switch').disabled`, 'the switch free');
       await flip(page);
+      // The budget follows a transfer from it, so this is asked about.
+      await page.until(`document.getElementById('sheet-title')?.textContent === 'Count it in the shared budget?'`, 'the question');
+      await answer(page, 'Count it');
       await holds(dev, page, budget.path, (one) => one.counts, 'making it count');
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
       await again();
       expect(await counting(page), 'the switch shows off for an account that counts');
-      await finished(page);
+      await finished(page, ['409']);
     });
   });
 
@@ -848,7 +852,7 @@ export default async function accounts({
       const answer = await asJson(page, '/api/accounts');
       expect(!answer.currency.code && !answer.accounts.length, `the household still adds up in ${quoted(answer.currency)}`);
       const shown = await text(page);
-      expect(shown.includes('there is no total') && !zeroMoney.test(shown) && !/\bIn \.|At your banks/.test(shown), `the page reads ${shown}`);
+      expect(shown.includes('there is no total') && !zeroMoney.test(shown) && !/\bIn \.|What you have/.test(shown), `the page reads ${shown}`);
       expect(!printsMissing.test(shown), `the page reads ${shown}`);
       await fits(page);
       await snap(page, 'accounts-no-banks');
@@ -1185,7 +1189,7 @@ export default async function accounts({
             const { amount, decimals } = window.big;
             const set = (one) => { if (one.worth != null) one.worth = amount; if (one.worth_in) one.worth_in = { ...one.worth_in, decimals }; };
             // The list names its currency as a whole; one account names only the bank's code.
-            if (typeof data.currency === 'object') { data.currency = { ...data.currency, decimals }; data.total = data.banks = amount; }
+            if (typeof data.currency === 'object') { data.currency = { ...data.currency, decimals }; data.net = data.have = data.owed = amount; }
             [data, ...(data.accounts || []), ...(data.assets || [])].forEach(set);
             return new Response(JSON.stringify(data), { status: answer.status, headers: answer.headers });
           }; }`,
@@ -1373,7 +1377,10 @@ export default async function accounts({
 
       await back(page);
       await page.until(`heading_() === 'Accounts' && !!${row('Budget')}`, 'Accounts');
-      expect(await drawn(page, row('Budget'), 'piggy'), 'the list has not the icon');
+      await openAccount(page, 'Budget');
+      expect(await drawn(page, tile, 'piggy'), 'the page opened again has not the icon');
+      await back(page);
+      await page.until(`heading_() === 'Accounts'`, 'Accounts');
       // What could not be read says so.
       await page.run(`(() => { const send = window.fetch; window.fetch = async (url, options) => {
         const answer = await send(url, options);
@@ -1385,6 +1392,31 @@ export default async function accounts({
       await page.run(`budget.reread()`);
       await page.until(`top_().innerText.includes('Transactions to')`, 'what could not be read');
       await finished(page, ['500']);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a row wears the icon its owner chose, for whoever sees it', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const name = 'Dollar savings';
+      expect(await drawn(page, row(name), 'card'), 'the row has not the usual icon');
+      await openAccount(page, name);
+      await page.run(`${tile}.click()`);
+      await gridOpen(page);
+      await page.run(`${picture('piggy')}.click()`);
+      await gridShut(page);
+      await back(page);
+      await page.until(`heading_() === 'Accounts' && ${row(name)}.querySelector('svg').outerHTML === kit.accIcon('piggy').outerHTML`, 'the row to wear the new icon');
+      try {
+        const other = await openSam(dev);
+        await openAccounts(other);
+        expect(await drawn(other, row(name), 'piggy'), 'somebody who sees it has not the owner’s icon');
+        await finished(other);
+      } finally {
+        await signOut(dev);
+      }
+      await finished(page);
     }),
   );
 
@@ -1504,6 +1536,194 @@ export default async function accounts({
       expect(Object.values(seen).every(Boolean), `the title is ${JSON.stringify(seen)}`);
       await fits(page);
       await snap(page, 'account-long-name');
+      await finished(page);
+    }),
+  );
+
+  // What the server answers is changed on its way to the page: change is the body of a function of it.
+  const answered = (page, path, change) =>
+    page.run(`{ const real = fetch; window.fetch = async (url, options) => {
+      const answer = await real(url, options);
+      if (!${path}.test(String(url))) return answer;
+      const data = await answer.json();
+      ${change}
+      return new Response(JSON.stringify(data), answer);
+    }; }`);
+  const euros = (cents) => `${cents < 0 ? '−' : ''}€${(Math.abs(cents) / 100).toLocaleString('en-IE', { minimumFractionDigits: 2 })}`;
+
+  await withState('swipe', '', (dev) =>
+    check('accounts the page gives the net worth, what is had and what is owed, and what is owed as a minus', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const data = await asJson(page, '/api/accounts');
+      expect(data.owed > 0, 'the state owes nothing');
+      const card = await page.run(`top_().querySelector('.deck-in').innerText.replace(/\\s+/g, ' ')`);
+      for (const words of [`Net worth`, euros(data.net), `What you have ${euros(data.have)}`, `What you owe −${euros(data.owed)}`]) {
+        expect(card.includes(words), `the card lacks “${words}”: ${card}`);
+      }
+      const owing = await page.run(`[...top_().querySelectorAll('.acc-list > section')].find((s) => s.querySelector('.day h3')?.textContent === 'Owed').innerText.replace(/\\s+/g, ' ')`);
+      expect(owing.startsWith(`Owed −${euros(data.owed)}`) && /Car loan .*−€6,200\.00/.test(owing) && /Credit card .*−€412\.40/.test(owing), `what is owed reads ${owing}`);
+      await openAccount(page, 'Car loan');
+      const loan = await text(page);
+      expect(loan.includes('−€6,200.00') && loan.includes('What is owed on it comes off your net worth.'), `the loan reads ${loan.slice(0, 300)}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
+    check('accounts a card with nothing owed says so, one not known says that, and an overdraft is a minus among the everyday', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await answered(page, /\/api\/accounts(\/[^/]+)?$/, `
+        for (const a of data.accounts || [data]) {
+          // What the bank gives of the card is what can still be spent on it.
+          if (a.name === 'Credit card') { delete a.owes; delete a.converted; a.why = 'card'; a.balance = 150000; }
+          // In the person's favour, at a bank that gives what is owed as a plus.
+          if (a.name === 'Car loan') { a.owes = 0; a.balance = -2500; }
+          if (a.name === 'Current account') { a.worth = a.balance = -5000; }
+        }
+        // Cash in the list's own currency.
+        for (const a of data.assets || []) if (a.kind === 'cash') a.currency = 'EUR';`);
+      await openAccounts(page);
+      const all = await rows(page);
+      const line = (name) => all.find((r) => r.startsWith(name));
+      expect(line('Cash, US dollars').includes('Kept by hand'), `the cash reads ${line('Cash, US dollars')}`);
+      expect(line('Car loan').endsWith('Nothing owed'), `the loan reads ${line('Car loan')}`);
+      expect(line('Credit card').includes('Owed not known') && !line('Credit card').includes('−'), `the card reads ${line('Credit card')}`);
+      const everyday = await page.run(`top_().querySelector('.acc-list > section').innerText.replace(/\\s+/g, ' ')`);
+      expect(everyday.startsWith('Everyday') && /Current account .*−€50\.00/.test(everyday), `the everyday reads ${everyday}`);
+      await openAccount(page, 'Car loan');
+      const loan = await text(page);
+      expect(loan.includes('Nothing is owed on it.') && loan.includes('€25.00') && !loan.includes('−€25.00'), `the loan reads ${loan.slice(0, 300)}`);
+      await back(page);
+      await page.until(`heading_() === 'Accounts'`, 'Accounts');
+      await openAccount(page, 'Credit card');
+      const card = await text(page);
+      expect(card.includes('What is owed on it isn’t known') && !card.includes('comes off your net worth'), `the card reads ${card.slice(0, 300)}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
+    check('accounts what is owed and in no total is never shown as money had', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await answered(page, /\/api\/accounts(\/[^/]+)?$/, `
+        for (const a of data.accounts || [data]) {
+          // Francs with no rate to add them up by, from a bank that gives what is owed as a plus.
+          if (a.name !== 'Car loan' && a.name !== 'Credit card') continue;
+          delete a.owes;
+          delete a.converted;
+          Object.assign(a, { why: 'no-rate', currency: 'CHF', balance: 620000 });
+        }`);
+      await openAccounts(page);
+      const all = await rows(page);
+      const line = (name) => all.find((r) => r.startsWith(name));
+      expect(/−CHF\s6,200\.00$/.test(line('Car loan')), `the loan reads ${line('Car loan')}`);
+      // Which way a card's balance runs is not told here, so it says that it may be owed.
+      expect(line('Credit card').includes('Owed not known'), `the card reads ${line('Credit card')}`);
+      await openAccount(page, 'Car loan');
+      const figure = await page.run(`top_().querySelector('.deck-fig .fig').textContent`);
+      expect(/^−CHF\s6,200\.00$/.test(figure), `the loan’s page reads ${figure}`);
+      await back(page);
+      await page.until(`heading_() === 'Accounts'`, 'Accounts');
+      await openAccount(page, 'Credit card');
+      expect((await text(page)).includes('What is owed on it isn’t known.'), `the card reads ${(await text(page)).slice(0, 300)}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
+    check('accounts what a row says under its name is all there on a narrow phone, the day of an old figure with it', async () => {
+      // The rows on show that say less than they hold, and how many were looked at.
+      const cut = (page, rows) =>
+        page.run(`(() => {
+          const said = [...${rows}.querySelectorAll('.dk-words')];
+          return { seen: said.length, cut: said.filter((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight).map((el) => el.textContent) };
+        })()`);
+      const whole = async (page, rows, where) => {
+        const found = await cut(page, rows);
+        expect(found.seen > 1 && !found.cut.length, `${where} cuts ${quoted(found)}`);
+      };
+      for (const width of [320, 390]) {
+        const page = await open(dev.address, { ...phone, width });
+        await page.until(`!!document.querySelector('.week:not(.blank, .wait) .lookup') && !!document.querySelector('.sw-list button')`, 'the home');
+        await page.settled();
+        for (const view of ['worth', 'savings', 'investments']) {
+          await page.run(`budget.deck.to('${view}')`);
+          await page.until(`budget.deck.id === '${view}' && !budget.deck.moving`, `the ${view} view`);
+          await whole(page, `document.querySelector('.sw-panel.here ul').closest('.sw-panel')`, `${view} at ${width}`);
+        }
+        await openAccounts(page);
+        await whole(page, `top_()`, `Accounts at ${width}`);
+        await finished(page);
+      }
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
+    check('accounts an investment with a typed price says the day it was set on its row', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('.week:not(.blank, .wait) .lookup') && !!document.querySelector('.sw-list button')`, 'the home');
+      await page.settled();
+      const said = (name) =>
+        page.run(`[...document.querySelector('.sw-panel.here ul').closest('.sw-panel').querySelectorAll('button.sw-line')].find((r) => r.querySelector('.t b').textContent === ${quoted(name)}).querySelector('.dk-words').textContent`);
+      await page.run(`budget.deck.to('investments')`);
+      await page.until(`budget.deck.id === 'investments' && !budget.deck.moving`, 'the investments view');
+      const typed = await said('Samplecoin');
+      expect(typed === '0.085 units at €61,200.00, set on 15 Jan', `the typed one says ${quoted(typed)}`);
+      const looked = await said('Maple Bond Fund');
+      expect(looked === '42 units', `a looked up one says ${quoted(looked)}`);
+      await finished(page);
+    }),
+  );
+
+  const bars = (page) => page.run(`[...top_().querySelectorAll('.am-bars button')].map((b) => b.getAttribute('aria-label'))`);
+
+  await withState('swipe', '', (dev) =>
+    check('accounts an account’s page draws the months the server counted, and pressing one says its two sums', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      // What the server counted over every row, which the first page of rows need not hold.
+      await answered(page, /\/entries$/, `data.months = [{ month: '2026-12', in: 100, out: 0 }, { month: '2027-01', in: 123456, out: 700 }, { month: '2027-02', in: 0, out: 0 }];`);
+      await openAccount(page, 'Rainy day');
+      expect((await bars(page)).join('|') === 'December: in €1.00, out €0.00|January: in €1,234.56, out €7.00|February: in €0.00, out €0.00', `the bars read ${await bars(page)}`);
+      await page.run(`top_().querySelectorAll('.am-bars button')[1].click()`);
+      const said = await page.run(`top_().querySelector('.am-said').innerText.replace(/\\s+/g, ' ')`);
+      expect(said.includes('January') && said.includes('€1,234.56') && said.includes('€7.00'), `pressed, it reads ${said}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
+    check('accounts an account with no months from the server draws none, and one month draws its pair and its two sums', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await answered(page, /\/entries$/, `if (window.one) data.months = [{ month: '2027-02', in: 100, out: 700 }]; else delete data.months;`);
+      for (const one of [false, true]) {
+        await page.run(`window.one = ${one}`);
+        await openAccount(page, 'Rainy day');
+        expect(await page.run(`!!top_().querySelector('.list button.buy')`), 'the rows are not there');
+        if (one) {
+          expect((await bars(page)).join('|') === 'February: in €1.00, out €7.00', `the bars of one month read ${await bars(page)}`);
+          const said = await page.run(`top_().querySelector('.am-said').innerText.replace(/\\s+/g, ' ')`);
+          expect(said.includes('February') && said.includes('€1.00') && said.includes('€7.00'), `beside the one pair it reads ${said}`);
+        } else expect(await page.run(`!top_().querySelector('.am')`), 'bars are drawn from no months');
+        await back(page);
+        await page.until(`heading_() === 'Accounts'`, 'Accounts');
+        await page.settled();
+      }
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', 'sam', (dev) =>
+    check('accounts a member who sees back a month is shown the bars of the month on show', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Main account');
+      const got = await bars(page);
+      expect(got.length === 1 && got[0].startsWith('February:'), `the bars read ${quoted(got)}`);
       await finished(page);
     }),
   );

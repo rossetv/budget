@@ -697,7 +697,7 @@ func (w *walk) addPrivateThings() {
 		{devbank.CreditCard, "Cobalt charge card", 731_429},
 		{devbank.SamsOwn, "Sorrel pocket money", 481_973},
 	} {
-		run("UPDATE accounts SET name = ?, balance = ? WHERE hash = ?", a.name, a.balance, a.hash)
+		run("UPDATE accounts SET name = ?1, balance = ?2, shown_balance = ?2 WHERE hash = ?3", a.name, a.balance, a.hash)
 	}
 	// The household's own words and round amounts are everyday ones, which categories and the page's own
 	// files use too. Each kind of amount gets an ending of its own, so that no two become the same secret.
@@ -1423,6 +1423,13 @@ func (w *walk) unmoved(walker string, s *sdk.ClientSession, k known, routes []st
 		return out
 	}
 	before := read()
+	// Only what is answered can be shown not to move.
+	answered := strings.Join(slices.Collect(maps.Values(before)), "\n")
+	for _, field := range []string{`"have":`, `"owed":`, `"net":`} {
+		if !strings.Contains(answered, field) {
+			w.t.Errorf("no answer to %s has %s", walker, field)
+		}
+	}
 	w.disturb(walker)
 	after := read()
 	for _, asked := range slices.Sorted(maps.Keys(before)) {
@@ -1464,7 +1471,7 @@ func (w *walk) disturb(walker string) {
 			if !a.Mine || a.Hash == sharedAccount || !w.mayNotSee(walker, owner, a.Hash, "") {
 				continue
 			}
-			run("UPDATE accounts SET balance = balance + 1111 WHERE hash = ?", a.Hash)
+			run("UPDATE accounts SET balance = balance + 1111, shown_balance = shown_balance + 1111 WHERE hash = ?", a.Hash)
 			// A name and an icon go where there are some, and come where there are none.
 			given, icon := "", ""
 			if a.Given == "" {

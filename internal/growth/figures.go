@@ -52,7 +52,16 @@ type Figures struct {
 	Years  []Period // the last 12 months, this year so far, then earlier years, newest first
 	Months []Period // this month so far, then the 12 before
 	Line   []Point
-	Jumps  []model.Date // days whose close is over 40% from the one before
+	Steps  []Step
+	// Jumps are the days whose close is over 40% from the one before, as after a split. No percentage and no gain
+	// is given across one.
+	Jumps []model.Date
+}
+
+// Step is what had been paid for the dated units held after a day with a purchase or a sale.
+type Step struct {
+	Day  model.Date
+	Paid model.Cents
 }
 
 // Move is a purchase or a sale with what has come of it.
@@ -94,6 +103,7 @@ type work struct {
 	h        *history
 	closes   []Close // Closes, ending with Latest when that is newer
 	latest   *Close
+	jumped   []model.Date
 	tooLarge bool
 }
 
@@ -105,11 +115,13 @@ func Work(in Input) (Figures, error) {
 	}
 	w := &work{Input: in, h: h, closes: in.Closes}
 	w.join()
+	w.jumped = w.jumps()
+	w.unmake()
 	now := h.at(noEnd)
 	f := Figures{
 		Dated: now.dated, Undated: now.undated, Held: now.dated + now.undated,
 		Paid: w.cents(now.cost), Provisional: now.undated > 0,
-		Moves: w.moves(), Line: w.line(), Jumps: w.jumps(),
+		Moves: w.moves(), Line: w.line(), Steps: w.steps(), Jumps: w.jumped,
 		Years: w.years(), Months: w.months(),
 	}
 	// Judged at the end of the count day: a later sale can empty the undated units that the count alone holds.
@@ -119,17 +131,28 @@ func Work(in Input) (Figures, error) {
 		worth, dated := w.cents(worthOf(f.Held, w.latest.Price, w.Currency)), worthOf(f.Dated, w.latest.Price, w.Currency)
 		datedWorth := w.cents(dated)
 		undated, grown := worth-datedWorth, datedWorth-f.Paid
-		f.Worth, f.DatedWorth, f.UndatedWorth, f.Grown = &worth, &datedWorth, &undated, &grown
-		f.Growth = ratio(dated, now.cost)
+		f.Worth, f.DatedWorth, f.UndatedWorth = &worth, &datedWorth, &undated
+		heldFromBefore := slices.ContainsFunc(h.moves, func(t taken) bool {
+			return t.lot != nil && t.lot.left > 0 && w.crossed(t.move.Day, noEnd)
+		})
+		if !heldFromBefore {
+			f.Grown, f.Growth = &grown, ratio(dated, now.cost)
+		}
 	}
+	// The total is not known when what one of the sales made is not.
 	var made *big.Rat
 	for _, s := range h.moves {
-		if s.known > 0 {
-			if made == nil {
-				made = new(big.Rat)
-			}
-			made.Add(made, s.made)
+		if s.known == 0 {
+			continue
 		}
+		if s.made == nil {
+			made = nil
+			break
+		}
+		if made == nil {
+			made = new(big.Rat)
+		}
+		made.Add(made, s.made)
 	}
 	if made != nil {
 		c := w.cents(made)
@@ -207,13 +230,36 @@ func (w *work) moves() []Move {
 		row := Move{ShareMove: t.move, InCount: covered && t.move.Day <= counted}
 		if t.lot != nil {
 			w.purchase(&row, t.lot)
-		} else if t.known > 0 {
+		} else if row.MadeOn = t.known; t.made != nil && t.known > 0 {
 			made := w.cents(t.made)
-			row.Made, row.MadeOn = &made, t.known
+			row.Made = &made
 		}
 		out = append(out, row)
 	}
 	return out
+}
+
+// unmake takes what was made off each sale of units bought before a jump that the sale came after.
+func (w *work) unmake() {
+	var lots []model.ShareMove
+	var sold model.Units
+	for i, t := range w.h.moves {
+		if t.lot != nil {
+			lots = append(lots, t.move)
+			continue
+		}
+		// Sales take the oldest units first, so this one's oldest are the first that those before it left.
+		var upTo model.Units
+		for _, l := range lots {
+			if upTo += l.Units; upTo > sold {
+				if t.known > 0 && w.crossed(l.Day, t.move.Day) {
+					w.h.moves[i].made = nil
+				}
+				break
+			}
+		}
+		sold += t.known
+	}
 }
 
 func (w *work) purchase(row *Move, l *lot) {
@@ -226,8 +272,12 @@ func (w *work) purchase(row *Move, l *lot) {
 	}
 	now := worthOf(l.left, w.latest.Price, w.Currency)
 	worth := w.cents(now)
+	row.Worth = &worth
+	if w.crossed(row.Day, noEnd) {
+		return
+	}
 	grown := worth - paid
-	row.Worth, row.Grown, row.Growth = &worth, &grown, ratio(now, cost)
+	row.Grown, row.Growth = &grown, ratio(now, cost)
 	if cost.Sign() == 0 || row.Day > yearBefore(w.latest.Day) {
 		return
 	}
@@ -275,6 +325,9 @@ func (w *work) period(key string, start, end model.Date) (Period, bool) {
 		return Period{}, false
 	}
 	p := Period{Key: key, From: from.Day, To: to.Day, SoFar: end == noEnd}
+	if w.crossed(from.Day, to.Day) {
+		return p, true
+	}
 	if money, held := w.money(start, end); held {
 		c := w.cents(money)
 		p.Money = &c
@@ -351,12 +404,40 @@ func (w *work) line() []Point {
 		s := w.h.at(c.Day)
 		out = append(out, Point{c.Day, w.cents(worthOf(s.dated, c.Price, w.Currency)), w.cents(s.cost)})
 	}
-	// The last point takes every move, those since its close too, so that it agrees with the worth beside the chart.
-	if n := len(out); n > 0 && w.latest != nil {
-		now := w.h.at(noEnd)
-		out[n-1].Worth, out[n-1].Paid = w.cents(worthOf(now.dated, w.latest.Price, w.Currency)), w.cents(now.cost)
+	// A trade since the last close stands at its own day, at the latest price, so that the line ends on the worth
+	// beside the chart.
+	if w.latest != nil && len(w.closes) > 0 {
+		for _, day := range w.tradeDays() {
+			if day > w.latest.Day {
+				s := w.h.at(day)
+				out = append(out, Point{day, w.cents(worthOf(s.dated, w.latest.Price, w.Currency)), w.cents(s.cost)})
+			}
+		}
 	}
 	return out
+}
+
+// tradeDays are the days with a purchase or a sale, oldest first.
+func (w *work) tradeDays() []model.Date {
+	var out []model.Date
+	for _, t := range w.h.moves {
+		out = append(out, t.move.Day)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func (w *work) steps() []Step {
+	var out []Step
+	for _, day := range w.tradeDays() {
+		out = append(out, Step{day, w.cents(w.h.at(day).cost)})
+	}
+	return out
+}
+
+// crossed says that the price jumped on a day after one day and up to another.
+func (w *work) crossed(after, upTo model.Date) bool {
+	return slices.ContainsFunc(w.jumped, func(j model.Date) bool { return j > after && j <= upTo })
 }
 
 func (w *work) jumps() []model.Date {

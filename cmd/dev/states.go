@@ -106,6 +106,10 @@ var states = []state{
 	{"profile-member", sam, "/", "open the profile from the menu", usual},
 
 	{"several-accounts", alex, "/", "Alex's private and shared accounts, things kept by hand and a plan; -as sam or jamie shows what a member sees", severalAccounts},
+	{"swipe", alex, "/", "swipe the blue part: the budget, net worth, savings and investments, with something of every kind; -as sam shows what a member sees", swipeHome},
+	{"swipe-edges", alex, "/", "swipe with what is hard to show about accounts and things", swipeEdges},
+	{"swipe-charts", alex, "/", "swipe with what is hard to draw in a graph", swipeCharts},
+	{"one-account", alex, "/", "the budget's account and nothing else, so the home has no other view", oneAccount},
 	{"several-no-key", alex, "/", "the same, with no key for share prices", severalNoKey},
 	{"several-no-plan", alex, "/", "the same accounts with no plan, and ten payments that repeat", severalNoPlan},
 	{"several-stale", alex, "/", "a week on: share prices not fetched, one bank to connect again and one that does not answer", severalStale},
@@ -348,16 +352,34 @@ func now(what func() devbank.Ledger) func(context.Context, *household) error {
 
 // yesterday was the first read, and the bank has moved on since.
 func yesterday(ctx context.Context, h *household) error {
+	return h.sinceYesterday(ctx, devbank.First(), devbank.Later())
+}
+
+// sinceYesterday reads the first ledger as of yesterday and leaves the bank knowing the later one.
+func (h *household) sinceYesterday(ctx context.Context, first, later devbank.Ledger) error {
 	y, m, d := h.start.In(devbank.Zone).Date()
-	if err := h.connect(ctx, time.Date(y, m, d-1, 12, 30, 0, 0, devbank.Zone), devbank.First()); err != nil {
+	if err := h.connect(ctx, time.Date(y, m, d-1, 12, 30, 0, 0, devbank.Zone), first); err != nil {
 		return err
 	}
-	h.bank.Serve(devbank.Later().At(h.start))
+	h.bank.Serve(later.At(h.start))
 	return nil
 }
 
 func usual(ctx context.Context, h *household) error {
 	if err := yesterday(ctx, h); err != nil {
+		return err
+	}
+	h.clock.set(h.start)
+	return h.read(ctx)
+}
+
+// oneAccount is usual without the pocket. The top-ups then come from outside, so the budget is set by hand.
+func oneAccount(ctx context.Context, h *household) error {
+	if err := h.sinceYesterday(ctx, devbank.First().Alone(), devbank.Later().Alone()); err != nil {
+		return err
+	}
+	byHand := model.BudgetInput{Amount: 365_00, Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}
+	if err := h.reader.ChangeBudgets(ctx, model.BudgetEdit{Op: model.BudgetOpChange, Input: byHand}); err != nil {
 		return err
 	}
 	h.clock.set(h.start)

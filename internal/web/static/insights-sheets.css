@@ -168,10 +168,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A category's name is read in full, on as many lines as it takes. */
+/* A category's name takes as many lines as it has words; a word too long for the row ends in dots. */
 .sx-row:not(.sx-place) .sx-name b {
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
 }
 .sx-name small {
   font-size: 13px;
@@ -274,6 +274,32 @@
   }
   .sx .sx-spark {
     width: 48px;
+  }
+}
+/* At the narrowest the pictures give way again, so that a category's name has room for a whole word. */
+@container app (max-width: 349.9px) {
+  .sx .sx-row:not(.sx-place) {
+    gap: 8px;
+  }
+  .sx .sx-row:not(.sx-place) .sx-tile {
+    width: 34px;
+    height: 34px;
+  }
+  .sx .sx-row:not(.sx-place) .sx-name b {
+    font-size: 15px;
+  }
+  .sx .sx-spark {
+    width: 34px;
+  }
+  .sx .sx-row:not(.sx-place) .sx-fig {
+    min-width: 66px;
+  }
+  .sx-cols span:first-child {
+    width: auto;
+    white-space: nowrap;
+  }
+  .sx-cols span:last-child {
+    width: 74px;
   }
 }
 .sx-spark span {

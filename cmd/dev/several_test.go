@@ -119,8 +119,8 @@ func (s shown) holdings() {
 			prices[a.Name] = *a.Price
 		}
 	}
-	if want := (map[string]model.Micros{"Example Bond Fund": 138_200_000, "Sample Energy Trust": 20_000_000}); !maps.Equal(prices, want) || page.Total != 15476_13 {
-		s.t.Errorf("the page prices %v, %d in all", prices, page.Total)
+	if want := (map[string]model.Micros{"Example Bond Fund": 138_200_000, "Sample Energy Trust": 20_000_000}); !maps.Equal(prices, want) || *page.Have != 15476_13 {
+		s.t.Errorf("the page prices %v, %d in all", prices, *page.Have)
 	}
 	stored, err := s.store.Assets(s.t.Context(), admin)
 	if err != nil {
@@ -335,8 +335,8 @@ func TestTheRateSourceLeavesTheTotalOfAHouseholdWithSeveralAccountsAsItWas(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.Total != 15476_13 {
-		t.Errorf("the accounts come to %d", page.Total)
+	if *page.Have != 15476_13 {
+		t.Errorf("the accounts come to %d", *page.Have)
 	}
 }
 

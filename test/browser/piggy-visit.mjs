@@ -890,4 +890,136 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
   });
+
+  await withState('swipe', 'alex', async (dev) => {
+    const turn = async (page, id) => {
+      await page.run(`budget.deck.to(${quoted(id)})`);
+      await page.until('!budget.deck.moving', `the view of ${id}`);
+    };
+    const over = `spend_(period, { categoryId: eating_() }); limit_(coach, 'over', 1)`;
+
+    await check('piggy-visit what is due while another view is on waits, and plays once back on the budget', async () => {
+      const page = await standing(dev);
+      await turn(page, 'worth');
+      await answer(page, over);
+      same(await played(page), [], 'on the other view');
+      await turn(page, 'budget');
+      const back = await played(page);
+      expect(back.filter((name) => name === 'over').length === 1, `back on the budget it played ${quoted(back)}`);
+      await finished(page);
+    });
+
+    const until = (page, says, what) =>
+      page.until(`(() => {
+        const { pet } = budget.piggy;
+        for (let i = 0; i < 900 && !(${says}); i++) pet.tick(0.034);
+        return ${says};
+      })()`, what);
+    const up = 'budget.piggy.pet.coaching?.ready';
+    const quiet = `coach.quiet = 3; coach.since = kit.addDays(period.first, -3)`;
+    const won = `period.first = kit.addDays(period.first, 1); page.today = coach.week = period.first;
+      coach.before = { first: kit.addDays(period.first, -7), every: 'week', leftOver: 4100 };`;
+    const views = [(page) => turn(page, 'worth'), (page) => turn(page, 'budget')];
+    const pageOf = (name) => [
+      async (page) => (await page.run(`void budget.push('${name}')`), page.until('budget.stack.length === 1', name)),
+      async (page) => (await page.run('history.back()'), page.until('!budget.stack.length', 'the home')),
+    ];
+    // Until it is in the middle of what it says, with its clock stopped so that nothing runs on meanwhile.
+    async function saying(change, says = up) {
+      const page = await standing(dev);
+      await page.run('void budget.piggy.pet.stop()');
+      await answer(page, change);
+      await until(page, says, 'what it says');
+      await page.run('void noted_.splice(0)');
+      return page;
+    }
+
+    for (const [what, change, says, [leave, back], want] of [
+      ['a red card cut by a swipe', over, up, views, ['over', 'comes']],
+      ['a red card cut by Accounts', over, up, pageOf('accounts'), ['over', 'comes']],
+      ['a red card that Settings covers', over, up, pageOf('settings'), ['over', 'comes']],
+      ['quiet days cut by a swipe', quiet, up, views, ['quiet']],
+      ['a trophy cut by a swipe', won, up, views, ['trophy']],
+      ['the line of a pile cut by a swipe', `limit_(coach, 'over', 1)`, `document.querySelector('.petline')`, views, ['comes']],
+    ]) {
+      await check(`piggy-visit ${what} comes again back on the budget, once`, async () => {
+        const page = await saying(change, says);
+        await leave(page);
+        // A pile it spoke of is taken away meanwhile.
+        same((await played(page)).filter((name) => name !== 'goes'), [], 'away');
+        await back(page);
+        same(await played(page), want, 'back');
+        await leave(page);
+        await played(page);
+        await back(page);
+        same(await played(page), [], 'back once more');
+        await again(page);
+        expect(!(await played(page)).includes(want[0]), 'it came again at the next opening');
+        await finished(page);
+      });
+    }
+
+    for (const [what, cut] of [
+      ['a card that ran its time', (page) => until(page, '!budget.piggy.pet.coaching', 'the card down')],
+      ['a card cut by a hand', (page) => page.run('void budget.piggy.pet.seize()')],
+    ]) {
+      await check(`piggy-visit ${what} does not come again, whatever view is turned to`, async () => {
+        const page = await saying(over);
+        await cut(page);
+        await page.run('budget.piggy.pet.each(0.02)');
+        await turn(page, 'worth');
+        await played(page);
+        await turn(page, 'budget');
+        const got = await played(page);
+        expect(!got.includes('over'), `back it played ${quoted(got)}`);
+        await again(page);
+        expect(!(await played(page)).includes('over'), 'it came again at the next opening');
+        await finished(page);
+      });
+    }
+
+    await check('piggy-visit a card that was cut is dropped if a refund makes it untrue, and brings no second one', async () => {
+      const page = await saying(over);
+      await turn(page, 'worth');
+      await played(page);
+      await answer(page, `spend_(period, { as: 'refund', amount: -101, categoryId: eating_() }); limit_(coach, 'ok')`);
+      await turn(page, 'budget');
+      same(await played(page), [], 'after the refund');
+      await finished(page);
+
+      const other = await saying(over);
+      await answer(other, `const row = spend_(period); marked_(coach, row, 'bill')`);
+      await answer(other, `used_(period)`);
+      await turn(other, 'worth');
+      await played(other);
+      await turn(other, 'budget');
+      const got = await played(other);
+      expect(got.includes('usedUp') && !got.includes('over') && !got.includes('bill'), `with a skeleton due it played ${quoted(got)}`);
+      await finished(other);
+    });
+
+    await check('piggy-visit with less motion a card that another view hid comes again', async () => {
+      const page = await standing(dev, {
+        before: (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+      });
+      await answer(page, over);
+      await page.until('budget.piggy.pet.stand && budget.piggy.pet.pose.show === 1', 'the card');
+      await turn(page, 'worth');
+      await page.until('!budget.piggy.pet.stand && !kept_().cards[eating_()]', 'its time over');
+      await turn(page, 'budget');
+      await page.until(`budget.piggy.pet.stand && budget.piggy.pet.pose.show === 1`, 'the card again');
+      await finished(page);
+    });
+
+    await check('piggy-visit with less motion the card it holds up does not go along to another view', async () => {
+      const page = await standing(dev, {
+        before: (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+      });
+      await answer(page, over);
+      await page.until('budget.piggy.pet.stand && budget.piggy.pet.pose.show === 1', 'the card');
+      await turn(page, 'worth');
+      expect(await page.run(`!budget.piggy.pet.pose.show && budget.piggy.pet.outfit !== 'coach'`), 'it holds the card there');
+      await finished(page);
+    });
+  });
 }

@@ -243,7 +243,7 @@ export default async function insights({ everyLook, withState, check, open, fini
       return [last.tagName, last.getAttribute('aria-label'), last.querySelector('.base').getBoundingClientRect().height,
         bars.filter((b) => b !== last && b.classList.contains('ip-future') && b.tagName === 'BUTTON').length];
     })()`);
-    expect(tag === 'BUTTON' && tall > 50 && /1,000, over budget$|1,000\.00, over budget$/.test(name), `the bar of ${dated} is a ${tag}, ${tall} pixels, named ${name}`);
+    expect(tag === 'BUTTON' && tall > 50 && /1,000(\.00)?, over budget, 19 times the budget$/.test(name), `the bar of ${dated} is a ${tag}, ${tall} pixels, named ${name}`);
     expect(others === 0, `${others} bars of days with nothing dated in them open`);
     await finished(page);
   });
@@ -481,6 +481,97 @@ export default async function insights({ everyLook, withState, check, open, fini
     })()`);
     expect(said.join(' ') === '€0 0 €0.00 0 −€1', said.join(' '));
     await finished(page);
+  });
+
+  await once('insights a bar past twice its budget is cut and says how many times over it is', 'insights', async (dev) => {
+    const page = await open(dev.address, phone);
+    await reshape(page, (path, range, answer) => {
+      if (path !== '/api/insights' || range !== 'week') return answer;
+      const exact = (amount) => ({ amount, exact: true });
+      [3.2, 2, 12.4].forEach((n, i) =>
+        Object.assign(answer.buckets[i], { state: 'over', budget: exact(5000), spent: exact(5000 * n), over: exact(5000 * (n - 1)) }));
+      return answer;
+    });
+    await intoTrends(page);
+    await page.until(`top_().querySelector('.ip-cols').getAnimations({ subtree: true }).length === 0`, 'the bars to rise');
+    const seen = await page.run(`[...top_().querySelectorAll('.ip-bar')].slice(0, 3).map((bar) => {
+      const tag = bar.querySelector('.ip-times');
+      const top = bar.querySelector('.top');
+      return {
+        tag: tag?.textContent ?? '',
+        above: tag ? top.getBoundingClientRect().top - tag.getBoundingClientRect().bottom : null,
+        cut: getComputedStyle(top).maskImage !== 'none',
+        said: bar.getAttribute('aria-label'),
+      };
+    })`);
+    expect(seen.map((b) => b.tag).join() === '3.2×,,12×', `the bars are tagged ${quoted(seen.map((b) => b.tag))}`);
+    expect(seen.map((b) => b.cut).join() === 'true,false,true', `the bars are cut ${seen.map((b) => b.cut)}`);
+    expect(seen[0].above >= 0 && seen[2].above >= 0, `the tags stand ${seen[0].above} and ${seen[2].above} pixels above their bars`);
+    expect(seen[0].said.endsWith(', over budget, 3.2 times the budget'), `the bar is named ${seen[0].said}`);
+    await finished(page);
+  });
+
+  for (const spent of [0, 26000]) {
+    await once(`insights the piggy stands on today’s bar and not in front of it with ${spent ? 'far too much' : 'nothing'} spent`, 'insights', async (dev) => {
+      const page = await open(dev.address, phone);
+      await reshape(page, (path, range, answer) => {
+        if (path !== '/api/insights' || range !== 'week') return answer;
+        const exact = (amount) => ({ amount, exact: true });
+        const today = answer.buckets.find((b) => b.state === 'current');
+        Object.assign(today, { spent: exact(spent), budget: exact(5200), over: spent ? exact(spent - 5200) : null });
+        return answer;
+      });
+      await intoTrends(page);
+      await page.until(`!!document.querySelector('.pet[data-at=trends]')`, 'the piggy');
+      await page.settled();
+      await pause(1500);
+      // The drawing's lowest point, its shadow with it, against the top of what it stands on.
+      const [low, top, tall] = await page.run(`(() => {
+        const pet = document.querySelector('.pet[data-at=trends]');
+        const drawn = [...pet.shadowRoot.querySelectorAll('path, ellipse, circle, rect')]
+          .filter((e) => !e.closest('[data-p=fx], defs, pattern') && getComputedStyle(e).visibility !== 'hidden')
+          .map((e) => e.getBoundingClientRect())
+          .filter((r) => r.width && r.height);
+        const bar = top_().querySelector('.ip-bar.ip-current');
+        const first = [...bar.querySelectorAll('i')].find((i) => i.offsetHeight > 1);
+        return [Math.max(...drawn.map((r) => r.bottom)), first.getBoundingClientRect().top, bar.querySelector('.base').offsetHeight];
+      })()`);
+      expect(low <= top + 0.5, `the piggy reaches ${low - top} pixels below the top of today's bar`);
+      expect(tall >= 10, `today's bar is ${tall} pixels high under the piggy`);
+      await finished(page);
+    });
+  }
+
+  await once('insights the two lists stand one under the other at 320, and no name is broken in a word', 'insights', async (dev) => {
+    for (const width of [320, 390]) {
+      const page = await open(dev.address, { width, height: 844 });
+      await reshape(page, (path, range, answer) => {
+        if (path !== '/api/insights') return answer;
+        answer.categories[0].name = 'Extraordinarilyunbreakableword';
+        answer.categories[0].change = 338;
+        answer.categories[1].name = 'Entertainment and going out';
+        return answer;
+      });
+      await intoTrends(page);
+      const seen = await page.run(`(() => {
+        const [cats, places] = [...top_().querySelectorAll('.ip-two > div')].map((d) => d.getBoundingClientRect());
+        const broken = [];
+        for (const name of top_().querySelectorAll('.ip-cats .ip-name')) {
+          for (const word of name.firstChild.data.matchAll(/\\S+/g)) {
+            const range = document.createRange();
+            range.setStart(name.firstChild, word.index);
+            range.setEnd(name.firstChild, word.index + word[0].length);
+            if (new Set([...range.getClientRects()].map((r) => r.top)).size > 1) broken.push(word[0]);
+          }
+        }
+        const spill = Math.max(...[...top_().querySelectorAll('.ip-cats .ip-sum > *')].map((e) => e.getBoundingClientRect().right - cats.right));
+        return { under: places.top >= cats.bottom, beside: places.left >= cats.right, broken, spill };
+      })()`);
+      expect(width === 320 ? seen.under : seen.beside, `at ${width} the places stand ${seen.under ? 'under' : 'beside'} the categories`);
+      expect(!seen.broken.length, `at ${width} broken across lines: ${seen.broken}`);
+      expect(seen.spill <= 0.5, `at ${width} a sum runs ${seen.spill} pixels out of its column`);
+      await finished(page);
+    }
   });
 
   await once('insights a week seen in part has a narrow bar that names its days', 'insights', async (dev) => {

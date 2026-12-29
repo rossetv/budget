@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
 )
 
 const (
@@ -117,6 +118,26 @@ func (s *sight) settings() model.Settings {
 	return out
 }
 
+// LosesTransfer says nothing of a choice that the save refuses for an account not everyone sees, so that nobody
+// learns from it what goes on in one.
+func (v *View) LosesTransfer(ctx context.Context, counting []string) (bool, error) {
+	people, err := v.store.People(ctx)
+	if err != nil {
+		return false, err
+	}
+	l, at, err := v.ledger(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, a := range l.Accounts {
+		hidden := func(p model.Person) bool { return !maySee(a, p.ID) }
+		if slices.Contains(counting, a.Hash) && a.Owner != people[0].ID && slices.ContainsFunc(people, hidden) {
+			return false, nil
+		}
+	}
+	return len(counting) > 0 && rules.LosesTransfer(l, at, counting), nil
+}
+
 // translateEarlier gives each earlier budget its amount at the rate of the first period it was used in.
 func (s *sight) translateEarlier(ctx context.Context, entries []model.BudgetEntry) error {
 	rules := s.money.rules
@@ -208,7 +229,7 @@ func (s *sight) bank(c model.Connection) model.BankStatus {
 		}
 		name, look := s.called(a, s.short(a))
 		out.Accounts = append(out.Accounts, model.AccountChoice{
-			ID: a.Hash, Name: name, AccountLook: look, Kind: a.Kind, Ending: a.Ending(),
+			ID: a.Hash, Name: name, AccountLook: look, Kind: model.AccountKind(accountKind(a)), Ending: a.Ending(),
 			Currency: a.Currency, State: a.State, Counts: a.Counts,
 		})
 		// No balance was kept for an account that did not count, so it says when its entries were read.

@@ -422,7 +422,12 @@
       kit.vars(h('span.fig', left), { '--n': left.length }),
       h('p.plan-sums', sums.filter(Boolean).map(([label, n]) => h('span', `${label}\u00a0${money(n)}`))),
     ];
+    // Short of money, paid and still to pay share what comes in, paid first, and the rest of what goes out is the short part.
     const whole = Math.max(month.in, month.out, 1);
+    const paid = Math.min(month.paid, month.in);
+    const toPay = Math.min(month.to_pay, month.in - paid);
+    const [tone, word] = month.left < 0 ? ['.short', 'Short'] : ['.left', 'Left over'];
+    const rest = Math.abs(month.left);
     const part = (n, of) => kit.vars(h(`i${of}`), { width: `${(Math.max(n, 0) / whole) * 100}%` });
     const key = (of, label, n) => h('div', h(`i${of}`), h('span', label), h('b', money(n)));
     return {
@@ -431,12 +436,12 @@
       foot: [
         h(
           'div',
-          h('.plan-bar', { 'aria-hidden': 'true' }, part(month.paid, ''), part(month.to_pay, '.due'), part(month.left, '.left')),
+          h('.plan-bar', { 'aria-hidden': 'true' }, part(paid, ''), part(toPay, '.due'), part(rest, tone)),
           h(
             '.acc-legend.plan-legend',
             key('', 'Paid', month.paid),
             key('.due', 'Still to pay or set aside', month.to_pay),
-            month.left >= 0 && key('.left', 'Left over', month.left),
+            key(tone, word, rest),
           ),
         ),
       ],

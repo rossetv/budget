@@ -2,7 +2,8 @@
 
 ![Three chats with Claude: it answers how the week is going, it changes a category and says what it was before, and it asks before deleting; it never moves money, shows others' private data or changes who sees what](claude.svg)
 
-Claude sees what you see in the app, and no more. What it reads goes to your own Claude account, so
+Claude sees what you see in the app, and no more. Ask for your net worth and it gives the app's figure, with what
+you have and what you owe. What it reads goes to your own Claude account, so
 [Anthropic holds it](privacy.md), not this server.
 
 ## Connect it

@@ -20,7 +20,7 @@ func moveTools() toolFamily {
 		reads:  []string{"get_shares"},
 		writes: []string{"add_share_moves", "change_share_move", "remove_share_move", "set_share_count"},
 		register: func(t *tools, s *sdk.Server) {
-			read(s, "get_shares", "One holding of shares, by its id from list_accounts: what it is worth, and how the price changed by year (\"last-12\" is the last 12 months) and by month. Its owner also gets the count they typed with its day, the units with no date, what was paid for the dated units, their growth, what sales made, every purchase and sale with the id the other tools take, what the holding's money did by year and month, and the days the price jumped. Percentages are signed, so \"-3.0\" is a fall of 3%. A figure that is not there is not known: never take it as 0. The daily prices are not given: the app draws them.", t.shares)
+			read(s, "get_shares", "One holding of shares, by its id from list_accounts: what it is worth, and how the price changed by year (\"last-12\" is the last 12 months) and by month. suddenJumps are the days the price moved by more than 40%, as when units are split: no growth and no gain is given across one. Its owner also gets the count they typed with its day, the units with no date, what was paid for the dated units, their growth, what sales made, every purchase and sale with the id the other tools take, and what the holding's money did by year and month. Percentages are signed, so \"-3.0\" is a fall of 3%. A figure that is not there is not known: never take it as 0. The daily prices are not given: the app draws them.", t.shares)
 			write(s, "add_share_moves", "Record one or several purchases and sales of a holding of shares (its id from list_accounts), up to 500 in one call. A row of the same kind, day and units as one already there is skipped, and the answer says which were added and which were there; addEqual adds those too, and is only for when the person confirms it is another purchase or sale: it adds every row sent, so send only the rows they confirmed. All the others are saved, or none. A price may be left out: as in the app's form, the row then has the latest closing price known on or before its day filled in (or, for shares whose price is typed, that price, if typed by then), and the answer says for each such row the price and its day. That is not what was paid or received, so tell the person, and give their own price when they have it. A row with no price known by its day is refused. Money is in the holding's currency, and numbers are decimal strings. With preview nothing is saved: preview first when you are not sure, such as when the rows were read from a document or the person may have typed the count already.", false, t.addMoves)
 			write(s, "change_share_move", "Change one purchase or sale, by the holding's id and the move's id from get_shares: give only what changes. It is refused if any sale would be left without the units it sold. With preview nothing is saved: preview first when you are not sure.", false, t.changeMove)
 			write(s, "remove_share_move", "Remove one purchase or sale, by the holding's id and the move's id from get_shares. It is refused if any sale would be left without the units it sold. The answer says what it was, so that add_share_moves can put it back, with addEqual if another of the same kind, day and units is still there. With preview nothing is saved: preview first when you are not sure.", true, t.removeMove)
@@ -79,12 +79,13 @@ type periodSeen struct {
 }
 
 type sharesAnswer struct {
-	Holding *thing       `json:"holding"`
-	History string       `json:"priceHistory"`
-	Years   []periodSeen `json:"years"`
-	Months  []periodSeen `json:"months"`
-	Own     *sharesOwn   `json:"own,omitempty"`
-	Moves   []moveSeen   `json:"moves,omitzero"` // newest first, only for the owner
+	Holding     *thing       `json:"holding"`
+	History     string       `json:"priceHistory"`
+	SuddenJumps []model.Date `json:"suddenJumps,omitempty"`
+	Years       []periodSeen `json:"years"`
+	Months      []periodSeen `json:"months"`
+	Own         *sharesOwn   `json:"own,omitempty"`
+	Moves       []moveSeen   `json:"moves,omitzero"` // newest first, only for the owner
 }
 
 func percent(h *int64) string {
@@ -180,7 +181,8 @@ func (t *tools) shares(ctx context.Context, in assetID) (any, string, error) {
 		return nil, "", err
 	}
 	cur := model.CurrencyOf(page.Asset.Currency)
-	out := sharesAnswer{Holding: holding, History: page.History, Years: periodsSeen(page.Years, cur), Months: periodsSeen(page.Months, cur)}
+	out := sharesAnswer{Holding: holding, History: page.History, SuddenJumps: page.Jumps,
+		Years: periodsSeen(page.Years, cur), Months: periodsSeen(page.Months, cur)}
 	said := "Held: " + holding.Units + " units."
 	switch page.History {
 	case model.HistoryNone:
@@ -188,16 +190,18 @@ func (t *tools) shares(ctx context.Context, in assetID) (any, string, error) {
 	case model.HistoryComing:
 		said += " Its price history is not here yet."
 	}
+	if len(page.Jumps) > 0 {
+		said += " The price jumped by more than 40% on the days in suddenJumps, as when units are split, so no growth and no gain is given across those days."
+	}
 	if o := page.Own; o != nil {
 		out.Own, out.Moves = ownOf(*o, cur), []moveSeen{}
+		// Told once, above.
+		out.Own.SuddenJumps = nil
 		for _, m := range o.Moves {
 			out.Moves = append(out.Moves, moveOf(m, cur))
 		}
 		if out.Own.Why != "" {
 			said += " " + out.Own.Why
-		}
-		if len(o.Jumps) > 0 {
-			said += " The price jumped suddenly on the days in suddenJumps: growth across them may be wrong if the fund split its units."
 		}
 		if o.Paid == nil {
 			said += " The sums are too large to add up."

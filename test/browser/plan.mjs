@@ -342,6 +342,27 @@ export default async function plan(helpers) {
       await finished(page);
     });
 
+    await check('plan draws what is short as a part of its bar, and covers what was paid first', async () => {
+      // Sums, and the share of the bar each part takes: paid, still to pay, and left over or short.
+      const cases = [
+        ['Short', { in: 331000, out: 381000, paid: 137030, to_pay: 243970, left: -50000 }, [137030, 193970, 50000], 381000],
+        ['Short', { in: 331000, out: 381000, paid: 350000, to_pay: 31000, left: -50000 }, [331000, 0, 50000], 381000],
+        ['Left over', { in: 400000, out: 381000, paid: 137030, to_pay: 243970, left: 19000 }, [137030, 243970, 19000], 400000],
+      ];
+      for (const [word, sums, parts, whole] of cases) {
+        const page = await open(dev.address, phone, false, answering(`(body) => Object.assign(body, ${JSON.stringify(sums)})`));
+        await openPlan(page);
+        const drawn = await page.run(`[...top_().querySelectorAll('.plan-bar i')].map((e) => parseFloat(e.style.width))`);
+        const wanted = parts.map((n) => (n / whole) * 100);
+        expect(drawn.length === 3 && wanted.every((n, i) => Math.abs(drawn[i] - n) < 0.01), `the bar is ${quoted(drawn)}, not ${quoted(wanted)}`);
+        const keys = await page.run(`[...top_().querySelectorAll('.plan-legend div')].map((e) => [...e.querySelectorAll('span, b')].map((c) => c.textContent))`);
+        const money = (n) => `€${(n / 100).toLocaleString('en-GB', { minimumFractionDigits: n % 100 ? 2 : 0 })}`;
+        const legend = [['Paid', money(sums.paid)], ['Still to pay or set aside', money(sums.to_pay)], [word, money(Math.abs(sums.left))]];
+        expect(quoted(keys) === quoted(legend), `the legend is ${quoted(keys)}, not ${quoted(legend)}`);
+        await finished(page);
+      }
+    });
+
     await check('plan that did not load can be tried again', async () => {
       const page = await open(dev.address, phone);
       await page.until(`!!document.querySelector('button.me')`, 'the page');
