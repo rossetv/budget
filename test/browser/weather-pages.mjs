@@ -209,6 +209,49 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    // The lines of words in the card of the page on top, and which of them its sky is not cut round. Nothing until all
+    // that glides there has come to its end.
+    const CROSSED = `(() => {
+      const p = budget.stack.at(-1);
+      const place = [...budget.air.places].find((one) => one.name === 'page-' + p.name);
+      const host = place?.sky.still.parentElement;
+      if (!host || p.x || p.el.getAnimations({ subtree: true }).some((one) => one.effect.getComputedTiming().endTime !== Infinity)) return null;
+      const box = host.getBoundingClientRect();
+      const all = budget.skyArt.words(host, '*');
+      const off = all.filter((word) => !place.sky.lines.some((line) => Math.abs(line.top - (word.top - box.top)) < 2 && line.left < word.left - box.left + 2 && line.left + line.width > word.right - box.left - 2));
+      return { all: all.length, off: off.map((word) => Math.round(word.top - box.top)) };
+    })()`;
+    // Opens a page, whose answers come as it slides in or, held back, once it stands.
+    async function opens(page, name, id, late) {
+      const held = [];
+      if (late) {
+        page.browser.listeners.add((m) => m.sessionId === page.sessionId && m.method === 'Fetch.requestPaused' && held.push(m.params.requestId));
+        await page.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+      }
+      await page.run(`budget.push('${name}', ${JSON.stringify(id) ?? ''})`);
+      await rested(page);
+      if (!late) return;
+      await page.until(() => held.length, 'the page to ask for what it shows');
+      for (const requestId of held) await page.send('Fetch.continueRequest', { requestId });
+      await page.send('Fetch.disable');
+    }
+    for (const late of [false, true]) {
+      await check(`weather-pages every line of a holding and of a bank is cleared where it comes to rest on a computer, ${late ? 'their answers late' : 'their answers at once'}`, async () => {
+        const page = await ready(dev, { size: computer });
+        const id = await page.run(`Promise.all([kit.api('GET', '/api/accounts'), budget.askHouse()]).then(([{ assets }, { banks }]) => ({ asset: assets[0].id, bank: banks[0].id }))`);
+        await byHand(page, scene('snow'));
+        for (const name of ['asset', 'bank']) {
+          await opens(page, name, id[name], late);
+          await page.settled();
+          await page.until(`${CROSSED} !== null`, 'the page to come to rest');
+          const { all, off } = await page.run(CROSSED);
+          expect(all > 10 && !off.length, `of ${all} lines of ${name} ${off.length} are not cleared, at ${off}`);
+          await page.run('budget.pop(0, true)');
+        }
+        await finished(page);
+      });
+    }
+
     for (const [name, size] of [['a phone', phone], ['a computer', computer]]) {
       await check(`weather-pages each page holds its sky where it belongs on ${name}`, async () => {
         const page = await ready(dev, { size });

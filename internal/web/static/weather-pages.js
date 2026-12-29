@@ -186,9 +186,7 @@
     spot.due = false;
     const host = spot.sky.still.parentNode;
     if (!host) return;
-    spot.el.classList.add('wx-measures');
-    spot.tops = topsOf(figures(host), host);
-    spot.el.classList.remove('wx-measures');
+    spot.tops = atEnd(spot, () => topsOf(figures(host), host));
     lie(spot);
   }
 
@@ -264,13 +262,16 @@
 
   // What makes a card's height travel to where it ends up, as when what a page read takes the place of its bones.
   const travels = (host) => host.getAnimations().find((one) => one.effect.getKeyframes().some((frame) => 'height' in frame));
-  // Gives what read() finds once all that glides in host has come to its end.
-  function atEnd(host, read) {
-    const gliding = host.getAnimations({ subtree: true }).filter((one) => one.effect.getKeyframes().at(-1)?.transform === 'none').map((one) => one.effect.target);
-    const all = [host, ...gliding];
-    for (const one of all) one.classList.add('wx-ends');
+  // Gives what read() finds with all of the page where it ends up. What a script moves stands there as soon as its motion
+  // has let go of it, and is back on its way before anything is drawn. No mark is left that would be taken for news.
+  function atEnd({ el }, read) {
+    const moving = el.getAnimations({ subtree: true }).filter((one) => one.constructor === Animation && one.effect.target);
+    const targets = moving.map((one) => one.effect.target);
+    for (const one of moving) one.effect.target = null;
+    el.classList.add('wx-measures');
     const found = read();
-    for (const one of all) one.classList.remove('wx-ends');
+    el.classList.remove('wx-measures');
+    moving.forEach((one, i) => (one.effect.target = targets[i]));
     return found;
   }
 
@@ -298,7 +299,9 @@
   const between = (now, end) => (far) =>
     now.length !== end.length ? end : end.map((line, i) => ({ ...line, left: line.left + (now[i].left - line.left) * (1 - far), top: line.top + (now[i].top - line.top) * (1 - far) }));
 
-  // Puts the sky where it goes on what is shown now, and cuts it to that. All is read before anything is written.
+  // Puts the sky where it goes on what is shown now, and cuts it to where the words of that come to rest, so that it
+  // can be done at any moment of their way. Only while the card's height travels is it cut to where they are by then.
+  // All is read before anything is written.
   function fit(spot) {
     clearTimeout(spot.timer);
     spot.stale = false;
@@ -307,30 +310,27 @@
     if (!to) return clear(spot);
     const { sky, el, edge, foot, caps } = spot;
     const { sort, host, paper } = to;
-    // What comes in from a little to one side is measured where it will stand.
-    el.classList.add('wx-measures');
-    const outer = host.getBoundingClientRect();
     const [W, H] = [host.offsetWidth, host.offsetHeight];
     const barY = sort === 'card' || sort === 'band' ? H - LIP : H;
-    const lines = boxes(spot, to, outer);
-    const motion = travels(host);
-    spot.glide = null;
-    if (motion) {
-      const [end, tall] = atEnd(host, () => [boxes(spot, to, host.getBoundingClientRect()), host.offsetHeight]);
-      if (tall !== H) spot.glide = { motion, from: H, to: tall, lines: between(lines, end) };
-    }
+    const end = atEnd(spot, () => {
+      const outer = host.getBoundingClientRect();
+      const me = sort === 'full' && !spot.panel && $('.me', el)?.getBoundingClientRect();
+      return {
+        tall: host.offsetHeight,
+        lines: boxes(spot, to, outer),
+        face: me ? { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 } : null,
+      };
+    });
+    spot.face = end.face;
+    const lines = end.tall === H ? end.lines : boxes(spot, to, host.getBoundingClientRect());
+    spot.glide = end.tall === H ? null : { motion: travels(host), from: H, to: end.tall, lines: between(lines, end.lines) };
     const pale = (sort === 'card' || sort === 'inset') && isPale(host);
     const tint = pale ? tintOf(host) : null;
     // Where a card goes under the bar, as on a phone, the bar takes the card's colour there.
     spot.lead = sort === 'card' || (sort === 'inset' && !computer()) ? $('.lead', el) : null;
-    const me = sort === 'full' && !spot.panel && $('.me', el)?.getBoundingClientRect();
     spot.dark = !!paper && getComputedStyle(paper).backgroundColor !== 'rgb(255, 255, 255)';
-    spot.face = me ? { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 } : null;
     spot.words = wording(host);
     spot.key = key();
-    el.classList.remove('wx-measures');
-    // Its own marks are no news.
-    spot.watch.takeRecords();
 
     Object.assign(sky, { sort, pale, tint });
     place(sky, host, { W, H, barY });

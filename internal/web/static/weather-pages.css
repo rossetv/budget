@@ -42,17 +42,10 @@
   visibility: hidden;
   white-space: pre;
 }
-/* measured where it will stand, not on its way in, and a card that is growing as high as it will be */
-.wx-measures,
-.wx-measures * {
-  translate: none !important;
-}
-.deck-card.wx-ends {
-  height: auto !important;
-}
-.wx-ends,
+/* these come in by the style alone, and are measured where they will stand */
 .first.wx-measures *,
 .panel.wx-measures * {
+  translate: none !important;
   transform: none !important;
 }
 /* the sky of a panel keeps to the window's corners */
