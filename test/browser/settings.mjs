@@ -104,7 +104,7 @@ async function bar({ withState, check, open, finished, phone, computer, expect, 
 }
 
 // What the weather is told of pages: whether something stands over one, and when one starts to go.
-async function covering({ withState, check, open, finished, phone, expect, pause, quoted }) {
+async function covering({ withState, check, open, finished, phone, computer, expect, pause, quoted }) {
   await withState('usual', '', async (dev) => {
     await check('settings a page is covered only by what stands still over it', async () => {
       const page = await open(dev.address, phone);
@@ -155,6 +155,33 @@ async function covering({ withState, check, open, finished, phone, expect, pause
       await page.run(`photo.remove()`);
       await is(`(budget.leave(), budget.covered(home))`, false, 'as the last page slides out');
       await finished(page);
+    });
+
+    await check('settings a sheet that fills the window covers, and the weather goes on as it goes', async () => {
+      for (const size of [phone, computer]) {
+        const page = await open(dev.address, size);
+        await page.until(`!!budget.view.page && document.querySelector('.bar').clientWidth > 0 && !!budget.insightsSheets`, 'the app');
+        await page.run(`window.home = document.querySelector('#home');
+          budget.sky.set({ weather: 'snow', night: '', level: 0.7 });
+          budget.air.hold();
+          window.drawn = () => Object.values(budget.air.run(1)).reduce((a, b) => a + b, 0)`);
+        const is = async (what, wanted, when) =>
+          expect((await page.run(what)) === wanted, `${what} is not ${quoted(wanted)} ${when}, at ${size.width}`);
+        await page.until('drawn() > 0', 'the weather');
+        // The week's recap, and a sheet with the look of a reached goal.
+        for (const [name, raise] of [
+          ['the recap', `kit.api('GET', '/api/insights?range=week').then((d) => budget.insightsSheets.recap(d))`],
+          ['a reached goal', `budget.raise([kit.h('h2', 'All saved'), kit.h('p', 'Holiday')], { cls: 'gl-done' })`],
+        ]) {
+          await is(`Promise.resolve(${raise}).then(() => budget.covered(home))`, false, `as ${name} comes in`);
+          await page.until('budget.covered(home)', `${name} to cover the home`);
+          await is('drawn()', 0, `behind ${name}`);
+          await is('(budget.shut(), budget.covered(home))', false, `as ${name} goes`);
+          await is('drawn() > 0', true, `once ${name} is on its way out`);
+          await page.until(`document.getElementById('sheet').hidden`, `${name} to be gone`);
+        }
+        await finished(page);
+      }
     });
   });
 }

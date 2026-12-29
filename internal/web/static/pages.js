@@ -17,9 +17,17 @@
   const tell = (what, p) => heard.forEach((fn) => fn(what, p));
   budget.pageMoves = { on: (fn) => heard.push(fn) };
 
+  // A sheet's panel may fill the window. Not while it comes or goes: the screen shows beside it then.
+  function filled() {
+    const slab = $(':scope > .panel:not([inert]) > .slab', sheet);
+    if (!slab) return false;
+    const [a, b] = [slab, sheet].map((el) => el.getBoundingClientRect());
+    return a.top < b.top + 1 && a.left < b.left + 1 && a.right > b.right - 1 && a.bottom > b.bottom - 1;
+  }
+
   // Whether something stands still over el, the home or a page. A page on its way out is no longer in the stack.
   budget.covered = (el) => {
-    if ($('.viewer:not([inert])', sheet)) return true;
+    if ($('.viewer:not([inert])', sheet) || filled()) return true;
     const at = stack.findIndex((p) => p.el === el);
     return (at >= 0 || el === home) && stack.slice(at + 1).some((p) => p.x === 0);
   };
