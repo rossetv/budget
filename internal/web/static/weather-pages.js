@@ -1,2 +1,312 @@
 'use strict';
-// The weather on the pages.
+// The sky on the pages over the home, and on "nothing to show". Each is one more window onto the weather there is, so
+// that nothing starts again as a page slides in or is dragged back. It takes no touch, and is drawn only while in sight.
+{
+  const { $, $$, calm } = kit;
+  const { air, app, home, skyArt } = budget;
+  const LIP = 28; // how far the paper is drawn up over a sky
+  const ABOVE = 24; // the edge's drawing begins so far above the paper
+  const HIGH = 60; // and is so high, as the drift along a foot is
+  const BAR = 60; // of a phone's bar, which hides what goes under it once the page is scrolled
+  const STILL = 250; // milliseconds that what a page shows stays put before it is cut to anew
+  // Fields, controls, charts and pictures are kept clear as words are, whole.
+  const KEEP = 'svg, img, input, select, textarea, button, .seg, .segment, .am-bars, .sh-plot, .bar, .me, .av';
+  // What changes at every step, and the weather's own: none of it is a reason to cut anew.
+  const BUSY = '.pet, .sh-plot, .am-bars, .wx';
+
+  const spots = new Set();
+  const computer = () => app.clientWidth >= 760 && app.clientHeight >= 560;
+  // Only the weather's own drawings go in and out, or something changes within what changes all the time.
+  const own = (node) => node.nodeType === 1 && node.matches('.wx');
+  const tells = ({ target, addedNodes, removedNodes, type, attributeName }, el) => {
+    const at = target.nodeType === 1 ? target : target.parentElement;
+    if (at.closest(BUSY)) return false;
+    // The page's own class only says how far it is scrolled.
+    if (type === 'attributes') return attributeName === 'hidden' || at !== el;
+    return type !== 'childList' || ![...addedNodes, ...removedNodes].every(own);
+  };
+
+  // Where the sky goes on what is shown now: in a card, or in the bar of a page with none.
+  function hostOf({ el, page }) {
+    if (!page) return home.classList.contains('new') && { sort: 'full', host: el };
+    const card = $$('.deck-card', el).find((one) => one.offsetHeight);
+    if (!card) {
+      const host = $('.lead-sky', el);
+      return host && { sort: 'band', host, paper: $('.lead-lip', host) };
+    }
+    const body = $('.deck-body', el);
+    const over = body && parseFloat(getComputedStyle(body).marginTop) < 0;
+    return { sort: over ? 'card' : 'inset', host: card, paper: over && body };
+  }
+
+  // What is kept clear, from the corner of the sky.
+  function boxes({ el, page }, { sort, host }, outer) {
+    const lead = $('.lead', el);
+    const all = [];
+    const keep = (root, left, top) => {
+      const rects = skyArt.words(root, '*');
+      for (const one of $$(KEEP, root)) {
+        if (one.closest('.pet, .wx')) continue;
+        const r = one.getBoundingClientRect();
+        if (r.width < 2 || r.height < 6) continue;
+        // In slices, or the soft edge of a tall box would be cut as deep as that of a large figure.
+        for (let y = 0; y < r.height; y += 40) rects.push({ left: r.left, top: r.top + y, width: r.width, height: Math.min(40, r.height - y) });
+      }
+      for (const r of rects) all.push({ left: r.left - left, top: r.top - top, right: r.left - left + r.width, width: r.width, height: r.height });
+    };
+    if (sort === 'full') for (const root of $$(':scope > .full, :scope > .acct', el)) keep(root, outer.left, outer.top);
+    else if (sort === 'band') keep(lead, outer.left, outer.top);
+    else {
+      keep(host, outer.left, outer.top);
+      // The bar lies over a phone's card and stays at the top as that scrolls: it is cut where it stands at the start.
+      const over = lead && lead.getBoundingClientRect();
+      if (page && over && over.bottom > outer.top && over.right > outer.left && over.left < outer.right) {
+        keep(lead, outer.left, el.getBoundingClientRect().top + skyArt.at(host).y + el.scrollTop);
+      }
+    }
+    return all;
+  }
+
+  // The upper edges of the figures. They are one run of text each, and the edges are taken sign by sign, so each sign
+  // is set again over itself, unseen, for as long as that takes.
+  function topsOf(figs, host) {
+    const outer = host.getBoundingClientRect();
+    const range = document.createRange();
+    const signs = [];
+    for (const fig of figs) {
+      const { fontFamily, fontSize, fontWeight, letterSpacing } = getComputedStyle(fig);
+      const walk = document.createTreeWalker(fig, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const text = walk.currentNode;
+        for (let i = 0; i < text.length; i++) {
+          if (!/[\d€$£]/.test(text.data[i])) continue;
+          range.setStart(text, i);
+          range.setEnd(text, i + 1);
+          const r = range.getBoundingClientRect();
+          const sign = document.createElement('span');
+          sign.className = 'wx wx-sign';
+          sign.textContent = text.data[i];
+          Object.assign(sign.style, { fontFamily, fontSize, fontWeight, letterSpacing, left: `${r.left - outer.left}px`, top: `${r.top - outer.top}px`, lineHeight: `${r.height}px`, height: `${r.height}px` });
+          signs.push(sign);
+        }
+      }
+    }
+    host.append(...signs);
+    const tops = skyArt.tops(signs, outer);
+    for (const sign of signs) sign.remove();
+    return tops;
+  }
+
+  function fitCanvas(canvas, w, hh) {
+    if (canvas.style.width !== `${w}px` || canvas.style.height !== `${hh}px`) skyArt.size(canvas, w, hh);
+  }
+
+  const covered = (spot) => budget.covered(spot.page ? spot.el : home);
+  const atRest = (spot) => !spot.page || spot.page.x === 0;
+  const figures = (host) => $$('.fig', host);
+  const wording = (host) => figures(host).map((fig) => fig.textContent).join();
+  // Snow lies on a figure where paper is drawn up under its card, and on every card of a computer.
+  const capped = ({ sort }) => sort === 'full' || sort === 'card' || (sort === 'inset' && computer());
+
+  // What has settled, which is as deep as the weather.
+  function lie(spot) {
+    const { sky, edge, foot, caps } = spot;
+    const { W, H } = sky;
+    if (edge.isConnected) {
+      const ctx = edge.getContext('2d');
+      ctx.clearRect(0, 0, W, HIGH);
+      ctx.save();
+      ctx.translate(0, ABOVE);
+      skyArt.edge(ctx, W, { dark: spot.dark });
+      ctx.restore();
+    }
+    if (foot.isConnected) {
+      const ctx = foot.getContext('2d');
+      ctx.clearRect(0, 0, W, HIGH);
+      ctx.save();
+      ctx.translate(0, HIGH);
+      skyArt.foot(ctx, W, H);
+      ctx.restore();
+    }
+    if (caps.isConnected) skyArt.caps(caps.getContext('2d'), W, H, spot.tops, spot.face);
+  }
+  // Once the page has come to rest: what lies on the figures has to be measured sign by sign.
+  function settleFigures(spot) {
+    spot.due = false;
+    const host = spot.sky.still.parentNode;
+    if (!host) return;
+    spot.el.classList.add('wx-measures');
+    spot.tops = topsOf(figures(host), host);
+    spot.el.classList.remove('wx-measures');
+    lie(spot);
+  }
+
+  function clear(spot) {
+    const { sky, edge, foot, caps } = spot;
+    for (const canvas of [sky.still, sky.moving, edge, foot, caps]) canvas.remove();
+  }
+
+  function draw(spot) {
+    const seen = spot.place.seen();
+    if (seen) spot.sky.draw(seen);
+  }
+
+  // Puts the sky where it goes on what is shown now, and cuts it to that. All is read before anything is written.
+  function fit(spot) {
+    clearTimeout(spot.timer);
+    spot.stale = false;
+    const to = air.kind && hostOf(spot);
+    if (!to) return clear(spot);
+    const { sky, el, edge, foot, caps } = spot;
+    const { sort, host, paper } = to;
+    // What comes in from a little to one side is measured where it will stand.
+    el.classList.add('wx-measures');
+    const outer = host.getBoundingClientRect();
+    const [W, H] = [host.offsetWidth, host.offsetHeight];
+    const barY = sort === 'card' || sort === 'band' ? H - LIP : H;
+    const lines = boxes(spot, to, outer);
+    // A card whose words are dark is a pale one.
+    const [r, g, b] = getComputedStyle(host).color.match(/[\d.]+/g).map(Number);
+    const me = sort === 'full' && $('.me', el)?.getBoundingClientRect();
+    spot.dark = !!paper && getComputedStyle(paper).backgroundColor !== 'rgb(255, 255, 255)';
+    spot.face = me ? { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 } : null;
+    spot.words = wording(host);
+    spot.key = key();
+    el.classList.remove('wx-measures');
+
+    Object.assign(sky, { sort, pale: sort !== 'band' && sort !== 'full' && 0.2126 * r + 0.7152 * g + 0.0722 * b < 128 });
+    const at = { ...skyArt.at(host), W, H, barY };
+    if (W === sky.W && H === sky.H && barY === sky.barY) Object.assign(sky, at);
+    else sky.size(at);
+    if (sky.still.parentNode !== host) {
+      const blue = $(':scope > .sky', host);
+      if (blue) blue.after(sky.still, sky.moving);
+      else host.prepend(sky.still, sky.moving);
+      spot.sizes.disconnect();
+      spot.sizes.observe(host);
+    }
+    // Along the edge of the paper drawn up over it, or else along its own foot, behind the words.
+    const onPaper = sort === 'card' || sort === 'band';
+    if (onPaper) {
+      fitCanvas(edge, W, HIGH);
+      edge.style.top = `${barY - ABOVE}px`;
+      if (edge.parentNode !== host) host.append(edge);
+      foot.remove();
+    } else {
+      fitCanvas(foot, W, HIGH);
+      foot.style.top = `${H - HIGH}px`;
+      if (foot.parentNode !== host) sky.moving.after(foot);
+      edge.remove();
+    }
+    if (capped(to)) {
+      fitCanvas(caps, W, H);
+      if (caps.parentNode !== host) host.append(caps);
+    } else caps.remove();
+    sky.cut(lines);
+    sky.paint();
+    spot.tops = [];
+    if (caps.isConnected && atRest(spot)) settleFigures(spot);
+    else {
+      spot.due = caps.isConnected;
+      lie(spot);
+    }
+    draw(spot);
+    // With less motion it is painted as it stands, and nothing is booked.
+    if (!calm()) air.go();
+  }
+
+  const key = () => `${air.kind} ${air.night} ${air.begun} ${air.lying()}`;
+  // Once it has come to rest; and not while nobody can see it.
+  function later(spot) {
+    clearTimeout(spot.timer);
+    spot.timer = setTimeout(() => {
+      if (!atRest(spot) || covered(spot)) spot.stale = true;
+      else fit(spot);
+    }, STILL);
+  }
+
+  function changed(spot, records) {
+    if (!records.some((record) => tells(record, spot.el)) || !air.kind) return;
+    // What was drawn again threw the sky out with it: it is put back before the next frame.
+    const to = hostOf(spot);
+    if ((to?.host ?? null) !== spot.sky.still.parentNode) return fit(spot);
+    if (!to) return;
+    // Snow does not stay where a figure no longer is.
+    if (spot.words !== wording(to.host) && spot.caps.isConnected) {
+      spot.tops = [];
+      lie(spot);
+    }
+    later(spot);
+  }
+
+  function add(name, el, page) {
+    const sky = budget.skyIn({ name, sort: page ? 'card' : 'full' });
+    const [edge, foot, caps] = ['edge', 'foot', 'caps'].map(skyArt.layer);
+    edge.classList.add('wx-page');
+    const spot = { el, page, sky, edge, foot, caps, tops: [], face: null, key: '' };
+    spot.place = {
+      name,
+      sky,
+      seen() {
+        const host = sky.still.parentNode;
+        if (!air.kind || !host?.isConnected || covered(spot) || (!page && !home.classList.contains('new'))) return null;
+        const at = skyArt.at(host);
+        Object.assign(sky, at);
+        const hidden = page && !computer() && sky.sort !== 'band' && el.classList.contains('tight') ? BAR : 0;
+        const [from, to] = [Math.max(0, hidden - at.y), Math.min(sky.H, app.clientHeight - at.y)];
+        return to > from ? [from, to] : null;
+      },
+      step() {},
+      draw: (seen) => sky.draw(seen),
+    };
+    spot.sizes = new ResizeObserver(() => {
+      const host = sky.still.parentNode;
+      if (host && (host.offsetWidth !== sky.W || host.offsetHeight !== sky.H)) later(spot);
+    });
+    spot.watch = new MutationObserver((records) => changed(spot, records));
+    spot.watch.observe(el, { subtree: true, childList: true, characterData: true, attributeFilter: ['hidden', 'class'] });
+    spots.add(spot);
+    air.places.add(spot.place);
+    return spot;
+  }
+
+  budget.pageMoves.on((what, p) => {
+    if (what === 'opened') fit(add(`page-${p.name}`, p.el, p));
+    if (what !== 'slid') air.opens();
+    // What was put off while a page slid, or while nobody could see it, is made up for once it rests in sight.
+    for (const spot of spots) {
+      if (!atRest(spot) || covered(spot)) continue;
+      if (spot.stale) fit(spot);
+      else if (spot.due) settleFigures(spot);
+    }
+  });
+  // A page that has gone takes its place with it.
+  new MutationObserver(() => {
+    for (const spot of spots) {
+      if (!spot.page || spot.el.isConnected) continue;
+      clearTimeout(spot.timer);
+      spot.watch.disconnect();
+      spot.sizes.disconnect();
+      spots.delete(spot);
+      air.places.delete(spot.place);
+    }
+  }).observe(app, { childList: true });
+
+  // "Nothing to show", which is the home itself.
+  const alone = add('first', $('.first', home), null);
+  new MutationObserver(() => (home.classList.contains('new') ? later(alone) : clear(alone))).observe(home, { attributeFilter: ['class'] });
+
+  air.hears(() => {
+    for (const spot of spots) {
+      if (!air.kind) clear(spot);
+      else if (covered(spot)) spot.stale = true;
+      else if (calm() || spot.key !== key() || !spot.sky.still.isConnected) fit(spot);
+      else lie(spot);
+    }
+  });
+  const again = () => spots.forEach(later);
+  addEventListener('resize', again);
+  document.fonts.addEventListener('loadingdone', again);
+  // A pale card is another in the dark.
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => spots.forEach(fit));
+}

@@ -1,1 +1,34 @@
-/* The weather on the pages. */
+/* The sky on the pages over the home, and on "nothing to show". None of it takes a touch. */
+
+/* on the paper drawn up over it, on a computer too */
+.wx.wx-edge.wx-page {
+  display: block;
+}
+.deck-card > .wx-edge {
+  z-index: 1;
+}
+/* a page has no small header of its own to fade under: what lies on its figure is over the words and stays */
+.deck-card > .wx.wx-caps,
+.first > .wx.wx-caps {
+  z-index: 1;
+  opacity: 1;
+  transform: none;
+}
+.first:has(.menu:not([hidden])) > .wx.wx-caps {
+  opacity: 0;
+}
+/* a sign set over a figure while its upper edge is measured */
+.wx-sign {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+/* measured where it will stand, not on its way in */
+.wx-measures,
+.wx-measures * {
+  translate: none !important;
+}
+.first.wx-measures * {
+  transform: none !important;
+}

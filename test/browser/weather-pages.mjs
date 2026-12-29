@@ -1,2 +1,299 @@
 // The sky on the pages over the home, and on "nothing to show".
-export default async function weatherPages() {}
+
+const scene = (weather, level = 0.75) => `{ weather: '${weather}', night: '', level: ${level} }`;
+
+// In the page: each place's sky notes where every drop it draws is, in the app's box.
+const NOTE = `for (const { sky } of budget.air.places) {
+  if (sky.log) continue;
+  const ctx = sky.moving.getContext('2d');
+  const own = ctx.moveTo;
+  sky.log = [];
+  ctx.moveTo = function (x, y) {
+    sky.log.push([x + sky.x, y + sky.y]);
+    own.call(this, x, y);
+  };
+}`;
+
+export default async function weatherPages({ withState, check, open, finished, expect, pause, phone, computer }) {
+  // The weather by a clock of the check's own, playing for as long as the check takes.
+  const byHand = (page, weather) => page.run(`(budget.sky.set(${weather}), budget.air.hold(), budget.air.start(1e4))`);
+  async function ready(dev, { size = phone, calm = false, hash = '' } = {}) {
+    const page = await open(dev.address + hash, size, false, calm && ((p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })));
+    await page.settled();
+    // Neither the place's own weather nor the piggy's steps may take a hand.
+    await page.run(`Object.defineProperty(budget.whereabouts, 'asking', { get: () => true }), budget.piggy.pet.fidget = 1e9`);
+    return page;
+  }
+  const places = (page) => page.run('budget.sky.state.places');
+  // How often each place drew in some frames.
+  const run = (page, seconds = 0.2) => page.run(`budget.air.run(${seconds})`);
+  const rested = (page) => page.until('budget.stack.at(-1).x === 0', 'the page to stand');
+  async function push(page, name, id) {
+    await page.run(`budget.push('${name}'${id ? `, '${id}'` : ''})`);
+    await rested(page);
+    await page.settled();
+  }
+  async function account(page) {
+    await page.run(`budget.deck.to('worth')`);
+    await page.until(`!![...document.querySelectorAll('[data-go^="account/"]')].find((e) => e.offsetHeight)`, 'an account on Net worth');
+    return page.run(`[...document.querySelectorAll('[data-go^="account/"]')].find((e) => e.offsetHeight).dataset.go.split('/')[1]`);
+  }
+  // Which drawings of the weather the page on top holds, and where its sky is.
+  const sky = (page) =>
+    page.run(`(() => {
+      const el = budget.stack.at(-1).el;
+      const still = el.querySelectorAll('.wx-still');
+      const host = still[0]?.parentElement;
+      return {
+        skies: still.length,
+        in: host?.matches('.deck-card') ? 'card' : host?.matches('.lead-sky') ? 'bar' : '',
+        edge: !!el.querySelector('.wx-edge'),
+        foot: !!el.querySelector('.wx-foot'),
+        caps: !!el.querySelector('.wx-caps'),
+      };
+    })()`);
+  const ink = (page, selector) =>
+    page.run(`(() => {
+      const c = document.querySelector('${selector}');
+      if (!c) return 0;
+      const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      let n = 0;
+      for (let i = 3; i < data.length; i += 4) n += data[i] > 100;
+      return n;
+    })()`);
+
+  // The drops of two places in the part of the app that both show, high enough to be above what either ends on.
+  const drops = (page, names) =>
+    page.run(`(() => {
+      const skies = ${JSON.stringify(names)}.map((name) => [...budget.air.places].find((place) => place.name === name).sky);
+      for (const one of skies) one.log.length = 0;
+      const drawn = budget.air.run(0.1);
+      const inBoth = skies.map(({ log }) => log.filter(([x, y]) => x > 1 && x < 389 && y > 20 && y < 120).map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).sort());
+      return { drawn, count: inBoth[0].length, same: inBoth[0].join() === inBoth[1].join() };
+    })()`);
+
+  async function alike(page, names, when) {
+    const { drawn, count, same } = await drops(page, names);
+    expect(drawn[names[0]] > 0 && drawn[names[1]] === drawn[names[0]], `${when} they drew ${JSON.stringify(drawn)}`);
+    expect(count > 5, `${when} next to nothing falls: ${count}`);
+    expect(same, `${when} the two show other drops`);
+  }
+
+  // A page slid halfway, then dragged back by a finger and let go of either way: both places show the same drops
+  // throughout.
+  async function slides(page, under, name, id) {
+    const half = async (when) => {
+      await alike(page, [under, `page-${name}`], when);
+    };
+    await page.run(`(() => {
+      budget.push('${name}', '${id}');
+      const p = budget.stack.at(-1);
+      p.stop();
+      budget.place(p, 195);
+      ${NOTE}
+      budget.air.run(2);
+    })()`);
+    await half('on the way in');
+    await page.run(`budget.place(budget.stack.at(-1), 0)`);
+    const touch = (type, x) => page.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 400 }] });
+    for (const far of [120, 300]) {
+      await touch('touchStart', 5);
+      for (const x of [40, 80, far]) await touch('touchMove', x);
+      await page.until('budget.stack.at(-1).x > 60', 'the page to follow the finger');
+      await half('in a drag back');
+      // Held still before it is let go of, or it is flung and goes, however short the way.
+      await pause(150);
+      await touch('touchMove', far + 1);
+      await touch('touchEnd');
+      // A page on its way back is held short of standing, where it covers what the check looks at.
+      if (far < 200) await page.run('(() => { const p = budget.stack.at(-1); p.stop(); budget.place(p, 60); })()');
+      await half('let go of');
+      if (far < 200) await page.run('budget.place(budget.stack.at(-1), 0)');
+      else await page.until(`budget.stack.length === ${under === 'home' ? 0 : 1}`, 'the page to go');
+    }
+  }
+
+  await withState('swipe', '', async (dev) => {
+    await check('weather-pages a page over the home shows the home the same drops, in and back', async () => {
+      const page = await ready(dev);
+      const id = await account(page);
+      // Back where the home has its sky.
+      await page.run(`budget.deck.to('budget')`);
+      await page.until(`!document.querySelector('.week').classList.contains('sw-gone')`, 'the budget');
+      await byHand(page, scene('rain', 1));
+      await slides(page, 'home', 'account', id);
+      await finished(page);
+    });
+
+    await check('weather-pages an account over Accounts shows the same drops, and at rest draws alone', async () => {
+      const page = await ready(dev);
+      const id = await account(page);
+      await byHand(page, scene('rain', 1));
+      await push(page, 'accounts');
+      await slides(page, 'page-accounts', 'account', id);
+      await push(page, 'account', id);
+      const drawn = await run(page);
+      expect(drawn['page-account'] > 0 && !drawn['page-accounts'] && !drawn.home, `at rest they drew ${JSON.stringify(drawn)}`);
+      await finished(page);
+    });
+
+    for (const [name, size] of [['a phone', phone], ['a computer', computer]]) {
+      await check(`weather-pages each page holds its sky where it belongs on ${name}`, async () => {
+        const page = await ready(dev, { size });
+        const id = await account(page);
+        await byHand(page, scene('snow'));
+        const small = size === phone;
+        const wanted = [
+          ['settings', { in: 'bar', edge: true, foot: false, caps: false }, false],
+          ['profile', { in: 'card', edge: small, foot: !small }, true],
+          ['trends', { in: 'card', edge: false, foot: true, caps: !small }, false],
+          ['account', { in: 'card', edge: small, foot: !small, caps: true }, false],
+        ];
+        for (const [of, has, pale] of wanted) {
+          await push(page, of, of === 'account' ? id : '');
+          const got = await sky(page);
+          expect(got.skies === 1 && Object.entries(has).every(([key, value]) => got[key] === value), `${of} holds ${JSON.stringify(got)}`);
+          expect((await run(page))[`page-${of}`] > 0, `${of} draws nothing`);
+          const isPale = await page.run(`[...budget.air.places].find((place) => place.name === 'page-${of}').sky.pale`);
+          expect(isPale === pale, `${of} is taken for ${isPale ? 'pale' : 'dark'}`);
+          await page.run('budget.pop(0, true)');
+          expect(!(await places(page)).some((place) => place.name === `page-${of}`), `${of} has gone and its place has not`);
+        }
+        await finished(page);
+      });
+    }
+
+    await check('weather-pages the app opened on a page finds the snow as deep as the weather', async () => {
+      const page = await ready(dev, { hash: '#/settings' });
+      await page.until(`budget.stack.length === 1 && !!document.querySelector('.over .lead-sky')`, 'Settings');
+      await byHand(page, scene('snow', 0.2));
+      const thin = await ink(page, '.over .wx-edge');
+      // Gone and come again, or it would only grow deeper by and by.
+      await page.run(`budget.sky.set({ weather: '' })`);
+      await byHand(page, scene('snow', 0.9));
+      expect((await page.run('budget.air.level')) === 0.9, 'it does not lie as deep as the weather');
+      expect((await ink(page, '.over .wx-edge')) > thin * 1.5, `deeper snow lies no deeper on the page: ${thin}`);
+      await finished(page);
+    });
+
+    await check('weather-pages a page whose settings answer late takes its sky into its card', async () => {
+      const held = [];
+      const page = await open(dev.address, phone, false, async (p) => {
+        p.browser.listeners.add((m) => m.sessionId === p.sessionId && m.method === 'Fetch.requestPaused' && held.push(m.params.requestId));
+        await p.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/settings' }] });
+      });
+      await page.run(`Object.defineProperty(budget.whereabouts, 'asking', { get: () => true }), budget.piggy.pet.fidget = 1e9`);
+      await byHand(page, scene('snow'));
+      await page.run(`budget.push('profile')`);
+      await page.until(() => held.length, 'the settings to be asked for');
+      const early = await sky(page);
+      for (const requestId of held) await page.send('Fetch.continueRequest', { requestId });
+      await page.send('Fetch.disable');
+      await page.until(`!!document.querySelector('.over .deck-card .wx-still')`, 'the sky in the card');
+      const late = await sky(page);
+      expect(early.skies === 1 && early.in === 'bar', `before the answer it held ${JSON.stringify(early)}`);
+      expect(late.skies === 1 && late.in === 'card', `after it holds ${JSON.stringify(late)}`);
+      expect((await places(page)).filter((place) => place.name === 'page-profile').length === 1, 'it has more than one place');
+      await finished(page);
+    });
+
+    await check('weather-pages a page drawn again keeps its sky, and the piggy walking cuts nothing anew', async () => {
+      const page = await ready(dev);
+      await byHand(page, scene('snow'));
+      await push(page, 'trends');
+      const got = await page.run(`new Promise((done) => {
+        budget.pageWords.redraw(budget.stack.at(-1));
+        requestAnimationFrame(() => done({
+          skies: budget.stack.at(-1).el.querySelectorAll('.wx-still').length,
+          places: budget.sky.state.places.filter((place) => place.name === 'page-trends').length,
+        }));
+      })`);
+      expect(got.skies === 1 && got.places === 1, `drawn again it holds ${JSON.stringify(got)}`);
+      await page.settled();
+      await pause(600);
+      await page.run(`(() => {
+        const { sky } = [...budget.air.places].find((place) => place.name === 'page-trends');
+        const { cut } = sky;
+        window.cuts_ = 0;
+        sky.cut = (lines) => (window.cuts_++, cut(lines));
+        const pet = budget.stack.at(-1).el.querySelector('.pet') || budget.stack.at(-1).el.querySelector('.deck-body').appendChild(kit.h('div.pet'));
+        pet.append(kit.h('i'));
+      })()`);
+      await pause(600);
+      expect((await page.run('window.cuts_')) === 0, 'the piggy moving cut the sky anew');
+      await page.run(`budget.stack.at(-1).el.querySelector('.deck-card .deck-in').append(kit.h('p', 'More words'))`);
+      await page.until('window.cuts_ === 1', 'new words to be cut round');
+      await finished(page);
+    });
+
+    await check('weather-pages the weather that goes and comes while a page is open takes its sky along', async () => {
+      const page = await ready(dev);
+      await push(page, 'settings');
+      expect((await sky(page)).skies === 0, 'a sky with no weather');
+      await byHand(page, scene('snow'));
+      expect((await sky(page)).skies === 1, 'no sky as the weather comes');
+      await page.run(`budget.sky.set({ weather: '' })`);
+      expect((await page.run(`budget.stack[0].el.querySelectorAll('.wx').length`)) === 0, 'drawings stay with no weather');
+      await finished(page);
+    });
+
+    await check('weather-pages nothing of it is in the way of a touch', async () => {
+      const page = await ready(dev);
+      await byHand(page, scene('snow'));
+      await push(page, 'add-asset');
+      const hit = await page.run(`(() => {
+        const el = budget.stack.at(-1).el;
+        return ['button.backto', 'input:not([type=radio])'].map((which) => {
+          const r = [...el.querySelectorAll(which)].find((one) => one.offsetHeight).getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !!top.closest('.wx');
+        }).concat([...el.querySelectorAll('.wx')].some((one) => getComputedStyle(one).pointerEvents !== 'none' || one.getAttribute('aria-hidden') !== 'true'));
+      })()`);
+      expect(!hit.some(Boolean), `the weather takes a touch or is read: ${hit}`);
+      await finished(page);
+    });
+
+    await check('weather-pages the receipt photo stops a page that slides out too', async () => {
+      const page = await ready(dev);
+      await byHand(page, scene('snow'));
+      await push(page, 'settings');
+      const drawn = await page.run(`(() => {
+        budget.sheet.append(kit.h('div.viewer'));
+        budget.pop();
+        const drawn = budget.air.run(0.1);
+        budget.sheet.querySelector('.viewer').remove();
+        return drawn;
+      })()`);
+      expect(!drawn['page-settings'], `under the photo it drew ${JSON.stringify(drawn)}`);
+      await finished(page);
+    });
+
+    await check('weather-pages with less motion a page holds a still picture', async () => {
+      const page = await ready(dev, { calm: true });
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await push(page, 'trends');
+      expect((await ink(page, '.over .wx-moving')) > 100, 'no flakes hang in the picture');
+      expect((await ink(page, '.over .wx-foot')) > 100, 'nothing lies along the foot');
+      await page.until('!budget.sky.state.moving', 'the weather to stand');
+      const before = await page.run('budget.air.frames');
+      await pause(600);
+      expect((await page.run('budget.air.frames')) === before, 'frames go on');
+      await finished(page);
+    });
+  });
+
+  await withState('new-admin', '', async (dev) => {
+    await check('weather-pages the screen with nothing to show has the whole sky, under its button and picture', async () => {
+      const page = await ready(dev);
+      await byHand(page, scene('snow'));
+      expect((await run(page)).first > 0, 'it draws nothing');
+      expect((await ink(page, '.first .wx-foot')) > 100 && (await ink(page, '.first .wx-caps')) > 20, 'no snow lies');
+      const hit = await page.run(`['.first .btn', '.first .me'].map((which) => {
+        const r = document.querySelector(which).getBoundingClientRect();
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest(which);
+      })`);
+      expect(hit.every(Boolean), `the button or the picture is covered: ${hit}`);
+      await finished(page);
+    });
+  });
+}
