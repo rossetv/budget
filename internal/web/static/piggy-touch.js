@@ -13,7 +13,7 @@
   const HALF = 21;
   // How far a finger may stray and still be touching it rather than taking it away.
   const STRAY = 20;
-  // How far beside its body a finger is off it, and how far one that rubs it, or is slow to go, may be before it has left.
+  // How far beside its body a finger is off it, and how far one that is still down may be before it has left.
   const BESIDE = 8;
   const ABOUT = 32;
   // How far a finger comes back on its way to have turned: more than one that trembles does.
@@ -48,6 +48,8 @@
   ];
   // Those that need the room above the bar.
   const TALL = ['flip', 'twirl', 'juggle', 'cool', 'butterfly', 'sing', 'football', 'stroll', 'costume', 'party'];
+  // Those that take it from where it was tapped, and would leave the third tap of a run nothing to find.
+  const AWAY = ['flip', 'twirl', 'football', 'stroll', 'party'];
   let trick = 0;
   let streak = 0; // taps in quick succession
   let tapped = 0; // when the last one was
@@ -62,6 +64,7 @@
       if (name === 'costume' && pet.roomy) return costume();
       // No party for bones, nor while it shows something of the coach's.
       if (name === 'party' && (pet.bony || pet.coaching)) continue;
+      if (streak === 2 && AWAY.includes(name)) continue;
       if (pet.roomy || !TALL.includes(name)) return pet[name]();
     }
   }
@@ -188,9 +191,11 @@
   const beside = ([x, y]) => Math.hypot(Math.max(0, Math.abs(x) - pet.wide), Math.max(0, y, pet.crest - 41 - y));
   // How far it is from where it was pressed.
   const far = () => Math.hypot(hand.x - hand.x0, hand.y - hand.y0);
-  // Which way a short, quick stroke across the skull goes, or 0 where it is none: let go now, it spins it.
+  // Whether this may still be a short, quick stroke across the skull.
+  const flicking = (now) => hand.does === 'touch' && pet.bony && hand.grip[1] < -14 && now - hand.at < 220 && far() <= 60;
+  // Which way such a stroke goes, or 0 where it is none: let go now, it spins it.
   function swipes(now) {
-    if (hand.does !== 'touch' || !pet.bony || hand.grip[1] >= -14 || now - hand.at >= 220 || far() > 60) return 0;
+    if (!flicking(now)) return 0;
     const [dx, dy] = [hand.x - hand.x0, hand.y - hand.y0];
     return Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 0;
   }
@@ -206,13 +211,14 @@
     return false;
   }
 
-  // Whether the hand takes it away: it has left its body behind, and a hoof is pulled off from under it.
+  // Whether the hand takes it away: it has left its body behind, and a hoof is pulled off from under it. Speed tells
+  // nothing before the hand is let go, as a hard rub is as quick on its way out.
   function leaves() {
     if (far() <= STRAY) return false;
     const at = handAt();
     const off = beside(at);
     if (hand.leg) return off > 0 || at[1] > -14;
-    return off > ABOUT || (off > BESIDE && hand.does !== 'stroke' && Math.hypot(...speed(hand.seen.at(-1).t)) > QUICK);
+    return off > ABOUT;
   }
 
   // Looks now and then whether the finger has come to rest. On it, that stores up a jump; for a while beside it, it has
@@ -269,7 +275,7 @@
     if (hand.does === 'lies') return void (leaves() && lift());
     // a stroke is leaned into, and played on its ribs.
     pet.touch = from(e);
-    if (pet.bony && !hand.leg) pet.strums(...pet.touch);
+    if (pet.bony && !hand.leg && !flicking(e.timeStamp)) pet.strums(...pet.touch);
     if (!under()) return release(e);
     if (leaves()) {
       if (!swipes(e.timeStamp)) hand.leg ? unleg() : lift();

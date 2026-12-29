@@ -1113,7 +1113,7 @@
         pause -= dt;
         const above = gh - 24;
         if (h === 0 && pause <= 0 && Math.abs(gx - this.x) < 26 && above > 12) {
-          const high = clamp(above + 6, 14, reach) * (1 - 0.55 * weak);
+          const high = clamp(above + 6, 14, reach) * (1 - 0.35 * weak);
           vy = Math.sqrt(2 * GRAVITY * high);
           this.S.x = 0.12;
           this.puff(1);

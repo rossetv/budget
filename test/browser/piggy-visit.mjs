@@ -242,8 +242,11 @@ export default async function piggyVisit(helpers) {
         })()`,
         'the scene begun',
       );
+      await page.run(`{ const { line } = budget.piggy; const say = line.say; window.said_ = []; line.say = (words, ...args) => (said_.push(words), say(words, ...args)); }`);
       await page.run('void budget.piggy.pet.now()');
       await page.run('played_()');
+      const said = await page.run('said_.join()');
+      expect(/^Down to the bones until [^,]+\.$/.test(said), `cut short, it said ${quoted(said)}`);
       expect((await flesh(page)) === 0, 'cut short, it is not the skeleton');
       expect(await page.run(`!budget.piggy.pet.keeps && budget.piggy.pet.asked === undefined`), 'something is held still');
       expect(
@@ -260,6 +263,8 @@ export default async function piggyVisit(helpers) {
       await page.run('later_(110)');
       await answer(page, `const row = spend_(period); marked_(coach, row, 'bill')`);
       same(await played(page), [], 'sooner');
+      await answer(page, `spend_(period)`);
+      same(await played(page), ['nod'], 'an ordinary purchase sooner');
       await page.run('later_(125)');
       await answer(page, `const row = spend_(period); marked_(coach, row, 'bill')`);
       same(await played(page), ['bill'], 'two hours on');
@@ -453,8 +458,12 @@ export default async function piggyVisit(helpers) {
       await page.run(`localStorage.setItem('piggy-visit', JSON.stringify({ ...kept_(), pile: { what: 'nonesuch', step: 1, week: budget.view.page.coach.week } }))`);
       await again(page);
       await page.until(`kept_()?.pile?.what !== 'nonesuch'`, 'the broken record to go');
-      await answer(page, '');
+      // Something to look at before there is another record.
+      await page.run('budget.piggy.weathered()');
       await played(page);
+      await answer(page, `limit_(coach, 'over', 1)`);
+      await played(page);
+      expect((await page.run('budget.piggy.pile.what')) === 'eating', 'the pile of the new record is not there');
       await answer(page, huge);
       same(await played(page), ['huge'], 'after a broken record');
       await page.close();
@@ -705,6 +714,9 @@ export default async function piggyVisit(helpers) {
 
     await check('piggy-visit an answer without a coach forgets nothing that waits', async () => {
       const page = await standing(dev);
+      await answer(page, `delete page.coach; const row = spend_(period)`);
+      same(await played(page), [], 'a purchase without a coach');
+      await answer(page, `page.coach = { week: period.first, lines: [], marks: [], quiet: 0, since: '', before: null }`);
       await hide(page);
       await answer(page, huge);
       await answer(page, `delete page.coach`);
@@ -807,7 +819,7 @@ export default async function piggyVisit(helpers) {
         await answer(page, change);
       };
       for (const [what, due, name, comes, news, want] of [
-        ['a red card and a purchase', card, 'over', answer, bought, ['over', 'line', 'coin', 'comes']],
+        ['a red card and a purchase', card, 'over', answer, bought, ['over', 'line', 'coin', 'nod', 'comes']],
         ['the trophy and a late top-up', week, 'trophy', answer, topUp, ['trophy', 'line', 'top-up']],
         ['the trophy and a pull', week, 'trophy', pulled, topUp, ['trophy', 'line', 'top-up']],
       ]) {
@@ -981,6 +993,23 @@ export default async function piggyVisit(helpers) {
       });
     }
 
+    for (const [what, id] of [['another view', 'worth'], ['Accounts', 'accounts']]) {
+      await check(`piggy-visit the line of a skeleton that ${what} cuts short is said back on the budget, once`, async () => {
+        const page = await standing(dev);
+        await answer(page, `used_(period)`);
+        await page.run(`{ const { line } = budget.piggy; const say = line.say; window.said_ = []; line.say = (words, ...args) => (said_.push(words), say(words, ...args)); }`);
+        await until(page, 'kept_().bones', 'the scene begun');
+        const [leave, back] = id === 'worth' ? views : pageOf(id);
+        await leave(page);
+        await played(page);
+        await back(page);
+        await played(page);
+        const said = await page.run('said_');
+        expect(said.length === 1 && said[0].startsWith('Down to the bones until '), `it said ${quoted(said)}`);
+        await finished(page);
+      });
+    }
+
     await check('piggy-visit a card that was cut is dropped if a refund makes it untrue, and brings no second one', async () => {
       const page = await saying(over);
       await turn(page, 'worth');
@@ -1021,7 +1050,9 @@ export default async function piggyVisit(helpers) {
       await answer(page, over);
       await page.until('budget.piggy.pet.stand && budget.piggy.pet.pose.show === 1', 'the card');
       await turn(page, 'worth');
-      expect(await page.run(`!budget.piggy.pet.pose.show && budget.piggy.pet.outfit !== 'coach'`), 'it holds the card there');
+      // With less motion the next drawing may be a moment away, and the clothes change at a drawing.
+      const held = await page.run(`(({ pet }) => (pet.paint(), [pet.pose.show || 0, pet.outfit]))(budget.piggy)`);
+      expect(!held[0] && held[1] !== 'coach', `it holds the card there: ${quoted(held)}`);
       await finished(page);
     });
   });

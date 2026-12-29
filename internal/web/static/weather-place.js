@@ -52,6 +52,10 @@
     });
 
   let shown = ''; // the scene on show, as text
+  let shownOn = ''; // the day it was last known to stand
+  const today = () => new Date(Date.now()).toDateString();
+  // What a look that brought nothing puts there: today's weather stays, an earlier day's goes.
+  const unanswered = () => (shownOn === today() ? undefined : null);
   let turn = 0; // what was asked before the latest look no longer counts
   let asking = false; // while it is, what is on show may be yesterday's, and is not to play
   let late = 0;
@@ -70,6 +74,7 @@
     asking = false;
     failed = missed;
     budget.whereabouts.ended?.();
+    if (scene) shownOn = today();
     if (scene !== undefined) show(scene);
     if (budget.sky.has) budget.piggy?.weathered?.();
   }
@@ -82,13 +87,14 @@
     asking = true;
     clearTimeout(late);
     let missed = true; // until an answer comes
-    late = setTimeout(() => ends(null, missed), LATE);
+    late = setTimeout(() => ends(unanswered(), missed), LATE);
     let scene = null;
     try {
       scene = budget.sceneOf(await api('POST', '/api/weather', place), place.latitude);
       missed = false;
     } catch (failure) {
-      // Too many new places today: what is on show stays.
+      scene = unanswered();
+      // Too many new places today: what is on show stays, however old.
       if (failure.code === 'weather-often') {
         scene = undefined;
         missed = false;

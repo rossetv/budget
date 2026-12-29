@@ -47,8 +47,9 @@ export default async function weather(helpers) {
     await page.until(`!!budget.view.page && document.querySelector('.bar').clientWidth > 0 && !document.querySelector('.week.blank')`, 'the figures');
     // The figures roll in.
     await pause(1500);
-    // Nothing of the piggy's own accord: its steps stir what lies on the bar.
-    await page.run('budget.piggy.pet.fidget = 1e9');
+    // Nothing of the piggy's own accord: its steps stir what lies on the bar. Nor does its visit play the weather, at
+    // a time of its own choosing: to it the weather is still being asked for.
+    await page.run(`budget.piggy.pet.fidget = 1e9, Object.defineProperty(budget.whereabouts, 'asking', { get: () => true })`);
     await page.until('!budget.piggy.entering && !budget.piggy.pet.act && !budget.piggy.pet.queue.length', 'the piggy to stand');
     return page;
   }
@@ -100,6 +101,37 @@ export default async function weather(helpers) {
       await page.run('budget.sky.plays(0.2)');
       await drawsNothing(page, 'after playing');
       expect((await inked(page)) > 500, 'no snow is left on the bar');
+      await finished(page);
+    });
+
+    await check('weather that stands whole lies on the piggy too', async () => {
+      const page = await home(dev);
+      for (const kind of ['snow', 'leaves']) {
+        await page.run(`budget.sky.set(${scene(kind)})`);
+        await page.until(`budget.piggy.pet.load > 0.5 && budget.piggy.pet.laden.startsWith('${kind} 0.')`, `${kind} on the piggy`);
+      }
+      // As it comes in at an opening it keeps what lies on it; walking off later, it does not.
+      const load = (entering) =>
+        page.run(`(() => {
+          const { pet } = budget.piggy;
+          budget.sky.set(${scene('snow')});
+          Object.defineProperty(budget.piggy, 'entering', { configurable: true, get: () => ${entering} });
+          pet.now(...pet.go(pet.x > 150 ? 60 : 240));
+          for (let i = 0; i < 90; i++) (pet.each(1 / 60), pet.tick(1 / 60));
+          return pet.load;
+        })()`);
+      expect((await load(true)) > 0.5, 'it shakes all off as it comes in');
+      await page.run(`budget.sky.set(null)`);
+      expect((await load(false)) === 0, 'it keeps it on as it walks');
+      await finished(page);
+    });
+
+    await check('weather leaves fly off the bar as the sky turns dry', async () => {
+      const page = await home(dev);
+      await page.run(`budget.sky.set(${scene('leaves')})`);
+      await atRest(page);
+      const flying = await page.run(`(budget.sky.set(${scene('sun')}), budget.sky.state)`);
+      expect(flying.bits > 20 && flying.moving, `${flying.bits} leaves are in the air`);      await page.until('!budget.sky.state.moving && !budget.sky.state.bits', 'them to be gone');
       await finished(page);
     });
 

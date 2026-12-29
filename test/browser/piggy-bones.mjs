@@ -66,6 +66,49 @@ export default async function piggyBones({ withState, check, open, phone, finish
         expect(apart === want[i], `${how} it ${apart ? 'broke' : 'held'}`);
         expect(!busy && !left.length, `${how} it is not whole 9 seconds on: ${quoted(left)}`);
       });
+      // At an end of the bar no bone of the heap lies past the wall, or the half width of the pig beyond it.
+      const past = await page.run(`(() => {
+        ${BONES}
+        return [1, -1].map((dir) => {
+          const p = skeleton();
+          p.x = dir * 100;
+          p.seize(...p.thrown(dir * 900, 0, { walls: [-100, 100], floor, then: () => [] }));
+          let out = 0;
+          for (let t = 0; t < 3; t += 1 / 60) {
+            p.tick(1 / 60);
+            // Only as they lie: in the air they fly wider.
+            if (!p.apart || p.pose.spin !== -13) continue;
+            // Read from where its drawing stands, which is where it is.
+            const middle = new DOMPoint(0, 0).matrixTransform(p.bones.svg.getScreenCTM()).x;
+            for (const { el, off } of Object.values(p.pieces)) {
+              const r = el.getBoundingClientRect();
+              if (off && r.width) out = Math.max(out, dir * (p.x + (dir > 0 ? r.right : r.left) - middle) - 121);
+            }
+          }
+          return out;
+        });
+      })()`);
+      expect(past.every((out) => out <= 0), `its bones lie past the walls by ${past}`);
+      await finished(page);
+    });
+
+    await check('piggy-bones a skeleton and the thinnest piggy hop high enough to reach a finger 75 above the bar', async () => {
+      const page = await standing(dev);
+      const caught = await page.run(`(() => {
+        ${BONES}
+        const thin = new Piggy(box);
+        thin.build = thin.B.x = -1;
+        thin.paint();
+        thin.fidget = 1e9;
+        return [skeleton(), thin].map((p) => {
+          let got = 0;
+          p.h = 0;
+          p.now(...p.pursue(() => [p.x, 75], [-100, 100], { reach: 66, got: () => got++ }));
+          run(p, 4);
+          return got;
+        });
+      })()`);
+      expect(caught.every((got) => got > 0), `of a skeleton and a thin one it was reached ${caught} times`);
       await finished(page);
     });
 

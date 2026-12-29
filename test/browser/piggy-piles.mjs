@@ -169,6 +169,23 @@ export default async function piggyPiles({ withState, check, open, finished, pho
       await finished(page);
     });
 
+    await check('piggy piles: a pile that gives way to another, or drops a step, fades out', async () => {
+      const page = await home();
+      for (const [what, step] of [['shopping', 3], ['eating', 1]]) {
+        const got = await page.run(`(() => {
+          budget.piggy.pile.lies('eating', 3);
+          pass_(1);
+          window.old_ = things_();
+          budget.piggy.pile.lies(${quoted(what)}, ${step});
+          return { old: old_.length, fading: old_.filter((el) => el.isConnected && el.getAnimations().length).length };
+        })()`);
+        expect(got.old && got.fading === got.old, `${what} ${step}: ${quoted(got)}`);
+        await page.until(`!old_.some((el) => el.isConnected)`, 'the pile before it to be gone');
+        await page.run(`budget.piggy.pile.goes()`);
+      }
+      await finished(page);
+    });
+
     await check('piggy piles: a first line that speaks of a limit is not said where none is set', async () => {
       const page = await home();
       const said = await page.run(`(() => {
@@ -181,6 +198,13 @@ export default async function piggyPiles({ withState, check, open, finished, pho
           budget.piggy.pile.comes('shopping', 1, true);
           pass_(12);
         }
+        // One of the same pile, with a limit but nothing spent this week, does not speak for it.
+        const [one, two] = budget.view.page.categories.filter((c) => c !== bag);
+        Object.assign(one, { icon: 'bus' }), Object.assign(two, { icon: 'car' });
+        budget.view.page.coach = { week: '', lines: [{ category: one.id, set: true, step: 1, spent: false }, { category: two.id, set: false, step: 1, spent: true }] };
+        budget.piggy.pile.goes();
+        budget.piggy.pile.comes('transport', 1, true);
+        pass_(12);
         return said;
       })()`);
       expect(quoted(said) === quoted(['One bag over the line.']), `it said ${quoted(said)}`);
@@ -253,7 +277,17 @@ export default async function piggyPiles({ withState, check, open, finished, pho
           pet.now(...acts(all[0]));
           pass_(12);
           return [how, all.length, balls().length, all.slice(1).filter((ball, i) => ball.x !== spots[i + 1][0] || ball.y !== spots[i + 1][1]).length];
-        });
+        }).concat(Object.entries(plays).flatMap(([how, acts]) => [0.3, 0.6, 0.9, 1.2, 1.8, 2.4].map((cut) => {
+          budget.piggy.pile.goes();
+          budget.piggy.pile.lies('pets', 3);
+          pass_(1);
+          const before = balls().length;
+          pet.now(...acts(balls()[0]));
+          pass_(cut);
+          pet.now(pet.plain());
+          pass_(6);
+          return [how + ', cut short after ' + cut + ' s', before, balls().length, 0];
+        })));
       })()`);
       for (const [how, before, after, stirred] of played) {
         expect(before > 1 && after === before, `${how}: of ${before} balls there are ${after}`);

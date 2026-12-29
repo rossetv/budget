@@ -103,6 +103,14 @@ export default async function piggyHome(helpers) {
     return page;
   }
 
+  // For a check that steps its clock by hand: what a visit has due plays on a timer of its own, and is let by first.
+  async function visited(dev) {
+    const page = await standing(dev);
+    const idle = `!budget.piggy.pet.busy && !budget.piggy.entering`;
+    await page.until(`(async () => ${idle} && (await new Promise((done) => setTimeout(done, 400)), ${idle}))()`, 'nothing due');
+    return page;
+  }
+
   // Waits until it stands in the place, then says what is wrong with there being one piggy in it.
   async function stands(page, at, host) {
     await page.until(`(pass_(), budget.piggy.at === ${quoted(at)} && !budget.piggy.pet.busy)`, `the piggy at ${at}`);
@@ -228,7 +236,7 @@ export default async function piggyHome(helpers) {
     });
 
     await check('piggy-home it wears the mood of the figures, sleeps when left alone and wakes to a touch', async () => {
-      const page = await standing(dev);
+      const page = await visited(dev);
       await page.run('budget.piggy.pet.each(29), pass_()');
       let state = await page.run('pig_()');
       expect(state.mood === 'sleep', `left alone by day it is ${state.mood}`);
@@ -969,7 +977,7 @@ export default async function piggyHome(helpers) {
     });
 
     await check('piggy-home long asleep it stops drawing its breath, and a touch or coming back starts it again', async () => {
-      const page = await standing(dev);
+      const page = await visited(dev);
       await page.run(`(() => {
         const { pet } = budget.piggy;
         const paint = pet.paint.bind(pet);

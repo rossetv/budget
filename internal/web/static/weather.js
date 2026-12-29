@@ -592,7 +592,8 @@
       restack(true);
       pet.blown(ends);
     }
-    pet.load = calm() && (kind === 'snow' || kind === 'leaves') ? level : 0;
+    pet.load = full && (kind === 'snow' || kind === 'leaves') ? level : 0;
+    pet.wake();
     [drawnLevel, dirty] = [-1, true];
   }
   function fill() {
@@ -991,14 +992,16 @@
       return b.y < b.lands;
     }
     if (b.t === 'leaf') {
-      const wind = b.kicked ? 0 : 95 * side * power * (0.7 + 0.5 * Math.sin(time * 1.7 + b.z * 3));
+      // One that is gone for good has a wind of its own, does not come down again, and thins out on its way.
+      const wind = b.gone ?? (b.kicked ? 0 : 95 * side * power * (0.7 + 0.5 * Math.sin(time * 1.7 + b.z * 3)));
+      if (b.gone) b.a -= dt * 0.6;
       b.vx += (wind - b.vx) * dt * (b.kicked ? 1.7 : 1.1);
-      b.vy += (38 + 20 * Math.sin(b.p * 0.7) - b.vy) * dt * (b.vy < 0 ? 3.2 : 1.8);
+      b.vy += ((b.gone ? -25 : 38) + 20 * Math.sin(b.p * 0.7) - b.vy) * dt * (b.vy < 0 ? 3.2 : 1.8);
       b.p += dt * 3.4;
       b.r += b.vr * dt * 0.5;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
-      if (b.vy > 0 && b.y > barY - 3) {
+      if (!b.gone && b.vy > 0 && b.y > barY - 3) {
         if (over && pile.length < 190 && (b.kicked || Math.random() < 0.35)) {
           pile.push({ x, y: 50, r: b.r, s: b.s, k: b.k });
           restack();
@@ -1356,7 +1359,8 @@
     if (calm() || x < -10 || x > barW + 10 || up < -14) return;
     const walks = Math.abs(v) > 12;
     // Whatever lay on it falls off as it goes.
-    if ((Math.abs(v) > 45 || up > 4) && !held) p.shed();
+    // Coming in, it brings along what lay on it.
+    if ((Math.abs(v) > 45 || up > 4) && !held && !budget.piggy.entering) p.shed();
     if (snow.length && up < 2.5) {
       const gone = tread(x, landed ? 3 + level * 3 : undefined);
       const at = Math.round(x / 9);
@@ -1504,6 +1508,8 @@
       return soon();
     }
     pending = null;
+    // Leaves that lie there as the sky turns dry are blown away, not merely gone.
+    const off = was === 'leaves' && dry() && !calm() ? pile : [];
     [bits, ripples, owed, shower, flash, shot] = [[], [], 0, 0, null, null];
     pet.wind = 0;
     pet.laden = '';
@@ -1522,10 +1528,16 @@
     soon();
     if (!playing) {
       clearInterval(waits);
-      return rest();
+      rest();
+      return flyOff(off);
     }
     start(PLAYS[kind]);
     perform();
+    flyOff(off);
+  }
+  function flyOff(leaves) {
+    for (const l of leaves) bits.push({ t: 'leaf', gone: side * rand(160, 330), x: l.x + MARGIN, y: barY - l.y, z: 1, vx: side * rand(0, 90), vy: rand(-170, -30), k: l.k, r: l.r, vr: rand(-9, 9), p: rand(0, TAU), s: l.s, a: 1, front: Math.random() < 0.5 });
+    if (leaves.length) go();
   }
   function redraw(full = true) {
     measure();

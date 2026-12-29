@@ -34,6 +34,7 @@
   let held = false; // whether this file holds flesh or bone
   let sized = false; // whether it holds the size
   let bigAt = 0; // when the last big reaction of this visit began
+  let unsaid = false; // the skeleton's line, owed until it has been said
   let hiddenAt = 0;
   let telling = null; // what it is saying now, until it has been up long enough to be read
   let laid = false; // whether the pile remembered has been put on this page
@@ -277,8 +278,9 @@
     }
     rec.owed = owed;
     const marks = page.coach && marksOf(page.coach);
-    nod = !forgotten && !flesh && !trophy && !owed && !found.length &&
-      added.some((p) => spends(p) && !['bill', 'spared'].includes(marks?.get(p.id)));
+    // Without a coach there is no telling a bill or a health purchase from another.
+    nod = !!marks && !forgotten && !flesh && !trophy && !owed && !found.length &&
+      added.some((p) => spends(p) && !['bill', 'spared'].includes(marks.get(p.id)));
     save();
     todo = true;
     look();
@@ -373,9 +375,16 @@
     if (flesh) {
       const name = broke(period) ? 'usedUp' : 'newLife';
       const due = () => fleshDue(view.page.period) && broke(view.page.period) === (name === 'usedUp');
-      const become = () => Object.assign(rec, { bones: name === 'usedUp', size: pet.fed_ });
+      const become = () => {
+        unsaid = name === 'usedUp';
+        Object.assign(rec, { bones: name === 'usedUp', size: pet.fed_ });
+      };
       then.push(item(name, due, become, { words: words(name, page) }));
-    } else if (owed) {
+    } else if (unsaid && broke(period)) {
+      // A hand cut the scene before its line.
+      then.push(item('line', () => unsaid && broke(view.page.period), null, { words: words('usedUp', page) }));
+    }
+    if (owed) {
       // Newer figures may have dropped it, or put a more important one in its place.
       const due = () => same(rec.owed, owed) && !!view.page.coach && !!still(rec.owed, view.page);
       const told = () => {
@@ -384,7 +393,7 @@
       };
       then.push(item(owed.kind, due, told, { of: owed, words: words(owed.kind, page, owed) }));
     }
-    const big = first.some((i) => BIG.has(i.name)) || then.length > 0 || bigUsed();
+    const big = first.some((i) => BIG.has(i.name)) || then.length > 0;
     if (nod && !big) then.push(item('nod', () => true, () => (nod = false)));
 
     if (!flesh && !late(period)) {
@@ -402,7 +411,7 @@
         const shown = (name, more) =>
           item(name, due, () => (rec.pile = next), { pile: next, ...more });
         // A skeleton stands among it, without the scene.
-        if (grown && !broke(period)) then.push(shown('comes', { line: !big }));
+        if (grown && !broke(period)) then.push(shown('comes', { line: !big && !bigUsed() }));
         else if (grown || now.step !== next.step) then.push(shown('lies'));
       } else if (now) {
         then.push(item('goes', () => !!view.page.coach && !pileOf(view.page), () => (rec.pile = null)));
@@ -443,7 +452,10 @@
   const icon = (i) => catOf(i.of.category)?.icon;
   const full = (i) => lineOf(view.page.coach, i.of.category)?.share;
   // Where it holds something up as it speaks, its words are on its other side.
-  const says = (i, seconds) => () => line.say(i.words, seconds, ['over', 'huge'].includes(i.name) ? (pet.hand > 0 ? 'left' : 'right') : undefined);
+  const says = (i, seconds) => () => {
+    if (i.name === 'usedUp' || i.name === 'line') unsaid = false;
+    line.say(i.words, seconds, ['over', 'huge'].includes(i.name) ? (pet.hand > 0 ? 'left' : 'right') : undefined);
+  };
   // How much of the budget there was before a huge purchase, and how much there is now.
   function shares({ of }) {
     const { period } = view.page;
@@ -483,6 +495,7 @@
       const bare = pet.do(() => (pet.asked = undefined));
       return [gulps, fills, bare, ...slips, pet.do(() => pet.next(...pet.go(budget.piggy.x), pet.do(says(i, 2.6)), pet.wait(2.7)))];
     },
+    line: (i) => [pet.do(says(i, 2.6)), pet.wait(2.7)],
     newLife: () => {
       // It fills out to the size of the new figures.
       pet.asked = undefined;
@@ -658,9 +671,9 @@
 
   // The remembered pile lies there from the start, once the piggy has a place to have it about.
   function lay() {
-    if (laid || budget.piggy.x === undefined || !$('.foot .bar')?.clientWidth) return;
+    if (laid || !rec || budget.piggy.x === undefined || !$('.foot .bar')?.clientWidth) return;
     laid = true;
-    if (rec?.pile) budget.piggy.pile.lies(rec.pile.what, rec.pile.step);
+    if (rec.pile) budget.piggy.pile.lies(rec.pile.what, rec.pile.step);
   }
 
   // Plays what is due as soon as it can be seen; until then the look stays as it was.

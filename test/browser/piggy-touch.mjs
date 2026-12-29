@@ -207,7 +207,8 @@ export default async function piggyTouch(helpers) {
       }
       await pause(760);
       const told = await page.run(`(told_.length = 0, Array.from({ length: 11 }, () => tap_(12, 14)), told_)`);
-      expect(told.join().startsWith('giggle,giggle,giggle,huff,faint'), `eleven taps in a row make it ${quoted(told)}`);
+      // The first two bring a trick each, some of which are noted too.
+      expect(told.join().includes('giggle,giggle,giggle,huff,faint'), `eleven taps in a row make it ${quoted(told)}`);
       await home(page, 'after it played dead');
       await finished(page);
     });
@@ -714,7 +715,7 @@ export default async function piggyTouch(helpers) {
     await check('piggy-touch rubbed to and fro over its whole body it is stroked where it stands, until it is carried off', async () => {
       for (const [left, extra, kind] of [[13500, 0, 'left'], [900, 27000, 'use-extra'], [0, 0, 'spent']]) {
         const page = await built(dev, left, extra, kind, ['love', 'strikes']);
-        for (const [way, far, pass] of [['across', 30, 350], ['across', 45, 700], ['up and down', 30, 700]]) {
+        for (const [way, far, pass] of [['across', 30, 350], ['across', 45, 700], ['up and down', 30, 700], ['across', 44, 180]]) {
           await page.run('(pass_(), told_.length = 0)');
           const rubbed = await page.run(`(() => {
             const hand = finger_();
@@ -781,19 +782,20 @@ export default async function piggyTouch(helpers) {
     });
 
     await check('piggy-touch a quick swipe across the skull spins it, and a slow or a long one picks it up', async () => {
-      const page = await built(dev, 0, 0, 'spent', ['skullSpins']);
-      const across = async (far, every) => {
+      const page = await built(dev, 0, 0, 'spent', ['skullSpins', 'strikes']);
+      const across = async (far, every, up = 28) => {
         await page.run('(pass_(), told_.length = 0)');
         const { x, y } = await page.run('pig_()');
-        await swipe(page, [0, 1, 2].map((i) => [x - 6 + (far * i) / 2, y - 28]), every);
+        await swipe(page, [0, 1, 2].map((i) => [x - 6 + (far * i) / 2, y - up]), every);
         return page.run(`[told_.filter((name) => name === 'skullSpins').length, pig_().loose]`);
       };
-      for (const far of [12, 18, 56]) {
-        const got = await across(far, 0.03);
+      for (const [far, up] of [[12], [18], [56], [18, 20], [56, 20]]) {
+        const got = await across(far, 0.03, up);
         expect(quoted(got) === quoted([1, false]), `a swipe of ${far} spins it and leaves it loose: ${quoted(got)}`);
+        expect(!(await page.run(`told_.includes('strikes')`)), `a swipe of ${far} across the skull plays its ribs too`);
       }
       await pause(760);
-      const tapped = await page.run('(pass_(), told_.length = 0, tap_(12, 14), told_.length)');
+      const tapped = await page.run('(pass_(), told_.length = 0, tap_(12, 14), told_.filter((name) => name === \'skullSpins\').length)');
       expect(!tapped, `a tap after a swipe spins it ${tapped} times`);
       for (const [far, every, what] of [[40, 0.2, 'slow'], [90, 0.03, 'long']]) {
         const got = await across(far, every);
@@ -820,6 +822,23 @@ export default async function piggyTouch(helpers) {
         expect(tricks.filter((name) => name === 'party').length === party, `${kind}: in 22 tricks it throws ${quoted(tricks)}`);
         await finished(page);
       }
+    });
+
+    await check('piggy-touch a second quick tap keeps it where the third will find it', async () => {
+      const page = await built(dev, 900, 27000, 'use-extra', ['tickled']);
+      const got = await page.run(`(() => {
+        let high = 0;
+        const watch = () => {
+          for (let i = 0; i < 18; i++) (budget.piggy.pet.each(1 / 60), budget.piggy.pet.tick(1 / 60), (high = Math.max(high, pig_().h)));
+        };
+        const x = pig_().x;
+        tap_(14, 14), watch(), tap_(14, 14), watch();
+        const off = { high, moved: Math.abs(pig_().x - x) };
+        tap_(14, 14);
+        return { ...off, tickled: told_.includes('tickled') };
+      })()`);
+      expect(got.high < 5 && got.moved < 5 && got.tickled, `starving, three taps: ${quoted(got)}`);
+      await finished(page);
     });
 
     // ---- how it is built and dressed

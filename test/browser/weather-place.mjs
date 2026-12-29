@@ -234,7 +234,7 @@ export default async function weatherPlace(helpers) {
   });
 
   await withState('usual', '', async (dev) => {
-    await check('weather is asked again after half an hour away, stays on too many places and goes when it cannot be had', async () => {
+    await check('weather is asked again after half an hour away, stays on too many places, and on a failure until the day is over', async () => {
       const page = await device(dev);
       await profile(page);
       await flip(page);
@@ -256,7 +256,9 @@ export default async function weatherPlace(helpers) {
       };
       expect(quoted(await away(29)) === quoted([1, 'sun']), 'asked after less than half an hour');
       expect(quoted(await away(31, [429, 'weather-often'])) === quoted([2, 'sun']), 'too many places took the weather away');
-      expect(quoted(await away(31, [502, 'weather-source'])) === quoted([3, '']), 'weather that cannot be had stayed');
+      expect(quoted(await away(31, [502, 'weather-source'])) === quoted([3, 'sun']), 'a failure took away the weather of today');
+      await page.run(`{ const now = Date.now; Date.now = () => now() + 24 * 3600e3; }`);
+      expect(quoted(await away(31, [502, 'weather-source'])) === quoted([4, '']), 'the weather of yesterday stayed');
       expect((await on(page)) === true, 'the switch went off');
       await finished(page, ['429', '502']);
     });
