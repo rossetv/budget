@@ -1010,24 +1010,24 @@ export default async function piggyHome(helpers) {
       await page.run(`budget.deck.to(${quoted(id)})`);
       await page.until('!budget.deck.moving', `the view of ${id}`);
     };
-    // What of the budget's can be seen on it and about it.
+    // What it wears, and what of the budget's can be seen on it and about it.
     const worn = (page) =>
       page.run(`(() => {
         pass_();
         const { pet } = budget.piggy;
         const layers = Object.values(PiggyPiles.Heap.layers);
-        return { mood: pet.mood, bones: pet.bony, size: Math.round(pet.shaped * 10) / 10, snow: pet.outfit.startsWith('w-'),
+        return { mood: pet.mood, bones: pet.bony, size: Math.round(pet.shaped * 10) / 10, outfit: pet.outfit,
           pile: layers.some((el) => el.isConnected && el.style.visibility !== 'hidden') };
       })()`);
-    const plain = { mood: 'fine', bones: false, size: 0, snow: false, pile: false };
+    const plain = { mood: 'fine', bones: false, size: 0, outfit: 'w-snow', pile: false };
 
-    await check('piggy-home away from the budget it has its ordinary size and nothing of the budget on it, which is all there once back', async () => {
+    await check('piggy-home away from the budget it stays dressed for the weather, at its ordinary size with nothing of the budget on it, which is all there once back', async () => {
       const page = await standing(dev);
       // Nothing is left of the week, there is snow and a pile lies on the bar.
       await page.run(`Object.assign(PiggyClothes, { isLate: () => false, feastOn: () => '' })`);
       await figures(page, `n.budgetLeft = 0; n.pace = { ...n.pace, kind: 'spent' }`);
       await page.run(`budget.sky.set({ weather: 'snow', night: '', level: 0.5 }), budget.piggy.pile.lies('eating', 2)`);
-      const spent = { mood: 'flat', bones: true, size: -1, snow: true, pile: true };
+      const spent = { mood: 'flat', bones: true, size: -1, outfit: 'w-bones', pile: true };
       const isSpent = `(pass_(), (({ pet }) => pet.bony && pet.mood === 'flat' && pet.outfit === 'w-bones' && !pet.busy)(budget.piggy))`;
       await page.until(isSpent, 'it to be bones in the snow');
       expect(quoted(await worn(page)) === quoted(spent), `on the budget it is ${quoted(await worn(page))}`);
