@@ -222,6 +222,7 @@ export default async function weatherPlace(helpers) {
       await page.until('!!window.answer_', 'the device to be asked');
       await profile(page);
       expect((await on(page)) === true, 'the switch is off');
+      expect(!(await page.run(`!!top_().querySelector('.weather [inert]')`)), 'the switch cannot be used');
       await flip(page);
       await page.run('answer_()');
       await page.settled();
@@ -233,6 +234,7 @@ export default async function weatherPlace(helpers) {
     await check('weather switched off in another tab goes from this one after half an hour away', async () => {
       const page = await device(dev, first('prompt', HERE));
       await shows(page);
+      await profile(page);
       await page.run(`(() => {
         localStorage.weather = 'off';
         const now = Date.now;
@@ -245,6 +247,7 @@ export default async function weatherPlace(helpers) {
         Date.now = now;
       })()`);
       await page.until('!budget.sky.kind', 'the scene to go');
+      expect((await on(page)) === false, 'the switch stayed on');
       await finished(page);
     });
 

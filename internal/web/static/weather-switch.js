@@ -31,7 +31,7 @@
     budget.whereabouts.ended = () => {
       const next = now();
       const tapped = state === 'asking' && !opening;
-      if (tapped || next === state || !(opening || next === 'on' || next === 'asking')) return tell();
+      if (tapped || next === state || !(opening || state === 'on' || next === 'on' || next === 'asking')) return tell();
       state = next;
       opening = next === 'asking';
       draw();
