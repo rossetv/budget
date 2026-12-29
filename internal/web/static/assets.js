@@ -461,7 +461,7 @@
       parts.push(`${count} at ${priceOf(asset.price, asset.currency)}, ${when}`);
       if (asset.old) parts.push('That price is old');
       if (!asset.typed && !on) parts.push('It isn’t looked up without a price key');
-    } else if (asset.kind === 'other') parts.push(`Set on ${shortDay(asset.set_on)}`);
+    } else parts.push(`Set on ${shortDay(asset.set_on)}`);
     if (asset.rate_day) parts.push(`Worked out at the rate of ${shortDay(asset.rate_day)}, which is old`);
     if (asset.why === 'no-rate') parts.push('There’s no exchange rate for it yet, so it isn’t in the total');
     if (asset.why === 'too-large') parts.push('It’s too large to add to the total');

@@ -59,13 +59,13 @@ async function firstPage({
       const page = await open(dev.address, phone, false, counted);
       await inSettings(page);
       const settings = await asJson(page, '/api/settings');
-      await page.until(`/Regular payments 4/.test(top_().innerText.replace(/\\s+/g, ' '))`, 'the counts');
+      await page.until(`/Regular payments 5/.test(top_().innerText.replace(/\\s+/g, ' '))`, 'the counts');
       const shown = await text(page);
       for (const pattern of [
         /€[\d,.]+ every week On \w+days, into \S/,
         /People A Alex Everything S Sam 1 month J Jamie This week only/,
         /Banks Example Bank \d+ days left/,
-        new RegExp(`Categories ${settings.categories.length} Limits 2 Category rules 3 Regular payments 4`),
+        new RegExp(`Categories ${settings.categories.length} Limits 2 Category rules 3 Regular payments 5`),
         /Share prices Alpha Vantage No key/,
       ]) expect(pattern.test(shown), `Settings reads “${shown}”, not ${pattern}`);
       await fits(page);

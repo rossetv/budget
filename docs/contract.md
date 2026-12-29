@@ -148,7 +148,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `DELETE /api/push` | site | person | `{"endpoint"}` | 204 |
 | `POST /api/push/check` | site | person | `{"endpoint"}` | whether the device is this person's and the server key still matches |
 | `GET /api/banks?country=IE` | site | admin | | `BankList`; no banks without a country |
-| `DELETE /api/banks/{id}` | site | admin | | 204: disconnects `BankStatus.ID` |
+| `DELETE /api/banks/{id}` | site | admin | `TransferAnswer`, or no body | 204: disconnects `BankStatus.ID`; 409 `loses-transfer`, see [The budget](#the-budget) |
 | `POST /api/connect` | site | admin | `ConnectRequest` | `ConnectResponse` |
 | `GET /connect/start?state=…` | connect | admin | | to the bank's approval page |
 | `GET /connect/callback` | connect | admin | the bank's `code` and `state`, or `error` | to `/` or `/setup`, see below |
@@ -840,7 +840,9 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   that out for the accounts wanted, as once each has been read, and `PUT /api/accounts` and the `viewers` path
   then answer 409 `loses-transfer`, and save nothing, unless `agreed` says the admin was told. With `check` they
   save nothing and answer 200 with `TransferCheck`. No answer says which transfer or account it is.
-  Claude's `set_counted_accounts` makes the change and says what was lost.
+  `DELETE /api/banks/{id}` does the same for the accounts that would be left counting; one reached through
+  another approved bank stays. Claude's `set_counted_accounts` makes the change and says what was lost;
+  Claude cannot disconnect a bank.
 - `Settings.budgets` lists every `BudgetEntry` newest first: those that begin later, the one that holds today,
   the earlier ones. `current` and `next` are what the Settings row names, `next` the one that begins soonest
   after today. A matched entry's `amount` is its transfer's latest by its last day or today, null with none.

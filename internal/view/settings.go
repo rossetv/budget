@@ -138,6 +138,24 @@ func (v *View) LosesTransfer(ctx context.Context, counting []string) (bool, erro
 	return len(counting) > 0 && rules.LosesTransfer(l, at, counting), nil
 }
 
+func (v *View) LosesTransferWithout(ctx context.Context, connection int64) (bool, error) {
+	gone, err := v.store.Leaving(ctx, connection)
+	if err != nil {
+		return false, err
+	}
+	l, err := v.store.Ledger(ctx)
+	if err != nil {
+		return false, err
+	}
+	var left []string
+	for _, a := range l.Accounts {
+		if a.Counts && !slices.Contains(gone, a.Hash) {
+			left = append(left, a.Hash)
+		}
+	}
+	return v.LosesTransfer(ctx, left)
+}
+
 // translateEarlier gives each earlier budget its amount at the rate of the first period it was used in.
 func (s *sight) translateEarlier(ctx context.Context, entries []model.BudgetEntry) error {
 	rules := s.money.rules

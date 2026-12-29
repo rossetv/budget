@@ -157,7 +157,11 @@
           status = { state: 'none', looked_up: null };
           changed();
           toast('The key is removed.');
-          p.el.querySelector('#price-key').focus({ preventScroll: true });
+          // What was typed, and the refusal of it, go with the key.
+          const field = p.el.querySelector('#price-key');
+          field.value = '';
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+          field.focus({ preventScroll: true });
         },
       });
     }

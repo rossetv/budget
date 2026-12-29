@@ -312,10 +312,16 @@ export default async function accounts({
       // No amount beside it: a zero would read as nothing owed.
       expect(credit.includes('Owed not known') && !/[₸$€]/.test(credit), `in ${code} the credit card reads ${credit}`);
       if (code === 'KZT') await snap(page, 'accounts-tenge');
+      const figures = () => page.run(`[...top_().querySelectorAll('.deck-fig :is(.fig, .what)')].map((e) => e.textContent).join(' ')`);
       await openAccount(page, 'Credit card');
+      expect((await figures()) === '', `in ${code} the card's page reads ${await figures()}`);
+      await back(page);
+      await page.until(`heading_() === 'Accounts'`, 'Accounts');
       // The person's own currency large, the bank's under it only where it is another.
-      const amounts = await page.run(`[...top_().querySelectorAll('.deck-fig :is(.fig, .what)')].map((e) => e.textContent).join(' ')`);
-      expect(amounts === { KZT: '₸0 €0.00', USD: '$0.00 €0.00', EUR: '€0.00' }[code], `in ${code} the account's card reads ${amounts}`);
+      const euros = (await asJson(page, '/api/accounts')).accounts.find((a) => a.currency === 'EUR' && a.kind === 'current');
+      await openAccount(page, euros.name);
+      const amounts = await figures();
+      expect(code === 'EUR' ? /^€[\d,.]+$/.test(amounts) : amounts.startsWith(sign) && / €[\d,.]+$/.test(amounts), `in ${code} the account's card reads ${amounts}`);
       await back(page);
       await page.until(`heading_() === 'Accounts'`, 'Accounts');
       await back(page);
@@ -1069,8 +1075,9 @@ export default async function accounts({
       await openAccount(page, 'Budget');
       await page.until(`!!top_().querySelector('.sum em')`, 'the rows');
       for (const [at, large, never] of [[0, '₸3,239', '5,000'], [1, '₸9,000', ''], [2, '₸31,164,889', '']]) {
+        // The account counts in another currency than the person, so money out is a minus, as in Savings.
         const [big, small] = await page.run(`(() => { const sum = top_().querySelectorAll('.sum')[${at}]; return [sum.querySelector('em').textContent, sum.querySelector('small')?.textContent]; })()`);
-        expect(big === large && small === '€7.00', `row ${at} reads ${big} over ${small}`);
+        expect(big === `−${large}` && small === '−€7.00', `row ${at} reads ${big} over ${small}`);
         await page.run(`top_().querySelectorAll('button.buy')[${at}].click()`);
         await page.until(`!!document.querySelector('#sheet .paid')`, 'the sheet');
         await page.settled();
@@ -1081,6 +1088,27 @@ export default async function accounts({
         await page.run('budget.shut()');
         await page.until(`document.getElementById('sheet').hidden`, 'the sheet gone');
       }
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts an amount nobody knows gets no minus', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await page.run(`{ const real = fetch; window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        if (!String(url).startsWith('/api/accounts/')) return answer;
+        const data = await answer.json();
+        // No rate to tenge, and a third currency the bank names with no amount.
+        if (data.entries) data.entries = [{ ...data.entries[0], signed: -700, amount: 700, kind: 'purchase', currency: undefined, worth: undefined, original: { currency: 'USD' } }];
+        else data.worth_in = { code: 'KZT', decimals: 0 };
+        return new Response(JSON.stringify(data), answer);
+      }; }`);
+      await openAccount(page, 'Budget');
+      await page.until(`!!top_().querySelector('.sum small')`, 'the row');
+      const [big, small] = await page.run(`[...top_().querySelector('.sum').children].map((one) => one.textContent)`);
+      expect(big === '−€7.00' && small === 'in USD', `the row reads ${big} over ${small}`);
       await finished(page);
     }),
   );
@@ -1629,6 +1657,62 @@ export default async function accounts({
       await page.until(`heading_() === 'Accounts'`, 'Accounts');
       await openAccount(page, 'Credit card');
       expect((await text(page)).includes('What is owed on it isn’t known.'), `the card reads ${(await text(page)).slice(0, 300)}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
+    check('accounts a card with what is owed not known shows no zero on its own page', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await answered(page, /\/api\/accounts(\/[^/]+)?$/, `
+        for (const a of data.accounts || [data]) {
+          if (a.name !== 'Credit card') continue;
+          delete a.owes;
+          delete a.converted;
+          Object.assign(a, { why: 'card', balance: 0 });
+        }`);
+      await openAccounts(page);
+      await openAccount(page, 'Credit card');
+      const card = await page.run(`top_().querySelector('.deck-fig').textContent`);
+      expect(card.includes('isn’t known') && !card.includes('0.00'), `the card reads ${card}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
+    check('accounts a month’s bar keeps the focus when the page reads again', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openAccounts(page);
+      await openAccount(page, 'Rainy day');
+      await page.run(`{ const bar = top_().querySelector('.am-bars button'); window.was = bar; bar.focus(); budget.stack.at(-1).again(); }`);
+      await page.until(`!window.was.isConnected`, 'the page drawn again');
+      expect(await page.run(`document.activeElement.dataset.go === window.was.dataset.go`), 'the focus is lost');
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
+    check('accounts an account’s page says how long ago its balance was read', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openAccounts(page);
+      await openAccount(page, 'Rainy day');
+      const head = await page.run(`top_().querySelector('.deck-head').textContent`);
+      expect(/Updated .*(ago|just now|on )/.test(head), `the card is headed ${head}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
+    check('accounts a card with what is owed not known is named under the figure', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await answered(page, /\/api\/accounts$/, `data.left_out = [{ id: 'x', name: 'Credit card', why: 'card' }];`);
+      await openAccounts(page);
+      const card = await page.run(`top_().querySelector('.deck-in').textContent`);
+      expect(card.includes('Without Credit card.'), `the card reads ${card}`);
       await finished(page);
     }),
   );

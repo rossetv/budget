@@ -305,7 +305,7 @@
       else kit.swap(() => [body, ...body.children, ...(early ? [] : [...card.children].slice(1))], fill, card.closest('.deck-card'));
       shown = true;
       p.el.scrollTop = scrollTop;
-      if (focused) body.querySelector(`[data-go="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+      if (focused) screen.querySelector(`[data-go="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     }
     function wait() {
       card.replaceChildren(...(early || [h('.deck-head', h('b', label)), h('.deck-fig', h('span.fig', '\u00a0'))]));
@@ -408,8 +408,7 @@
     // Past three, two are named and the rest counted, so that long names don't fill a phone's screen.
     const some = (names) => both(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names);
     const gone = data.left_out.filter((one) => one.why === 'gone').map((one) => one.name);
-    // A card or a loan is not left out: what is owed on it comes off, or its row says it is not known.
-    const without = data.left_out.filter((one) => !['gone', 'card', 'loan'].includes(one.why)).map((one) => one.name);
+    const without = data.left_out.filter((one) => one.why !== 'gone').map((one) => one.name);
     const add = h(
       'button.row.add',
       { type: 'button', 'data-go': 'add-asset/', onclick: () => budget.push('add-asset') },
@@ -689,6 +688,12 @@
         : entry.as === 'income' && 'Money in';
     if (line) button.querySelector('.what small').textContent = line;
     button.querySelector('.sum em').classList.remove('back');
+    // Where the account's currency is not the person's, money out is a minus on both amounts, as in Savings.
+    const code = (entry.currency || currency).code;
+    if (into?.code && code !== into.code && entry.signed < 0 && !NEVER.includes(entry.kind)) {
+      // Where a currency is all that is known, there is no amount to take a minus.
+      for (const sum of button.querySelectorAll('.sum > *')) if (/\d/.test(sum.textContent)) sum.prepend('−');
+    }
     // What is in no sum of the budget is nothing to grey out or strike through here, where money did move: a move,
     // and all of an account that does not count.
     if (moved || (!counts && !NEVER.includes(entry.kind))) row.classList.remove('off');
@@ -713,13 +718,14 @@
 
   // The card of one account.
   function balanceCard(a) {
-    const [figure, own] = amountsOf(a, a.worth_in);
+    const bare = budget.worth.bare(a);
+    const [figure, own] = bare ? [] : amountsOf(a, a.worth_in);
     const debt = a.owes > 0 ? 'What is owed on it comes off your net worth.' : a.owes === 0 ? 'Nothing is owed on it.' : !unknown(a) && doubtful(a) && 'What is owed on it isn’t known.';
     return [
-      h('.deck-head', h('b', 'Balance'), h('small', place(a)), a.bank_name && h('small', `The bank calls it ${a.bank_name}`)),
+      h('.deck-head', h('b', 'Balance'), h('small', place(a)), a.bank_name && h('small', `The bank calls it ${a.bank_name}`), !a.trouble && a.read && h('small', { 'data-since': a.read }, updated(a.read))),
       h(
         '.deck-fig',
-        figure ? figureOf(figure) : h('span.fig.acc-none', noFigure(a)),
+        figure ? figureOf(figure) : !bare && h('span.fig.acc-none', noFigure(a)),
         own && h('p.what', own),
         h('p', a.counts ? 'Counts in the shared budget.' : 'Doesn’t count in the shared budget.'),
         debt && h('p', debt),

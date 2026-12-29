@@ -299,6 +299,43 @@ export default async function trends({
   });
 
   await withState('trends', 'alex', async (dev) => {
+    await check('trends keep every bar on the base line beside a refund larger than the spending', async () => {
+      const refunded = telling(`(path, found) => {
+        if (!path.includes('/trends')) return;
+        found.bars.forEach((bar, at) => Object.assign(bar, { total: [10000, 6000, -90000][at - 4] || 100, over: false, line: null }));
+      }`);
+      const page = await open(dev.address, phone, false, refunded);
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`top_().querySelectorAll('.tr-bar').length === 8`, 'the weeks');
+      await page.settled();
+      await pause(600);
+      const off = await page.run(`(() => {
+        const base = top_().querySelector('.tr-base').getBoundingClientRect().bottom;
+        return [4, 5].map((i) => top_().querySelectorAll('.tr-fill')[i].getBoundingClientRect().bottom - base);
+      })()`);
+      expect(off.every((px) => Math.abs(px) <= 1), `the bars stand ${off} from the base line`);
+      await finished(page);
+    });
+  });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends keep the tenth of a short amount by leaving out a currency written as letters', async () => {
+      const francs = telling(`(path, found) => {
+        if (!path.includes('/trends')) return;
+        found.currency = { code: 'CHF', decimals: 2 };
+        for (const bar of found.bars) bar.total = bar.compare.total = 123456700;
+      }`);
+      const page = await open(dev.address, phone, false, francs);
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`top_().querySelectorAll('.tr-bar').length === 8`, 'the weeks');
+      await page.settled();
+      const said = await page.run(`top_().querySelector('.tr-amt').textContent`);
+      expect(said === '1.2m', `the amount reads ${said}`);
+      await finished(page);
+    });
+  });
+
+  await withState('trends', 'alex', async (dev) => {
     await check('trends hang a week of net refunds below the base line, with its minus', async () => {
       const refunded = telling(`(path, found) => {
         if (!path.includes('/trends')) return;

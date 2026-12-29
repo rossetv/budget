@@ -127,6 +127,20 @@ export default async function piggyVisit(helpers) {
   const flesh = (page) => page.run('budget.piggy.pet.flesh');
   const same = (got, want, what) => expect(quoted(got) === quoted(want), `${what}: played ${quoted(got)}, not ${quoted(want)}`);
 
+  // Runs the clock until a scene has been made and none of it has begun, and leaves it there.
+  const made = (page) => page.until(`budget.piggy.pet.busy && !budget.piggy.pet.idling`, 'the scene');
+  // As made, then on until what says begun does.
+  const begun = (page, says) =>
+    page.until(`(() => {
+      const { pet } = budget.piggy;
+      if (!pet.busy || pet.idling) return false;
+      for (let i = 0; i < 900 && !(${says}); i++) pet.tick(0.034);
+      return ${says};
+    })()`, 'the scene begun');
+  const hide = (page) => page.run(`Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })`);
+  const unhide = (page) => page.run('delete document.hidden');
+  const huge = `spend_(period, { amount: 60000 })`;
+
   await withState('goals-usual', '', async (dev) => {
     await check('piggy-visit the first opening, and a record of another version, play nothing old', async () => {
       const page = await standing(dev);
@@ -339,20 +353,6 @@ export default async function piggyVisit(helpers) {
       await finished(page);
     });
 
-    // Runs the clock until a scene has been made and none of it has begun, and leaves it there.
-    const made = (page) => page.until(`budget.piggy.pet.busy && !budget.piggy.pet.idling`, 'the scene');
-    // As made, then on until what says begun does.
-    const begun = (page, says) =>
-      page.until(`(() => {
-        const { pet } = budget.piggy;
-        if (!pet.busy || pet.idling) return false;
-        for (let i = 0; i < 900 && !(${says}); i++) pet.tick(0.034);
-        return ${says};
-      })()`, 'the scene begun');
-    const hide = (page) => page.run(`Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })`);
-    const unhide = (page) => page.run('delete document.hidden');
-    const huge = `spend_(period, { amount: 60000 })`;
-
     await check('piggy-visit a scene cut short is taken up again with no new answer', async () => {
       const page = await standing(dev);
       await page.run('void budget.piggy.pet.stop()');
@@ -459,7 +459,10 @@ export default async function piggyVisit(helpers) {
       same(await played(page), ['huge'], 'after a broken record');
       await page.close();
     });
+  });
 
+  // A second program: all of these on one would be more than a shard's share.
+  await withState('goals-usual', '', async (dev) => {
     await check('piggy-visit the morning after it is the weather of that day that plays, once, whichever answers first', async () => {
       const page = await standing(dev);
       // Each morning is a day on. The answer about the weather is let in by the check.

@@ -483,6 +483,7 @@ export default async function assets({ withState, check, open, phone, finished, 
       await page.until(`!!budget.view.page`, 'the app');
       await on(page, 'asset', await idOf(page, 'Cash, tenge'));
       await shows(page, 'Alex shares it with you');
+      await shows(page, 'Set on ');
       expect(await page.run(`!top_().querySelector('input') && !top_().querySelector('.acc-remove')`), 'there is something to change');
       await finished(page);
     });

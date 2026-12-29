@@ -1182,7 +1182,7 @@ export default async function holding(helpers) {
     await answering(page, String.raw`/^\/api\/accounts$/`, `(a) => ({ ...a, assets: a.assets.map((one) => (one.id === ${quoted(id)} ? { ...one, old: true, price_day: '2027-03-12' } : one)) })`);
     await go(page, id);
     await drawn(page);
-    await shows(page, 'The price changed scale on 5 Mar, probably a split.');
+    await shows(page, 'The price moved by more than 40% on 5 Mar, which may be a split.');
     await shows(page, 'That price is old');
     const card = await page.run(`top_().querySelector('.deck-fig p:not(.what)').innerText`);
     expect(card.includes('12 Mar') && card.includes('That price is old'), card);
@@ -1280,12 +1280,12 @@ export default async function holding(helpers) {
 
   await charts('a split is named under the chart, and no percentage or gain is worked out across it', async (dev) => {
     const page = await chartPage(dev, 'Cedar Split Fund');
-    await shows(page, 'The price changed scale on 14 Oct 2026, probably a split.');
+    await shows(page, 'The price moved by more than 40% on 14 Oct 2026, which may be a split.');
     for (const mode of ['Price', 'Worth']) {
       await tap(page, 'label', mode);
       await drawn(page);
       const words = await said(page);
-      expect(words.includes('Changed scale on 14 Oct 2026') && !/%|paid/.test(words), words);
+      expect(words.includes('Moved over 40% on 14 Oct 2026') && !/%|paid/.test(words.replace('over 40%', '')), words);
     }
     const foot = await page.run(`top_().querySelector('.deck-foot').innerText`);
     expect(foot.includes('You paid') && !/Grown|%/.test(foot), foot);
@@ -1332,6 +1332,9 @@ export default async function holding(helpers) {
       const [x, y] = pieces.at(-1).at(-1);
       const late = marks.reduce((far, mark) => (mark[0] > far[0] ? mark : far));
       expect(late[0] > x && Math.abs(late[1] - y) <= 1, `the mark stands at ${late}, the line ends at ${[x, y]}`);
+      const level = await page.run(`top_().querySelector('.sh-plot path.level')?.getAttribute('d') || ''`);
+      const ends = level.match(/^M([\d.]+) ([\d.]+)H([\d.]+)$/)?.slice(1).map(Number);
+      expect(ends && [x, y, late[0]].every((n, i) => Math.abs(ends[i] - n) < 0.2), `from ${[x, y]} to the mark at ${late[0]} is drawn '${level}'`);
       const axis = await page.run(`[...top_().querySelectorAll('.sh-axis span')].map((s) => s.textContent)`);
       expect(/10 Feb|Feb 2027/.test(axis[1]), `the axis ends at ${axis[1]}`);
     }
@@ -1341,6 +1344,24 @@ export default async function holding(helpers) {
     const rests = await page.run('budget.stack.at(-1).chart.end');
     const late = Math.max(...marks.map(([x]) => x));
     expect(late - rests >= 30, `the piggy rests at ${rests}, over the purchase at ${late}`);
+    await finished(page);
+  });
+
+  await charts('two purchases after the last close are both joined to the line', async (dev) => {
+    const page = await app(dev);
+    // The closes end a few days short, and a second purchase is made between there and the newest.
+    await answering(page, HOLDING, `(a) => {
+      const closes = a.closes.slice(0, -5);
+      const day = new Date(Date.parse(closes.at(-1)[0]) + 864e5).toISOString().slice(0, 10);
+      const [newest, ...older] = a.own.moves;
+      return { ...a, closes, own: { ...a.own, moves: [newest, { ...newest, id: 'between', day }, ...older] } };
+    }`);
+    await go(page, await idOf(page, 'Alder Trust'));
+    await drawn(page);
+    const { marks } = await chartOf(page);
+    const to = await page.run(`Number(top_().querySelector('.sh-plot path.level').getAttribute('d').split('H')[1])`);
+    const last = Math.max(...marks.map(([x]) => x));
+    expect(Math.abs(to - last) < 0.2, `the level stroke ends at ${to}, the last mark is at ${last}`);
     await finished(page);
   });
 
@@ -1374,9 +1395,13 @@ export default async function holding(helpers) {
             // Its feet stand on the line and hide a little of it.
             const prices = Array.from({ length: 801 }, (_, i) => line.getPointAtLength((length * i) / 800).matrixTransform(to))
               .filter((point) => under(point.x, point.y + 8, 4)).length;
-            return { figures, prices };
+            const marks = [...plot.querySelectorAll('circle.bought, circle.sold')].filter((dot) => {
+              const box = dot.getBoundingClientRect();
+              return box.left < pig.right - 2 && box.right > pig.left + 2 && box.top < pig.bottom - 2 && box.bottom > pig.top + 2;
+            }).length;
+            return { figures, prices, marks };
           })()`);
-          if (got.figures.length || got.prices) hidden.push(`${name} ${words} at ${size.width}: ${got.figures} and ${got.prices} places of the line`);
+          if (got.figures.length || got.prices || got.marks) hidden.push(`${name} ${words} at ${size.width}: ${got.figures}, ${got.prices} places of the line and ${got.marks} marks`);
         }
         await page.run(`budget.pop(); budget.pop()`);
         await page.until(`!budget.stack.length`, 'home');
@@ -1454,6 +1479,27 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
+  await charts('a purchase with no close of its own day is read with the day of the close it shows', async (dev) => {
+    const page = await app(dev);
+    // No close from a week before the latest purchase up to its day.
+    await answering(page, HOLDING, `(a) => ({ ...a, closes: a.closes.filter(([day]) => day <= '2026-12-29' || day > '2027-01-05') })`);
+    const id = await idOf(page, 'Juniper Index');
+    await go(page, id);
+    await drawn(page);
+    const [day, price] = (await holdingOf(page, id)).closes.findLast(([day]) => day <= '2026-12-29');
+    const chart = await chartOf(page);
+    const [x, y] = chart.marks.reduce((far, mark) => (mark[0] > far[0] ? mark : far));
+    await page.run(`(() => {
+      const box = top_().querySelector('.sh-chart');
+      const { left, top } = top_().querySelector('.sh-plot').getBoundingClientRect();
+      box.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: left + ${x}, clientY: top + ${y} }));
+    })()`);
+    const words = await said(page);
+    const want = [await priceWords(page, price), await dayWords(page, day)];
+    expect(/Bought 6 units/.test(words) && want.every((part) => words.includes(part)), `it reads ${words}, not ${want.join(' on ')}`);
+    await finished(page);
+  });
+
   await charts('one price is too few to draw, and a price typed by hand has its day and a field', async (dev) => {
     const page = await chartPage(dev, 'Rowan Newco');
     await shows(page, 'Not enough prices to draw yet');
@@ -1472,7 +1518,7 @@ export default async function holding(helpers) {
       const page = await app(dev);
       await go(page, await idOf(page, 'Cedar Split Fund'));
       await drawn(page);
-      await shows(page, 'The price changed scale on 14 Oct 2026');
+      await shows(page, 'The price moved by more than 40% on 14 Oct 2026');
       const chart = await chartOf(page);
       expect(chart.pieces.length === 2 && !chart.marks.length && !chart.paid, `${chart.pieces.length} pieces, ${chart.marks.length} marks, ${chart.paid}`);
       expect(!/\b(bought|sold|paid)\b/i.test(await text(page)), await text(page));

@@ -382,4 +382,30 @@ func TestAChangeThatEndsTheBudgetsTransferIsSavedOnlyOnceAgreedTo(t *testing.T) 
 	if len(reader.choices) != 2 {
 		t.Errorf("%d saves, want 2", len(reader.choices))
 	}
+
+	// Disconnecting the bank it comes into, while another bank's account stays.
+	approve(t, s, "Sample Bank", "other")
+	must(t, s.store.Count(t.Context(), model.CountChoice{Accounts: []string{"main", "other"}, Confirmed: []string{"main", "other"}},
+		func(model.Ledger) model.Kept { return model.Kept{} }))
+	// Back in, it is read again.
+	l, err = s.store.Ledger(t.Context())
+	must(t, err)
+	main = l.Accounts[slices.IndexFunc(l.Accounts, func(a model.Account) bool { return a.Hash == "main" })]
+	_, err = s.store.SaveRead(t.Context(), model.Read{Connection: main.Connection, At: noon, Accounts: []model.AccountRead{
+		{Account: "main", Ticks: main.Ticks, State: model.AccountOpen, Entries: paid}}})
+	must(t, err)
+	bank := fmt.Sprintf("/api/banks/%d", main.Connection)
+	if w := s.do(t, "DELETE", bank, alex, `{"check":true}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `{"loses":true}`) {
+		t.Errorf("checking: %d %s", w.Code, w.Body)
+	}
+	if w := s.do(t, "DELETE", bank, alex, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), string(model.ProblemLosesTransfer)) {
+		t.Errorf("without a yes: %d %s", w.Code, w.Body)
+	}
+	if slices.Contains(reader.asked(), "disconnect") {
+		t.Fatal("disconnected without a yes")
+	}
+	s.must204(t, "DELETE", bank, `{"agreed":true}`)
+	if !slices.Contains(reader.asked(), "disconnect") {
+		t.Error("agreed to, and still not disconnected")
+	}
 }
