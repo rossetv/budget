@@ -518,6 +518,8 @@
     return pet.change(name);
   }
 
+  // Whether a finger or a mouse has hold of it, or may yet.
+  Object.defineProperty(hands, 'taken', { get: () => !!hand });
   holder.addEventListener('pointerdown', (e) => safe(() => press(e)));
   addEventListener('pointermove', (e) => safe(() => drag(e)));
   for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => safe(() => release(e)));
