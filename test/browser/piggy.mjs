@@ -152,7 +152,7 @@ const REST = `((sizes) => {
   window.cancelAnimationFrame = (which) => frames.delete(which);
   for (const name of ['clearRect', 'drawImage', 'fill', 'fillRect', 'stroke']) {
     const own = CanvasRenderingContext2D.prototype[name];
-    CanvasRenderingContext2D.prototype[name] = function (...given) { painted++; return own.apply(this, given); };
+    CanvasRenderingContext2D.prototype[name] = function (...given) { if (!weathers) painted++; return own.apply(this, given); };
   }
   const paint = pet.paint.bind(pet);
   pet.paint = () => { drawn++; paint(); };
@@ -163,9 +163,17 @@ const REST = `((sizes) => {
     for (let i = 0; i < seconds * 60; i++) {
       now += 1000 / 60;
       for (const [key, [at, f]] of [...timers]) if (at <= now) { timers.delete(key); f(); }
-      for (const [key, f] of [...frames]) { frames.delete(key); if (f !== pet.step) others++; f(now); }
+      for (const [key, f] of [...frames]) {
+        frames.delete(key);
+        weathers = f.name === 'tick';
+        if (f !== pet.step && !weathers) others++;
+        f(now);
+        weathers = false;
+      }
     }
   };
+  // The weather goes on for as long as it is seen: what it asks for and paints is counted apart from the rest.
+  let weathers = false;
   let size = 0, bony = false;
   Object.defineProperty(pet, 'build', { get: () => size, set() {} });
   Object.defineProperty(pet, 'broke', { get: () => bony });

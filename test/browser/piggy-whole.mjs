@@ -36,7 +36,7 @@ export default async function piggyWhole(helpers) {
       await page.settled();
       await page.until('budget.piggy.x !== undefined', 'the piggy');
       await page.run(`budget.sky.set({ weather: 'snow', night: '', level: 0.8 })`);
-      await page.until(`document.querySelector('.wx-ground')?.width > 0 && !budget.sky.state.moving`, 'the snow to lie there');
+      await page.until(`document.querySelector('.wx-ground')?.width > 0 && budget.sky.state.pace === 'gentle'`, 'the snow to lie there');
       // The most that any one picture of it shows, looked at while the old one makes way.
       const least = await page.run(`(async () => {
         budget.sky.plays();

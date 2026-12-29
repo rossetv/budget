@@ -1,7 +1,7 @@
 'use strict';
 // The weather on the coloured part of the home screen: its own piece of sky, with what lies on the bar, on the edge of
-// the list, and on top of the figures and the picture, and what the piggy and a hand do to it. It is drawn while the
-// weather plays, which is for a few seconds, and then not at all: what was drawn last stays.
+// the list, and on top of the figures and the picture, and what the piggy and a hand do to it. It plays at full for
+// a few seconds, and then gently for as long as it is seen.
 {
   const { $, calm } = kit;
   const { home, app, cap, air, skyArt } = budget;
@@ -52,22 +52,31 @@
 
   const WORDS = '.cap h1, .sync, .big, .say, .split';
   const words = () => skyArt.words(week, `${WORDS}, .sw-names`);
+  // Sizing a canvas empties it, which would be seen.
+  const fit = (canvas, w, hh) => (canvas.style.width === `${w}px` && canvas.style.height === `${hh}px`) || size(canvas, w, hh);
+  // Where the words are, from the corner of the sky.
+  function lines() {
+    const outer = hero.getBoundingClientRect();
+    return words().map(({ left, right, top, width, height }) => ({ left: left - outer.left, right: right - outer.left, top: top - outer.top, width, height }));
+  }
   function measure() {
     const outer = hero.getBoundingClientRect();
     const b = bar.getBoundingClientRect();
     [W, H, barY, barW] = [outer.width, outer.height, b.top - outer.top, b.width];
-    sky.size({ ...skyArt.at(hero), W, H, barY });
-    size(ground, W, UP + DOWN);
-    size(edge, W, 60);
-    size(caps, W, H);
+    const to = { ...skyArt.at(hero), W, H, barY };
+    if (to.W === sky.W && to.H === sky.H) Object.assign(sky, to);
+    else sky.size(to);
+    fit(ground, W, UP + DOWN);
+    fit(edge, W, 60);
+    fit(caps, W, H);
     ground.style.top = `${bar.offsetTop - UP}px`;
     tops = skyArt.tops(cap.querySelectorAll('.big .num s'), outer);
     const me = $('.me', cap)?.getBoundingClientRect();
     face = me && { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 };
-    const lines = words().map(({ left, right, top, width, height }) => ({ left: left - outer.left, right: right - outer.left, top: top - outer.top, width, height }));
+    const cut = lines();
     lastLine = 0;
-    for (const { top, right } of lines) if (top < barY && top > barY - 90) lastLine = right;
-    sky.cut(lines);
+    for (const { top, right } of cut) if (top < barY && top > barY - 90) lastLine = right;
+    sky.cut(cut);
     drawn = shape();
   }
 
@@ -176,6 +185,8 @@
   }
   const leaf = (x, r = Math.random) => ({ x, y: 40, r: r() * TAU, s: Math.floor(r() * 15), k: 0.8 + r() * 0.3 });
 
+  // How many leaves lie on the bar at a depth, and the most that come to lie there.
+  const leafCount = (level) => Math.round(8 + level * 165);
   function lay(full) {
     const r = seeded(3);
     [snow, pile, puddle, ball, cloud, blown, hand, sky.holes] = [[], [], null, null, null, [], null, []];
@@ -198,7 +209,7 @@
     if (air.kind === 'leaves') {
       const ends = spotOf() > barW - 100 ? -1 : 1;
       air.side = full ? ends : -ends;
-      const count = Math.round(8 + air.level * 165);
+      const count = leafCount(air.level);
       for (let i = 0; i < count; i++) {
         const by = i % 5 === 4 ? at - ends * (25 + r() * 26) : i % 9 === 3 ? 8 + r() * (barW - 16) : inHeap(r());
         pile.push({ ...leaf(by, r), y: i });
@@ -397,7 +408,7 @@
       if (b.z > 0.35) splash(x, hatAt(x, 47));
     } else if (b.z > 0.4 && overBar(x)) {
       const i = Math.round(x / STEP);
-      for (let n = -5; n <= 5; n++) if (snow[i + n] !== undefined && snow[i + n] < lain((i + n) * STEP) + 1.5) snow[i + n] += 0.4 * (1 - Math.abs(n) / 6);
+      for (let n = -5; n <= 5; n++) if (snow[i + n] !== undefined && snow[i + n] < lain((i + n) * STEP) + 1.5) snow[i + n] += 0.4 * air.slow() * (1 - Math.abs(n) / 6);
       dirty = true;
     }
   };
@@ -438,7 +449,7 @@
     if (b.t === 'leaf') {
       air.flutter(b, dt);
       if (!b.gone && b.vy > 0 && b.y > barY - 3) {
-        if (overBar(x) && pile.length < 190 && (b.kicked || Math.random() < 0.35)) {
+        if (overBar(x) && pile.length < leafCount(air.scene.level || 0) && (b.kicked || Math.random() < 0.35)) {
           pile.push({ x, y: 50, r: b.r, s: b.s, k: b.k });
           restack();
           return false;
@@ -466,11 +477,23 @@
     if (cloud) stamp(ctx, pigCloud, cloud.x, cloud.y + Math.sin(air.time * 1.6) * 1.5, { a: 0.97, k: 1 - 0.2 * clamp((barY - 34 - cloud.y) / 20, 0, 1) });
     for (const b of bits) if (!b.front) bit(ctx, b, b.x, b.y);
   };
-  function draw(seen) {
+  // The part of the sky in sight, from its top down: none of it under a page, the receipt photo or the small header,
+  // which is a plain blue of its own, nor where the paper has slid up over it.
+  function seen() {
+    if (!air.kind || pending !== null || budget.covered?.(home) || cap.classList.contains('tight') || week.classList.contains('sw-gone') || week.dataset.tone === 'past') return null;
+    const [sheet, under] = [hero.getBoundingClientRect(), paper.getBoundingClientRect()];
+    const from = Math.max(0, app.getBoundingClientRect().top - sheet.top);
+    // On a computer the paper stands beside it. Elsewhere the sky shows in the notches of its round corners.
+    const to = under.left < sheet.right && under.right > sheet.left ? Math.min(H, under.top - sheet.top + 28) : H;
+    return sheet.width && to > from ? [from, to] : null;
+  }
+  function draw(part = seen()) {
+    if (!part) return;
     stats.frames++;
     stats.total++;
-    sky.draw(seen);
-    if (dirty || bits.some((b) => b.front)) {
+    sky.draw(part);
+    // What lies on the bar, only while the bar is in sight.
+    if (part[1] > barY - UP && (dirty || bits.some((b) => b.front))) {
       drawGround();
       // Once more after the last of them has gone.
       if (bits.some((b) => b.front) || ripples.length) dirty = true;
@@ -515,18 +538,25 @@
       if (!deep) [snow, puddle] = [[], null];
       if (puddle) fill();
       dirty = true;
-      owed += dt * 7;
+      if (air.kind === 'sun') owed += dt * 7;
       for (; owed > 1; owed--) drip();
     } else if (['snow', 'rain', 'thunder', 'leaves'].includes(air.kind) && (air.falling() || deep > was)) {
-      const more = Math.max(air.falling() ? dt : 0, (deep - was) / air.GROWS) * FILLS;
+      const pace = air.falling() ? dt * air.slow() : 0;
+      const more = Math.max(pace, (deep - was) / air.GROWS) * FILLS;
+      // What is heaped higher than the depth gives sinks as fast as what is missing fills.
       if (air.kind === 'snow') snow.forEach((s, i) => {
         const most = lain(i * STEP);
-        if (s < most) snow[i] = Math.min(most, s + more);
+        const now = s < most ? Math.min(most, s + more) : Math.max(most, s - pace * FILLS);
+        if (now === s) return;
+        snow[i] = now;
+        dirty = true;
       });
-      if (puddle) fill();
-      if (air.kind === 'snow' || (puddle && deep > was)) dirty = true;
+      if (puddle && deep !== was) {
+        fill();
+        dirty = true;
+      }
       // On a piggy that stands still it comes to lie as well.
-      if (air.falling() && !air.rainy() && felt && Math.abs(felt.v) < 25 && felt.up < 2 && !hands.free && !budget.piggy.entering) pet.load = Math.min(1, pet.load + (dt * (0.5 + air.level * 0.5)) / 8);
+      if (air.falling() && !air.rainy() && felt && Math.abs(felt.v) < 25 && felt.up < 2 && !hands.free && !budget.piggy.entering && pet.load < air.level) pet.load = Math.min(air.level, pet.load + (dt * air.slow() * (0.5 + air.level * 0.5)) / 8);
     }
     // The wind takes one heap to the other end, a few leaves at a time.
     if (blown.length) {
@@ -608,15 +638,15 @@
 
   // ---- this place in the air
 
+  // Its ears and scarf are blown less once full motion is over.
+  const settles = () => (pet.wind = (air.kind === 'leaves' || air.windy()) && !calm() ? 0.25 : 0);
   air.places.add({
     name: 'home',
-    sky, step, draw,
-    seen: () => (air.kind && pending === null && home.scrollTop < 240 ? [0, H] : null),
-    alive: () => bits.length || pile.some((l) => Math.abs(l.to - l.y) > 0.2) || ripples.length || shower > 0 || blown.length || (ball && (ball.v || ball.up || ball.vu)) || cloud?.way || dirty,
+    sky, step, draw, seen, settles,
     rest() {
       ripples = [];
       bits = [];
-      pet.wind = (air.kind === 'leaves' || air.windy()) && !calm() ? 0.25 : 0;
+      settles();
     },
   });
 
@@ -729,15 +759,26 @@
     air.start(seconds);
   }
 
-  // The weather there is, or none. It stands there as it came to rest.
+  // The weather there is, or none.
   // begin: it is to play soon, and lies there until then as it does at the start of that.
   function set(next, begin = false) {
-    const [first, was] = [!air.kind, air.lying()];
+    const [first, was, lay] = [!air.kind, air.kind, air.lying()];
+    const [dark, level, waits] = [air.night, air.level, begins];
     begins = begin && !calm();
-    air.set(next, begins);
+    const again = !!was && next?.weather === was && (!begins || waits);
+    air.set(next, begins && !again);
     if (!air.kind) return clear();
     mount();
-    show(false, first, was);
+    if (!again) return show(false, first, lay);
+    if (pending !== null) return;
+    // With less motion a new depth is there in one step.
+    if (calm() && air.level !== level) redraw();
+    else {
+      // The ball is out by day.
+      if (air.night !== dark) ball = air.kind === 'sun' && !air.night ? { x: beside(30), v: 0, up: 0, vu: 0, r: 0 } : null;
+      recut();
+    }
+    draw();
   }
 
   // Plays the weather there is: from its start, or, with seconds, on from how it stands.
@@ -802,6 +843,8 @@
     if (playing) begins = false;
     redraw(calm() || !(playing || begins));
     draw();
+    // Only now that it is laid out is it in sight, and goes on.
+    if (!calm()) air.go();
     // What it measured may still be on its way into place.
     soon();
     if (!playing) {
@@ -836,8 +879,8 @@
   }
 
   // Words, digits, width, colour and fonts change under it: once they have come to rest it is cut to them anew, if
-  // they are other than what it was cut to. Never while the page is scrolled, covered or pulled, when they are not
-  // where they will be.
+  // they are other than what it was cut to. Never while the page is covered or pulled, when they are not where they will
+  // be. While it is scrolled, the sky alone is cut to where the words have got to.
   let later = 0;
   function soon(wait = 1150) {
     if (!air.kind) return;
@@ -845,8 +888,15 @@
     later = setTimeout(refit, wait);
   }
   function refit() {
-    if (!air.kind || past() || home.scrollTop >= 1 || budget.stack.length || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
-    if (pending !== null) return show(air.kind, pending);
+    if (!air.kind || past() || budget.stack.length || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
+    if (home.scrollTop >= 1) {
+      if (pending !== null || !seen()) return;
+      sky.cut(lines());
+      sky.paint();
+      drawn = '';
+      return draw();
+    }
+    if (pending !== null) return show(pending);
     if (shape() === drawn) return;
     // On another width what lies there is laid again.
     if (Math.abs(bar.getBoundingClientRect().width - barW) < 0.5) return recut();
@@ -858,6 +908,8 @@
     soon(200);
   };
   const watch = new MutationObserver((all) => {
+    // Back on the budget, or on this week.
+    if (all.some(({ target }) => target === week)) air.go();
     if (air.kind && all.some(({ target, attributeName }) => {
       const el = target.nodeType === 1 ? target : target.parentElement;
       return attributeName === 'inert' || el === week || el === budget.sheet || el?.closest(WORDS);
@@ -866,7 +918,7 @@
   watch.observe(app, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'data-tone'] });
   watch.observe(budget.sheet, { attributeFilter: ['hidden'] });
   addEventListener('resize', () => soon(250));
-  home.addEventListener('scroll', () => home.scrollTop < 1 && soon(250), { passive: true });
+  home.addEventListener('scroll', () => soon(250), { passive: true });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', anew);
   document.fonts.ready.then(anew);
   document.fonts.addEventListener('loadingdone', anew);
@@ -1097,6 +1149,8 @@
         power: air.power,
         bits: air.falls.length + bits.length,
         moving: air.moving,
+        pace: air.pace,
+        lying: pile.length, // how many leaves are at rest on the bar
         places: [...air.places].map((place) => ({ name: place.name, seen: place.seen(), draws: place.draws || 0 })),
       };
     },

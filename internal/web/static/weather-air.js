@@ -12,8 +12,13 @@
 
   // Seconds that it plays as the page opens.
   const PLAYS = { snow: 9, rain: 7, sun: 6, cloud: 8, leaves: 8, fog: 9, thunder: 12 };
-  const OPENS = 4;
-  const EASE = 1.6;
+  const OPENS = 4; // seconds of full motion as a screen opens
+  const EASE = 2.5; // seconds from full motion to gentle
+  const RISE = 0.35; // and back
+  // What goes on for as long as it is seen: so many frames a second, that many made a second, and how fast it all goes,
+  // of what it does in full. Rain keeps its speed, since slowed it looks like slow motion.
+  const GENTLE = { frames: 30, rate: { snow: 5, rain: 48, thunder: 60, leaves: 1.6 }, snow: 0.6, wind: 0.5, turn: 0.4, drift: 0.45, glint: 0.4, light: [20, 35] };
+  const WAIT = 20; // milliseconds of rest before a gentle frame is asked for
   // What falls stays, and heaps up. How much there is of it, 0 to 1, goes by how long the weather has lasted as the page
   // opens; each time it plays, there is a little more.
   const GROWS = 0.009; // a second
@@ -31,7 +36,11 @@
   const windy = () => dry() && !!air.scene.windy;
   const lying = () => (dry() ? air.wet?.kind : rainy() ? 'rain' : air.kind);
   const thick = () => 0.62 + 0.38 * air.level;
-  const falling = () => air.left > 0 && air.power > 0.3;
+  const falling = () => air.power > 0.3;
+  // A value of full motion, eased to that of gentle motion.
+  const eased = (full, gentle) => full + (gentle - full) * air.eased;
+  // What fills and sinks does so ten times more slowly in gentle motion.
+  const slow = () => eased(1, 0.1);
 
   // ---- what falls
 
@@ -78,7 +87,7 @@
 
   // One that is gone for good has a wind of its own, does not come down again, and thins out on its way.
   function flutter(b, dt) {
-    const wind = b.gone ?? (b.kicked ? 0 : 95 * air.side * air.power * (0.7 + 0.5 * Math.sin(air.time * 1.7 + b.z * 3)));
+    const wind = b.gone ?? (b.kicked ? 0 : 95 * air.side * air.power * eased(1, GENTLE.wind) * (0.7 + 0.5 * Math.sin(air.time * 1.7 + b.z * 3)));
     if (b.gone) b.a -= dt * 0.6;
     b.vx += (wind - b.vx) * dt * (b.kicked ? 1.7 : 1.1);
     b.vy += ((b.gone ? -25 : 38) + 20 * Math.sin(b.p * 0.7) - b.vy) * dt * (b.vy < 0 ? 3.2 : 1.8);
@@ -90,7 +99,7 @@
 
   function move(b, dt) {
     if (b.t === 'flake') {
-      const pace = dt * air.power;
+      const pace = dt * air.power * eased(1, GENTLE.snow);
       b.p += pace * 1.3;
       b.px *= 1 - Math.min(1, dt * 2);
       b.x += (Math.cos(b.p) * b.sway + 7 * Math.sin(air.time * 0.5) + b.px) * pace;
@@ -107,7 +116,7 @@
     return b.x > -30 && b.x < box.W + 30 && b.y < box.H + 12;
   }
 
-  // ---- its clock: it runs while something moves in a place in sight, and then stops altogether
+  // ---- its clock: it runs for as long as some place is in sight, in full motion and then in gentle
 
   let owed = 0;
   let thaw = 0; // how far down it is going
@@ -118,30 +127,44 @@
     for (const fn of ears) fn();
   }
 
-  // It lies deeper by the second, or, in the sun, less so.
+  // It lies deeper by the second, up to what the weather there is gives, or, in the sun, less so.
   function deepen(dt) {
     const { kind, wet, power } = air;
     if (kind === 'sun') {
       if (air.night || !wet || air.level <= thaw || !(power > 0)) return;
       air.level = Math.max(thaw, air.level - (dt * power * Math.max(0.3, wet.level)) / MELTS);
       if (air.level < 0.03) air.level = 0;
-      // It stays out for as long as that takes.
-      air.left = Math.max(air.left, 1.5);
-    } else if (kind === 'fog' ? power > 0 : MAKES[kind] && falling()) air.level = Math.min(1, air.level + dt * GROWS * power);
+    } else if (kind === 'fog' ? power > 0 : MAKES[kind] && falling()) {
+      const most = air.scene.level || 0;
+      const by = dt * GROWS * power * slow();
+      air.level = air.level < most ? Math.min(most, air.level + by) : Math.max(most, air.level - by);
+    }
     if (Math.abs(air.level - told) > 0.004) tell();
   }
 
+  let progress = 1; // of the way from full motion to gentle
+  let light = 0; // seconds to the next one that comes by itself
   function step(dt) {
+    const full = air.left > 0;
     air.time += dt;
     air.left = Math.max(0, air.left - dt);
-    air.power = clamp(air.power + (air.left > 0 ? dt / 0.35 : -dt / EASE), 0, 1);
-    air.turned += dt * 0.16 * air.power;
-    if (air.kind === 'fog') air.drift += dt * air.power;
+    progress = clamp(progress + (air.left > 0 ? -dt / RISE : dt / EASE), 0, 1);
+    air.eased = progress * progress * (3 - 2 * progress);
+    if (full && !air.left) for (const place of air.places) place.settles?.();
+    air.power = Math.min(1, air.power + dt / RISE);
+    air.turned += dt * 0.16 * air.power * eased(1, GENTLE.turn);
+    air.glint += dt * eased(1, GENTLE.glint);
+    if (air.kind === 'fog') air.drift += dt * air.power * eased(1, GENTLE.drift);
     if (air.flash !== null && (air.flash += dt) > SWELLS + SINKS) air.flash = null;
     if (air.shot !== null && (air.shot += dt) > 1.1) air.shot = null;
+    if (air.kind !== 'thunder' || air.eased < 1) light = rand(...GENTLE.light);
+    else if ((light -= dt) <= 0) {
+      flicker();
+      light = rand(...GENTLE.light);
+    }
     const make = MAKES[air.kind];
-    if (make && air.left > (rainy() ? 0.6 : 0)) {
-      owed += dt * RATE[air.kind] * air.power * wider();
+    if (make) {
+      owed += dt * eased(RATE[air.kind], GENTLE.rate[air.kind]) * air.power * wider();
       for (; owed > 1; owed--) if (air.falls.length < MOST * wider() * deeper()) air.falls.push(make());
     }
     air.falls = air.falls.filter((b) => move(b, dt));
@@ -149,18 +172,40 @@
   }
 
   let frame = 0;
+  let timer = 0;
   let last = null;
   let held = false;
+  let taking = false; // while one is taken, which books the next itself
   const inSight = () => [...air.places].map((place) => [place, place.seen()]).filter(([, seen]) => seen);
-  const alive = (shown = inSight()) => air.left > 0 || air.power > 0 || air.flash !== null || air.shot !== null || shown.some(([place]) => place.sky.falling || place.alive());
-  const book = () => (frame = held ? -1 : requestAnimationFrame(tick));
+  const booked = () => !!(frame || timer);
+  const gentle = () => !air.left && progress === 1;
+  const ask = () => (frame = requestAnimationFrame(tick));
+  // Asking for every frame and passing over half of them costs much even when nothing is drawn: a gentle one is waited for.
+  function book() {
+    if (held) frame = -1;
+    else if (!gentle()) ask();
+    else {
+      timer = setTimeout(() => {
+        timer = 0;
+        ask();
+      }, WAIT);
+    }
+  }
+  function halt() {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    frame = timer = 0;
+  }
   function go() {
-    if (frame || document.hidden || !inSight().length) return;
+    if (taking || booked() || document.hidden || !inSight().length) return;
     last = null;
     book();
   }
   function take(dt) {
     const shown = inSight();
+    // What hangs in the air stays there, and goes on from there.
+    if (!shown.length) return;
+    taking = true;
     const moves = !calm();
     if (moves) step(dt);
     air.frames++;
@@ -169,24 +214,31 @@
       place.draw(seen);
       place.draws = (place.draws || 0) + 1;
     }
-    if (moves && shown.length && alive(shown)) book();
-    else rest();
+    taking = false;
+    if (!moves) rest();
+    else if (air.kind) book();
   }
   function tick(now) {
     frame = 0;
     const dt = last === null ? 1 / 60 : (now - last) / 1000;
-    // On a screen that is faster than most, every other frame.
-    if (last !== null && dt < 0.0125) return void book();
+    // Not yet: on a screen that is faster than most, and before a gentle frame is due.
+    if (last !== null && dt < (gentle() ? 0.03 : 0.0125)) return void ask();
     last = now;
-    take(Math.min(dt, 0.04));
+    take(Math.min(dt, 0.05));
   }
   function rest() {
     air.left = air.power = 0;
     air.flash = air.shot = null;
+    [progress, air.eased] = [1, 1];
     air.falls = air.falls.filter((b) => b.t === 'flake');
     for (const place of air.places) place.rest?.();
   }
-  document.addEventListener('visibilitychange', () => alive() && go());
+  document.addEventListener('visibilitychange', () => (document.hidden ? halt() : go()));
+  // A scroll may bring a place into sight, once those who listen to it have done their part.
+  app.addEventListener('scroll', () => booked() || setTimeout(go), { capture: true, passive: true });
+  // So may the receipt photo, as it closes.
+  new MutationObserver(go).observe(budget.sheet, { subtree: true, childList: true, attributeFilter: ['inert'] });
+  matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', go);
   addEventListener('resize', measure);
   // What a page uncovers as it slides may have stood still.
   budget.pageMoves?.on((what) => what !== 'opened' && go());
@@ -194,17 +246,19 @@
   // By hand, for the checks: no frame comes by itself, and those of some seconds are taken at once.
   function hold(on = true) {
     held = on;
-    if (!frame) return;
-    cancelAnimationFrame(frame);
+    if (!booked()) return;
+    halt();
     last = null;
     book();
   }
   // How often each place drew in that time.
   function run(seconds) {
     const before = [...air.places].map((place) => [place, place.draws || 0]);
-    for (let n = Math.round(seconds * 60); n > 0 && frame; n--) {
+    for (let left = seconds; left > 1e-6 && booked(); ) {
+      const dt = air.left > 0 || progress < 1 ? 1 / 60 : 1 / GENTLE.frames;
       frame = 0;
-      take(1 / 60);
+      take(dt);
+      left -= dt;
     }
     return Object.fromEntries(before.map(([place, draws]) => [place.name, (place.draws || 0) - draws]));
   }
@@ -212,6 +266,11 @@
   function start(seconds) {
     if (calm()) return;
     air.left = Math.max(air.left, seconds);
+    if (timer) {
+      clearTimeout(timer);
+      timer = 0;
+      ask();
+    }
     go();
   }
 
@@ -225,35 +284,45 @@
   }
 
   // The weather there is, or none. begin: it is to play soon, and lies there until then as it does at the start of that.
+  // Told again, it keeps what falls and what lies, and how deep it is goes on from there.
   function set(next, begin = false) {
     const [first, was, lay] = [!air.kind, air.kind, lying()];
+    const again = !!was && next?.weather === was && !begin;
     air.scene = next || {};
     const { weather: kind = '', wet, level = 0 } = air.scene;
     // A dry sky finds what the last weather left.
     if (wet !== undefined || first) air.wet = wet || null;
     else if (kind !== was) air.wet = (lay === 'snow' || lay === 'rain') && air.level > 0 ? { kind: lay, level: air.level } : null;
-    Object.assign(air, { kind, level, falls: [] });
+    air.kind = kind;
     if (!kind) air.wet = null;
-    [owed, thaw] = [0, 0];
     if (dry()) {
-      air.level = air.wet?.level || 0;
-      thaw = air.level * (kind === 'sun' && !air.night ? (air.scene.thaw ?? 0) : 1);
+      const there = air.wet?.level || 0;
+      thaw = there * (kind === 'sun' && !air.night ? (air.scene.thaw ?? 0) : 1);
       // Seen standing still, it has melted already.
-      if (calm() || !begin) air.level = thaw < 0.03 ? 0 : thaw;
+      const melted = thaw < 0.03 ? 0 : thaw;
+      if (again) air.level = kind === 'sun' && !air.night && !calm() ? Math.max(air.level, thaw) : melted;
+      else air.level = calm() || !begin ? melted : there;
+    } else {
+      thaw = 0;
+      // Standing still it is as deep as it gets. A show starts a little short of that, and gets there as it plays.
+      if (calm() || (!again && !begin)) air.level = level;
+      else if (!again) air.level = Math.max(0.6 * level, level - 0.08);
     }
     measure();
-    // Flakes that already hang in the air as it begins.
-    if (kind === 'snow') {
-      const r = seeded(21);
-      for (let n = Math.round(120 * wider() * deeper()); n > 0; n--) air.falls.push(MAKES.snow(r() * box.H));
+    if (!again) {
+      [air.falls, owed] = [[], 0];
+      // Flakes that already hang in the air as it begins.
+      if (kind === 'snow') {
+        const r = seeded(21);
+        for (let n = Math.round(120 * wider() * deeper()); n > 0; n--) air.falls.push(MAKES.snow(r() * box.H));
+      }
+      rest();
+      light = rand(...GENTLE.light);
+      air.begun++;
     }
-    rest();
-    if (!kind && frame) {
-      cancelAnimationFrame(frame);
-      frame = 0;
-    }
-    air.begun++;
     tell();
+    if (!kind) halt();
+    else if (!calm()) go();
   }
 
   const air = (budget.air = {
@@ -269,7 +338,9 @@
     places: new Set(),
     time: 0,
     left: 0, // seconds still to play
-    power: 0, // 1 while it plays, easing to nothing
+    power: 0, // 1 while it moves, from nothing as it sets off
+    eased: 1, // how far full motion has eased to gentle, 0 to 1
+    glint: 0, // the clock the stars glint by
     turned: 0,
     drift: 0,
     flash: null, // seconds since a light began
@@ -277,10 +348,14 @@
     frames: 0,
     begun: 0, // how often `set` was called
     get moving() {
-      return !!frame;
+      return booked();
+    },
+    get pace() {
+      if (!booked() || calm()) return 'still';
+      return gentle() ? 'gentle' : 'full';
     },
     PLAYS, SWELLS, SINKS, SLANT, GROWS,
-    rainy, dry, windy, lying, thick, falling, flutter,
+    rainy, dry, windy, lying, thick, falling, slow, flutter,
     set, start, go, rest, flicker, hold, run,
     hears: (fn) => ears.push(fn),
     opens: () => start(OPENS),
