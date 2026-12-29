@@ -76,6 +76,24 @@ async function swiping(helpers) {
       await finished(page);
     });
 
+    await check('deck a swipe that comes down on the piggy as it walks in turns the view, and once it stands there takes it', async () => {
+      const page = await home(dev.address, phone);
+      await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
+      const body = `(() => { const { pet, hands } = budget.piggy, at = hands.holder.getBoundingClientRect(); return [at.left + pet.x, at.top - pet.h - 20]; })()`;
+      const on = `(([x, y]) => x < 360 && !!document.elementFromPoint(x, y)?.closest('.pet'))(${body})`;
+      await page.run(`budget.deck.to('worth')`);
+      await page.until(`!budget.deck.moving && !budget.piggy.hands.place && ${on}`, 'the piggy on its way in');
+      const [x, y] = await page.run(body);
+      await touchDrag(page, x, y, -200, 0);
+      await there(page, 'savings');
+      await page.until(`budget.piggy.hands.place === 'bar' && ${on}`, 'the piggy in its place');
+      const [x2, y2] = await page.run(body);
+      await touchDrag(page, x2, y2, -120, -60);
+      expect((await page.run(`budget.deck.id`)) === 'savings', 'picked up, it turned the view');
+      expect(await page.run(`budget.piggy.hands.free`), 'the piggy was not picked up');
+      await finished(page);
+    });
+
     await check('deck the list turns the week and keeps the view, the blue moves the view and keeps the week', async () => {
       const page = await home(dev.address, phone);
       await page.until(`!!document.querySelector('.sw-list button')`, 'the names');

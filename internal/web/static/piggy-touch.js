@@ -518,6 +518,8 @@
     return pet.change(name);
   }
 
+  // Whether a finger or a mouse that came down on it is its own. With less motion any is, and moves nothing.
+  Object.defineProperty(hands, 'taken', { get: () => !!hand || calm() });
   holder.addEventListener('pointerdown', (e) => safe(() => press(e)));
   addEventListener('pointermove', (e) => safe(() => drag(e)));
   for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => safe(() => release(e)));
