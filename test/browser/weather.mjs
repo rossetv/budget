@@ -195,14 +195,16 @@ export default async function weather(helpers) {
       const before = await page.run(picture);
       await page.run('budget.air.run(0.5)');
       expect((await page.run(picture)) !== before, 'a minute on the picture stands still');
-      // An hour, with the drawing left out, and heaps thrown up as the piggy does.
+      // An hour, with nothing put on a canvas, which takes long and changes nothing: what falls still lands as it is drawn.
       const hour = (more = '') => page.run(`(() => {
-        const place = [...budget.air.places].find(({ name }) => name === 'home');
-        const { draw } = place;
-        place.draw = () => {};
+        const paint = CanvasRenderingContext2D.prototype;
+        const own = ['clearRect', 'drawImage', 'fill', 'fillRect', 'stroke', 'fillText'].map((name) => [name, paint[name]]);
+        for (const [name] of own) paint[name] = () => {};
         ${more};
         budget.air.run(3600);
-        place.draw = draw;
+        for (const [name, was] of own) paint[name] = was;
+        // What lies on the bar is painted again.
+        budget.sky.rests();
         budget.air.run(0.1);
       })()`);
       await hour('for (let n = 0; n < 6; n++) budget.sky.shed(120, 1)');
