@@ -17,7 +17,10 @@
   const RISE = 0.35; // and back
   // What goes on for as long as it is seen: so many frames a second, that many made a second, and how fast it all goes,
   // of what it does in full. Rain keeps its speed, since slowed it looks like slow motion.
-  const GENTLE = { frames: 30, rate: { snow: 5, rain: 48, thunder: 60, leaves: 1.6 }, snow: 0.6, wind: 0.5, turn: 0.4, drift: 0.45, glint: 0.4, light: [20, 35] };
+  const GENTLE = { frames: 30, rate: { snow: 5, rain: 48, thunder: 60, leaves: 1.6 }, snow: 0.6, wind: 0.5, turn: 0.4, drift: 0.45, glint: 0.4, sway: 0.5, light: [20, 35] };
+  // Seconds between the lights of a storm in full motion, and to the first of them once it plays.
+  const FULL_LIGHT = [4, 6];
+  const FIRST_LIGHT = 1.5;
   const WAIT = 20; // milliseconds of rest before a gentle frame is asked for
   // What falls stays, and heaps up. How much there is of it, 0 to 1, goes by how long the weather has lasted as the page
   // opens; each time it plays, there is a little more.
@@ -65,12 +68,14 @@
     // Blown in at the side of a sky in sight, or off the tree that stands in it.
     leaves() {
       const skies = [...air.places].filter((place) => place.seen()).map((place) => place.sky);
-      const { x, y, W, barY } = skies[Math.floor(Math.random() * skies.length)];
+      const { x, y, W, barY, sort } = skies[Math.floor(Math.random() * skies.length)];
       const tree = barY > 150 && Math.random() < 0.45;
+      // In the low bar they start near its top.
+      const [top, bottom] = sort === 'band' ? [4, 34] : [Math.min(40, barY / 4), Math.max(barY - 40, barY / 2)];
       const z = Math.random();
       const { side } = air;
       return {
-        t: 'leaf', x: x + (tree ? W - rand(20, 100) : side > 0 ? -12 : W + 12), y: y + (tree ? rand(96, 150) : rand(Math.min(40, barY / 4), Math.max(barY - 40, barY / 2))), z, vx: side * (tree ? rand(-30, 50) : rand(80, 190)), vy: rand(4, 40),
+        t: 'leaf', x: x + (tree ? W - rand(20, 100) : side > 0 ? -12 : W + 12), y: y + (tree ? rand(96, 150) : rand(top, bottom)), z, vx: side * (tree ? rand(-30, 50) : rand(80, 190)), vy: rand(4, 40),
         k: 0.6 + z * 0.45, r: rand(0, 6), vr: rand(-4, 4), p: rand(0, TAU), s: Math.floor(rand(0, 15)), a: 1,
       };
     },
@@ -78,6 +83,8 @@
   MAKES.thunder = MAKES.rain;
   // How many a second, and how many there may be, over a box as wide and deep as the home's sky.
   const RATE = { snow: 24, rain: 95, leaves: 7, thunder: 120 };
+  // Where nothing but low bars is in sight there is room for fewer: of those, what each of them shows.
+  const IN_A_BAR = { snow: 14 / 24, rain: 57 / 95, thunder: 72 / 120, leaves: 4 / 7 };
   const MOST = 220;
   const wider = () => {
     if (rainy()) return (box.W + SLANT * (box.H + 20) + 10) / (over.W + 80);
@@ -144,27 +151,33 @@
 
   let progress = 1; // of the way from full motion to gentle
   let light = 0; // seconds to the next one that comes by itself
-  function step(dt) {
+  let fresh = false; // the storm has not had one yet
+  function step(dt, shown) {
     const full = air.left > 0;
     air.time += dt;
     air.left = Math.max(0, air.left - dt);
     progress = clamp(progress + (air.left > 0 ? -dt / RISE : dt / EASE), 0, 1);
     air.eased = progress * progress * (3 - 2 * progress);
-    if (full && !air.left) for (const place of air.places) place.settles?.();
+    if (full && !air.left) {
+      for (const place of air.places) place.settles?.();
+      light = rand(...GENTLE.light);
+    }
     air.power = Math.min(1, air.power + dt / RISE);
     air.turned += dt * 0.16 * air.power * eased(1, GENTLE.turn);
     air.glint += dt * eased(1, GENTLE.glint);
+    air.sway += dt * air.power * eased(1, GENTLE.sway);
     if (air.kind === 'fog') air.drift += dt * air.power * eased(1, GENTLE.drift);
     if (air.flash !== null && (air.flash += dt) > SWELLS + SINKS) air.flash = null;
     if (air.shot !== null && (air.shot += dt) > 1.1) air.shot = null;
-    if (air.kind !== 'thunder' || air.eased < 1) light = rand(...GENTLE.light);
-    else if ((light -= dt) <= 0) {
+    if (air.kind === 'thunder' && (light -= dt) <= 0) {
       flicker();
-      light = rand(...GENTLE.light);
+      fresh = false;
+      light = rand(...(air.eased < 1 ? FULL_LIGHT : GENTLE.light));
     }
     const make = MAKES[air.kind];
     if (make) {
-      owed += dt * eased(RATE[air.kind], GENTLE.rate[air.kind]) * air.power * wider();
+      const share = shown.every(([place]) => place.sky.sort === 'band') ? IN_A_BAR[air.kind] : 1;
+      owed += dt * eased(RATE[air.kind], GENTLE.rate[air.kind]) * share * air.power * wider();
       for (; owed > 1; owed--) if (air.falls.length < MOST * wider() * deeper()) air.falls.push(make());
     }
     air.falls = air.falls.filter((b) => move(b, dt));
@@ -207,7 +220,7 @@
     if (!shown.length) return;
     taking = true;
     const moves = !calm();
-    if (moves) step(dt);
+    if (moves) step(dt, shown);
     air.frames++;
     for (const [place, seen] of shown) {
       if (moves) place.step(dt);
@@ -265,6 +278,7 @@
 
   function start(seconds) {
     if (calm()) return;
+    if (!air.left) light = Math.min(light, fresh ? FIRST_LIGHT : rand(...FULL_LIGHT));
     air.left = Math.max(air.left, seconds);
     if (timer) {
       clearTimeout(timer);
@@ -274,11 +288,12 @@
     go();
   }
 
-  // Lightning is never quick, never bright, and never twice within three seconds, whoever asks for it.
-  let flashed = -1e9;
+  // Lightning is never quick, never bright, and never twice within three seconds, whoever asks for it: by the clock on
+  // the wall, and by the weather's own, which in real time never runs ahead of that.
+  let [flashed, flashedAt] = [-1e9, -1e9];
   function flicker() {
-    if (calm() || air.kind !== 'thunder' || performance.now() - flashed < APART) return false;
-    [air.flash, flashed] = [0, performance.now()];
+    if (calm() || air.kind !== 'thunder' || (performance.now() - flashed < APART && air.time - flashedAt < APART / 1000)) return false;
+    [air.flash, flashed, flashedAt] = [0, performance.now(), air.time];
     go();
     return true;
   }
@@ -318,6 +333,7 @@
       }
       rest();
       light = rand(...GENTLE.light);
+      fresh = true;
       air.begun++;
     }
     tell();
@@ -341,6 +357,7 @@
     power: 0, // 1 while it moves, from nothing as it sets off
     eased: 1, // how far full motion has eased to gentle, 0 to 1
     glint: 0, // the clock the stars glint by
+    sway: 0, // and the one a cloud sways by
     turned: 0,
     drift: 0,
     flash: null, // seconds since a light began
