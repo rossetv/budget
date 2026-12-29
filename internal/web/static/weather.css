@@ -47,3 +47,7 @@
 .weather .hint a {
   color: inherit;
 }
+/* snow on a sheet's upper edge */
+.wx-rim {
+  top: -24px;
+}
