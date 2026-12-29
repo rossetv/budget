@@ -76,10 +76,10 @@
     const range = document.createRange();
     const signs = [];
     for (const fig of figs) {
-      const { fontFamily, fontSize, fontWeight, letterSpacing } = getComputedStyle(fig);
       const walk = document.createTreeWalker(fig, NodeFilter.SHOW_TEXT);
       while (walk.nextNode()) {
         const text = walk.currentNode;
+        const { fontFamily, fontSize, fontWeight, fontVariantNumeric, letterSpacing } = getComputedStyle(text.parentElement);
         for (let i = 0; i < text.length; i++) {
           if (!/[\d€$£]/.test(text.data[i])) continue;
           range.setStart(text, i);
@@ -88,7 +88,7 @@
           const sign = document.createElement('span');
           sign.className = 'wx wx-sign';
           sign.textContent = text.data[i];
-          Object.assign(sign.style, { fontFamily, fontSize, fontWeight, letterSpacing, left: `${r.left - outer.left}px`, top: `${r.top - outer.top}px`, lineHeight: `${r.height}px`, height: `${r.height}px` });
+          Object.assign(sign.style, { fontFamily, fontSize, fontWeight, fontVariantNumeric, letterSpacing, left: `${r.left - outer.left}px`, top: `${r.top - outer.top}px`, lineHeight: `${r.height}px`, height: `${r.height}px` });
           signs.push(sign);
         }
       }
@@ -147,7 +147,9 @@
 
   const covered = (spot) => budget.covered(spot.page ? spot.el : home);
   const atRest = (spot) => !spot.page || spot.page.x === 0;
-  const figures = (host) => $$('.fig', host);
+  // The large ones, each page's own. An amount that is typed is a field: the unseen copy that sizes it is measured.
+  const FIGURES = '.fig, .sw-followed, .sw-typed:not(:has(input:placeholder-shown)), .sw-figure b:not(.sw-words), .gl-big > span:not(.gl-ofall), .ip-big';
+  const figures = (host) => $$(FIGURES, host).filter((fig) => fig.offsetHeight);
   const wording = (host) => figures(host).map((fig) => fig.textContent).join();
   // Snow lies on a figure where paper is drawn up under its card, and on every card of a computer.
   const capped = ({ sort }) => sort === 'full' || sort === 'card' || (sort === 'inset' && computer());

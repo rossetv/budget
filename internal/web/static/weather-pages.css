@@ -44,7 +44,6 @@
   position: absolute;
   visibility: hidden;
   white-space: pre;
-  font-variant-numeric: tabular-nums;
 }
 /* measured where it will stand, not on its way in, and a card that is growing as high as it will be */
 .wx-measures,

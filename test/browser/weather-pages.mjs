@@ -29,7 +29,7 @@ export default async function weatherPages({ withState, check, open, finished, e
   const run = (page, seconds = 0.2) => page.run(`budget.air.run(${seconds})`);
   const rested = (page) => page.until('budget.stack.at(-1).x === 0', 'the page to stand');
   async function push(page, name, id) {
-    await page.run(`budget.push('${name}'${id ? `, '${id}'` : ''})`);
+    await page.run(`budget.push('${name}', ${JSON.stringify(id) ?? ''})`);
     await rested(page);
     await page.settled();
   }
@@ -234,6 +234,57 @@ export default async function weatherPages({ withState, check, open, finished, e
         await finished(page);
       });
     }
+
+    // How many pixels of snow lie on a figure of the page on top.
+    const snowOn = (which) => `(() => {
+      const el = budget.stack.at(-1).el;
+      const c = el.querySelector('.wx-caps');
+      const fig = [...el.querySelectorAll('${which}')].find((one) => one.offsetHeight);
+      if (!c || !fig) return -1;
+      const [box, r] = [c.getBoundingClientRect(), fig.getBoundingClientRect()];
+      const k = c.width / box.width;
+      const { data } = c.getContext('2d').getImageData((r.left - box.left) * k, (r.top - box.top - 10) * k, r.width * k, (r.height + 10) * k);
+      return data.filter((v, i) => i % 4 === 3 && v > 100).length;
+    })()`;
+    for (const [name, size, more] of [['a phone', phone, []], ['a computer', computer, [['goals', '.gl-big'], ['trends', '.ip-big']]]]) {
+      await check(`weather-pages snow lies on the large figure of every page that has one on ${name}`, async () => {
+        const page = await ready(dev, { size });
+        const bank = await page.run('budget.askHouse().then((house) => house.banks[0].id)');
+        await byHand(page, scene('snow'));
+        for (const [of, which, id] of [['budgets', '.sw-followed'], ['bank', '.sw-figure b', bank], ...more]) {
+          await push(page, of, id);
+          await page.until(`${snowOn(which)} > 40`, `snow on the figure of ${of}`);
+          await page.run('budget.pop(0, true)');
+        }
+        await finished(page);
+      });
+    }
+
+    await check('weather-pages the snow on an amount goes along as it is typed', async () => {
+      const page = await ready(dev);
+      await byHand(page, scene('snow'));
+      await push(page, 'budgets');
+      await page.run(`document.querySelector('.over .sw-followed').click()`);
+      const type = async (amount) => {
+        await page.run(`(() => {
+          const field = document.querySelector('.over [name=amount]');
+          field.value = '${amount}';
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.until(`${snowOn('.sw-typed')} > 20`, `snow on ${amount}`);
+        return page.run(snowOn('.sw-typed'));
+      };
+      const [short, long] = [await type('1'), await type('12345')];
+      expect(long > short * 1.5, `on five digits lie ${long} pixels of snow and on one ${short}`);
+      await type('260');
+      await page.run(`document.querySelector('.over [name=amount]').select()`);
+      const bare = await page.run(`new Promise((done) => {
+        document.execCommand('delete');
+        requestAnimationFrame(() => done(${snowOn('.sw-typed')}));
+      })`);
+      expect(bare === 0, `with nothing typed ${bare} pixels of snow stay`);
+      await finished(page);
+    });
 
     // The words' colour is the deep one of the two, whichever of a person's own colours that is.
     await check("weather-pages the sky of every person's page is drawn in a deep colour and a pale one", async () => {
