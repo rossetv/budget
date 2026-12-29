@@ -182,7 +182,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - An insights range is in one currency: the person's own when every day of it that they may see has a rate, else the account's. The day sheet is in its week's currency, and `recap.currency` is the account's where a day of that week has no rate. `hero.over` is what was spent beyond the budget, else null. For a week of a weekly budget, and for a month that is itself the budget's period, the hero's figures are the week page's own. A person who may see only the current period gets no recap, streak, trend or change; `streak.edge` is set for a person with a look-back limit whose run has no over-budget week and reached the start of what they may count, whatever is stored before it. The weeks of a trend leave out those before the person may see anything, and all of them for one who may see only the current period; `part` marks the week their look-back's own first day falls inside.
 - `Trends` averages the whole, finished periods shown, once for the chart: for one category that is every bar's `line` and what each is compared with, and the three largest categories of a bar are held against their averages over the same periods. A period cut short, still running or of a rhythm the budget no longer runs by is not in it, and the only period in it is compared with nothing. A week bar of another rhythm than the newest bar's is held against no average, though all spending is still held against its own budget. What the running week or month under budget has left (its `compare.diff` below zero) is, under Week, the week page's `budgetLeft` whatever the budget's rhythm, and under Month the card's `hero.leftOver`: what is left of the balance where that is less, and no unit off in another currency.
 - A category's `change` is against `compared`, as many days at the start of the previous week or month as this one has had. There is none where those days spent under a tenth of what has been spent so far; `new` marks a category with nothing bought in them.
-- `/api/insights/day` gives an empty day, with no budget, for a day the person may see that is before the oldest stored period.
+- `/api/insights/day` gives an empty day, with no budget, for a day before the oldest stored period, to a person with no look-back limit. One with a limit gets the day's share of the budget there too.
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
 - Every other error under `/api` is a `Problem`, but for a refused plan line, `excluded` on a locked row and a goal's refusal of a request without a token, which are sentences as text. After a 204 the page reads again what it shows.
@@ -879,6 +879,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A way is listed (`OwnedWay`) only when it was used since the tracking start, or never used. A way used only
   before the start is not listed, and `Settings.olderWays` lists such cards (digits, network when known, person), its length their count. One never used, as a card given by
   its digits, is listed with `lastUsed` empty: that is how "never used" differs from "used only before the start".
+  The `Profile` of a member with a look-back limit lists both as never used, so that it tells nothing of an older purchase.
 - `lastShop` is the name of the purchase of `lastUsed`; `shops` are the names it was used at since the start,
   each once, newest first, at most 50. Searching matches digits or any of `shops`.
 - A way that is not listed still belongs to its person. A `PersonChange.pays` never changes the owner of a way
@@ -950,7 +951,9 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   counts everything, as `Limits` does. `quiet` counts from that oldest purchase at the earliest, is 0 with none in
   sight, and is 0 until the bank has been read today.
 - `ago` counts periods back. Asking past the look-back gives 403 `out-of-reach`, and past the oldest period
-  stored 404 `not-found`.
+  stored 404 `not-found`. For a person with a look-back limit, `oldest` is the period of the oldest entry they may
+  see, a period between it and the limit is 404 too, and `limited` is always true. The limit takes in the whole period
+  its day falls in, also with nothing stored there. What is stored before it changes none of this.
 - Every amount is in `currency`, with `decimals` digits after the point; an amount said "without cents" is in
   whole units. For a person who chose another currency and has a rate, `currency` is theirs, `rate` says how the
   amounts were translated (`from` the account's, `to` theirs) and each purchase has `paid`, the account's own

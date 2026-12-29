@@ -523,7 +523,8 @@ type View interface {
 	RepeatsView
 
 	// Period gives ErrOutOfReach past the person's look-back, a *NotTrackedError (also an ErrOutOfReach) past
-	// the tracking start, and ErrNotFound past the oldest one stored.
+	// the tracking start, and ErrNotFound past the oldest one stored, or for a person with a look-back the one that
+	// holds the oldest entry they may see.
 	Period(ctx context.Context, p Person, ago int) (PeriodPage, error)
 	// Purchases leaves out the days the person may not see; PurchaseList.Since says where those end.
 	Purchases(ctx context.Context, p Person, from, to Date) (PurchaseList, error)

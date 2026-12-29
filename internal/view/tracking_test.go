@@ -372,7 +372,7 @@ func TestAPersonWhoseCurrencyIsTheAccountsIsLeftAlone(t *testing.T) {
 	h := translated(t, fakeRates{"2027-05-04": 503})
 	h.currency(h.sam, "EUR")
 	same, other := h.period(h.sam, 0), h.period(h.alex, 0)
-	same.Me = other.Me
+	same.Me, same.Limited = other.Me, other.Limited // Sam has a look-back and Alex none
 	if a, b := asJSON(t, same), asJSON(t, other); a != b {
 		t.Errorf("Sam, in the account's own currency, sees another page:\n%s\n%s", a, b)
 	}
@@ -452,6 +452,7 @@ func TestAMembersCardUsedOnlyBeforeTheStartIsLeftOutAndCounted(t *testing.T) {
 		bought("2027-04-20", "2222", 700),
 	)
 	h.trackFrom("2027-04-30")
+	h.limit(h.sam, model.LookBackEverything) // with a limit it would tell of the purchase, so it is listed as unused
 	profile, err := h.Profile(t.Context(), h.sam)
 	h.must(err)
 	if len(profile.Ways) != 0 {

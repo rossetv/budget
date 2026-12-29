@@ -350,18 +350,17 @@ func (v *View) coachLines(ctx context.Context, s goalSight, sum model.PeriodSum,
 }
 
 // coachBefore is the period before, in the page's currency at that period's own rate. It is nil where there
-// is none, it had no budget, the person may not see all of it, or it has no rate to go with the page's. Under a
-// look-back it also takes a purchase they can see in or before it, else its being there would tell of an older one.
+// is none, it had no budget, the person may not see all of it, or it has no rate to go with the page's. See
+// money.oldest for how a look-back ends the periods.
 func coachBefore(ctx context.Context, s goalSight) (*model.CoachBefore, error) {
 	r := s.money.rules
-	if r.Oldest() < 1 {
+	if s.money.oldest() < 1 {
 		return nil, nil
 	}
 	sum := r.Period(1)
 	// A period that begins on the tracking start and is shorter than its rhythm was cut by it.
 	cut := sum.First == s.money.track && int(sum.First.DaysTo(sum.Last))+1 < r.Length(1)
-	unseen := s.money.since != "" && !slices.ContainsFunc(s.money.spending(), func(b model.Spending) bool { return b.Day() <= sum.Last })
-	if s.money.since > sum.First || unseen || cut || sum.LeftOver == nil {
+	if s.money.since > sum.First || cut || sum.LeftOver == nil {
 		return nil, nil
 	}
 	left := *sum.LeftOver
