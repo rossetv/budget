@@ -585,6 +585,10 @@ export default async function planline(helpers) {
         const button = `byText_('${selector}', '${word}')`;
         expect(!(await page.run(`${button}.click(), ${button}.disabled`)), `${word} is greyed at once`);
         await page.until(`${button}.disabled`, `${word} to be greyed`);
+        // The page read again meanwhile draws new buttons, and the save is still out.
+        await page.run(`window.pressed_ = ${button}, budget.stack.at(-1).again()`);
+        await page.until(`!pressed_.isConnected`, 'the times drawn again');
+        expect(await page.run(`${button}.disabled`), `${word} drawn again is not grey`);
         // Once saved the page reads its times again, and draws new buttons in the place of these.
         await page.run(`window.pressed_ = ${button}, letGo_()`);
         await page.until(`!pressed_.disabled && !pressed_.isConnected && !${button}.disabled`, `${word} back once saved`);
