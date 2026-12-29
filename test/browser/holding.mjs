@@ -1332,6 +1332,9 @@ export default async function holding(helpers) {
       const [x, y] = pieces.at(-1).at(-1);
       const late = marks.reduce((far, mark) => (mark[0] > far[0] ? mark : far));
       expect(late[0] > x && Math.abs(late[1] - y) <= 1, `the mark stands at ${late}, the line ends at ${[x, y]}`);
+      const level = await page.run(`top_().querySelector('.sh-plot path.level')?.getAttribute('d') || ''`);
+      const ends = level.match(/^M([\d.]+) ([\d.]+)H([\d.]+)$/)?.slice(1).map(Number);
+      expect(ends && [x, y, late[0]].every((n, i) => Math.abs(ends[i] - n) < 0.2), `from ${[x, y]} to the mark at ${late[0]} is drawn '${level}'`);
       const axis = await page.run(`[...top_().querySelectorAll('.sh-axis span')].map((s) => s.textContent)`);
       expect(/10 Feb|Feb 2027/.test(axis[1]), `the axis ends at ${axis[1]}`);
     }

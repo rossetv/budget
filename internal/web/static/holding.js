@@ -415,7 +415,13 @@
           ? `${paid.map(([day, cents], i) => `${i ? `H${xOf(day).toFixed(1)}V` : `M${xOf(day).toFixed(1)} `}${yOf(cents).toFixed(1)}`).join('')}H${right.toFixed(1)}`
           : '',
       );
+      // One made after the last close is joined to the line, level: no price is known since.
+      const last = points.at(-1);
+      const late = marks.findLast((mark) => mark.day > last.day);
+      const level = late && draws('path', 'level');
+      level?.setAttribute('d', `M${last.x.toFixed(1)} ${last.y.toFixed(1)}H${late.x.toFixed(1)}`);
       dots.replaceChildren(
+        ...(level ? [level] : []),
         ...marks.map((mark) => {
           const dot = draws('circle', mark.moves.some((move) => move.kind === 'buy') ? 'bought' : 'sold');
           dot.setAttribute('cx', mark.x.toFixed(1));
