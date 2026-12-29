@@ -378,6 +378,9 @@ async function sharingAndCounting({
       const theirs = await open(dev.address, phone);
       await bankPage(theirs, 'Sample Bank');
       await theirs.until(`!!${row('Pocket money')}.querySelector('input:enabled')`, 'the switch of another’s');
+      // Everyone sees it, so only whose it is is said.
+      const under = await theirs.run(`${row('Pocket money')}.querySelector('small').textContent`);
+      expect(under === 'Sam’s', `under its name: ${under}`);
       await flip(theirs, 'Pocket money');
       await theirs.until(`document.getElementById('toast').textContent.includes('in the budget')`, 'the save');
       await tap(theirs, 'button.quiet', 'Disconnect');

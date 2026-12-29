@@ -114,9 +114,11 @@
       if (theirs && account.currency !== theirs) return `In ${account.currency}, the budget is in ${theirs}`;
       return '';
     }
+    function owners(account) {
+      return `${house().people.find((one) => one.id === account.owner)?.name || 'Someone'}’s`;
+    }
     function whose(account) {
-      const name = house().people.find((one) => one.id === account.owner)?.name || 'Someone';
-      return `${name}’s${isIn(account) ? '' : ', not seen by everyone'}`;
+      return `${owners(account)}${isIn(account) ? '' : ', not seen by everyone'}`;
     }
 
     function row(bank, account) {
@@ -143,7 +145,7 @@
       const gap = h('i.sw-noswitch');
       const label = h('span.t', h('b', name), small);
       const line = full ? h('.row.fact.sw-acc', label, holds, able ? input : gap) : h('label.row.fact', label, input);
-      return { account, line, label, sees, holds, input, gap };
+      return { account, line, label, small, sees, holds, input, gap };
     }
 
     async function turn(account, name, input) {
@@ -217,13 +219,15 @@
     readAccounts().then(
       ({ accounts }) => {
         seen = new Map(accounts.map((account) => [account.id, account]));
-        for (const { account, line, label, sees, holds, input, gap } of rows) {
+        for (const { account, line, label, small, sees, holds, input, gap } of rows) {
           const known = seen.get(account.id);
           if (!known) continue;
           if (account.owner && gap.isConnected) {
             input.disabled = false;
             gap.replaceWith(input);
           }
+          // Named, it is no longer one that not everyone sees.
+          if (account.owner) small.textContent = owners(account);
           if (!full) continue;
           holds.replaceChildren(...held(known));
           if (sees) sees.replaceChildren(...seenBy(known));
