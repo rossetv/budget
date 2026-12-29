@@ -782,19 +782,20 @@ export default async function piggyTouch(helpers) {
     });
 
     await check('piggy-touch a quick swipe across the skull spins it, and a slow or a long one picks it up', async () => {
-      const page = await built(dev, 0, 0, 'spent', ['skullSpins']);
-      const across = async (far, every) => {
+      const page = await built(dev, 0, 0, 'spent', ['skullSpins', 'strikes']);
+      const across = async (far, every, up = 28) => {
         await page.run('(pass_(), told_.length = 0)');
         const { x, y } = await page.run('pig_()');
-        await swipe(page, [0, 1, 2].map((i) => [x - 6 + (far * i) / 2, y - 28]), every);
+        await swipe(page, [0, 1, 2].map((i) => [x - 6 + (far * i) / 2, y - up]), every);
         return page.run(`[told_.filter((name) => name === 'skullSpins').length, pig_().loose]`);
       };
-      for (const far of [12, 18, 56]) {
-        const got = await across(far, 0.03);
+      for (const [far, up] of [[12], [18], [56], [18, 20], [56, 20]]) {
+        const got = await across(far, 0.03, up);
         expect(quoted(got) === quoted([1, false]), `a swipe of ${far} spins it and leaves it loose: ${quoted(got)}`);
+        expect(!(await page.run(`told_.includes('strikes')`)), `a swipe of ${far} across the skull plays its ribs too`);
       }
       await pause(760);
-      const tapped = await page.run('(pass_(), told_.length = 0, tap_(12, 14), told_.length)');
+      const tapped = await page.run('(pass_(), told_.length = 0, tap_(12, 14), told_.filter((name) => name === \'skullSpins\').length)');
       expect(!tapped, `a tap after a swipe spins it ${tapped} times`);
       for (const [far, every, what] of [[40, 0.2, 'slow'], [90, 0.03, 'long']]) {
         const got = await across(far, every);

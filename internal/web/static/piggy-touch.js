@@ -191,9 +191,11 @@
   const beside = ([x, y]) => Math.hypot(Math.max(0, Math.abs(x) - pet.wide), Math.max(0, y, pet.crest - 41 - y));
   // How far it is from where it was pressed.
   const far = () => Math.hypot(hand.x - hand.x0, hand.y - hand.y0);
-  // Which way a short, quick stroke across the skull goes, or 0 where it is none: let go now, it spins it.
+  // Whether this may still be a short, quick stroke across the skull.
+  const flicking = (now) => hand.does === 'touch' && pet.bony && hand.grip[1] < -14 && now - hand.at < 220 && far() <= 60;
+  // Which way such a stroke goes, or 0 where it is none: let go now, it spins it.
   function swipes(now) {
-    if (hand.does !== 'touch' || !pet.bony || hand.grip[1] >= -14 || now - hand.at >= 220 || far() > 60) return 0;
+    if (!flicking(now)) return 0;
     const [dx, dy] = [hand.x - hand.x0, hand.y - hand.y0];
     return Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 0;
   }
@@ -273,7 +275,7 @@
     if (hand.does === 'lies') return void (leaves() && lift());
     // a stroke is leaned into, and played on its ribs.
     pet.touch = from(e);
-    if (pet.bony && !hand.leg) pet.strums(...pet.touch);
+    if (pet.bony && !hand.leg && !flicking(e.timeStamp)) pet.strums(...pet.touch);
     if (!under()) return release(e);
     if (leaves()) {
       if (!swipes(e.timeStamp)) hand.leg ? unleg() : lift();
