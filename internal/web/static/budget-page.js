@@ -876,7 +876,8 @@
           '.facts',
           h('label.row.fact', { for: 'matched' }, h('span.t', h('b', 'Follow a transfer')), toggle),
           come,
-          h('.row.fact.sw-first', h('label.t', { for: 'first' }, h('b', isNew || none || entry.phase === 'later' ? 'Starts' : 'Since')), input),
+          // With no budget in force, a start at the beginning would read against it.
+          h('.row.fact.sw-first', { hidden: !!none && !draft.first }, h('label.t', { for: 'first' }, h('b', isNew || none || entry.phase === 'later' ? 'Starts' : 'Since')), input),
           entry?.last && h('.row.fact', h('span.t', h('b', 'Until')), h('span.val', longDay(entry.last))),
         ),
         isMain && isCurrent && aroundIt(entry),

@@ -1497,6 +1497,7 @@ export default async function budgets({
       const before = await stored(page);
       await loseTransfer(page);
       await snap(page, 'budget-lost');
+      expect(!(await page.run(`top_().querySelector('.sw-first').checkVisibility()`)), 'a budget that is not there starts at the beginning');
       await flip(page, 'Main account', true);
       await page.until(`!/No budget yet/.test(top_().innerText) && /€\\s?260/.test(top_().querySelector('.sw-followed').innerText)`, 'the followed budget');
       expect(await matched(page), 'the transfer is not followed');
