@@ -2755,3 +2755,35 @@ textarea.notefield::placeholder {
     top: 64px;
   }
 }
+/* On a phone the card of Goals, Plan or Trends goes under the bar, which is white until it gets there and blue from
+   there on. The bar takes in the room above it, or the card would show there. */
+@container app ((max-width: 759.9px) or (max-height: 559.9px)) {
+  .over:has(> .deck:not(.sw, .banded)) {
+    padding-top: 0;
+  }
+  .over > .deck:not(.sw, .banded) > .lead {
+    min-height: 64px;
+    padding-top: 12px;
+    transition: color 0.2s;
+  }
+  .over > .deck:not(.sw, .banded) > .lead::before {
+    inset: 0;
+    z-index: -1;
+    background: var(--h1);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .over > .deck:not(.sw, .banded) > .lead .backto {
+    transition: color 0.2s;
+  }
+  .over.tight > .deck:not(.sw, .banded) > .lead,
+  .over.tight > .deck:not(.sw, .banded) > .lead .backto {
+    color: #fff;
+  }
+  .over.tight > .deck:not(.sw, .banded) > .lead::before {
+    opacity: 1;
+  }
+  .over.tight > .deck:not(.sw, .banded) > .lead :focus-visible {
+    outline-color: #fff;
+  }
+}

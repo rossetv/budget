@@ -22,21 +22,17 @@
 .first:has(.menu:not([hidden])) > .wx.wx-caps {
   opacity: 0;
 }
-/* the sky in the bar over a scrolled card, behind its words; its still part fades in with the bar's own colour */
+/* the sky in the bar over a scrolled card, behind its words; it comes and goes with the bar's own colour */
 .lead > .wx-bar {
   z-index: -1;
-}
-.lead > .wx-bar.wx-still {
   opacity: 0;
-  transition: opacity 0.2s;
-}
-.lead > .wx-bar.wx-moving {
   visibility: hidden;
+  transition:
+    opacity 0.2s,
+    visibility 0.2s;
 }
-.over.tight .lead > .wx-bar.wx-still {
+.over.tight .lead > .wx-bar {
   opacity: 1;
-}
-.over.tight .lead > .wx-bar.wx-moving {
   visibility: visible;
 }
 /* a sign set over a figure while its upper edge is measured */

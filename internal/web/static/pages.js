@@ -80,6 +80,14 @@
 
   // ---- the stack
 
+  // How far a page scrolls before something is under its bar. The white bar of Goals, Plan and Trends stays white
+  // until their card gets there. It is measured once, and again in a window of another size.
+  function reach(el) {
+    const card = $(':scope > .deck:not(.sw, .banded) > .deck-card', el);
+    return card ? Math.max(0, card.offsetTop - $(':scope > .deck > .lead', el).offsetHeight) : 6;
+  }
+  addEventListener('resize', () => stack.forEach((p) => (p.reach = undefined)));
+
   function place(p, x) {
     const f = 1 - x / app.clientWidth;
     p.el.style.transform = `translate3d(${x}px,0,0)`;
@@ -98,7 +106,7 @@
     if (p.back?.closest('.menu')) p.back = $('.me', p.back.closest('.acct'));
     sheet.before(veil, el);
     // A page that opens in colour has its bar clear until something goes under it.
-    el.addEventListener('scroll', () => el.classList.toggle('tight', el.scrollTop > 6), { passive: true });
+    el.addEventListener('scroll', () => el.classList.toggle('tight', el.scrollTop > (p.reach ??= reach(el))), { passive: true });
     p.under.inert = true;
     pill.inert = true;
     stack.push(p);
@@ -265,6 +273,7 @@
   const own = new Set();
   const NAMED = { profile: 'Your profile', cards: 'Your cards' };
   function fill(p) {
+    p.reach = undefined;
     if (!house && !own.has(p.name)) {
       const bones = [70, 52, 64].map((width) =>
         h(

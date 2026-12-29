@@ -239,7 +239,9 @@
     const room = lead.getBoundingClientRect();
     const [W, H] = [lead.offsetWidth, lead.offsetHeight];
     const lines = keep([], lead, room.left, room.top);
-    const pale = isPale(lead);
+    // Only a card's bar can be pale: the one of Goals, Plan and Trends is blue, though its words may still be on their
+    // way from dark to white.
+    const pale = spot.sky.sort === 'card' && isPale(lead);
     const tint = pale ? tintOf(lead) : null;
     // The bar is paler than its card, and flat: what may lie on it is by its own colour, with the hills, which are as
     // high as its words, already on it.
@@ -315,8 +317,8 @@
     }
     const pale = (sort === 'card' || sort === 'inset') && isPale(host);
     const tint = pale ? tintOf(host) : null;
-    // Only where the paper is drawn up over the card does the bar take the card's colour as it goes under it.
-    spot.lead = sort === 'card' ? $('.lead', el) : null;
+    // Where a card goes under the bar, as on a phone, the bar takes the card's colour there.
+    spot.lead = sort === 'card' || (sort === 'inset' && !computer()) ? $('.lead', el) : null;
     const me = sort === 'full' && $('.me', el)?.getBoundingClientRect();
     spot.dark = !!paper && getComputedStyle(paper).backgroundColor !== 'rgb(255, 255, 255)';
     spot.face = me ? { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 } : null;

@@ -414,6 +414,98 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    // The bar over the page on top: whether the card's blue shows in it, whether its title is white and whether the way
+    // back can be tapped.
+    const BLUE = `(() => {
+      const before = getComputedStyle(budget.stack.at(-1).el.querySelector('.lead'), '::before');
+      return before.backgroundColor === 'rgb(29, 63, 209)' ? Number(before.opacity) : 0;
+    })()`;
+    const barOver = (page) =>
+      page.run(`(() => {
+        const lead = budget.stack.at(-1).el.querySelector('.lead');
+        const back = lead.querySelector('.backto');
+        const r = back.getBoundingClientRect();
+        return {
+          blue: ${BLUE},
+          white: getComputedStyle(lead.querySelector('h1')).color === 'rgb(255, 255, 255)',
+          back: !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.backto'),
+        };
+      })()`);
+    // Opens a page long enough to scroll its card away, and gives how far the card is from the bar.
+    async function longPage(page, name) {
+      await push(page, name, '');
+      return page.run(`(() => {
+        const el = budget.stack.at(-1).el;
+        el.querySelector('.deck-body').style.minHeight = '1500px';
+        return el.querySelector('.deck-card').getBoundingClientRect().top - el.querySelector('.lead').getBoundingClientRect().bottom;
+      })()`);
+    }
+    const scrollTo = (page, to) => page.run(`budget.stack.at(-1).el.scrollTop = ${to}`);
+    const turns = async (page, blue, when) => {
+      await page.until(`${BLUE} === ${blue ? 1 : 0}`, `the bar ${blue ? 'blue' : 'white'} ${when}`);
+      const got = await barOver(page);
+      expect(got.white === blue && got.back, `${when} the bar is ${JSON.stringify(got)}`);
+    };
+
+    for (const weather of ['snow', '']) {
+      await check(`weather-pages the bar of Plan, Trends and Goals is white until their card gets under it, ${weather ? 'then blue with the weather' : 'and blue with the weather off'}`, async () => {
+        const page = await ready(dev);
+        if (weather) await byHand(page, scene(weather));
+        for (const name of ['plan', 'trends', 'goals']) {
+          const gap = await longPage(page, name);
+          await turns(page, false, `at the top of ${name}`);
+          // Short of the bar, however far that is, it stays as it is.
+          if (gap > 20) {
+            await scrollTo(page, gap - 10);
+            await pause(300);
+            await turns(page, false, `before the card of ${name} is there`);
+          }
+          await scrollTo(page, gap + 10);
+          await turns(page, true, `with the card of ${name} under it`);
+          await scrollTo(page, 1200);
+          await turns(page, true, `far down ${name}`);
+          const drawn = await run(page);
+          if (weather) expect(drawn[`page-${name}-bar`] > 0 && (await ink(page, '.over .lead .wx-moving')) > 20, `far down ${name} they drew ${JSON.stringify(drawn)}`);
+          else expect((await page.run(`budget.stack.at(-1).el.querySelectorAll('.wx').length`)) === 0, `with no weather ${name} holds its drawings`);
+          await scrollTo(page, 0);
+          await turns(page, false, `scrolled back up ${name}`);
+          expect(!(await run(page))[`page-${name}-bar`], `the bar of ${name} draws with nothing under it`);
+          await scrollTo(page, 1200);
+          await turns(page, true, `down ${name} again`);
+          await page.run(`budget.stack.at(-1).el.querySelector('.lead .backto').click()`);
+          await page.until('budget.stack.length === 0', `the way back from ${name}`);
+        }
+        await finished(page);
+      });
+    }
+
+    await check('weather-pages the bar stays white beside a card on a computer', async () => {
+      const page = await ready(dev, { size: computer });
+      await byHand(page, scene('snow'));
+      await longPage(page, 'trends');
+      await scrollTo(page, 400);
+      await page.until(`budget.stack.at(-1).el.classList.contains('tight')`, 'the page to have scrolled');
+      await pause(300);
+      const got = await barOver(page);
+      expect(!got.blue && !got.white && (await page.run(`!budget.stack.at(-1).el.querySelector('.lead .wx')`)), `the bar is ${JSON.stringify(got)}`);
+      await finished(page);
+    });
+
+    await check('weather-pages with less motion the bar over a card holds a still picture', async () => {
+      const page = await ready(dev, { calm: true });
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      await longPage(page, 'plan');
+      await scrollTo(page, 500);
+      await turns(page, true, 'scrolled down plan');
+      await page.until(`!!budget.stack.at(-1).el.querySelector('.lead .wx-moving')`, 'the sky in the bar');
+      await page.until('!budget.sky.state.moving', 'the weather to stand');
+      expect((await ink(page, '.over .lead .wx-moving')) > 20, 'no flakes hang in the bar');
+      const before = await page.run('budget.air.frames');
+      await pause(400);
+      expect((await page.run('budget.air.frames')) === before, 'frames go on');
+      await finished(page);
+    });
+
     await check('weather-pages the weather that goes and comes while a page is open takes its sky along', async () => {
       const page = await ready(dev);
       await push(page, 'settings');
