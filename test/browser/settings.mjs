@@ -164,7 +164,8 @@ async function covering({ withState, check, open, finished, phone, computer, exp
         await page.run(`window.home = document.querySelector('#home');
           budget.sky.set({ weather: 'snow', night: '', level: 0.7 });
           budget.air.hold();
-          window.drawn = () => Object.values(budget.air.run(1)).reduce((a, b) => a + b, 0)`);
+          // What is drawn behind a sheet: not its own sky, the panel.
+          window.drawn = () => Object.entries(budget.air.run(1)).reduce((sum, [place, n]) => (place === 'panel' ? sum : sum + n), 0)`);
         const is = async (what, wanted, when) =>
           expect((await page.run(what)) === wanted, `${what} is not ${quoted(wanted)} ${when}, at ${size.width}`);
         await page.until('drawn() > 0', 'the weather');
