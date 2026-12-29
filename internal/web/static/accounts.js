@@ -717,7 +717,7 @@
     const [figure, own] = bare ? [] : amountsOf(a, a.worth_in);
     const debt = a.owes > 0 ? 'What is owed on it comes off your net worth.' : a.owes === 0 ? 'Nothing is owed on it.' : !unknown(a) && doubtful(a) && 'What is owed on it isn’t known.';
     return [
-      h('.deck-head', h('b', 'Balance'), h('small', place(a)), a.bank_name && h('small', `The bank calls it ${a.bank_name}`)),
+      h('.deck-head', h('b', 'Balance'), h('small', place(a)), a.bank_name && h('small', `The bank calls it ${a.bank_name}`), !a.trouble && a.read && h('small', { 'data-since': a.read }, updated(a.read))),
       h(
         '.deck-fig',
         figure ? figureOf(figure) : !bare && h('span.fig.acc-none', noFigure(a)),

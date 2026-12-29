@@ -1666,6 +1666,18 @@ export default async function accounts({
   );
 
   await withState('swipe', '', (dev) =>
+    check('accounts an account’s page says how long ago its balance was read', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openAccounts(page);
+      await openAccount(page, 'Rainy day');
+      const head = await page.run(`top_().querySelector('.deck-head').textContent`);
+      expect(/Updated .*(ago|just now|on )/.test(head), `the card is headed ${head}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('swipe', '', (dev) =>
     check('accounts what a row says under its name is all there on a narrow phone, the day of an old figure with it', async () => {
       // The rows on show that say less than they hold, and how many were looked at.
       const cut = (page, rows) =>
