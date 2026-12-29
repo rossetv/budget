@@ -2763,10 +2763,11 @@ textarea.notefield::placeholder {
   }
   .over > .deck:not(.sw, .banded) > .lead {
     min-height: 64px;
-    /* as wide as the window, its words in the column */
-    margin-inline: calc(50% - 50cqw);
+    /* as wide as the window, its words in the column, which is off its middle where a notch takes room at one side */
+    --off: calc((var(--safe-left) - var(--safe-right)) / 2);
+    margin-inline: calc(50% - 50cqw - var(--off)) calc(50% - 50cqw + var(--off));
     padding-top: 12px;
-    padding-inline: calc(50cqw - 50%);
+    padding-inline: calc(50cqw - 50% + var(--off)) calc(50cqw - 50% - var(--off));
     transition: color 0.2s;
   }
   .over > .deck:not(.sw, .banded) > .lead::before {
