@@ -714,7 +714,7 @@ export default async function piggyTouch(helpers) {
     await check('piggy-touch rubbed to and fro over its whole body it is stroked where it stands, until it is carried off', async () => {
       for (const [left, extra, kind] of [[13500, 0, 'left'], [900, 27000, 'use-extra'], [0, 0, 'spent']]) {
         const page = await built(dev, left, extra, kind, ['love', 'strikes']);
-        for (const [way, far, pass] of [['across', 30, 350], ['across', 45, 700], ['up and down', 30, 700]]) {
+        for (const [way, far, pass] of [['across', 30, 350], ['across', 45, 700], ['up and down', 30, 700], ['across', 44, 180]]) {
           await page.run('(pass_(), told_.length = 0)');
           const rubbed = await page.run(`(() => {
             const hand = finger_();

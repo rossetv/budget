@@ -13,7 +13,7 @@
   const HALF = 21;
   // How far a finger may stray and still be touching it rather than taking it away.
   const STRAY = 20;
-  // How far beside its body a finger is off it, and how far one that rubs it, or is slow to go, may be before it has left.
+  // How far beside its body a finger is off it, and how far one that is still down may be before it has left.
   const BESIDE = 8;
   const ABOUT = 32;
   // How far a finger comes back on its way to have turned: more than one that trembles does.
@@ -206,13 +206,14 @@
     return false;
   }
 
-  // Whether the hand takes it away: it has left its body behind, and a hoof is pulled off from under it.
+  // Whether the hand takes it away: it has left its body behind, and a hoof is pulled off from under it. Speed tells
+  // nothing before the hand is let go, as a hard rub is as quick on its way out.
   function leaves() {
     if (far() <= STRAY) return false;
     const at = handAt();
     const off = beside(at);
     if (hand.leg) return off > 0 || at[1] > -14;
-    return off > ABOUT || (off > BESIDE && hand.does !== 'stroke' && Math.hypot(...speed(hand.seen.at(-1).t)) > QUICK);
+    return off > ABOUT;
   }
 
   // Looks now and then whether the finger has come to rest. On it, that stores up a jump; for a while beside it, it has
