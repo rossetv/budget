@@ -720,7 +720,18 @@ async function listAndPreview({
       await page.until(`top_().querySelector('.rl-rules').innerText.includes('coffee')`, 'the change');
       expect((await page.run('window.folds_')) === 1, 'the saved rule’s fields went at once');
       await page.settled();
+      // An opened rule asks for its preview a moment later, which finds no rule once it is deleted.
+      await page.run(`(() => {
+        window.previewed_ = false;
+        const real = window.fetch;
+        window.fetch = async (url, init) => {
+          const answer = await real(url, init);
+          if (String(url).includes('/api/rules/preview')) window.previewed_ = true;
+          return answer;
+        };
+      })()`);
       await opened(page, 0);
+      await page.until(`window.previewed_`, 'the preview of the reopened rule');
       await press(page, '.rl-rule.open .catdel');
       await tap(page, 'button', 'Delete rule', 'document');
       await page.until(`top_().querySelectorAll('.rl-rule').length === 2`, 'the rule gone');
