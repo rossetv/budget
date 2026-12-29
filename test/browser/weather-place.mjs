@@ -91,6 +91,31 @@ const SCENE = `(() => {
 // The step of the longitude by latitude, in tenths of a degree.
 const STEPS = [[0, 1], [25, 1], [26, 2], [53, 2], [60, 2], [63, 2], [64, 3], [80, 6], [90, 3600]];
 
+// For the day's first show: a kept place, and what is called for, by the seconds it is asked to play or by name.
+// sessionStorage.due_ has it still to play today at the next load, and holds_ keeps the weather back until letIn_.
+const SHOWS = `{
+  if (!sessionStorage.seen_) { sessionStorage.seen_ = 1; localStorage.weather = '{"latitude":50,"longitude":-35}'; }
+  if (sessionStorage.due_) {
+    localStorage.setItem('piggy-visit', JSON.stringify({ ...JSON.parse(localStorage.getItem('piggy-visit')), weather: '' }));
+    delete sessionStorage.due_;
+  }
+  if (sessionStorage.holds_) {
+    const ask = window.fetch;
+    window.fetch = (url, options) =>
+      String(url) === '/api/weather' ? new Promise((done) => (window.letIn_ = () => done(ask(url, options)))) : ask(url, options);
+  }
+  window.shows_ = [];
+  addEventListener('DOMContentLoaded', () => {
+    if (!window.budget?.air) return;
+    const { air, sky } = budget;
+    const { start } = air;
+    air.start = (seconds) => (shows_.push(seconds), start(seconds));
+    const { plays, show } = sky;
+    sky.plays = (...args) => (shows_.push('plays'), plays(...args));
+    sky.show = () => (shows_.push('show'), show?.());
+  });
+}`;
+
 export default async function weatherPlace(helpers) {
   const { withState, check, open, reload, finished, expect, quoted, inProfile, pause } = helpers;
   const narrow = { width: 390, height: 844 };
@@ -380,6 +405,97 @@ export default async function weatherPlace(helpers) {
         await says(words);
       }
       await finished(page, ['429', '502']);
+    });
+  });
+
+  // The full show of the sunny day there is, however it was called for.
+  const full = (page) => page.run(`shows_.filter((x) => x === budget.air.PLAYS.sun || x === 'show' || x === 'plays')`);
+  const there = (page) => page.until(`budget.air.kind === 'sun' && !budget.whereabouts.asking`, 'the weather');
+  // Opened again at an address, with the day's show still to come.
+  const due = async (page, hash, more = '') => {
+    await page.until(`!!localStorage.getItem('piggy-visit')`, 'the record');
+    await page.run(`sessionStorage.due_ = 1; ${more} history.replaceState(null, '', location.pathname + ${quoted(hash)})`);
+    await reload(page);
+  };
+
+  await withState('usual', '', async (dev) => {
+    await check('weather plays its first show of the day on the page the app opened at, and not again on the budget', async () => {
+      const page = await device(dev, SHOWS);
+      await due(page, '#/settings');
+      await there(page);
+      expect(quoted(await full(page)) === quoted([6]), `on the page: ${quoted(await full(page))}`);
+      expect(!(await page.run('budget.piggy.skyDue()')), 'it is still to play');
+      await finished(page);
+    });
+
+    await check('weather that comes after the person left the budget waits for them there', async () => {
+      const page = await device(dev, SHOWS);
+      await due(page, '', 'sessionStorage.holds_ = 1;');
+      await page.until(`!!window.letIn_ && !document.querySelector('.week.blank')`, 'the figures, and no weather yet');
+      await page.run(`void budget.push('settings')`);
+      await page.run('letIn_()');
+      await there(page);
+      expect(quoted(await full(page)) === quoted([]), `over the budget: ${quoted(await full(page))}`);
+      await page.run('history.back()');
+      await page.until(`shows_.includes('plays')`, 'the show on the budget, with the piggy');
+      expect(!(await page.run(`shows_.includes('show')`)), 'played without the piggy');
+      await finished(page);
+    });
+
+    await check('weather with less motion plays no show as the app opens on a page', async () => {
+      const page = await open(dev.address, narrow, false, async (p) => {
+        await p.send('Page.addScriptToEvaluateOnNewDocument', { source: SHOWS + DEVICE });
+        await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      });
+      await due(page, '#/settings');
+      await there(page);
+      expect(quoted(await full(page)) === quoted([]), quoted(await full(page)));
+      await finished(page);
+    });
+  });
+
+  await withState('goals-usual', '', async (dev) => {
+    await check('weather plays on the view the app is come back to after a night', async () => {
+      const page = await device(dev, SHOWS);
+      await there(page);
+      await page.until(`shows_.includes('plays') && budget.deck.on`, 'the first day, and the views');
+      await page.run(`(() => {
+        budget.deck.to(1);
+        shows_.length = 0;
+        const Real = Date;
+        let on = 0;
+        window.Date = class extends Real {
+          constructor(...args) {
+            super(...(args.length ? args : [Real.now() + on]));
+          }
+          static now() {
+            return Real.now() + on;
+          }
+        };
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+        on = 24 * 3600e3;
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      })()`);
+      await page.until(`shows_.includes('show')`, 'the show on the view');
+      expect(!(await page.run('budget.piggy.skyDue()')), 'it is still to play');
+      await finished(page);
+    });
+  });
+
+  await withState('new-admin', '', async (dev) => {
+    await check('weather comes to the screen with nothing to show from a kept place, and asks for none without one', async () => {
+      const page = await open(dev.address, narrow, false, (p) => p.send('Page.addScriptToEvaluateOnNewDocument', { source: SHOWS + DEVICE }));
+      await there(page);
+      expect(quoted(await full(page)) === quoted([6]), `with nothing to show: ${quoted(await full(page))}`);
+      expect((await page.run('asked_')) === 0, 'the device was asked');
+      await page.run(`localStorage.removeItem('weather')`);
+      await reload(page);
+      await page.until(`!!document.querySelector('#home.new .first')`, 'the screen');
+      await page.settled();
+      expect(quoted(await page.run('[asked_, sent_, budget.air.kind || ""]')) === quoted([0, [], '']), 'asked for a location with no figures');
+      await finished(page);
     });
   });
 }

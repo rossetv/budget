@@ -25,6 +25,7 @@
 
   let rec = load();
   let todo = false; // whether something may still be due
+  let elsewhere; // whether the app was opened on another screen than the budget's; unset until the first figures
   let nod = false; // for ordinary new purchases; unlike the rest it does not wait
   let onStage = false; // whether the scene under way holds any of it
   let walk = null; // asking the bank: null, 'asked', 'out' once it has set off, then 'found' or 'failed'
@@ -238,6 +239,8 @@
   }
 
   function figures(before, page) {
+    // The first figures come once the pages of the address the app was opened at are up.
+    elsewhere ??= gone();
     if (!page) return;
     // Another person's record, an old one or one of another make goes at once, whether or not there are figures to start another.
     if (rec && (rec.version !== VERSION || rec.me !== page.me || !(Date.now() - rec.at < FORGOTTEN))) {
@@ -425,6 +428,19 @@
   // ---- what it was saying when the budget was left
 
   const gone = () => budget.stack.length > 0 || !!budget.deck?.away;
+
+  // The day's first weather plays on the screen the app was opened on. Away from the budget the piggy has no part in
+  // it. Opened on the budget, it waits for the piggy there, wherever the person goes meanwhile. Where no figures have
+  // yet made a record to remember it by, it plays at every opening.
+  function greets() {
+    const none = budget.home.classList.contains('new');
+    if (calm() || !skyKnown() || (rec && !skyDue()) || !(none || (elsewhere && gone()))) return;
+    if (none || budget.stack.length) budget.air.start(budget.air.PLAYS[budget.air.kind]);
+    else budget.sky.show();
+    if (!rec) return;
+    rec.weather = today();
+    save();
+  }
 
   // It has been read, or something has cut it. Where a view or a page took the budget away meanwhile it is due again as
   // if it had never begun; cut by a hand it counts as seen.
@@ -750,7 +766,10 @@
 
   addEventListener('visibilitychange', () => {
     if (document.hidden) hiddenAt = Date.now();
-    else if (hiddenAt && Date.now() - hiddenAt >= AWAY) bigAt = 0;
+    else if (hiddenAt && Date.now() - hiddenAt >= AWAY) {
+      bigAt = 0;
+      elsewhere = gone(); // coming back after so long is opening it again
+    }
   });
 
   Object.assign(budget.piggy, {
@@ -758,6 +777,7 @@
     // Whether the weather has yet to play today.
     skyDue,
     weathered: safely(() => {
+      greets();
       todo = true;
       schedule(0);
     }),
