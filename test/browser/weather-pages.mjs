@@ -776,6 +776,22 @@ export default async function weatherPages({ withState, check, open, finished, e
       await finished(page);
     });
 
+    await check('weather-pages a window made wider and narrower step by step leaves every flake where it is', async () => {
+      const page = await ready(dev, { size: computer });
+      await byHand(page, scene('snow'));
+      await run(page, 2);
+      const where = () => page.run(`budget.air.falls.map(({ x, y }) => x + ' ' + y).join()`);
+      const before = await where();
+      for (const width of [1300, 1330, 1290]) {
+        await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+        await page.until(`innerWidth === ${width}`, 'the new size');
+        // The page is told of it with the next frame.
+        await page.run('new Promise((done) => requestAnimationFrame(() => setTimeout(done)))');
+        expect(before && (await where()) === before, `they jump as the window is made ${width} wide`);
+      }
+      await finished(page);
+    });
+
     await check('weather-pages the weather that goes and comes while a page is open takes its sky along', async () => {
       const page = await ready(dev);
       await push(page, 'settings');
