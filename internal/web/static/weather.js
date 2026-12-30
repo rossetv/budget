@@ -1096,7 +1096,9 @@
     clearTimeout(rolling);
     rolling = setTimeout(() => {
       week.classList.remove('rolls');
-      recut();
+      // Not yet laid anew at another size, as under a page, it is as soon as it can be.
+      if (turned) refit();
+      else recut();
     }, 1100);
   }
 
@@ -1112,8 +1114,6 @@
   }
   function refit() {
     if (!air.kind || budget.deck?.moving || budget.covered(home) || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
-    // A figure set in another size to fit the window has its digits move to their new places.
-    if (turned && cap.getAnimations({ subtree: true }).some((a) => a.transitionProperty === 'width')) rolls();
     turned = false;
     if (home.scrollTop >= 1) {
       fitLow();
@@ -1175,6 +1175,8 @@
     turned = true;
     soon(250);
   });
+  // A figure set in another size to fit the window has its digits move to their new places.
+  cap.addEventListener('transitionrun', (e) => air.kind && turned && e.propertyName === 'width' && rolls());
   // A phone turned while a page was open: the new size is there as soon as the page uncovers any of it.
   budget.pageMoves.on(() => turned && refit());
   home.addEventListener('scroll', () => soon(250), { passive: true });

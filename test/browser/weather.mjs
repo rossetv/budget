@@ -1018,15 +1018,18 @@ export default async function weather(helpers) {
       // The digits roll again when the figure's size changes.
       await page.run(`document.querySelector('.big .num').classList.remove('still')`);
       for (const size of [[844, 390], [390, 844]]) {
-        // What there is as the sky takes the width, and whether that was sooner than words are waited for: both by the page's own clock.
+        // Whether the snow is off the digits as they start to move and as the sky takes the width, and whether that is
+        // sooner than words are waited for, by the page's own clock.
         await page.run(`void (window.seen_ = new Promise((done) => addEventListener('resize', () => {
           let late = false;
+          let bare;
+          const off = () => getComputedStyle(document.querySelector('.wx-caps')).opacity === '0';
           setTimeout(() => (late = true), 800);
+          document.addEventListener('transitionrun', (e) => e.propertyName === 'width' && e.target.closest('.big') && (bare ??= off()));
           const look = () => {
             const [sky, hero] = ${WIDTHS};
             if (sky !== hero) return setTimeout(look, 10);
-            const moving = document.querySelector('.big').getAnimations({ subtree: true }).some((a) => a.transitionProperty === 'width');
-            done({ late, moving, bare: getComputedStyle(document.querySelector('.wx-caps')).opacity === '0' });
+            done({ late, moving: bare !== undefined, bare: bare && off() });
           };
           setTimeout(look, 10);
         }, { once: true })))`);
