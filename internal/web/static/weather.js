@@ -66,6 +66,8 @@
   const fit = (canvas, w, hh) => (canvas.style.width === `${w}px` && canvas.style.height === `${hh}px`) || size(canvas, w, hh);
   // From the corner of what a sky is in.
   const from = (outer, boxes) => boxes.map(({ left, right, top, width, height }) => ({ left: left - outer.left, right: right - outer.left, top: top - outer.top, width, height }));
+  // Words by the height that the bar has on their view.
+  const above = (stands, boxes) => boxes.map((box) => ({ ...box, stands }));
   const budgetWords = () => skyArt.words(week, WORDS);
   const names = () => skyArt.words(cap, '.sw-names');
   const sheetWords = ({ name, face: title, say }) => [
@@ -108,7 +110,7 @@
     const outer = hero.getBoundingClientRect();
     cuts = standing((sheets) => {
       const stays = from(outer, names());
-      const views = [words, ...sheets.map((sheet) => from(outer, sheetWords(sheet)))];
+      const views = [words, ...sheets.map((sheet) => above(barY + budget.deck.sinks, from(outer, sheetWords(sheet))))];
       // All that is written on any view and the picture, for what stands still and must keep clear of all of it.
       const me = $('.me', cap);
       sky.words = [...stays, ...views.flat(), ...(me ? from(outer, [me.getBoundingClientRect()]) : [])];
@@ -131,11 +133,11 @@
     fit(pictured, W, H);
     ground.style.top = `${bar.offsetTop - UP}px`;
     // While another view is on, the budget's own things are pushed about.
-    if (!own || own.W !== W || (!budget.deck?.away && !budget.deck?.moving)) own = { W, lines: from(outer, budgetWords()), tops: skyArt.tops(digits(), outer) };
+    if (!own || own.W !== W || (!budget.deck?.away && !budget.deck?.moving)) own = { W, lines: above(barY, from(outer, budgetWords())), tops: skyArt.tops(digits(), outer) };
     const me = $('.me', cap)?.getBoundingClientRect();
     face = me && { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 };
     lastLine = 0;
-    for (const { top, right } of own.lines) if (top < barY && top > barY - 90) lastLine = right;
+    for (const { top, right, stands } of own.lines) if (top < stands && top > stands - 90) lastLine = right;
     cutSky(own.lines);
     makeRoom();
     const tops = standing((sheets) => sheets.map((sheet) => skyArt.tops(digits(sheet), outer)));
@@ -204,6 +206,11 @@
   // A view slides to another: the sky and the ground stand still, and what is cut out and what lies on figures go by.
   function slides() {
     const p = budget.deck?.where || 0;
+    // Come to rest with the bar at another height, the hills go over to there.
+    if (cuts && !budget.deck?.moving && Math.abs(bar.getBoundingClientRect().top - hero.getBoundingClientRect().top - barY) >= 0.5) {
+      if (!calm()) fades(sky.still);
+      refit();
+    }
     if (p === at) return;
     at = p;
     if (!air.kind || pending !== null || !cuts) return;
@@ -322,7 +329,7 @@
   function makeRoom() {
     // While it is scrolled they are not where they stand.
     if (cap.style.getPropertyValue('--p') > 0) return;
-    const over = sky.words.filter(({ top }) => top < barY).map((r) => ({ up: barY - r.top - r.height, right: r.right - MARGIN }));
+    const over = sky.words.filter(({ top, stands = barY }) => top < stands).map((r) => ({ up: (r.stands ?? barY) - r.top - r.height, right: r.right - MARGIN }));
     under = Math.max(0, ...over.filter(({ up }) => up < 24).map(({ right }) => right));
     if (ball) ball.x = Math.max(ball.x, ballFrom());
     const [now, was] = [Math.min(HIGHEST + 10, ...over.map(({ up }) => up)), depth()];

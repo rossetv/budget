@@ -114,6 +114,12 @@ export default async function weather(helpers) {
     await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   }
 
+  // A view of the deck at rest, with the piggy stood where it goes.
+  async function toView(page, id) {
+    await page.run(`budget.deck.to('${id}')`);
+    await page.until(`budget.deck.id === '${id}' && !budget.deck.moving && !budget.piggy.pet.act && !budget.piggy.pet.queue.length`, `the ${id} view`);
+  }
+
   await withState('pace', '', async (dev) => {
     await check('weather it plays at full as long as each was drawn, and is gentle until then', async () => {
       const page = await home(dev);
@@ -734,11 +740,6 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
-    // A view of the deck at rest, with the piggy stood where it goes.
-    async function toView(page, id) {
-      await page.run(`budget.deck.to('${id}')`);
-      await page.until(`budget.deck.id === '${id}' && !budget.deck.moving && !budget.piggy.pet.act && !budget.piggy.pet.queue.length`, `the ${id} view`);
-    }
     // How much of the mask covers what is on show, at its least, near each end and in the middle: 255 is all of it,
     // so that nothing falls there.
     const cleared = (name, selector) => `(() => {
@@ -1214,6 +1215,29 @@ export default async function weather(helpers) {
         budget.apply(next, false);
       })()`);
       await page.until(`${HEIGHT} > 22`, 'the snow to rise');
+      await finished(page);
+    });
+  }, '2027-02-24');
+
+  await withState('swipe-edges', '', async (dev) => {
+    await check('weather a third line under the net worth stands over the bar and the snow on it, as deep as ever', async () => {
+      const page = await home(dev);
+      await page.until(`budget.deck.on && !!document.querySelector('.sw-out')`, 'the views');
+      await byHand(page, scene('snow', { level: 1 }));
+      const bar = () => page.run(`document.querySelector('.week .bar').getBoundingClientRect().top`);
+      const stood = await bar();
+      for (const id of ['worth', 'savings', 'budget']) {
+        await toView(page, id);
+        if (id === 'worth') {
+          const line = await page.run(`document.querySelector('.sw-say:not([hidden]) .sw-out').getBoundingClientRect().bottom`);
+          expect(line < (await bar()) - 20, `the line ends at ${line}, and the bar begins at ${await bar()}`);
+        }
+        // What the piggy throws up as it goes comes down again.
+        await page.run('budget.air.run(3)');
+        const [high, over] = [await page.run(HEIGHT), await page.run(COVERED)];
+        expect(high > 20 && over === 0, `on ${id} the snow is ${high} high, over ${over} dots of the words`);
+      }
+      expect((await bar()) === stood, 'on the budget the bar stands elsewhere than before');
       await finished(page);
     });
   }, '2027-02-24');

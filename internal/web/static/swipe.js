@@ -221,6 +221,7 @@
   let spent = 0; // of the budget: the room the bar leaves for it, gone once all is in view
   let cams = [];
   let width = 0;
+  let lift = 0; // how much lower than on the budget's view the bar stands on the others
 
   function build() {
     const counted = groups.flatMap((one) => one.items).filter((row) => row.of.counts && row.worth > 0);
@@ -274,6 +275,9 @@
   function measure() {
     width = bar.clientWidth;
     marks.forEach((mark) => (mark.need = mark.el.offsetWidth));
+    // What is left out is a third line under what is owed, and needs the room of the budget's sentence also where the
+    // budget has none.
+    lift = !wide() && data?.owed && leftOf('worth').length && $('.say', stay).matches('.empty') ? 48 : 0;
     const room = strip.clientWidth - 24 - 38;
     // In a computer's window all the names are in reach at once, and none moves.
     const most = wide() ? 0 : Math.max(0, names.scrollWidth - room);
@@ -373,11 +377,12 @@
 
     // The room under the bar goes from the budget's rows to what the others need.
     foot.style.height = near ? `${lerp(tallFoot, 54 + TALL + 14, near).toFixed(1)}px` : '';
+    stay.style.paddingTop = near && lift ? `${(lift * near).toFixed(1)}px` : '';
     [...names.children].forEach((el, i) => vars(el, { '--on': clamp(1 - Math.abs(p - i), 0, 1).toFixed(3) }));
     const i = clamp(Math.floor(p), 0, last - 1);
     names.style.translate = `${-lerp(ways[i] || 0, ways[i + 1] || 0, clamp(p - i, 0, 1)).toFixed(1)}px 0`;
-    if (near !== drawnNear) {
-      drawnNear = near;
+    if (near !== drawnNear || lift !== drawnLift) {
+      [drawnNear, drawnLift] = [near, lift];
       budget.fit();
     }
     // Drawn anew at rest on the budget's view, nothing has moved for the piggy, which may be asleep.
@@ -390,6 +395,7 @@
     }
   }
   let drawnNear = 0;
+  let drawnLift = 0;
   let tallFoot = 0; // the budget's own, as last seen
 
   // Anything that moves begins here, and ends in rest().
@@ -716,6 +722,10 @@
       return at ? sheets[at - 1].sum : undefined;
     },
     whole: () => ({ bar, parts, camera: () => camera(p) }),
+    // How far the bar still goes down on the way to the other views.
+    get sinks() {
+      return on() ? lift * (1 - clamp(p, 0, 1)) : 0;
+    },
     // Of each view but the budget's, for what is drawn about its words.
     get sheets() {
       return on() ? sheets : [];
