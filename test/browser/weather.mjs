@@ -609,10 +609,11 @@ export default async function weather(helpers) {
         window.band_ = add_('band', { ...skyArt.at(lead), W: lead.clientWidth, H: 100, barY: 80 });
         lead.prepend(band_.sky.moving);
         // Of the part both show, with room for a flake that lies on the floor of the band: whether it is the same, and how
-        // much there is in it. Drawn at another place on its canvas, a flake comes out a shade other.
+        // much there is in it. Drawn at another place on its canvas, a flake comes out a shade other, and the colour of a
+        // pixel that is all but clear says nothing: each counts for as much as it covers.
         window.both_ = () => {
           const [a, b] = [home_, band_].map(({ sky }) => sky.moving.getContext('2d').getImageData(0, band_.sky.y - sky.y, sky.W, 65).data);
-          return { same: a.every((v, i) => Math.abs(v - b[i]) < 16), ink: a.reduce((n, v, i) => n + (i % 4 === 3 && v > 100), 0) };
+          return { same: a.every((v, i) => Math.abs(i % 4 === 3 ? v - b[i] : (v * a[i | 3] - b[i] * b[i | 3]) / 255) < 16), ink: a.reduce((n, v, i) => n + (i % 4 === 3 && v > 100), 0) };
         };
       })()`);
     }
