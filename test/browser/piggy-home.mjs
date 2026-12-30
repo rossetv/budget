@@ -123,6 +123,13 @@ export default async function piggyHome(helpers) {
   const figures = (page, change) =>
     page.run(`(() => { const next = JSON.parse(JSON.stringify(budget.view.page)); const n = next.period.now; ${change}; budget.apply(next); })()`);
 
+  // The phone turned to another size.
+  async function turn(page, { width, height }) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+    await page.until(`innerWidth === ${width}`, `the phone ${width} wide`);
+  }
+  const side = { width: phone.height, height: phone.width };
+
   await withState('goals-usual', '', async (dev) => {
     await check('piggy-home it comes in without widening the page, and follows the end of what is left', async () => {
       const page = await open(dev.address, phone);
@@ -180,28 +187,46 @@ export default async function piggyHome(helpers) {
       const page = await visited(dev);
       // With its clock stopped a walk gets nowhere: only being put there brings it to the end of the bar.
       await page.run('void budget.piggy.pet.stop()');
-      const turn = async ({ width, height }) => {
-        await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
-        await page.until(`innerWidth === ${width}`, `the phone ${width} wide`);
-      };
-      const side = { width: phone.height, height: phone.width };
       // The bar itself may still be on its way to new figures.
       const there = (what) => page.until(AT_END, `the piggy at the end of the bar, ${what}`);
-      await turn(side);
+      await turn(page, side);
       await there('on its side');
-      await turn(phone);
+      await turn(page, phone);
       await there('upright again');
       // Turned as it walks.
       await figures(page, 'next.period.spent += n.budgetLeft / 2; n.balance -= n.budgetLeft / 2; n.budgetLeft /= 2');
       await page.until(`budget.piggy.pet.busy`, 'it to set off');
-      await turn(side);
+      await turn(page, side);
       await there('turned as it walks');
       // Turned during a scene, which goes on: it is put in its place once that is over.
       await page.run(`budget.piggy.play((pet) => [pet.wait(1)])`);
-      await turn(phone);
+      await turn(page, phone);
       expect(await page.run('(budget.piggy.at, budget.piggy.pet.busy)'), 'turning cut the scene short');
       await page.run('pass_()');
       await there('after a scene it was turned during');
+      // Turned as it shakes itself at a worry, it worries on.
+      await figures(page, 'n.pace = { ...n.pace, kind: "runs-out", runsOut: next.period.last, daysBefore: 1 }');
+      await page.until(`budget.piggy.pet.busy`, 'it to shake itself');
+      await turn(page, side);
+      await there('turned as it shakes itself');
+      await page.run('pass_()');
+      const mood = await page.run('pig_().mood');
+      expect(mood === 'worry', `turned as it shook itself, it is ${mood}`);
+      // Turned while it is still on its way in, it does not finish that off the screen.
+      await page.run(`(() => {
+        const foot = budget.home.querySelector('.foot');
+        foot.hidden = true;
+        budget.piggy.at;
+        foot.hidden = false;
+        budget.piggy.at;
+      })()`);
+      expect(await page.run('budget.piggy.entering'), 'it is not on its way in');
+      await turn(page, phone);
+      const off = await page.run(`(budget.piggy.at, document.querySelector('.pet').getBoundingClientRect().left + budget.piggy.pet.x - (${BAR_END}))`);
+      expect(Math.abs(off) < 2, `turned on its way in, it is ${off} pixels from the end of the bar`);
+      expect(!(await page.run(`budget.piggy.entering`)), 'put in its place, it still counts itself on its way in');
+      await page.run('pass_()');
+      await there('once it is in');
       await finished(page);
     });
 
@@ -1002,6 +1027,17 @@ export default async function piggyHome(helpers) {
       await page.until(inCard, 'it on the new card');
       expect(await page.run('budget.piggy.pet.busy'), 'it did not come onto the new card');
       await stands(page, 'notice', '.notice');
+      await finished(page);
+    });
+
+    await check('piggy-home turned as a tap wakes it on the card, it is asleep there still', async () => {
+      const page = await visited(dev);
+      await stands(page, 'notice', '.notice');
+      await page.run(`budget.piggy.pet.stop(); document.querySelector('.pet').click()`);
+      expect((await page.run('pig_().mood')) === 'fine', 'a tap did not wake it');
+      await turn(page, side);
+      const mood = await page.run('(budget.piggy.at, pig_().mood)');
+      expect(mood === 'sleep', `turned as it woke, it is ${mood} on the card`);
       await finished(page);
     });
 

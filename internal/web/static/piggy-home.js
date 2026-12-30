@@ -531,11 +531,11 @@
       const moved = Math.abs(at.x - here.x) > 0.5 || Math.abs(at.y - here.y) > 0.5 || String(at.area) !== String(here.area);
       // A place of another width, as after a turn of the phone, is not walked across: the old spot can be off the screen.
       let turned = here.width !== undefined && here.width !== at.width;
-      // Its way in, or a scene, is over first.
-      if (turned && (entering || playing)) {
+      // A scene is over first; its way in is not, as that too can be off the screen.
+      if (turned && playing) {
         at.width = here.width;
         turned = false;
-      }
+      } else if (turned) entering = false;
       if (moved || turned || at.host !== here.host || !holder.isConnected) put(at);
       if (moved) {
         still = time;
@@ -543,7 +543,11 @@
       }
       here = at;
       if (turned && Math.abs(pet.x - at.x) > 1.5) {
-        if (pet.busy) pet.now();
+        if (pet.busy) {
+          // What is cut short may have had the mood still to set.
+          pet.now();
+          settle();
+        }
         pet.x = at.x;
         pet.wake();
       }
