@@ -12,6 +12,26 @@
   const stack = [];
   const top = () => stack.at(-1);
 
+  // Who hears of a page: 'opened' once it is filled, 'slid' each time it moves, 'left' as it starts to go.
+  const heard = [];
+  const tell = (what, p) => heard.forEach((fn) => fn(what, p));
+  budget.pageMoves = { on: (fn) => heard.push(fn) };
+
+  // A sheet's panel may fill the window. Not while it comes or goes: the screen shows beside it then.
+  function filled() {
+    const slab = $(':scope > .panel:not([inert]) > .slab', sheet);
+    if (!slab) return false;
+    const [a, b] = [slab, sheet].map((el) => el.getBoundingClientRect());
+    return a.top < b.top + 1 && a.left < b.left + 1 && a.right > b.right - 1 && a.bottom > b.bottom - 1;
+  }
+
+  // Whether something stands still over el, the home or a page. A page on its way out is no longer in the stack.
+  budget.covered = (el) => {
+    if ($('.viewer:not([inert])', sheet) || filled()) return true;
+    const at = stack.findIndex((p) => p.el === el);
+    return (at >= 0 || el === home) && stack.slice(at + 1).some((p) => p.x === 0);
+  };
+
   // ---- people, ways of paying and the rest of Settings, read ahead so that a page opens at once
 
   let house = null;
@@ -60,12 +80,21 @@
 
   // ---- the stack
 
+  // How far a page scrolls before something is under its bar. The white bar of Goals, Plan and Trends stays white
+  // until their card gets there. It is measured once, and again in a window of another size.
+  function reach(el) {
+    const card = $(':scope > .deck:not(.sw, .banded) > .deck-card', el);
+    return card ? Math.max(0, card.offsetTop - $(':scope > .deck > .lead', el).offsetHeight) : 6;
+  }
+  addEventListener('resize', () => stack.forEach((p) => (p.reach = undefined)));
+
   function place(p, x) {
     const f = 1 - x / app.clientWidth;
     p.el.style.transform = `translate3d(${x}px,0,0)`;
     p.under.style.transform = `translate3d(${-26 * f}%,0,0)`;
     p.veil.style.opacity = 0.34 * f;
     p.x = x;
+    tell('slid', p);
   }
 
   // atOnce shows the page where it ends up, without its way in.
@@ -77,11 +106,12 @@
     if (p.back?.closest('.menu')) p.back = $('.me', p.back.closest('.acct'));
     sheet.before(veil, el);
     // A page that opens in colour has its bar clear until something goes under it.
-    el.addEventListener('scroll', () => el.classList.toggle('tight', el.scrollTop > 6), { passive: true });
+    el.addEventListener('scroll', () => el.classList.toggle('tight', el.scrollTop > (p.reach ??= reach(el))), { passive: true });
     p.under.inert = true;
     pill.inert = true;
     stack.push(p);
     fill(p);
+    tell('opened', p);
     if (atOnce) place(p, 0);
     else {
       place(p, app.clientWidth);
@@ -121,6 +151,7 @@
     top()?.shown?.();
     budget.piggy?.moved();
     budget.follow();
+    tell('left', p);
     const end = () => {
       p.el.remove();
       p.veil.remove();
@@ -196,7 +227,19 @@
       h('.lead-end', action),
     );
   }
-  const page = (title, parts, action, back) => h('.in', bar(title, action, back), parts);
+  // A page with no card has a blue bar of its own, the paper drawn up under it.
+  function band(el, on = true) {
+    el.classList.toggle('banded', on);
+    const lead = $(':scope > .lead', el);
+    const sky = $(':scope > .lead-sky', lead);
+    if (on && !sky) lead.prepend(h('.lead-sky', kit.sky(), h('i.lead-lip')));
+    else if (!on) sky?.remove();
+  }
+  function page(title, parts, action, back) {
+    const el = h('.in', bar(title, action, back), parts);
+    band(el);
+    return el;
+  }
   // It reads the page being drawn, which may not be the one on top: a form can be open above it.
   let drawing = null;
   const below = () => stack[(drawing ? stack.indexOf(drawing) : stack.length - 1) - 1];
@@ -230,6 +273,7 @@
   const own = new Set();
   const NAMED = { profile: 'Your profile', cards: 'Your cards' };
   function fill(p) {
+    p.reach = undefined;
     if (!house && !own.has(p.name)) {
       const bones = [70, 52, 64].map((width) =>
         h(
@@ -565,6 +609,6 @@
     }));
 
   Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse, screen, register, views: VIEWS });
-  Object.assign(budget, { bar, nameHome, page, plainPage, section, readHouse, readAgain, getHouse: () => house, saveButton, marks, saving, goRow, segments });
+  Object.assign(budget, { bar, band, nameHome, page, plainPage, section, readHouse, readAgain, getHouse: () => house, saveButton, marks, saving, goRow, segments });
   budget.pageWords = { top, fill, redraw, plus, fact, editRow, seen, save, length, shortDay, longDay, connectTitle, allAccounts, readAccounts, beside, refuse, REFUSED };
 }

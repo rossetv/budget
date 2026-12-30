@@ -1082,6 +1082,55 @@ li.topup .buy {
   max-width: 560px;
   margin: auto;
 }
+
+/* a page with no card: its bar is blue across the page, with the paper drawn up over its lower edge, and stays there
+   while the page scrolls under it */
+.over:has(> .in.banded) {
+  padding-top: 0;
+  scroll-padding-top: 96px;
+}
+/* On a narrow screen a long title makes the bar taller, and what is scrolled to must still clear it. */
+@container app (max-width: 479.9px) {
+  .over:has(> .in.banded) {
+    scroll-padding-top: 134px;
+  }
+}
+.over > .in.banded > .lead {
+  /* A long title takes more lines, and the bar grows with it. */
+  height: auto;
+  min-height: 96px;
+  margin-bottom: 0;
+  padding-top: 6px;
+  padding-bottom: 38px;
+  color: #fff;
+  background: none;
+}
+.over > .in.banded > .lead::before {
+  display: none;
+}
+.over > .in.banded > .lead .backto {
+  color: inherit;
+}
+.over > .in.banded > .lead :focus-visible {
+  outline-color: #fff;
+}
+.over > .in.banded > .lead > .lead-sky {
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 calc(50% - 50cqw);
+  width: 100cqw;
+  pointer-events: none;
+}
+.lead-sky > .sky {
+  inset: 0;
+}
+.lead-lip {
+  position: absolute;
+  inset: auto 0 0;
+  height: 28px;
+  border-radius: 28px 28px 0 0;
+  background: var(--paper);
+}
 .row {
   display: flex;
   align-items: center;
@@ -2704,5 +2753,41 @@ textarea.notefield::placeholder {
   }
   .deck-body .day {
     top: 64px;
+  }
+}
+/* On a phone the card of Goals, Plan or Trends goes under the bar, which is white until it gets there and blue from
+   there on. The bar takes in the room above it, or the card would show there. */
+@container app ((max-width: 759.9px) or (max-height: 559.9px)) {
+  .over:has(> .deck:not(.sw, .banded)) {
+    padding-top: 0;
+  }
+  .over > .deck:not(.sw, .banded) > .lead {
+    min-height: 64px;
+    /* as wide as the window, its words in the column, which is off its middle where a notch takes room at one side */
+    --off: calc((var(--safe-left) - var(--safe-right)) / 2);
+    margin-inline: calc(50% - 50cqw - var(--off)) calc(50% - 50cqw + var(--off));
+    padding-top: 12px;
+    padding-inline: calc(50cqw - 50% + var(--off)) calc(50cqw - 50% - var(--off));
+    transition: color 0.2s;
+  }
+  .over > .deck:not(.sw, .banded) > .lead::before {
+    inset: 0;
+    z-index: -1;
+    background: var(--h1);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .over > .deck:not(.sw, .banded) > .lead .backto {
+    transition: color 0.2s;
+  }
+  .over.tight > .deck:not(.sw, .banded) > .lead,
+  .over.tight > .deck:not(.sw, .banded) > .lead .backto {
+    color: #fff;
+  }
+  .over.tight > .deck:not(.sw, .banded) > .lead::before {
+    opacity: 1;
+  }
+  .over.tight > .deck:not(.sw, .banded) > .lead :focus-visible {
+    outline-color: #fff;
   }
 }

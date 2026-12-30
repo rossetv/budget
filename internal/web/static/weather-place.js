@@ -54,12 +54,14 @@
       }),
     );
 
-  // The words of a scene are cut to the figures, so it waits for them; a page that never has any keeps none.
-  const figures = () =>
+  // The words of a scene are cut to the figures, so it waits for them. orNone: the screen that says there is nothing
+  // to show will do as well, as it has weather too; the first question for a location waits for figures all the same.
+  const figures = (orNone) =>
     new Promise((done) => {
       let tries = 600;
       const look = () => {
-        if (budget.view?.page && !document.querySelector('.week.blank')) done();
+        const none = orNone && budget.home.classList.contains('new');
+        if (budget.view?.page && (none || !document.querySelector('.week.blank'))) done();
         else if (tries--) setTimeout(look, 100);
       };
       look();
@@ -116,7 +118,7 @@
         missed = false;
       }
     }
-    await figures();
+    await figures(true);
     if (mine === turn) ends(scene, missed);
   }
 

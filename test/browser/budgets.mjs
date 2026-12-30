@@ -108,6 +108,7 @@ export default async function budgets({
     });
   }, '2026-10-14');
 
+  // Wednesday 14 October. Near the new year the bar names the year too.
   await withState('usual', '', async (dev) => {
     await check('settings a budget from now on starts on the day picked, which the bar names', async () => {
       const page = await open(dev.address, phone);
@@ -126,7 +127,7 @@ export default async function budgets({
       expect((await periods(page)).at(-1).first === before.at(-1).first, 'the earliest week moved');
       await finished(page, ['status of 404']);
     });
-  });
+  }, '2026-10-14');
 
   const openTracking = async (page) => {
     await openCurrent(page);

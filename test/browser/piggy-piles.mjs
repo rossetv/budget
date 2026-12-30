@@ -57,6 +57,7 @@ const RESTING = {
 };
 
 export default async function piggyPiles({ withState, check, open, finished, phone, expect, quoted, pause }) {
+  // A day on which the household's own spending heaps nothing on the home before a check does.
   await withState('usual', '', async (dev) => {
     const home = async (size = phone, before) => {
       const page = await open(dev.address, size, false, before);
@@ -449,5 +450,5 @@ export default async function piggyPiles({ withState, check, open, finished, pho
       expect(got.wears.specs === 'threed' && got.moving === 0, quoted(got));
       await finished(page);
     });
-  });
+  }, '2026-10-14');
 }

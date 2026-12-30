@@ -20,9 +20,9 @@
   const visiting = () => deck.away || budget.stack.some((p) => PAGES.includes(p.name));
   Object.defineProperty(budget.piggy, 'visiting', { get: visiting });
 
-  // Away from the budget it has its ordinary size and nothing of the budget's about it. What the figures made of it
-  // is kept underneath, and is there again on the budget.
-  const PLAIN = { build: 0, full: 0.6, flesh: 1, broke: false, heap: '', kissed: false, load: 0, wind: 0, stand: null };
+  // Away from the budget it has its ordinary size and nothing of the budget's about it, only the weather's: that is the
+  // same everywhere. What the figures made of it is kept underneath, and is there again on the budget.
+  const PLAIN = { build: 0, full: 0.6, flesh: 1, broke: false, heap: '', kissed: false, stand: null };
   for (const [name, plain] of Object.entries(PLAIN)) {
     let from = pet;
     while (from && !Object.hasOwn(from, name)) from = Object.getPrototypeOf(from);

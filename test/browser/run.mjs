@@ -3,9 +3,11 @@
 // It needs Go and an installed Chrome (or CHROME=/path/to/chrome), and skips with a message without one.
 // MODULE=home runs the checks of home.mjs alone, and ONLY=a pattern those whose names match it.
 // SHARD=0/4 runs the first of four parts of them, SHARD=3/4 the last; together the parts run each check once.
-import { spawnSync } from 'node:child_process';
+// JOBS=7 builds the program once and runs that many shards side by side, each with its own Chrome.
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import accounts from './accounts.mjs';
 import alerts from './alerts.mjs';
@@ -38,6 +40,10 @@ import piggyWeather from './piggy-weather.mjs';
 import piggyWhole from './piggy-whole.mjs';
 import weather from './weather.mjs';
 import weatherPlace from './weather-place.mjs';
+import weatherPages from './weather-pages.mjs';
+import weatherSheet from './weather-sheet.mjs';
+import weatherLooks from './weather-looks.mjs';
+import weatherWalk from './weather-walk.mjs';
 import whole from './whole.mjs';
 import piggyGoal from './piggy-goal.mjs';
 import piggyHome from './piggy-home.mjs';
@@ -69,14 +75,17 @@ const parts = {
   smooth, goals, home, regular, back, people, accounts, assets, holding, prices, plan, insights, 'insights-sheets': insightsSheets,
   purchase, limits, alerts, rules, settings, banks, cards, trends, menu, setup,
   'piggy-bones': piggyBones, 'piggy-size': piggySize, 'piggy-change': piggyChange, 'piggy-acts': piggyActs,
-  'piggy-weather': piggyWeather, 'weather-place': weatherPlace, 'piggy-whole': piggyWhole, whole,
+  'piggy-weather': piggyWeather, 'weather-place': weatherPlace,
+  'weather-pages': weatherPages, 'weather-sheet': weatherSheet, 'weather-looks': weatherLooks, 'weather-walk': weatherWalk,
+  'piggy-whole': piggyWhole, whole,
 };
 
 // About how long a check takes on GitHub, in twos of seconds: by the start of its name where one stands far out
 // from its module, else by its module, and 1 for whatever is not named.
-const slow = { 'deck what a total leaves out': 45, 'settings the first day the page names': 15, 'piggy, ': 10, 'weather words read': 10 };
+const slow = { 'deck what a total leaves out': 45, 'weather-walk every page': 20, 'settings the first day the page names': 15, 'piggy, ': 10, 'weather words read': 10 };
 const weights = {
   whole: 7, 'piggy-pile-hands': 4, 'piggy-visit': 4, weather: 4, 'piggy-acts': 3, 'piggy-goal': 3, 'piggy-weather': 3,
+  'weather-pages': 4, 'weather-sheet': 4, 'weather-looks': 4, 'weather-walk': 4,
   accounts: 2, budgets: 2, cards: 2, goals: 2, holding: 2, insights: 2, 'piggy-piles': 2, purchase: 2, receipts: 2, rules: 2, trends: 2,
 };
 // The module whose checks are being read; none for those written in this file.
@@ -96,6 +105,14 @@ if (!(mine < shards)) {
   process.exit(1);
 }
 
+const jobs = process.env.JOBS;
+if (jobs !== undefined && (!/^[1-9]\d?$/.test(jobs) || shard !== undefined)) {
+  console.log(`JOBS=${jobs} is how many shards to run side by side, from 1 to 99, and goes without SHARD.`);
+  process.exit(1);
+}
+// The program that a run with JOBS has built for each of its shards.
+const prebuilt = process.env.PREBUILT;
+
 const chromePath = findChrome();
 if (!chromePath) {
   console.log('skipped: no Chrome found; set CHROME to its path to run these checks');
@@ -103,11 +120,52 @@ if (!chromePath) {
 }
 
 const scratch = tempFolder('budget-browser-');
-const binary = join(scratch, 'dev');
-const built = spawnSync('go', ['build', '-o', binary, './cmd/dev'], { cwd: root, stdio: 'inherit' });
-if (built.status !== 0) {
+const binary = prebuilt ?? join(scratch, 'dev');
+if (!prebuilt && spawnSync('go', ['build', '-o', binary, './cmd/dev'], { cwd: root, stdio: 'inherit' }).status !== 0) {
   removeFolder(scratch);
   process.exit(1);
+}
+if (jobs) process.exit(await sideBySide(Number(jobs)));
+
+// Runs this file once for each shard, all at once, and gives the status to end with.
+async function sideBySide(count) {
+  const running = [];
+  // A run that is stopped takes its shards with it.
+  process.on('exit', () => running.forEach((child) => child.kill('SIGTERM')));
+  const failed = [];
+  let ran = 0;
+  await Promise.all(
+    Array.from({ length: count }, (_, i) => {
+      const env = { ...process.env, JOBS: undefined, SHARD: `${i}/${count}`, PREBUILT: binary };
+      const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      running.push(child);
+      let finished = false;
+      for (const stream of [child.stdout, child.stderr]) {
+        createInterface({ input: stream }).on('line', (line) => {
+          console.log(`[${i}] ${line}`);
+          if (line.startsWith('FAIL  ')) failed.push(`[${i}] ${line.slice(6)}`);
+          const summary = line.match(/^shard \S+ ran (\d+) of \d+ checks$/);
+          if (summary) {
+            finished = true;
+            ran += Number(summary[1]);
+          }
+        });
+      }
+      return new Promise((done) => {
+        child.on('close', (status, signal) => {
+          if (!finished) failed.push(`[${i}] the shard did not finish, ending with ${signal ?? `status ${status}`}`);
+          done();
+        });
+      });
+    }),
+  );
+  removeFolder(scratch);
+  if (process.env.ONLY && !ran && !failed.length) {
+    console.log(`\nONLY=${process.env.ONLY} matches no check`);
+    return 1;
+  }
+  console.log(failed.length ? `\n${failed.length} failed, ${ran} checks run:\n${failed.join('\n')}` : `\nall ${ran} checks passed`);
+  return failed.length ? 1 : 0;
 }
 
 // In the page: the screen on top, an element on it by its text, and how far anything spills sideways.
@@ -3070,7 +3128,8 @@ try {
 }
 if (shard !== undefined) {
   console.log(`\nshard ${shard} ran ${checks} of ${found} checks`);
-  if (!checks) {
+  // Side by side, a narrowed run can leave some shards without a check.
+  if (!checks && !prebuilt) {
     console.log('a shard with nothing to run checks nothing: ask for fewer shards');
     process.exit(1);
   }

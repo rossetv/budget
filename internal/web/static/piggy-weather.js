@@ -48,19 +48,24 @@
     'w-leaves': { hat: 'beret', wrap: { cut: 'neck', rim: '#e59a3c', wide: 6 }, neck: flying },
   });
 
-  // For what falls, a feast's outfit goes first, then the hour and the page, then the weather, then the season.
+  // It stays dressed for the weather wherever it goes. A feast's outfit goes first, then the night's, then the
+  // weather, before what a page or the season would put on.
   const usual = PiggyClothes.outfitFor;
   PiggyClothes.outfitFor = (day, place) => {
-    const sky = budget.sky;
-    if (!sky?.kind) return usual(day, place);
-    // This week's home: the weather is not drawn anywhere else.
-    const home = ['bar', 'cap', 'notice'].includes(place) && !budget.view?.ago;
+    const kind = budget.air?.kind;
+    if (!kind) return usual(day, place);
     // Bones cannot wear what a feast would have them in, so in snow theirs stays.
-    if (budget.piggy.pet.bony) return sky.kind === 'snow' && home ? 'w-bones' : 'bare';
-    const feast = !PiggyClothes.isLate(day) && PiggyClothes.feastOn(day);
+    if (budget.piggy.pet.bony) return kind === 'snow' ? 'w-bones' : 'bare';
+    if (PiggyClothes.isLate(day)) return usual(day, place);
+    const feast = PiggyClothes.feastOn(day);
     if (feast) return feast;
-    const worn = sky.outfit;
-    return home && !PiggyClothes.isLate(day) && OUTFITS[`w-${worn}`] ? `w-${worn}` : usual(day, place);
+    const worn = `w-${budget.sky.outfit}`;
+    if (!OUTFITS[worn]) return usual(day, place);
+    if (place !== 'sheet') return worn;
+    // On a sheet it reads, in its weather clothes.
+    const reads = `${worn} reader`;
+    OUTFITS[reads] ||= { ...OUTFITS[worn], specs: OUTFITS.reader.specs };
+    return reads;
   };
 
   // Beech, oak and maple, here and in weather.js.
@@ -123,9 +128,9 @@
     // What lies on it goes with it.
     paintLoad() {
       if (!this.laid) return;
-      const kind = LOADS[budget.sky?.kind];
+      const kind = LOADS[budget.air?.kind];
       const much = kind ? Math.ceil(this.load * 8) / 8 : 0;
-      const now = `${budget.sky?.kind} ${much} ${this.outfit}`;
+      const now = `${budget.air?.kind} ${much} ${this.outfit}`;
       for (const { parts, back, head, nose } of this.laid) {
         if (now !== this.laden) {
           const hat = { woolly: this.wears.hat === 'woolly', x: 0, y: -5, w: 9 };

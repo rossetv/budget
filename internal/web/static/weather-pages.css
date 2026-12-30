@@ -1,0 +1,55 @@
+/* The sky on the pages over the home, on "nothing to show" and on the panels that fill the window. None of it takes
+   a touch. */
+
+/* on the paper drawn up over it, on a computer too; held by the card's foot, so that it goes along as the card grows */
+.wx.wx-edge.wx-page {
+  display: block;
+  top: auto;
+  bottom: -8px;
+}
+.wx-foot {
+  bottom: 0;
+}
+.deck-card > .wx-edge {
+  z-index: 1;
+}
+/* a page has no small header of its own to fade under: what lies on its figure is over the words and stays */
+.deck-card > .wx.wx-caps,
+.first > .wx.wx-caps {
+  z-index: 1;
+  opacity: 1;
+  transform: none;
+}
+.first:has(.menu:not([hidden])) > .wx.wx-caps {
+  opacity: 0;
+}
+/* the sky in the bar over a scrolled card, behind its words; it comes and goes with the bar's own colour */
+.lead > .wx-bar {
+  z-index: -1;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.2s,
+    visibility 0.2s;
+}
+.over.tight .lead > .wx-bar {
+  opacity: 1;
+  visibility: visible;
+}
+/* a sign set over a figure while its upper edge is measured */
+.wx-sign {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+}
+/* these come in by the style alone, and are measured where they will stand */
+.first.wx-measures *,
+.panel.wx-measures * {
+  translate: none !important;
+  transform: none !important;
+}
+/* the sky of a panel keeps to the window's corners */
+.recap .slab,
+.gl-done .slab {
+  overflow: hidden;
+}

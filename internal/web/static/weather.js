@@ -1,14 +1,14 @@
 'use strict';
-// The weather on the coloured part of the home screen. Five drawings: the sky behind the words, what moves in it, what
-// lies on the bar, on the edge of the list, and on top of the figures and the picture. It is drawn while it plays, which
-// is for a few seconds, and then not at all: what was drawn last stays.
-//
-// Two rules keep the page as it is. Whatever is lighter or of another colour is wiped away behind every word, by a
-// soft mask cut to the words themselves; and what is laid over the whole of the colour only darkens it.
+// The weather on the coloured part of the home screen: its own piece of sky, with what lies on the bar, on the edge of
+// the list, and on top of the figures and the picture, and what the piggy and a hand do to it. It plays at full for
+// a few seconds, and then gently for as long as it is seen.
 {
-  const { $, h, calm } = kit;
-  const { home, app, cap } = budget;
+  const { $, calm, vars } = kit;
+  const { home, app, cap, air, skyArt } = budget;
   const { pet, play, hands } = budget.piggy;
+  const { layer, size, stamp, bit } = skyArt;
+  const { leaves, mist, pigCloud } = skyArt.sprites;
+  const { PLAYS } = air;
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const smooth = (u) => u * u * (3 - 2 * u);
@@ -16,463 +16,224 @@
   // The same picture every time, for what stands still.
   const seeded = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
-  // Seconds that it plays as the page opens, and at a touch.
-  const PLAYS = { snow: 9, rain: 7, sun: 6, cloud: 8, leaves: 8, fog: 9, thunder: 12 };
+  // Seconds that it plays at a touch.
   const AGAIN = 4.5;
-  const EASE = 1.6;
   // How far the drawing on the bar goes up from the top of it: to under the words, and no further.
   const UP = 54;
   const DOWN = 7;
   const MARGIN = 24;
 
-  const layer = (name) => h(`canvas.wx.wx-${name}`, { 'aria-hidden': 'true' });
-  const [still, moving, ground, edge, caps] = ['still', 'moving', 'ground', 'edge', 'caps'].map(layer);
+  const sky = budget.skyIn({ name: 'home', sort: 'home' });
+  // The blue of the small header of a scrolled screen is a low sky of its own: the big one is not seen then.
+  const low = budget.skyIn({ name: 'cap', sort: 'band' });
+  for (const one of [sky, low]) one.scratch = one.masks[0].canvas;
+  const [ground, edge, caps, pictured] = ['ground', 'edge', 'caps', 'caps'].map(layer);
+  // What lies on the picture stands still with it, and what lies on a figure goes with the figure.
+  pictured.classList.add('wx-face');
+  const layers = [sky.still, sky.moving, ground, edge, caps, pictured, low.still, low.moving];
+  let others = []; // what lies on the figure of each view but the budget's: { canvas, tops }
   const week = $('.week', home);
   const hero = $('.hero', home);
   const foot = $('.foot', home);
   const bar = $('.bar', foot);
   const paper = $('.paper', home);
-  const [S, M, G, E, C] = [still, moving, ground, edge, caps].map((c) => c.getContext('2d'));
+  const capbg = $('.capbg', cap);
+  const [G, E, C, F] = [ground, edge, caps, pictured].map((c) => c.getContext('2d'));
 
   let [W, H, barY, barW] = [0, 0, 0, 0];
   let lastLine = 0; // how far the last line of words above the bar goes
-  const mask = document.createElement('canvas');
   const stats = { frames: 0, total: 0 };
 
-  let kind = '';
-  const rainy = () => kind === 'rain' || kind === 'thunder';
-  let scene = {}; // what `set` was last given
-  const night = () => !!scene.night;
-  // Under a dry sky there lies what the last weather left.
-  const dry = () => kind === 'sun' || kind === 'cloud';
-  // A wind that would take leaves along, where there are none to take.
-  const windy = () => dry() && !!scene.windy;
-  // The earlier weeks and months are not today's: nothing of the weather there.
-  const past = () => week.dataset.tone === 'past' || !!budget.deck?.away;
   let pending = null; // there are no figures to cut it to yet: whether it is to play when there are
   let drawn = ''; // what it was cut to
-  const lying = () => (dry() ? wet?.kind : rainy() ? 'rain' : kind);
-  let left = 0; // seconds still to play
-  let power = 0; // 1 while it plays, easing to nothing
-  let time = 0;
-  let frame = 0;
-  let last = null;
-  let bits = []; // whatever falls or flies
+  let bits = []; // whatever falls or flies here and nowhere else, by where it is in this sky
   let begins = false; // whether it stands as its scene begins, which is still to play
-  let owed = 0;
   let dirty = false; // what lies on the bar has changed
+
+  let face = null; // the picture: { x, y, r }
+  // Of the budget's view, as last seen at rest there: the words and the upper edges of the digits.
+  let own = null;
+  // What is cut out of each sky: the names of the views, which stay, and the words of each view, which go by.
+  let cuts = null;
+  let lowCuts = null;
+  let at = 0; // where the views were, as last drawn
 
   // ---- its measure
 
-  function size(canvas, w, hh) {
-    const scale = Math.min(2, devicePixelRatio || 1);
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round(hh * scale);
-    Object.assign(canvas.style, { width: `${w}px`, height: `${hh}px` });
-    canvas.getContext('2d').setTransform(scale, 0, 0, scale, 0, 0);
+  const WORDS = '.cap h1, .sync, .big, .say, .split';
+  const SHEETS = '.sw-names, .sw-face, .sw-say';
+  // Sizing a canvas empties it, which would be seen.
+  const fit = (canvas, w, hh) => (canvas.style.width === `${w}px` && canvas.style.height === `${hh}px`) || size(canvas, w, hh);
+  // From the corner of what a sky is in.
+  const from = (outer, boxes) => boxes.map(({ left, right, top, width, height }) => ({ left: left - outer.left, right: right - outer.left, top: top - outer.top, width, height }));
+  const budgetWords = () => skyArt.words(week, WORDS);
+  const names = () => skyArt.words(cap, '.sw-names');
+  const sheetWords = ({ name, face: title, say }) => [
+    // Its name is only said in the small header.
+    ...(+getComputedStyle(name).opacity ? skyArt.words(name, '*') : []),
+    ...skyArt.words(title, '.sw-age, .sw-sum'),
+    ...skyArt.words(say, '*'),
+  ];
+  const digits = (sheet) => (sheet ? sheet.sum : $('.big', cap)).querySelectorAll('.num s');
+  const figures = () => [...cap.querySelectorAll('.big .num s, .sw-sum .num s')].map((s) => s.style.getPropertyValue('--n') + (s.matches('.d') ? '' : s.textContent)).join();
+
+  // The other views stand aside or are hidden: each is measured where it will stand.
+  function standing(work) {
+    const before = watch.takeRecords();
+    const sheets = budget.deck?.sheets || [];
+    const moved = sheets.flatMap(({ face: title, say }) => [title, say]);
+    const was = moved.map((el) => [el.hidden, el.style.translate]);
+    for (const el of moved) [el.hidden, el.style.translate] = [false, ''];
+    const found = work(sheets);
+    moved.forEach((el, i) => ([el.hidden, el.style.translate] = was[i]));
+    // The measuring itself is no change to listen to.
+    watch.takeRecords();
+    if (before.length) heard(before);
+    return found;
   }
 
-  // Where there are words, line by line. A figure's digits stand on reels: only the one in sight counts.
-  const SOFT = 14;
-  function words() {
-    const walk = document.createTreeWalker(home.querySelector('.week'), NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
-    const lines = [];
-    const add = (r) => {
-      if (r.width < 2 || r.height < 6) return;
-      const last = lines.at(-1);
-      // Pieces of one line are one, or the mask would be darker where they meet.
-      if (last && Math.abs(last.top - r.top) < 4 && r.left - last.right < 12 && r.left >= last.left - 2) {
-        last.right = Math.max(last.right, r.right);
-        last.width = last.right - last.left;
-      } else lines.push({ left: r.left, right: r.right, top: r.top, width: r.width, height: r.height });
-    };
-    const reels = new Set();
-    while (walk.nextNode()) {
-      const el = walk.currentNode.parentElement;
-      if (el.closest('.sr, .was, [hidden]') || !el.closest('.cap h1, .sw-names, .sync, .big, .say, .split')) continue;
-      const reel = el.closest('s');
-      if (reel) {
-        if (!reels.has(reel)) add(reel.getBoundingClientRect());
-        reels.add(reel);
-        continue;
-      }
-      range.selectNodeContents(walk.currentNode);
-      for (const r of range.getClientRects()) add(r);
-    }
-    return lines;
+  // A mask of those boxes, on a canvas of its own, which is the one it had before.
+  function mask(one, boxes, canvas = document.createElement('canvas')) {
+    one.cut(boxes);
+    [canvas.width, canvas.height] = [one.scratch.width, one.scratch.height];
+    canvas.getContext('2d').drawImage(one.scratch, 0, 0);
+    return canvas;
+  }
+  // The words of the views go by as their figures do: the sky opens about them wherever they are.
+  function place(one, { names: stays, views }) {
+    const p = budget.deck?.where || 0;
+    one.masks = [{ canvas: stays, x: 0 }, ...views.flatMap((canvas, n) => (Math.abs(n - p) < 1 ? [{ canvas, x: (n - p) * one.W }] : []))];
+  }
+  function cutSky(words) {
+    const outer = hero.getBoundingClientRect();
+    cuts = standing((sheets) => {
+      const stays = from(outer, names());
+      const views = [words, ...sheets.map((sheet) => from(outer, sheetWords(sheet)))];
+      // All that is written on any view and the picture, for what stands still and must keep clear of all of it.
+      const me = $('.me', cap);
+      sky.words = [...stays, ...views.flat(), ...(me ? from(outer, [me.getBoundingClientRect()]) : [])];
+      return { names: mask(sky, stays, cuts?.names), views: views.map((boxes, i) => mask(sky, boxes, cuts?.views[i])) };
+    });
+    place(sky, cuts);
+    at = budget.deck?.where || 0;
   }
 
   function measure() {
     const outer = hero.getBoundingClientRect();
     const b = bar.getBoundingClientRect();
     [W, H, barY, barW] = [outer.width, outer.height, b.top - outer.top, b.width];
-    size(still, W, H);
-    size(moving, W, H);
-    size(ground, W, UP + DOWN);
-    size(edge, W, 60);
-    size(caps, W, H);
-    size(mask, W, H);
+    const to = { ...skyArt.at(hero), W, H, barY };
+    if (to.W === sky.W && to.H === sky.H && to.barY === sky.barY) Object.assign(sky, to);
+    else sky.size(to);
+    fit(ground, W, UP + DOWN);
+    fit(edge, W, 60);
+    fit(caps, W, H);
+    fit(pictured, W, H);
     ground.style.top = `${bar.offsetTop - UP}px`;
-    findTops();
-    // Each line of words, a little larger than it is, and soft at its edge.
-    const m = mask.getContext('2d');
-    m.clearRect(0, 0, W, H);
-    m.fillStyle = '#000';
+    // While another view is on, the budget's own things are pushed about.
+    if (!own || own.W !== W || (!budget.deck?.away && !budget.deck?.moving)) own = { W, lines: from(outer, budgetWords()), tops: skyArt.tops(digits(), outer) };
+    const me = $('.me', cap)?.getBoundingClientRect();
+    face = me && { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 };
     lastLine = 0;
-    for (const r of words()) {
-      if (r.top - outer.top < barY && r.top - outer.top > barY - 90) lastLine = r.right - outer.left;
-      const [x, y] = [r.left - outer.left, r.top - outer.top];
-      // The figure's own line is taller than its digits.
-      const cut = r.height * (r.height > 40 ? 0.16 : 0.08);
-      for (let i = 0; i < SOFT; i++) {
-        const out = 3 + ((SOFT - i) / SOFT) ** 1.5 * 24;
-        m.globalAlpha = 0.24;
-        m.beginPath();
-        m.roundRect(x - out, y + cut - out * 0.8, r.width + out * 2, r.height - cut * 2 + out * 1.6, Math.min(out + 4, r.height / 2 + out * 0.7));
-        m.fill();
-      }
-    }
+    for (const { top, right } of own.lines) if (top < barY && top > barY - 90) lastLine = right;
+    cutSky(own.lines);
+    makeRoom();
+    const tops = standing((sheets) => sheets.map((sheet) => skyArt.tops(digits(sheet), outer)));
+    for (const { canvas } of others.splice(tops.length)) canvas.remove();
+    tops.forEach((found, i) => {
+      others[i] = { canvas: others[i]?.canvas || layer('caps'), tops: found };
+      fit(others[i].canvas, W, H);
+      if (!others[i].canvas.isConnected) cap.append(others[i].canvas);
+    });
+    layCaps();
+    shown = figures();
     drawn = shape();
+  }
+
+  // What lies on the figures goes with them.
+  function layCaps() {
+    const p = budget.deck?.where || 0;
+    [caps, ...others.map((one) => one.canvas)].forEach((canvas, n) => {
+      const by = (n - p) * W;
+      canvas.style.translate = by ? `${by.toFixed(1)}px 0` : '';
+      // Nothing of it goes beyond the colour: on a computer the list stands beside that.
+      canvas.style.clipPath = by ? `inset(0 ${Math.max(0, by).toFixed(1)}px 0 ${Math.max(0, -by).toFixed(1)}px)` : '';
+      canvas.style.visibility = Math.abs(n - p) < 1 ? '' : 'hidden';
+    });
   }
 
   // All that the drawings are cut to: the room, the words and the digits, and the colour of the page under them.
   function shape() {
     const outer = hero.getBoundingClientRect();
     const b = bar.getBoundingClientRect();
+    const words = [...budgetWords(), ...standing((sheets) => sheets.flatMap(sheetWords))];
     return [
       outer.width, outer.height, Math.round(b.top - outer.top), b.width, getComputedStyle(paper).backgroundColor, week.dataset.tone,
-      ...words().map((r) => [r.left - outer.left, r.top - outer.top, r.width, r.height].map(Math.round)),
-      ...[...cap.querySelectorAll('.big .num s')].map((s) => s.style.getPropertyValue('--n') + (s.matches('.d') ? '' : s.textContent)),
+      ...words.map((r) => [r.left - outer.left, r.top - outer.top, r.width, r.height].map(Math.round)),
+      figures(),
     ].join();
   }
-  function wipe(ctx) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.globalAlpha = 1;
-    ctx.drawImage(mask, 0, 0, W, H);
-    ctx.restore();
-  }
 
-  // ---- small drawings, made once
+  // ---- the small header
 
-  function sprite(w, hh, draw) {
-    const c = document.createElement('canvas');
-    c.width = w * 3;
-    c.height = hh * 3;
-    const ctx = c.getContext('2d');
-    ctx.scale(3, 3);
-    ctx.translate(w / 2, hh / 2);
-    draw(ctx);
-    return { c, w, h: hh };
-  }
-  function stamp(ctx, s, x, y, { r = 0, k = 1, a = 1, kx = k } = {}) {
-    ctx.save();
-    ctx.globalAlpha *= a;
-    ctx.translate(x, y);
-    if (r) ctx.rotate(r);
-    ctx.scale(kx, k);
-    ctx.drawImage(s.c, -s.w / 2, -s.h / 2, s.w, s.h);
-    ctx.restore();
-  }
-
-  const dot = sprite(12, 12, (c) => {
-    const g = c.createRadialGradient(0, 0, 0, 0, 0, 5.5);
-    [[0, 1], [0.45, 0.95], [1, 0]].forEach(([at, a]) => g.addColorStop(at, `rgb(255 255 255/${a})`));
-    c.fillStyle = g;
-    c.fillRect(-6, -6, 12, 12);
-  });
-  const crystal = sprite(18, 18, (c) => {
-    Object.assign(c, { strokeStyle: '#fff', lineWidth: 1.1, lineCap: 'round' });
-    for (let i = 0; i < 6; i++) {
-      c.beginPath();
-      c.moveTo(0, 0);
-      c.lineTo(0, -7.5);
-      c.moveTo(-2, -6.300);
-      c.lineTo(0, -4.300);
-      c.lineTo(2, -6.300);
-      c.stroke();
-      c.rotate(TAU / 6);
-    }
-  });
-
-  const { SHAPES, TONES, VEINS } = LEAF;
-  const leaves = SHAPES.flatMap((d) => TONES.map(([fill, vein]) => sprite(18, 20, (c) => {
-    c.fillStyle = fill;
-    c.fill(new Path2D(d));
-    Object.assign(c, { strokeStyle: vein, lineWidth: 0.9, lineCap: 'round' });
-    c.stroke(new Path2D(VEINS));
-  })));
-
-  // A cloud of round puffs on a flat foot, lit from above.
-  function cloudOf(w, hh, puffs, top, low) {
-    return sprite(w + 8, hh + 8, (c) => {
-      c.fillStyle = '#fff';
-      for (const [x, y, r] of puffs) {
-        c.beginPath();
-        c.arc(x * w - w / 2, y * hh - hh / 2, r * hh, 0, TAU);
-        c.fill();
-      }
-      c.globalCompositeOperation = 'source-atop';
-      const g = c.createLinearGradient(0, -hh / 2, 0, hh / 2);
-      g.addColorStop(0, top);
-      g.addColorStop(1, low);
-      c.fillStyle = g;
-      c.fillRect(-w, -hh, w * 2, hh * 2);
+  function fitLow() {
+    if (!air.kind || pending !== null || !cap.classList.contains('tight')) return;
+    const outer = capbg.getBoundingClientRect();
+    const [wide, high] = [capbg.offsetWidth, capbg.offsetHeight];
+    const at = skyArt.at(home);
+    const to = { x: at.x + cap.offsetLeft, y: at.y, W: wide, H: high, barY: high };
+    if (to.W === low.W && to.H === low.H) Object.assign(low, to);
+    else low.size(to);
+    lowCuts = standing((sheets) => {
+      const views = [[$('h1', cap), $('.big', cap)], ...sheets.map(({ name, sum }) => [name, sum])].map((heads) => from(outer, heads.flatMap((el) => skyArt.words(el, '*'))));
+      const me = $('.me', cap);
+      low.words = [...views.flat(), ...(me ? from(outer, [me.getBoundingClientRect()]) : [])];
+      return { names: mask(low, [], lowCuts?.names), views: views.map((boxes, i) => mask(low, boxes, lowCuts?.views[i])) };
     });
+    place(low, lowCuts);
+    if (low.still.parentNode !== capbg) capbg.append(low.still, low.moving);
+    low.paint();
+    drawLow();
   }
-  const PUFFS = [[0.14, 0.74, 0.24], [0.32, 0.5, 0.36], [0.55, 0.38, 0.38], [0.76, 0.58, 0.32], [0.9, 0.78, 0.2], [0.5, 0.74, 0.26], [0.3, 0.76, 0.24], [0.7, 0.76, 0.24]];
-  const fair = cloudOf(150, 62, PUFFS, '#ffffff', '#8fa6ee');
-  const dull = cloudOf(150, 62, PUFFS, '#aebbe0', '#4a5c9c');
-  const dusk = cloudOf(150, 62, PUFFS, '#8796cc', '#2d3a78');
-  const lit = cloudOf(150, 62, PUFFS, '#f2f4ff', '#b9c3f5');
-  // Fog has no edge anywhere.
-  const mist = sprite(240, 84, (c) => {
-    c.scale(1, 84 / 240);
-    const g = c.createRadialGradient(0, 0, 0, 0, 0, 120);
-    [[0, 0.62], [0.35, 0.42], [0.7, 0.12], [1, 0]].forEach(([at, a]) => g.addColorStop(at, `rgb(226 233 252/${a})`));
-    c.fillStyle = g;
-    c.fillRect(-120, -120, 240, 240);
-  });
-  // One that looks like somebody.
-  const pigCloud = sprite(84, 50, (c) => {
-    const puff = (x, y, rx, ry = rx, r = 0) => {
-      c.beginPath();
-      c.ellipse(x, y, rx, ry, r, 0, TAU);
-      c.fill();
-    };
-    c.fillStyle = '#fff';
-    puff(-3, 2, 19, 14);
-    puff(-17, 4, 10);
-    puff(12, 4, 12);
-    puff(2, -5, 13);
-    puff(20, -1, 11.5);
-    puff(30, 2, 6, 5);
-    puff(14.5, -12, 3.4, 6.500, -0.5);
-    puff(23, -12, 3.4, 6.500, 0.35);
-    for (const x of [-16, -8, 8, 16]) puff(x, 15, 4.6, 5.5);
-    Object.assign(c, { strokeStyle: '#fff', lineWidth: 3.600, lineCap: 'round' });
-    c.stroke(new Path2D('M-25 1C-31 2-35-2-32-6-29-8-27-4-31-2-34-1-37-3-37-6'));
-    c.globalCompositeOperation = 'source-atop';
-    const g = c.createLinearGradient(0, -20, 0, 21);
-    g.addColorStop(0, '#ffffff');
-    g.addColorStop(1, '#bccbf5');
-    c.fillStyle = g;
-    c.fillRect(-42, -25, 84, 50);
-    c.globalCompositeOperation = 'source-over';
-    c.fillStyle = '#5269b8';
-    puff(20.5, -2.500, 1.300, 1.700);
-    puff(29.5, 1.500, 0.8, 1.200);
-    puff(32.200, 1.800, 0.8, 1.200);
-  });
-
-  // ---- the sky, which stands still
-
-  const dark = (top, low) => {
-    S.save();
-    S.globalCompositeOperation = 'destination-over';
-    const g = S.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, `rgb(6 9 34/${top})`);
-    g.addColorStop(0.62, `rgb(6 9 34/${low})`);
-    g.addColorStop(1, 'rgb(6 9 34/0)');
-    S.fillStyle = g;
-    S.fillRect(0, 0, W, H);
-    S.restore();
-  };
-
-  // Hills behind the bar, darker than the sky, so that words over them stand out more and never less.
-  const crest = (x, i) => barY - 13 - i * 10 + Math.sin(x / 58 + 1.6 + i * 2.3) * (9 - i * 2) + Math.sin(x / 23 + i) * 1.8;
-  function hills(white) {
-    for (const i of [1, 0]) {
-      const line = () => {
-        S.beginPath();
-        S.moveTo(-4, crest(-4, i));
-        for (let x = 0; x <= W + 6; x += 6) S.lineTo(x, crest(x, i));
-      };
-      S.save();
-      line();
-      S.lineTo(W + 6, barY + 96);
-      S.lineTo(-4, barY + 96);
-      const g = S.createLinearGradient(0, barY - 30, 0, barY + 92);
-      const [r, a] = white ? ['236 243 255', 0.2 + i * -0.05] : ['6 9 34', 0.17];
-      g.addColorStop(0, `rgb(${r}/${a})`);
-      g.addColorStop(white ? 0.42 : 1, `rgb(${r}/0)`);
-      S.fillStyle = g;
-      S.fill();
-      S.restore();
-    }
+  const lowSeen = () => (air.kind && low.still.isConnected && cap.classList.contains('tight') && !budget.covered?.(home) ? [0, low.H] : null);
+  function drawLow(part = lowSeen()) {
+    if (part) low.draw(part);
   }
 
-  // Clouds one before the other, seen through as one.
-  function bank(s, a, all) {
-    const c = document.createElement('canvas');
-    [c.width, c.height] = [still.width, still.height];
-    const ctx = c.getContext('2d');
-    ctx.setTransform(S.getTransform());
-    for (const [x, y, k] of all) stamp(ctx, s, x, y, { k });
-    S.save();
-    S.globalAlpha = a;
-    S.drawImage(c, 0, 0, W, H);
-    S.restore();
-  }
-
-  // After dark: the moon where nothing is written, and fewer stars the less of the sky there is to see.
-  const STARS = { sun: 78, leaves: 60, snow: 46, cloud: 40, fog: 22, rain: 14, thunder: 10 };
-  const MOON = () => [W - 108, 42];
-  let glints = [];
-  function heavens() {
-    const r = seeded(31);
-    const [mx, my] = MOON();
-    glints = [];
-    for (let i = 0; i < STARS[kind]; i++) {
-      const [x, y, z] = [r() * W, 6 + r() ** 1.3 * (barY - 36), r()];
-      if (Math.hypot(x - mx, y - my) < 30) continue;
-      if (z > 0.86) glints.push([x, y, 2 + r() * 1.6, r() * TAU]);
-      S.fillStyle = `rgb(255 250 232/${0.35 + z * 0.55})`;
-      S.beginPath();
-      S.arc(x, y, 0.5 + z * 0.7, 0, TAU);
-      S.fill();
-    }
-    for (const [x, y, k] of glints) sparkle(S, x, y, k, 0.9);
-    const veiled = rainy() ? 0.45 : kind === 'fog' ? 0.6 : 1;
-    const g = S.createRadialGradient(mx, my, 10, mx, my, 78);
-    [[0, 0.34], [0.4, 0.12], [1, 0]].forEach(([at, a]) => g.addColorStop(at, `rgb(255 244 214/${a * veiled})`));
-    S.fillStyle = g;
-    S.fillRect(0, 0, W, H);
-    // A waning moon, cut from its own round.
-    const c = document.createElement('canvas');
-    [c.width, c.height] = [120, 120];
-    const m = c.getContext('2d');
-    m.scale(3, 3);
-    m.translate(20, 20);
-    const lights = m.createLinearGradient(-14, -14, 12, 14);
-    lights.addColorStop(0, '#fffbea');
-    lights.addColorStop(1, '#f3dca0');
-    m.fillStyle = lights;
-    m.beginPath();
-    m.arc(0, 0, 17, 0, TAU);
-    m.fill();
-    m.fillStyle = 'rgb(205 176 110/.42)';
-    for (const [x, y, k] of [[-9, -5, 2.6], [-11, 4, 1.7], [-4, 10, 2.2], [-6, 1, 1.2]]) {
-      m.beginPath();
-      m.arc(x, y, k, 0, TAU);
-      m.fill();
-    }
-    m.globalCompositeOperation = 'destination-out';
-    m.beginPath();
-    m.arc(9.5, -5, 14.5, 0, TAU);
-    m.fill();
-    S.save();
-    S.globalAlpha = veiled;
-    S.drawImage(c, mx - 20, my - 20, 40, 40);
-    S.restore();
-  }
-  function sparkle(ctx, x, y, k, a) {
-    ctx.fillStyle = `rgb(255 250 232/${a})`;
-    ctx.beginPath();
-    ctx.moveTo(x, y - k * 1.5);
-    for (let i = 1; i < 9; i++) {
-      const [turn, out] = [(i * TAU) / 8, i % 2 ? k * 0.32 : k * 1.5];
-      ctx.lineTo(x + Math.sin(turn) * out, y - Math.cos(turn) * out);
-    }
-    ctx.fill();
-  }
-
-  const RAINING = [[150, 0, 1.1], [30, -10, 0.9], [0, 22, 1.1, 128], [0, 144, 0.72, 6], [0, 98, 1.1, 34]];
-  const rainClouds = () => RAINING.map(([x, y, k, off]) => [off === undefined ? x : W - off, y, k]);
-  const SCENES = {
-    thunder() {
-      SCENES.rain();
-    },
-    fog() {
-      // Far off it lies along the hills, and does not move.
-      const g = S.createLinearGradient(0, barY - 76, 0, barY + 12);
-      [[0, 0], [0.62, 0.05], [0.82, 0.26], [1, 0]].forEach(([at, a]) => g.addColorStop(at, `rgb(226 233 252/${a * thick()})`));
-      S.fillStyle = g;
-      S.fillRect(0, 0, W, H);
-    },
-    snow() {
-      hills(true);
-    },
-    rain() {
-      bank(night() ? dusk : dull, night() ? 0.78 : 0.62, rainClouds());
-      // Rain further off, which stays when the near rain has passed.
-      const r = seeded(11);
-      S.lineCap = 'round';
-      for (let i = 0; i < 120; i++) {
-        const [x, y, l] = [r() * (W + 40), 60 + r() * (barY - 40), 7 + r() * 9];
-        S.strokeStyle = `rgb(214 230 255/${0.12 + r() * 0.16})`;
-        S.lineWidth = 0.9;
-        S.beginPath();
-        S.moveTo(x, y);
-        S.lineTo(x - l * 0.22, y + l);
-        S.stroke();
-      }
-    },
-    sun() {
-      if (night()) return;
-      const [x, y] = SUN();
-      const g = S.createRadialGradient(x, y, 40, x, y, 160);
-      [[0, 0.55], [0.3, 0.24], [0.6, 0.07], [1, 0]].forEach(([at, a]) => g.addColorStop(at, `rgb(255 246 226/${a})`));
-      S.fillStyle = g;
-      S.fillRect(0, 0, W, H);
-    },
-    cloud() {
-      bank(night() ? dusk : fair, night() ? 0.8 : 0.6, [[70, -12, 0.9], [W - 140, 2, 0.95], [W + 4, 156, 0.72], [W - 26, 108, 1.05]]);
-    },
-    leaves() {
-      // A branch that comes in at the side.
-      const y = 106;
-      Object.assign(S, { strokeStyle: '#2a1430', lineCap: 'round', lineJoin: 'round' });
-      const limbs = [[5, `M${W + 8} ${y - 6}C${W - 26} ${y - 4} ${W - 40} ${y + 10} ${W - 62} ${y + 12}`], [2.800, `M${W - 60} ${y + 12}C${W - 78} ${y + 12} ${W - 86} ${y + 26} ${W - 104} ${y + 24}`],
-        [2.500, `M${W - 34} ${y + 5}C${W - 48} ${y - 8} ${W - 60} ${y - 8} ${W - 74} ${y - 17}`], [2.400, `M${W - 46} ${y + 10}C${W - 54} ${y + 26} ${W - 48} ${y + 38} ${W - 62} ${y + 48}`], [2, `M${W - 14} ${y - 2}C${W - 16} ${y + 16} ${W - 26} ${y + 24} ${W - 24} ${y + 40}`]];
-      for (const [w, d] of limbs) {
-        S.lineWidth = w;
-        S.stroke(new Path2D(d));
-      }
-      const r = seeded(5);
-      for (const [x, dy] of [[104, 25], [92, 20], [83, 27], [70, 14], [75, -18], [62, -11], [50, -3], [62, 49], [53, 38], [54, 25], [24, 41], [27, 28], [17, 14], [30, 5], [40, 11]]) stamp(S, leaves[Math.floor(r() * 15)], W - x, y + dy, { r: r() * 5, k: 0.85 + r() * 0.35 });
-    },
-  };
-  const DARKER = { snow: [0.06, 0.1], rain: [0.42, 0.3], cloud: [0.2, 0.14], leaves: [0.14, 0.1], fog: [0.26, 0.2], thunder: [0.5, 0.4] };
-  // How much darker the night is than the day.
-  const DARK = [0.35, 0.27];
-  const SUN = () => [W - 32, 34];
-
-  function sky() {
-    S.clearRect(0, 0, W, H);
-    if (night()) heavens();
-    SCENES[kind]?.();
-    wipe(S);
-    if (['leaves', 'rain', 'thunder', 'sun', 'fog'].includes(kind) || (night() && kind === 'cloud')) {
-      S.save();
-      S.globalCompositeOperation = 'destination-over';
-      hills(false);
-      S.restore();
-    }
-    const day = DARKER[kind] || [0, 0];
-    const most = night() ? day.map((a, i) => 1 - (1 - a * 0.35) * (1 - DARK[i])) : day;
-    if (most[0]) dark(...most);
+  // A view slides to another: the sky and the ground stand still, and what is cut out and what lies on figures go by.
+  function slides() {
+    const p = budget.deck?.where || 0;
+    if (p === at) return;
+    at = p;
+    if (!air.kind || pending !== null || !cuts) return;
+    layCaps();
+    mask(sky, from(hero.getBoundingClientRect(), names()), cuts.names);
+    place(sky, cuts);
+    sky.compose();
+    dirty = true;
+    draw();
+    if (!lowSeen() || !lowCuts) return;
+    place(low, lowCuts);
+    low.compose();
+    drawLow();
   }
 
   // ---- what lies on the bar
 
-  // What falls stays, and heaps up. How much there is of it, 0 to 1, goes by how long the weather has lasted as the page
-  // opens; each time it plays, there is a little more.
-  const GROWS = 0.009; // a second
-  const MELTS = 8; // seconds, for all of it
   const DEEPEST = 24;
-  const HIGHEST = 31; // of any heap: under the words
-  let level = 0;
-  let wet = null; // what lay there before the sun came out: { kind, level }
-  let thaw = 0; // how far down it is going
+  const HIGHEST = 31; // of any heap
+  let space = HIGHEST; // from the bar up to the lowest words over it, on whichever view they are
+  let under = 0; // how far along the bar they are too low for the ball to lie there
+  const most = () => clamp(space, 1, HIGHEST);
+  const depth = () => Math.min(air.level * DEEPEST, most());
+  const FILLS = 0.42; // how much higher snow lies after a second where some is missing
+  let deep = 0; // the level that what lies here is at
 
   const STEP = 2;
   let snow = []; // how high it lies, every two pixels
   let puddle = null; // { x, w, h }, along the bar; its most is { mw, mh }
   let pile = []; // leaves at rest: { x, y, to, r, s, k }, y above the bar
-  let side = 1; // the end of the bar where they are heaped
-  let blown = []; // those the wind is about to take to the other
+  let blown = []; // those the wind is about to take to the other end
   let ball = null;
   let cloud = null; // the one that goes by: { x, y }, and where it goes
 
@@ -492,7 +253,7 @@
   }
 
   // How deep the snow lies at a place on the bar when nobody has been there.
-  const lain = (x) => level * DEEPEST * (0.9 + Math.sin(x / 26) * 0.07 + Math.sin(x / 11 + 2) * 0.03 + (0.8 * (1 - level)) * Math.sin(x / 9) * 0.12) * Math.sqrt(1 - (1 - clamp(Math.min(x, barW - x) / 44, 0, 1)) ** 2.4);
+  const lain = (x) => Math.min(most(), depth() * (0.9 + Math.sin(x / 26) * 0.07 + Math.sin(x / 11 + 2) * 0.03 + (0.8 * (1 - air.level)) * Math.sin(x / 9) * 0.12) * Math.sqrt(1 - (1 - clamp(Math.min(x, barW - x) / 44, 0, 1)) ** 2.4));
   // Snow does not stand steeper than this: what is heaped higher slides.
   function slide(times) {
     for (let t = 0; t < times; t++) {
@@ -505,10 +266,10 @@
       }
     }
     // Over the ends of the bar it falls off, and no heap reaches the words.
-    snow.forEach((s, i) => (snow[i] = Math.min(s, HIGHEST * barEnd(i * STEP) ** 0.5)));
+    snow.forEach((s, i) => (snow[i] = Math.min(s, most() * barEnd(i * STEP) ** 0.5)));
   }
   // Trodden down where the piggy is, a little wider than it is itself.
-  function tread(x, low = 4 + level * 5) {
+  function tread(x, low = 4 + air.level * 5) {
     const reach = (pet.wide || 22) + 1;
     let gone = 0;
     for (let i = Math.max(0, Math.round((x - reach) / STEP)); i <= (x + reach) / STEP && i < snow.length; i++) {
@@ -531,9 +292,9 @@
     for (let i = Math.round((x - 3) / STEP); i <= (x + 3) / STEP; i++) if (snow[i] > 1) snow[i] = Math.max(1, Math.min(snow[i], snow[i] * 0.45));
   }
 
-  const heapMid = () => (side > 0 ? barW - 40 : 40);
+  const heapMid = () => (air.side > 0 ? barW - 40 : 40);
   // A place in the heap at the end of the bar: most of them right at the end.
-  const inHeap = (r) => (side > 0 ? barW - 7 - r ** 1.4 * 92 : 7 + r ** 1.4 * 92);
+  const inHeap = (r) => (air.side > 0 ? barW - 7 - r ** 1.4 * 92 : 7 + r ** 1.4 * 92);
   // Each leaf lies on those that are there already, and slides off where it is too steep.
   function restack(at_once) {
     const many = [];
@@ -547,7 +308,8 @@
         i += lower;
         l.x += lower * 8;
       }
-      l.to = Math.min(HIGHEST - 2, 4 + there(i) * 1.45);
+      // The upper half of it stands over where it lies.
+      l.to = Math.min(HIGHEST - 2, Math.max(0, space - 10), 4 + there(i) * 1.45);
       many[i] = there(i) + 1;
       if (at_once) l.y = l.to;
     }
@@ -555,36 +317,48 @@
   }
   const leaf = (x, r = Math.random) => ({ x, y: 40, r: r() * TAU, s: Math.floor(r() * 15), k: 0.8 + r() * 0.3 });
 
+  // What lies there keeps its shape as the words over it come lower or go higher.
+  function makeRoom() {
+    // While it is scrolled they are not where they stand.
+    if (cap.style.getPropertyValue('--p') > 0) return;
+    const over = sky.words.filter(({ top }) => top < barY).map((r) => ({ up: barY - r.top - r.height, right: r.right - MARGIN }));
+    under = Math.max(0, ...over.filter(({ up }) => up < 24).map(({ right }) => right));
+    if (ball) ball.x = Math.max(ball.x, ballFrom());
+    const [now, was] = [Math.min(HIGHEST + 10, ...over.map(({ up }) => up)), depth()];
+    if (Math.abs(now - space) < 0.5) return;
+    space = now;
+    if (was) snow = snow.map((s) => (s * depth()) / was);
+    slide(0);
+    restack(calm());
+  }
+  const ballFrom = () => clamp(under + 11, 11, barW - 11);
+  const newBall = () => (air.kind === 'sun' && !air.night ? { x: Math.max(beside(30), ballFrom()), v: 0, up: 0, vu: 0, r: 0 } : null);
+
+  // How many leaves lie on the bar at a depth, and the most that come to lie there.
+  const leafCount = (level) => Math.round(8 + level * 165);
   function lay(full) {
     const r = seeded(3);
-    [snow, pile, puddle, ball, cloud, blown, hand] = [[], [], null, null, null, [], null];
-    const at = felt ? felt.x : spotOf();
-    level = scene.level;
-    const lies = lying();
-    holes = [];
-    if (dry()) {
-      const melts = kind === 'sun' && !night();
-      [level, thaw] = wet ? [wet.level, wet.level * (melts ? scene.thaw : 1)] : [0, 0];
-      // Seen standing still, it has melted already.
-      if (full) level = thaw < 0.03 ? 0 : thaw;
-    }
-    if (lies === 'snow' && level > 0) {
+    [snow, pile, puddle, ball, cloud, blown, hand, sky.holes] = [[], [], null, null, null, [], null, []];
+    const at = felt ? felt.x : (budget.deck?.stand(spotOf(), barW) ?? spotOf());
+    const lies = air.lying();
+    deep = air.level;
+    if (lies === 'snow' && air.level > 0) {
       for (let x = 0; x <= barW; x += STEP) snow.push(lain(x));
       if (full || felt) tread(at);
       // It has been about before it came to rest.
       if (full) for (let x = at + 34; x < barW - 20; x += 13) print(x);
       slide(6);
     }
-    if (lies === 'rain' && level > 0) {
+    if (lies === 'rain' && air.level > 0) {
       puddle = { x: beside(46), w: 0, h: 0 };
       fill();
     }
-    if (kind === 'sun' && !night()) ball = { x: beside(30), v: 0, up: 0, vu: 0, r: 0 };
-    if (kind === 'cloud') cloud = { x: full ? W - 62 : -50, y: barY - 34, dx: 0 };
-    if (kind === 'leaves') {
+    ball = newBall();
+    if (air.kind === 'cloud') cloud = { x: full ? W - 62 : -50, y: barY - 34, dx: 0 };
+    if (air.kind === 'leaves') {
       const ends = spotOf() > barW - 100 ? -1 : 1;
-      side = full ? ends : -ends;
-      const count = Math.round(8 + level * 165);
+      air.side = full ? ends : -ends;
+      const count = leafCount(air.level);
       for (let i = 0; i < count; i++) {
         const by = i % 5 === 4 ? at - ends * (25 + r() * 26) : i % 9 === 3 ? 8 + r() * (barW - 16) : inHeap(r());
         pile.push({ ...leaf(by, r), y: i });
@@ -592,19 +366,23 @@
       restack(true);
       pet.blown(ends);
     }
-    pet.load = full && (kind === 'snow' || kind === 'leaves') ? level : 0;
+    pet.load = full && (air.kind === 'snow' || air.kind === 'leaves') ? air.level : 0;
     pet.wake();
     [drawnLevel, dirty] = [-1, true];
   }
   function fill() {
-    Object.assign(puddle, { w: 24 + level * 128, h: 1.6 + level * 4.6 });
+    Object.assign(puddle, { w: 24 + air.level * 128, h: 1.6 + air.level * 4.6 });
   }
 
+  let near; // the fog before the bar, drawn apart
   function drawGround() {
     dirty = false;
     G.clearRect(0, 0, W, UP + DOWN);
     G.save();
     G.translate(MARGIN, UP);
+    // The taller bar of the other views has round ends, and the snow follows them.
+    const round = 10 * clamp(budget.deck?.where || 0, 0, 1);
+    const corner = (x) => (Math.min(x, barW - x) >= round ? 0 : round - Math.sqrt(Math.max(0, round * round - (round - Math.min(x, barW - x)) ** 2)));
     // It stands in the snow, not on it.
     if (ball) drawBall();
     if (snow.length) {
@@ -616,10 +394,11 @@
         const at = (n) => snow[clamp(n, 0, snow.length - 1)];
         return (at(i - 2) + 2 * at(i - 1) + 3 * at(i) + 2 * at(i + 1) + at(i + 2)) / 9;
       };
-      snow.forEach((s, i) => i > 1 && i < snow.length - 2 && G.lineTo(i * STEP, s > 0.25 || soft(i) > 0.4 ? -soft(i) : 1.2));
-      G.lineTo(barW - 3, 1.2);
+      snow.forEach((s, i) => i > 1 && i < snow.length - 2 && G.lineTo(i * STEP, corner(i * STEP) + (s > 0.25 || soft(i) > 0.4 ? -soft(i) : 1.2)));
+      G.lineTo(barW - 3, corner(barW - 3) + 1.2);
+      for (let x = barW - 3; round && x > 3; x -= 3) G.lineTo(x, corner(x) + 1.2);
       G.closePath();
-      const g = G.createLinearGradient(0, -Math.max(8, level * 24), 0, 1.5);
+      const g = G.createLinearGradient(0, -Math.max(8, depth()), 0, 1.5);
       g.addColorStop(0, '#ffffff');
       g.addColorStop(0.55, '#f0f5ff');
       g.addColorStop(1, '#b9c9f2');
@@ -664,13 +443,17 @@
     }
     for (let i = pile.length - 1; i >= 0; i--) stamp(G, leaves[pile[i].s], pile[i].x, -pile[i].y, { r: pile[i].r, k: pile[i].k });
     // Fog lies before it as well, down to the bar and not over it.
-    if (kind === 'fog') {
-      const near = document.createElement('canvas');
-      [near.width, near.height] = [ground.width, ground.height];
+    if (air.kind === 'fog') {
+      // One canvas for all its drawings, of which there are many.
+      near ||= document.createElement('canvas');
+      if (near.width !== ground.width || near.height !== ground.height) [near.width, near.height] = [ground.width, ground.height];
       const n = near.getContext('2d');
+      n.resetTransform();
+      n.clearRect(0, 0, near.width, near.height);
+      n.globalCompositeOperation = 'source-over';
       n.setTransform(G.getTransform());
-      for (let i = 0; i < 5; i++) stamp(n, mist, ((i * 118 + drift * 13) % 590) - 110, -9 + Math.sin(i * 2.3) * 4, { k: 0.72, a: 0.85 * thick() });
-      clearings(n, MARGIN, barY);
+      for (let i = 0; i < 5; i++) stamp(n, mist, ((i * 118 + air.drift * 13) % 590) - 110, -9 + Math.sin(i * 2.3) * 4, { k: 0.72, a: 0.85 * air.thick() });
+      sky.clearings(n, MARGIN, barY);
       n.globalCompositeOperation = 'destination-out';
       const g = n.createLinearGradient(0, -5, 0, 0.5);
       g.addColorStop(0, 'rgb(0 0 0/0)');
@@ -680,7 +463,7 @@
       G.drawImage(near, -MARGIN, -UP, W, UP + DOWN);
     }
     // What flies in front of it, on this side of the bar.
-    for (const b of bits) if (b.front) drawBit(G, b, b.x - MARGIN, b.y - barY);
+    for (const b of bits) if (b.front) bit(G, b, b.x - MARGIN, b.y - barY);
     G.restore();
   }
 
@@ -716,195 +499,26 @@
     G.fill();
   }
 
-  // ---- what has settled on the edge of the list
+  // ---- what has settled on the edge of the list, and on top of the figures and the picture
 
-  // How far down the edge is there: its corners are round.
-  const rim = (x) => {
-    const near = Math.min(x, W - x);
-    return near >= 28 ? 0 : 28 - Math.sqrt(Math.max(0, 28 * 28 - (28 - near) ** 2));
-  };
   const EDGE = 24;
-  let onEdge = null; // the leaves there may be on it, the first of them first
   let drawnLevel = -1;
   function drawEdge() {
-    const night = getComputedStyle(paper).backgroundColor !== 'rgb(255, 255, 255)';
-    const lies = lying();
     E.clearRect(0, 0, W, 60);
     E.save();
     E.translate(0, EDGE);
-    if (lies === 'snow' && level > 0) {
-      const high = (x) => level * (15 + Math.sin(x / 34 + 1) * 2.6 + Math.sin(x / 13) * 0.8) * clamp((Math.min(x, W - x) - 6) / 58, 0, 1) ** 0.8;
-      E.beginPath();
-      E.moveTo(4, rim(4) + 1);
-      for (let x = 4; x <= W - 4; x += 2) E.lineTo(x, rim(x) - high(x));
-      for (let x = W - 4; x >= 4; x -= 2) E.lineTo(x, rim(x) + 2);
-      E.closePath();
-      const g = E.createLinearGradient(0, -16 * level - 3, 0, 4);
-      g.addColorStop(0, night ? '#eef3ff' : '#fff');
-      g.addColorStop(0.7, night ? '#ccd8f5' : '#f1f5ff');
-      g.addColorStop(1, night ? '#a3b4dd' : '#cfdcf8');
-      E.fillStyle = g;
-      E.fill();
-    }
-    if (lies === 'leaves') {
-      if (!onEdge || onEdge.w !== W) {
-        const r = seeded(8);
-        const many = [];
-        onEdge = Object.assign(Array.from({ length: 120 }, (_, i) => {
-          // Two in three where the edge begins to fall away, the rest along it.
-          const from = i % 3 ? (i % 2 ? 1 : 0) : 2;
-          const x = from === 2 ? 14 + r() * (W - 28) : from ? W - 12 - r() ** 1.5 * 88 : 12 + r() ** 1.5 * 70;
-          const bin = Math.floor(x / 11);
-          many[bin] = (many[bin] || 0) + 1;
-          return { x, up: 3 + Math.min(11, (many[bin] - 1) * 1.9), s: Math.floor(r() * 15), r: 1.2 + r() * 0.8 + (r() > 0.5 ? Math.PI : 0), k: 0.75 + r() * 0.2 };
-        }), { w: W });
-      }
-      for (const l of onEdge.slice(0, Math.round(5 + level * 115)).reverse()) stamp(E, leaves[l.s], l.x, rim(l.x) - l.up, { r: l.r, k: l.k });
-    }
+    skyArt.edge(E, W, { dark: getComputedStyle(paper).backgroundColor !== 'rgb(255, 255, 255)' });
     E.restore();
   }
-
-  // ---- what has settled on top of the figures and the picture: along their upper edges, never over them
-
-  let tops = []; // runs of the upper edge of a digit: { x, ys, big }, a pixel apart
-  let face = null; // the picture: { x, y, r }
-  function findTops() {
-    tops = [];
-    const outer = hero.getBoundingClientRect();
-    const me = $('.me', cap)?.getBoundingClientRect();
-    face = me && { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 };
-    const c = document.createElement('canvas');
-    [c.width, c.height] = [150, 220];
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    const range = document.createRange();
-    for (const s of cap.querySelectorAll('.big .num s')) {
-      // The digit in sight on its reel, or the sign itself.
-      const el = s.matches('.d') ? s.querySelectorAll('u')[parseInt(s.style.getPropertyValue('--n'), 10)] : s;
-      if (!el || !/[\d€$£]/.test(el.textContent)) continue;
-      range.selectNodeContents(el);
-      const box = range.getBoundingClientRect();
-      const slot = s.getBoundingClientRect();
-      const font = getComputedStyle(el);
-      ctx.clearRect(0, 0, 150, 220);
-      ctx.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
-      const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = ctx.measureText('0');
-      ctx.fillText(el.textContent, 10, 20 + up);
-      const { data } = ctx.getImageData(0, 0, 150, 220);
-      const at = (x) => {
-        for (let y = 0; y < 220; y++) if (data[(y * 150 + x) * 4 + 3] > 110) return y;
-        return 999;
-      };
-      const all = Array.from({ length: 150 }, (_, x) => at(x));
-      const peak = Math.min(...all);
-      if (peak > 200) continue;
-      const size = parseFloat(font.fontSize);
-      // It stands in its reel, which may be a hair lower or higher than its slot.
-      const top = slot.top + (slot.height - (up + down)) / 2 - outer.top;
-      let run = null;
-      all.forEach((y, x) => {
-        if (y > peak + size * 0.13) return void (run = null);
-        if (!run) tops.push((run = { x: box.left - outer.left + x - 10, ys: [], big: size > 40 }));
-        run.ys.push(top + y - 20);
-      });
-    }
-    tops = tops.filter((run) => run.ys.length > 7);
-  }
-
   function drawCaps() {
-    C.clearRect(0, 0, W, H);
-    const lies = lying();
-    if (!(level > 0)) return;
-    if (lies === 'snow') {
-      C.fillStyle = '#eef3ff';
-      for (const { x, ys: steps, big } of tops) {
-        const ys = steps.map((_, i) => {
-          const near = steps.slice(Math.max(0, i - 3), i + 4);
-          return near.reduce((sum, y) => sum + y, 0) / near.length;
-        });
-        const top = Math.min(...ys);
-        const g = C.createLinearGradient(0, top - level * 7.5 - 1, 0, top + 1);
-        g.addColorStop(0, '#fff');
-        g.addColorStop(1, '#b4c7f6');
-        C.fillStyle = g;
-        const high = level * (big ? 7.5 : 4) + 0.4;
-        const over = (i) => high * clamp(Math.min(i, ys.length - 1 - i) / 6, 0, 1) ** 0.6 * (0.93 + 0.07 * Math.sin((x + i) / 4));
-        C.beginPath();
-        // A hair above the digit, so that its own edge stays to be seen.
-        ys.forEach((y, i) => C.lineTo(x + i + 0.5, y - 0.8 - over(i)));
-        for (let i = ys.length - 1; i >= 0; i--) C.lineTo(x + i + 0.5, ys[i] - 0.8);
-        C.fill();
-      }
-      if (face) {
-        const { x, y, r } = face;
-        C.fillStyle = '#eef3ff';
-        C.beginPath();
-        for (let a = -1.15; a <= 1.16; a += 0.05) {
-          const out = r + 0.5 + level * 9 * Math.cos((a / 1.15) * (TAU / 4)) ** 0.9 * (1 + 0.04 * Math.sin(a * 5 + 1));
-          C.lineTo(x + Math.sin(a) * out, y - Math.cos(a) * out);
-        }
-        for (let a = 1.15; a >= -1.16; a -= 0.05) C.lineTo(x + Math.sin(a) * (r - 0.5), y - Math.cos(a) * (r - 0.5));
-        C.fill();
-      }
-    }
-    if (lies === 'leaves') {
-      const r = seeded(17);
-      const spots = tops.flatMap(({ x, ys, big }) => (ys.length > 12 ? [0.3, 0.72].map((u) => [x + ys.length * u, ys[Math.floor(ys.length * u)] - (big ? 2.4 : 2), big ? 0.72 : 0.58]) : []));
-      const order = spots.map((spot) => [r(), spot]).sort((a, b) => a[0] - b[0]).map(([, spot]) => spot).slice(0, Math.round(level * Math.min(9, spots.length)));
-      for (const [x, y, k] of order) stamp(C, leaves[Math.floor(r() * 15)], x, y, { r: 1.35 + r() * 0.45 + (r() > 0.5 ? Math.PI : 0), k });
-      if (face) [-0.5, 0.12, 0.62, -0.18, 0.36].slice(0, Math.round(0.6 + level * 4.4)).forEach((a, i) => stamp(C, leaves[(i * 7 + 2) % 15], face.x + Math.sin(a) * (face.r + 1.5 + (i > 2 ? 3 : 0)), face.y - Math.cos(a) * (face.r + 1.5 + (i > 2 ? 3 : 0)), { r: a + 1.5, k: 0.75 }));
-    }
+    skyArt.caps(C, W, H, own.tops, null);
+    skyArt.caps(F, W, H, [], face);
+    for (const { canvas, tops } of others) skyArt.caps(canvas.getContext('2d'), W, H, tops, null);
   }
 
   // ---- what moves
 
   let ripples = [];
-
-  const MAKES = {
-    snow(b, high) {
-      const z = Math.random() ** 1.5;
-      return Object.assign(b, { t: 'flake', x: rand(-20, W + 20), y: high ?? -8, z, vy: 20 + z * 42, k: 0.28 + z * 0.62, a: 0.6 + z * 0.4, sway: rand(5, 15), p: rand(0, TAU), big: z > 0.62 && Math.random() < 0.6, r: rand(0, 6), vr: rand(-0.8, 0.8), px: 0 });
-    },
-    rain(b) {
-      const z = Math.random();
-      return Object.assign(b, { t: 'rain', x: rand(-10, W + 70), y: -20, z, vy: 430 + z * 240, l: 9 + z * 11, a: 0.3 + z * 0.4, lands: z > 0.35 ? barY : barY + 88 });
-    },
-    leaves(b) {
-      const tree = Math.random() < 0.45;
-      const z = Math.random();
-      return Object.assign(b, {
-        t: 'leaf', x: tree ? W - rand(20, 100) : side > 0 ? -12 : W + 12, y: tree ? rand(96, 150) : rand(40, barY - 40), z, vx: side * (tree ? rand(-30, 50) : rand(80, 190)), vy: rand(4, 40),
-        k: 0.6 + z * 0.45, r: rand(0, 6), vr: rand(-4, 4), p: rand(0, TAU), s: Math.floor(rand(0, 15)), a: 1,
-      });
-    },
-  };
-  MAKES.thunder = MAKES.rain;
-  const RATE = { snow: 24, rain: 95, leaves: 7, thunder: 120 };
-
-  function drawBit(ctx, b, x, y) {
-    if (b.t === 'flake') stamp(ctx, b.big ? crystal : dot, x, y, { k: b.big ? 0.5 + b.z * 0.3 : b.k, r: b.big ? b.r : 0, a: b.a });
-    else if (b.t === 'leaf') stamp(ctx, leaves[b.s], x, y, { r: b.r, k: b.k, kx: b.k * (0.35 + 0.65 * Math.abs(Math.cos(b.p))), a: b.a });
-    else if (b.t === 'gust') stamp(ctx, leaves[b.s], x, y, { r: b.r, k: b.k });
-    else if (b.t === 'drip') {
-      ctx.fillStyle = '#d3e6ff';
-      ctx.beginPath();
-      ctx.ellipse(x, y, 1.4, 1.4 + Math.min(2.4, b.vy / 90), 0, 0, TAU);
-      ctx.fill();
-    } else if (b.t === 'powder' || b.t === 'spray') {
-      ctx.globalAlpha = clamp((1 - b.age / b.life) * 1.6, 0, 1);
-      ctx.fillStyle = b.t === 'spray' ? '#d3e6ff' : '#fff';
-      ctx.beginPath();
-      ctx.arc(x, y, b.k, 0, TAU);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    } else if (b.t === 'rain') {
-      ctx.strokeStyle = `rgb(222 236 255/${b.a * (b.own ? 1 : power)})`;
-      ctx.lineWidth = 0.9 + b.z * 0.5;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + b.l * (b.own ? 0 : 0.22), y - b.l);
-      ctx.stroke();
-    }
-  }
 
   function ripple(x) {
     if (!calm()) ripples.push({ x, age: 0 });
@@ -918,7 +532,7 @@
       const v = rand(50, 80 + Math.min(170, much * 6));
       bits.push({ t, x: x + MARGIN + rand(-6, 6), y: barY - 3, vx: Math.cos(a) * v * 0.9 + vx * rand(0.3, 1), vy: -Math.sin(a) * v, k: rand(0.8, t === 'spray' ? 2.6 : 2.4), age: 0, life: rand(0.35, 0.75), front: i % 2 === 0 });
     }
-    go();
+    air.go();
   }
   // Leaves out of the pile, up and about, that come down again where they will.
   function kickLeaves(x, reach, vx, many) {
@@ -933,52 +547,55 @@
     if (!some) return;
     pile = pile.filter((l) => !l.off);
     restack();
-    go();
+    air.go();
   }
 
   // How far the snow or the leaves are under what comes down there.
   const groundAt = (x) => (snow.length && x > 0 && x < barW ? snow[Math.round(x / STEP)] || 0 : 0);
-  const falling = () => left > 0 && power > 0.3;
+  const overBar = (x) => x > 2 && x < barW - 2;
+  // The top of the piggy's hat, where it is under that place; high is how far that is above its feet.
+  const hatAt = (x, high) => (felt && Math.abs(x - felt.x) < 17 ? barY - felt.up - high : 0);
+
+  // Where the bar, the snow on it and the hat stop what falls. The smallest flakes and drops fall behind the bar.
+  sky.floor = (b) => {
+    const x = b.x - sky.x - MARGIN;
+    if (b.t === 'leaf') return b.vy > 0 ? barY - 3 : Infinity;
+    if (b.t === 'flake') return b.z > 0.4 && overBar(x) ? barY - groundAt(x) : H - 20;
+    return b.z > 0.35 ? hatAt(x, 47) || barY : barY + 88;
+  };
+  sky.lands = (b) => {
+    const x = b.x - sky.x - MARGIN;
+    if (b.t === 'leaf') bits.push({ ...b, x: b.x - sky.x, y: b.y - sky.y });
+    else if (b.t === 'rain') {
+      if (b.z > 0.35) splash(x, hatAt(x, 47));
+    } else if (b.z > 0.4 && overBar(x)) {
+      const i = Math.round(x / STEP);
+      for (let n = -5; n <= 5; n++) if (snow[i + n] !== undefined && snow[i + n] < lain((i + n) * STEP) + 1.5) snow[i + n] = Math.min(most(), snow[i + n] + 0.4 * air.slow() * (1 - Math.abs(n) / 6));
+      dirty = true;
+    }
+  };
+  // A drop has come down on the bar, or on the hat, where it leaves nothing.
+  function splash(x, hat) {
+    if (!hat && overBar(x) && puddle && Math.abs(x - puddle.x) < puddle.w - 6) ripples.push({ x, age: 0 });
+  }
 
   function move(b, dt) {
     b.age = (b.age || 0) + dt;
     const x = b.x - MARGIN;
-    const over = x > 2 && x < barW - 2;
-    if (b.t === 'flake') {
-      const pace = dt * power;
-      b.p += pace * 1.3;
-      b.px *= 1 - Math.min(1, dt * 2);
-      b.x += (Math.cos(b.p) * b.sway + 7 * Math.sin(time * 0.5) + b.px) * pace;
-      b.y += b.vy * pace;
-      b.r += b.vr * pace;
-      if (b.z > 0.4 && over && b.y > barY - groundAt(x)) {
-        const i = Math.round(x / STEP);
-        for (let n = -5; n <= 5; n++) if (snow[i + n] !== undefined && snow[i + n] < lain((i + n) * STEP) + 1.5) snow[i + n] += 0.4 * (1 - Math.abs(n) / 6);
-        dirty = true;
-        return false;
-      }
-      return b.y < H - 20;
-    }
+    // Out of the cloud that is held over the piggy.
     if (b.t === 'rain') {
       b.y += b.vy * dt;
-      if (!b.own) b.x -= b.vy * 0.22 * dt;
-      const hat = b.z > 0.35 && felt && Math.abs(x - felt.x) < 17 && barY - felt.up - (b.own ? 30 : 47);
-      if (hat ? b.y > hat : b.y > b.lands) {
-        if (b.z > 0.35 && over) {
-          const inPuddle = !hat && puddle && Math.abs(x - puddle.x) < puddle.w - 6;
-          if (inPuddle) ripples.push({ x, age: 0 });
-          else for (const way of [-1, 1]) bits.push({ t: 'spray', x: b.x, y: hat || barY - 1, vx: way * rand(14, 44), vy: -rand(30, 72), k: rand(0.6, 1), age: 0, life: 0.26, front: false });
-        }
-        return false;
-      }
-      return true;
+      const hat = hatAt(x, 30);
+      if (b.y <= (hat || barY)) return true;
+      splash(x, hat);
+      return false;
     }
     // Taken by the wind from one heap to the other.
     if (b.t === 'gust') {
       const u = Math.min(1, b.age / b.takes);
       const on = u * u * (2 - u) * 0.6 + smooth(u) * 0.4;
       Object.assign(b, { x: b.x0 + (b.x1 - b.x0) * on + MARGIN, y: barY - (b.y0 + (8 - b.y0) * u + b.high * Math.sin(Math.PI * u) * (1 + 0.25 * Math.sin(u * 17 + b.p))) });
-      b.r += dt * 7 * side;
+      b.r += dt * 7 * air.side;
       if (u < 1) return true;
       pile.push({ x: b.x1, y: 60, r: b.r, s: b.s, k: b.k });
       restack();
@@ -992,17 +609,9 @@
       return b.y < b.lands;
     }
     if (b.t === 'leaf') {
-      // One that is gone for good has a wind of its own, does not come down again, and thins out on its way.
-      const wind = b.gone ?? (b.kicked ? 0 : 95 * side * power * (0.7 + 0.5 * Math.sin(time * 1.7 + b.z * 3)));
-      if (b.gone) b.a -= dt * 0.6;
-      b.vx += (wind - b.vx) * dt * (b.kicked ? 1.7 : 1.1);
-      b.vy += ((b.gone ? -25 : 38) + 20 * Math.sin(b.p * 0.7) - b.vy) * dt * (b.vy < 0 ? 3.2 : 1.8);
-      b.p += dt * 3.4;
-      b.r += b.vr * dt * 0.5;
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
+      air.flutter(b, dt);
       if (!b.gone && b.vy > 0 && b.y > barY - 3) {
-        if (over && pile.length < 190 && (b.kicked || Math.random() < 0.35)) {
+        if (overBar(x) && pile.length < leafCount(air.scene.level || 0) && (b.kicked || Math.random() < 0.35)) {
           pile.push({ x, y: 50, r: b.r, s: b.s, k: b.k });
           restack();
           return false;
@@ -1018,138 +627,35 @@
     return b.age < b.life && b.y < barY + 3;
   }
 
-  function rays() {
-    const [x, y] = SUN();
-    M.save();
-    M.translate(x, y);
-    const breath = 1 + 0.02 * Math.sin(time * 2.2);
-    M.rotate(turned);
-    for (let i = 0; i < 16; i++) {
-      M.rotate(TAU / 16);
-      const long = i % 2 ? 98 : 84;
-      const g = M.createLinearGradient(0, -52, 0, -long);
-      g.addColorStop(0, 'rgb(255 226 150/.95)');
-      g.addColorStop(1, 'rgb(255 214 122/.12)');
-      M.fillStyle = g;
-      M.beginPath();
-      M.moveTo(-5.500, -53);
-      M.quadraticCurveTo(0, -long * 1.08 * breath, 5.500, -53);
-      M.fill();
-    }
-    M.restore();
-    const g = M.createRadialGradient(x - 14, y - 16, 6, x, y, 48);
-    g.addColorStop(0, '#fff6cf');
-    g.addColorStop(0.7, '#ffdc78');
-    g.addColorStop(1, '#ffc94a');
-    M.fillStyle = g;
-    M.beginPath();
-    M.arc(x, y, 47 * breath, 0, TAU);
-    M.fill();
-  }
-  let turned = 0;
-
-  // ---- fog, which goes by and closes again over what was wiped clear
-
-  let drift = 0;
-  let holes = []; // { x, y, r, a }
-  const thick = () => 0.62 + 0.38 * level;
-  // How far it is above the bar, how wide and high, how fast it goes by, and how thick it is: next to nothing behind
-  // the words, so that nothing need be cut out of it round them, and all the more under them.
-  const BANKS = [[230, 1.7, 1.2, 9, 0.17], [150, 1.6, 1.1, -7, 0.13], [78, 1.7, 0.9, 11, 0.2], [24, 1.5, 0.62, -10, 0.75], [10, 1.4, 0.55, 15, 0.95]];
-  function fog(ctx) {
-    BANKS.forEach(([over, kx, k, speed, a], i) => {
-      const round = W + 420;
-      for (const n of [0, 1, 2]) {
-        const x = (((n * round) / 3 + i * 97 + drift * speed) % round + round) % round - 210;
-        stamp(ctx, mist, x, barY - over, { k, kx, a: a * thick() });
-      }
-    });
-    clearings(ctx, 0, 0);
-  }
-  function clearings(ctx, left_, top) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-out';
-    for (const { x, y, r, a } of holes) stamp(ctx, dot, x - left_, y - top, { k: r / 5.5, a });
-    ctx.restore();
-  }
   function part(x, y, r) {
-    const near = holes.find((one) => Math.hypot(one.x - x, one.y - y) < r * 0.4);
+    const near = sky.holes.find((one) => Math.hypot(one.x - x, one.y - y) < r * 0.4);
     if (near) Object.assign(near, { a: 1, r: Math.max(near.r, r) });
-    else holes.push({ x, y, r, a: 1 });
-    if (holes.length > 40) holes.shift();
+    else sky.holes.push({ x, y, r, a: 1 });
+    if (sky.holes.length > 40) sky.holes.shift();
     dirty = true;
   }
 
-  // ---- lightning, far off behind the clouds: a glow that swells and sinks. Never quick, never bright, and never twice
-  // within three seconds, whoever asks for it.
-
-  const SWELLS = 0.5;
-  const SINKS = 1.3;
-  const APART = 3200; // milliseconds from the start of one to the start of the next
-  let flash = null; // seconds since it began
-  let flashed = -1e9;
-  function flicker() {
-    if (calm() || kind !== 'thunder' || performance.now() - flashed < APART) return false;
-    [flash, flashed] = [0, performance.now()];
-    go();
-    return true;
+  sky.also = (ctx) => {
+    if (cloud) stamp(ctx, pigCloud, cloud.x, cloud.y + Math.sin(air.time * 1.6) * 1.5, { a: 0.97, k: 1 - 0.2 * clamp((barY - 34 - cloud.y) / 20, 0, 1) });
+    for (const b of bits) if (!b.front) bit(ctx, b, b.x, b.y);
+  };
+  // The part of the sky in sight, from its top down: none of it under a page, the receipt photo or the small header,
+  // which has a sky of its own, nor where the paper has slid up over it.
+  function seen() {
+    if (!air.kind || pending !== null || budget.covered?.(home) || cap.classList.contains('tight')) return null;
+    const [sheet, under] = [hero.getBoundingClientRect(), paper.getBoundingClientRect()];
+    const from = Math.max(0, app.getBoundingClientRect().top - sheet.top);
+    // On a computer the paper stands beside it. Elsewhere the sky shows in the notches of its round corners.
+    const to = under.left < sheet.right && under.right > sheet.left ? Math.min(H, under.top - sheet.top + 28) : H;
+    return sheet.width && to > from ? [from, to] : null;
   }
-  function lightning() {
-    const e = flash < SWELLS ? smooth(flash / SWELLS) : (1 - Math.min(1, (flash - SWELLS) / SINKS)) ** 2;
-    M.save();
-    M.globalAlpha = 0.42 * e;
-    for (const [x, y, k] of rainClouds()) stamp(M, lit, x, y, { k });
-    M.globalAlpha = 1;
-    const g = M.createRadialGradient(W - 40, 120, 0, W - 40, 120, 190);
-    g.addColorStop(0, `rgb(196 208 255/${0.22 * e})`);
-    g.addColorStop(1, 'rgb(196 208 255/0)');
-    M.fillStyle = g;
-    M.fillRect(0, 0, W, barY);
-    Object.assign(M, { lineCap: 'round', lineJoin: 'round' });
-    const bolt = new Path2D(`M${W - 30} 128L${W - 42} 152 ${W - 31} 158 ${W - 47} 184 ${W - 37} 189 ${W - 50} 214M${W - 47} 184L${W - 58} 196`);
-    for (const [w, a] of [[9, 0.1], [4.5, 0.18], [1.7, 0.85]]) {
-      M.strokeStyle = `rgb(238 241 255/${a * e})`;
-      M.lineWidth = w;
-      M.stroke(bolt);
-    }
-    M.restore();
-  }
-
-  // ---- a star that falls, on a clear night
-
-  let shot = null;
-  function shootingStar() {
-    const u = shot / 1.1;
-    const at = (v) => [W - 14 - 118 * v, 76 + 74 * v];
-    const [[x, y], [x0, y0]] = [at(smooth(Math.min(1, u))), at(smooth(Math.max(0, u - 0.28)))];
-    const a = Math.sin(Math.PI * Math.min(1, u));
-    const g = M.createLinearGradient(x0, y0, x, y);
-    g.addColorStop(0, 'rgb(255 250 232/0)');
-    g.addColorStop(1, `rgb(255 250 232/${a})`);
-    Object.assign(M, { strokeStyle: g, lineWidth: 2, lineCap: 'round' });
-    M.beginPath();
-    M.moveTo(x0, y0);
-    M.lineTo(x, y);
-    M.stroke();
-    sparkle(M, x, y, 3.2, a);
-  }
-
-  function draw() {
+  function draw(part = seen()) {
+    if (!part) return;
     stats.frames++;
     stats.total++;
-    M.clearRect(0, 0, W, H);
-    if (kind === 'sun' && !night()) rays();
-    if (night()) for (const [x, y, k, p] of glints) {
-      const a = Math.max(0, Math.sin(time * 2.1 + p)) * power;
-      if (a > 0.05) sparkle(M, x, y, k * (1 + a * 0.7), a);
-    }
-    if (shot !== null) shootingStar();
-    if (kind === 'fog') fog(M, 0, 0);
-    if (flash !== null) lightning();
-    if (cloud) stamp(M, pigCloud, cloud.x, cloud.y + Math.sin(time * 1.6) * 1.5, { a: 0.97, k: 1 - 0.2 * clamp((barY - 34 - cloud.y) / 20, 0, 1) });
-    for (const b of bits) if (!b.front) drawBit(M, b, b.x, b.y);
-    if (kind !== 'fog') wipe(M);
-    if (dirty || bits.some((b) => b.front)) {
+    sky.draw(part);
+    // What lies on the bar, only while the bar is in sight.
+    if (part[1] > barY - UP && (dirty || bits.some((b) => b.front))) {
       drawGround();
       // Once more after the last of them has gone.
       if (bits.some((b) => b.front) || ripples.length) dirty = true;
@@ -1157,22 +663,10 @@
   }
 
   function step(dt) {
-    time += dt;
-    left = Math.max(0, left - dt);
-    power = clamp(power + (left > 0 ? dt / 0.35 : -dt / EASE), 0, 1);
-    turned += dt * 0.16 * power;
-    if (kind === 'fog' && power > 0) {
-      drift += dt * power;
-      for (const one of holes) one.a -= (dt * power) / 6;
-      holes = holes.filter((one) => one.a > 0);
-      if (level < 1) level = Math.min(1, level + dt * GROWS * power);
+    if (air.kind === 'fog' && air.power > 0) {
+      for (const one of sky.holes) one.a -= (dt * air.power) / 6;
+      sky.holes = sky.holes.filter((one) => one.a > 0);
       dirty = true;
-    }
-    if (flash !== null && (flash += dt) > SWELLS + SINKS) flash = null;
-    if (shot !== null && (shot += dt) > 1.1) shot = null;
-    if (MAKES[kind] && left > (rainy() ? 0.6 : 0) && !document.hidden) {
-      owed += dt * RATE[kind] * power;
-      for (; owed > 1; owed--) if (bits.length < 220) bits.push(MAKES[kind]({}));
     }
     bits = bits.filter((b) => move(b, dt));
     for (const r of ripples) r.age += dt;
@@ -1181,7 +675,7 @@
     gather(dt);
     if (cloud && !cloud.held) {
       if (cloud.way) {
-        cloud.way.t = Math.min(1, cloud.way.t + dt / (windy() ? 3.6 : 7.2));
+        cloud.way.t = Math.min(1, cloud.way.t + dt / (air.windy() ? 3.6 : 7.2));
         const u = cloud.way.t;
         cloud.x = cloud.way.from + (cloud.way.to - cloud.way.from) * (u * 0.45 + smooth(u) * 0.55);
         cloud.y += (barY - 34 - cloud.y) * dt * 1.5;
@@ -1190,38 +684,43 @@
     }
     if (shower > 0) {
       shower -= dt;
-      if (cloud) for (let i = 0; i < 3; i++) bits.push({ t: 'rain', own: true, front: true, x: cloud.x + rand(-22, 22), y: cloud.y + 16, z: 1, vy: 300, l: 8, a: 1, lands: barY });
+      if (cloud) for (let i = 0; i < 3; i++) bits.push({ t: 'rain', own: true, front: true, x: cloud.x + rand(-22, 22), y: cloud.y + 16, z: 1, vy: 300, l: 8, a: 1 });
     }
     if (ball) rollBall(dt);
   }
 
-  // It lies deeper by the second, or, in the sun, less so.
+  // What lies here is brought to the level there is, which may have changed while this was out of sight.
+  let owed = 0;
   function gather(dt) {
-    if (kind === 'sun') {
-      if (!night() && wet && level > thaw && power > 0) {
-        const was = level;
-        level = Math.max(thaw, level - (dt * power * Math.max(0.3, wet.level)) / MELTS);
-        // It stays out for as long as that takes.
-        left = Math.max(left, 1.5);
-        const goes = level / was;
-        snow.forEach((s, i) => (snow[i] = s * goes < 0.3 ? 0 : s * goes));
-        if (level < 0.03) [level, snow, puddle] = [0, [], null];
-        if (puddle) fill();
-        dirty = true;
-        owed += dt * 7;
-        for (; owed > 1; owed--) drip();
-      }
-    } else if (falling() && (kind === 'snow' || rainy() || kind === 'leaves')) {
-      const was = level;
-      level = Math.min(1, level + dt * GROWS * power);
-      if (kind === 'snow') snow.forEach((s, i) => {
-        const most = lain(i * STEP);
-        if (s < most) snow[i] = Math.min(most, s + dt * 0.42);
-      });
+    const was = deep;
+    deep = air.level;
+    const falls = air.falling() && ['snow', 'rain', 'thunder', 'leaves'].includes(air.kind);
+    if (deep < was) {
+      // The sun takes it, and it drips.
+      snow.forEach((s, i) => (snow[i] = (s * deep) / was < 0.3 ? 0 : (s * deep) / was));
+      if (!deep) [snow, puddle] = [[], null];
       if (puddle) fill();
-      if (kind === 'snow' || (puddle && level > was)) dirty = true;
+      dirty = true;
+      if (air.kind === 'sun') owed += dt * 7;
+      for (; owed > 1; owed--) drip();
+    } else if (falls || deep > was) {
+      // Under a dry sky there is only what came down since it was last told.
+      const pace = falls ? dt * air.slow() : 0;
+      const more = Math.max(pace, (deep - was) / air.GROWS) * FILLS;
+      // What is heaped higher than the depth gives sinks as fast as what is missing fills.
+      snow.forEach((s, i) => {
+        const most = lain(i * STEP);
+        const now = s < most ? Math.min(most, s + more) : Math.max(most, s - pace * FILLS);
+        if (now === s) return;
+        snow[i] = now;
+        dirty = true;
+      });
+      if (puddle && deep !== was) {
+        fill();
+        dirty = true;
+      }
       // On a piggy that stands still it comes to lie as well.
-      if (!rainy() && felt && Math.abs(felt.v) < 25 && felt.up < 2 && !hands.free && !budget.piggy.entering) pet.load = Math.min(1, pet.load + (dt * (0.5 + level * 0.5)) / 8);
+      if (falls && !air.rainy() && felt && Math.abs(felt.v) < 25 && felt.up < 2 && !hands.free && !budget.piggy.entering && pet.load < air.level) pet.load = Math.min(air.level, pet.load + (dt * air.slow() * (0.5 + air.level * 0.5)) / 8);
     }
     // The wind takes one heap to the other end, a few leaves at a time.
     if (blown.length) {
@@ -1233,7 +732,7 @@
         pile.splice(i, 1);
         // Some get no further than the piggy.
         const stops = felt && !hands.free && Math.random() < 0.22;
-        const x1 = stops ? clamp(felt.x - side * rand((pet.wide || 22) + 3, 48), 6, barW - 6) : inHeap(Math.random());
+        const x1 = stops ? clamp(felt.x - air.side * rand((pet.wide || 22) + 3, 48), 6, barW - 6) : inHeap(Math.random());
         bits.push({ t: 'gust', x0: l.x, y0: l.y, x1, takes: rand(1, 1.9), high: rand(6, 30), p: rand(0, TAU), x: l.x + MARGIN, y: barY - l.y, r: l.r, s: l.s, k: l.k, age: 0, front: Math.random() < 0.6 });
       }
       restack();
@@ -1242,18 +741,18 @@
       l.y += (l.to - l.y) * Math.min(1, dt * 9);
       dirty = true;
     }
-    if (Math.abs(level - drawnLevel) > 0.004) {
-      drawnLevel = level;
+    if (Math.abs(air.level - drawnLevel) > 0.004) {
+      drawnLevel = air.level;
       drawEdge();
       drawCaps();
     }
   }
   let gusts = 0;
   function blow() {
-    if (kind !== 'leaves') return;
-    side = -side;
-    pet.blown(side);
-    blown = pile.filter((l) => (side > 0 ? l.x < barW * 0.75 : l.x > barW * 0.25)).sort((a, b) => a.y - b.y);
+    if (air.kind !== 'leaves') return;
+    air.side = -air.side;
+    pet.blown(air.side);
+    blown = pile.filter((l) => (air.side > 0 ? l.x < barW * 0.75 : l.x > barW * 0.25)).sort((a, b) => a.y - b.y);
     blown.many = blown.length;
   }
   function drip() {
@@ -1263,7 +762,9 @@
   }
   // What the piggy shakes off lands beside it, on the bar.
   function shed(x, much) {
-    if (kind === 'leaves') {
+    // On a page, a sheet or the small header it is not over the bar.
+    if (budget.stack.length || !budget.sheet.hidden || cap.classList.contains('tight')) return;
+    if (air.kind === 'leaves') {
       for (let i = 0; i < 1 + much * 4; i++) bits.push({ t: 'leaf', x: x + MARGIN + rand(-16, 16), y: barY - rand(24, 44), z: 1, vx: (i % 2 ? 1 : -1) * rand(40, 110), vy: rand(-130, -60), k: 0.8, r: rand(0, 6), vr: rand(-9, 9), p: rand(0, TAU), s: Math.floor(rand(0, 15)), a: 1, kicked: true, front: i % 2 === 0 });
     } else if (snow.length) {
       const reach = pet.wide || 22;
@@ -1278,7 +779,7 @@
       }
       dirty = true;
     }
-    go();
+    air.go();
   }
 
   function rollBall(dt) {
@@ -1293,42 +794,29 @@
       ball.vu = ball.vu < -60 ? -ball.vu * 0.55 : 0;
     }
     if (ball.up > 30) [ball.up, ball.vu] = [30, 0];
-    if (ball.x < 11 || ball.x > barW - 11) {
-      ball.x = clamp(ball.x, 11, barW - 11);
+    if (ball.x < ballFrom() || ball.x > barW - 11) {
+      ball.x = clamp(ball.x, ballFrom(), barW - 11);
       ball.v *= -0.75;
     }
     if (Math.abs(ball.v) < 5 && !ball.up && !ball.vu) ball.v = 0;
     dirty = true;
   }
 
-  // ---- its clock: it runs while something moves, and then stops altogether
+  // ---- this place in the air
 
-  const alive = () => left > 0 || power > 0 || bits.some((b) => b.t !== 'flake') || pile.some((l) => Math.abs(l.to - l.y) > 0.2) || ripples.length || flash !== null || shot !== null || shower > 0 || blown.length || (ball && (ball.v || ball.up || ball.vu)) || cloud?.way || dirty;
-  function go() {
-    if (!frame && !document.hidden) {
-      last = null;
-      frame = requestAnimationFrame(tick);
-    }
-  }
-  function tick(now) {
-    frame = 0;
-    const dt = last === null ? 1 / 60 : (now - last) / 1000;
-    // On a screen that is faster than most, every other frame.
-    if (last !== null && dt < 0.0125) return void (frame = requestAnimationFrame(tick));
-    last = now;
-    if (!calm()) step(Math.min(dt, 0.04));
-    draw();
-    if (alive() && !calm() && home.scrollTop < 240) frame = requestAnimationFrame(tick);
-    else rest();
-  }
-  function rest() {
-    left = power = 0;
-    ripples = [];
-    flash = shot = null;
-    bits = bits.filter((b) => b.t === 'flake');
-    pet.wind = (kind === 'leaves' || windy()) && !calm() ? 0.25 : 0;
-  }
-  document.addEventListener('visibilitychange', () => alive() && go());
+  // Its ears and scarf are blown less once full motion is over.
+  const settles = () => (pet.wind = (air.kind === 'leaves' || air.windy()) && !calm() ? 0.25 : 0);
+  air.places.add({
+    name: 'home',
+    sky, step, draw, seen, settles,
+    rest() {
+      ripples = [];
+      bits = [];
+      settles();
+    },
+  });
+
+  air.places.add({ name: 'cap', sky: low, step() {}, draw: drawLow, seen: lowSeen });
 
   // ---- the piggy and it
 
@@ -1336,9 +824,9 @@
   let lastFelt = 0;
   let trodden = null;
   function feel(p) {
-    if (!kind || !barW) return;
-    // Away from the budget, or carried there, it leaves what lies on the bar alone.
-    if (budget.deck?.away || budget.deck?.moving || budget.piggy.visiting) return void (felt = null);
+    if (!air.kind || !barW) return;
+    // On a page, or carried along by a swipe, it leaves what lies on the bar alone.
+    if (budget.stack.length || budget.deck?.moving) return void (felt = null);
     let [x, up] = [p.x, p.h + p.up];
     if (hands.free) {
       const offset = foot.getBoundingClientRect().left - app.getBoundingClientRect().left;
@@ -1362,7 +850,7 @@
     // Coming in, it brings along what lay on it.
     if ((Math.abs(v) > 45 || up > 4) && !held && !budget.piggy.entering) p.shed();
     if (snow.length && up < 2.5) {
-      const gone = tread(x, landed ? 3 + level * 3 : undefined);
+      const gone = tread(x, landed ? 3 + air.level * 3 : undefined);
       const at = Math.round(x / 9);
       if (gone > 0.4 || at !== trodden) {
         // Two hooves to a step, and each of its own depth.
@@ -1371,12 +859,12 @@
         // It is pushed along before it, as far as it will stand.
         if (walks) {
           const ahead = Math.round((x + Math.sign(v) * ((pet.wide || 22) + 7)) / STEP);
-          for (let n = -3; n <= 3; n++) if (snow[ahead + n] !== undefined && snow[ahead + n] < level * DEEPEST + 5) snow[ahead + n] += gone * 0.07;
+          for (let n = -3; n <= 3; n++) if (snow[ahead + n] !== undefined && snow[ahead + n] < depth() + 5) snow[ahead + n] += gone * 0.07;
         }
         slide(2);
         dirty = true;
-        if (gone > 2) throwUp('powder', x + Math.sign(v) * 14, landed ? 14 : level > 0.6 ? 4 : 2, v * 0.4);
-        go();
+        if (gone > 2) throwUp('powder', x + Math.sign(v) * 14, landed ? 14 : air.level > 0.6 ? 4 : 2, v * 0.4);
+        air.go();
       }
     }
     if (puddle && Math.abs(x - puddle.x) < puddle.w - 4) {
@@ -1396,16 +884,16 @@
     }
     if (ball && !ball.held && up < 14 && walks && Math.abs(x - ball.x) < 27 && Math.sign(ball.x - x) === Math.sign(v)) {
       [ball.v, ball.vu] = [v * 1.25, 70];
-      go();
+      air.go();
     }
   }
 
-  const free = () => hands.under === 'bar' && !hands.free && !past();
+  const free = () => hands.under === 'bar' && !hands.free;
   const SCENE = {
     snow: () => (pet.bony ? [...pet.chatter(), ...pet.chatter()] : [...pet.shiver(1.3), ...pet.catchFlake()]),
     rain: () => [pet.wait(0.5, 'wow', [1, -4]), ...(pet.bony ? pet.chatter() : pet.splash(puddle.x))],
-    sun: () => (night() ? pet.gaze() : pet.bony ? [pet.wait(2, 'happy', [3, -3])] : [...(windy() ? pet.holdHat(3.4) : pet.bask(3.4)), ...pet.kickBall()]),
-    cloud: () => [...(windy() && !pet.bony ? pet.holdHat(3.4) : []), ...pet.watchCloud()],
+    sun: () => (air.night ? pet.gaze() : pet.bony ? [pet.wait(2, 'happy', [3, -3])] : [...(air.windy() ? pet.holdHat(3.4) : pet.bask(3.4)), ...pet.kickBall()]),
+    cloud: () => [...(air.windy() && !pet.bony ? pet.holdHat(3.4) : []), ...pet.watchCloud()],
     fog: () => (pet.bony ? pet.chatter() : pet.peer()),
     thunder: () => pet.shelter(),
     leaves: () => [...pet.holdHat(3.4), ...(pet.bony ? [] : pet.dive(heapMid()))],
@@ -1423,66 +911,114 @@
       if (!free() || (pet.busy && !pet.idling) || !dressed) return;
       clearInterval(waits);
       // Its scene goes with the weather, however long it took to come in.
-      start(PLAYS[kind], true);
-      play(SCENE[kind]);
+      start(PLAYS[air.kind], true);
+      play(SCENE[air.kind]);
     }, 120);
   }
 
   function start(seconds, blows) {
     if (calm()) return;
     if (blows && !blown.length) blow();
-    left = Math.max(left, seconds);
-    if (kind === 'leaves' || windy()) pet.wind = 0.55;
+    if (air.kind === 'leaves' || air.windy()) pet.wind = 0.55;
     if (cloud && !cloud.way && !cloud.held) {
       if (cloud.x > W / 2) cloud.x = -50;
       cloud.way = { from: cloud.x, to: W - 62, t: 0 };
     }
-    go();
+    air.start(seconds);
   }
 
-  // The weather there is, or none. It stands there as it came to rest.
+  let came = false; // whether there has been weather since the app was opened
+  // The weather there is, or none.
   // begin: it is to play soon, and lies there until then as it does at the start of that.
   function set(next, begin = false) {
-    scene = next || {};
+    const [first, was, had] = [!air.kind, air.kind, air.lying()];
+    const [dark, level, waits] = [air.night, air.level, begins];
     begins = begin && !calm();
-    if (!scene.weather) return clear();
+    const again = !!was && next?.weather === was && (!begins || waits);
+    air.set(next, begins && !again);
+    if (!air.kind) return clear();
     mount();
-    show(scene.weather, false);
+    const opens = !came && !begins;
+    came = true;
+    if (!again) {
+      show(false, first, had);
+      // As a page does when it opens. A show that is to come is the opening itself.
+      if (opens) air.opens();
+      return;
+    }
+    if (pending !== null) return;
+    // With less motion a new depth is there in one step.
+    if (calm() && air.level !== level) {
+      redraw();
+      fitLow();
+    } else {
+      // The ball is out by day.
+      if (air.night !== dark) ball = newBall();
+      recut();
+      // What lies there now is of another kind, or there was none. More of the same is added as it goes on.
+      if (air.lying() !== had || (!level && air.level > 0)) lay(!begins);
+      // The wind may have risen or dropped. Full motion has its own.
+      if (!air.left) {
+        settles();
+        pet.wake();
+      }
+    }
+    draw();
   }
 
   // Plays the weather there is: from its start, or, with seconds, on from how it stands.
   function plays(seconds) {
-    if (!kind || calm()) return;
-    if (pending !== null) pending = true;
-    else if (seconds === undefined && begins) {
+    if (!air.kind || calm()) return;
+    if (pending !== null) {
+      pending = true;
+      air.set(air.scene, true);
+    } else if (seconds === undefined && begins) {
       begins = false;
-      start(PLAYS[kind]);
+      start(PLAYS[air.kind]);
       perform();
-    } else if (seconds === undefined) show(kind, true);
-    else start(seconds, true);
+    } else if (seconds === undefined) {
+      air.set(air.scene, true);
+      show(true);
+    } else start(seconds, true);
+  }
+
+  // The full show, on whichever view is on, without the piggy's part.
+  let owes = false; // to be played once there are figures
+  function showAll() {
+    if (!air.kind || calm()) return;
+    if (pending !== null) return void (owes = true);
+    begins = false;
+    start(PLAYS[air.kind], true);
+  }
+
+  // The show that was still to come plays on a page over this: what lies here is as after it.
+  function over() {
+    if (!begins) return;
+    begins = false;
+    if (pending === null) lay(true);
   }
 
   // Takes all of it off the page.
   function clear() {
-    kind = '';
     pending = null;
+    owes = false;
     clearInterval(waits);
     clearTimeout(later);
-    cancelAnimationFrame(frame);
-    frame = 0;
-    rest();
-    for (const canvas of [still, moving, ground, edge, caps]) canvas.remove();
-    [snow, pile, puddle, ball, cloud, blown, hand, holes, level, wet, dirty] = [[], [], null, null, null, [], null, [], 0, null, false];
+    clearTimeout(rolling);
+    week.classList.remove('rolls');
+    for (const canvas of [...layers, ...others.map((one) => one.canvas)]) canvas.remove();
+    [others, own, cuts, lowCuts] = [[], null, null, null];
+    [snow, pile, puddle, ball, cloud, blown, hand, sky.holes, deep, dirty] = [[], [], null, null, null, [], null, [], 0, false];
     Object.assign(pet, { wind: 0, load: 0, laden: '' });
     pet.wake();
   }
 
   function mount() {
-    if (still.isConnected) return;
-    $('.sky', hero).append(still, moving);
+    if (sky.still.isConnected) return;
+    $('.sky', hero).append(sky.still, sky.moving);
     foot.append(ground);
     paper.append(edge);
-    cap.append(caps);
+    cap.append(caps, pictured);
   }
 
   // A copy of a picture as it is now, over the picture itself, which goes.
@@ -1495,13 +1031,8 @@
     old.animate({ opacity: 0 }, { duration: 500, easing: 'ease-out', fill: 'forwards' }).finished.then(gone, gone);
   }
 
-  function show(name, playing) {
-    const first = !kind;
-    // A dry sky finds what the last weather left.
-    const was = lying();
-    if (scene.wet !== undefined || first) wet = scene.wet || null;
-    else if (name !== kind) wet = (was === 'snow' || was === 'rain') && level > 0 ? { kind: was, level } : null;
-    kind = name;
+  // first: there was no weather before; was: what lay there till now.
+  function show(playing, first = false, was = '') {
     // With no figures there is nothing to cut it to: it waits for them.
     if (!bar.clientWidth || week.classList.contains('blank')) {
       pending = playing;
@@ -1509,88 +1040,146 @@
     }
     pending = null;
     // Leaves that lie there as the sky turns dry are blown away, not merely gone.
-    const off = was === 'leaves' && dry() && !calm() ? pile : [];
-    [bits, ripples, owed, shower, flash, shot] = [[], [], 0, 0, null, null];
-    pet.wind = 0;
+    const off = was === 'leaves' && air.dry() && !calm() ? pile : [];
+    [bits, ripples, owed, shower] = [[], [], 0, 0];
     pet.laden = '';
     // What stood there goes over into the new picture; without it, both would be gone for a moment.
-    if (!first && !calm()) [still, moving, ground, edge, caps].forEach(fades);
+    if (!first && !calm()) [...layers, ...others.map((one) => one.canvas)].forEach(fades);
     if (playing) begins = false;
     redraw(calm() || !(playing || begins));
-    // Flakes that already hang in the air as it begins.
-    if (kind === 'snow') {
-      const r = seeded(21);
-      for (let i = 0; i < 120; i++) bits.push(MAKES.snow({}, r() * (barY - 12)));
-    }
-    dirty = true;
     draw();
+    fitLow();
+    // Only now that it is laid out is it in sight, and goes on.
+    if (!calm()) air.go();
     // What it measured may still be on its way into place.
     soon();
     if (!playing) {
       clearInterval(waits);
-      rest();
+      if (owes) showAll();
+      owes = false;
       return flyOff(off);
     }
-    start(PLAYS[kind]);
+    owes = false;
+    start(PLAYS[air.kind]);
     perform();
     flyOff(off);
   }
   function flyOff(leaves) {
-    for (const l of leaves) bits.push({ t: 'leaf', gone: side * rand(160, 330), x: l.x + MARGIN, y: barY - l.y, z: 1, vx: side * rand(0, 90), vy: rand(-170, -30), k: l.k, r: l.r, vr: rand(-9, 9), p: rand(0, TAU), s: l.s, a: 1, front: Math.random() < 0.5 });
-    if (leaves.length) go();
+    for (const l of leaves) bits.push({ t: 'leaf', gone: air.side * rand(160, 330), x: l.x + MARGIN, y: barY - l.y, z: 1, vx: air.side * rand(0, 90), vy: rand(-170, -30), k: l.k, r: l.r, vr: rand(-9, 9), p: rand(0, TAU), s: l.s, a: 1, front: Math.random() < 0.5 });
+    if (leaves.length) air.go();
   }
   function redraw(full = true) {
     measure();
     lay(full);
-    sky();
+    sky.paint();
     drawEdge();
     drawCaps();
     dirty = true;
   }
   // Words have changed, or the width: the same scene, cut to them anew.
   function recut() {
-    if (!kind) return;
+    if (!air.kind || pending !== null) return;
     measure();
-    sky();
+    sky.paint();
     drawEdge();
     drawCaps();
     dirty = true;
-    go();
+    draw();
+    fitLow();
+  }
+
+  // Figures are about to roll in: what lies on the digits goes, and the words are measured again after.
+  let rolling = 0;
+  let shown = ''; // the figures as last seen
+  function rolls() {
+    week.classList.add('rolls');
+    clearTimeout(rolling);
+    rolling = setTimeout(() => {
+      week.classList.remove('rolls');
+      // Not yet laid anew at another size, as under a page, it is as soon as it can be.
+      if (turned) refit();
+      else recut();
+    }, 1100);
   }
 
   // Words, digits, width, colour and fonts change under it: once they have come to rest it is cut to them anew, if
-  // they are other than what it was cut to. Never while the page is scrolled, covered or pulled, when they are not
-  // where they will be.
+  // they are other than what it was cut to. Never while the page is covered or pulled, when they are not where they will
+  // be. While it is scrolled, the sky alone is cut to where the words have got to.
   let later = 0;
+  let turned = false; // whether the window has another size than when this was last measured
   function soon(wait = 1150) {
-    if (!kind) return;
+    if (!air.kind) return;
     clearTimeout(later);
     later = setTimeout(refit, wait);
   }
   function refit() {
-    if (!kind || past() || home.scrollTop >= 1 || budget.stack.length || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
-    if (pending !== null) return show(kind, pending);
+    if (!air.kind || budget.deck?.moving || budget.covered(home) || !budget.sheet.hidden || week.matches('.pulled, .blank') || !bar.clientWidth) return;
+    turned = false;
+    if (home.scrollTop >= 1) {
+      fitLow();
+      if (pending !== null) return;
+      // Another size is taken here too, measured as it all stands unscrolled.
+      const outer = hero.getBoundingClientRect();
+      if (Math.abs(outer.width - sky.W) >= 0.5 || Math.abs(outer.height - sky.H) >= 0.5 || otherWidth()) {
+        const p = cap.style.getPropertyValue('--p');
+        vars(cap, { '--p': 0 });
+        takeSize();
+        vars(cap, { '--p': p });
+      }
+      if (!seen()) return;
+      cutSky(from(hero.getBoundingClientRect(), budgetWords()));
+      sky.paint();
+      drawn = '';
+      return draw();
+    }
+    if (pending !== null) return show(pending);
     if (shape() === drawn) return;
-    // On another width what lies there is laid again.
-    if (Math.abs(bar.getBoundingClientRect().width - barW) < 0.5) return recut();
+    takeSize();
+  }
+  const otherWidth = () => Math.abs(bar.getBoundingClientRect().width - barW) >= 0.5;
+  // On another width what lies there is laid again.
+  function takeSize() {
+    if (!otherWidth()) return recut();
     redraw(!begins);
-    go();
+    draw();
   }
   const anew = () => {
     drawn = '';
     soon(200);
   };
-  const WORDS = '.cap h1, .sync, .big, .say, .split';
-  const watch = new MutationObserver((all) => {
-    if (kind && all.some(({ target, attributeName }) => {
-      const el = target.nodeType === 1 ? target : target.parentElement;
-      return attributeName === 'inert' || el === week || el === budget.sheet || el?.closest(WORDS);
-    })) soon();
-  });
+  let small = false; // whether the small header stood, as last seen
+  function heard(all) {
+    // Back on the budget, or on this week.
+    if (all.some(({ target }) => target === week)) air.go();
+    // The header comes or goes: it has its sky at once, and the big one is drawn again as it shows.
+    if (cap.classList.contains('tight') !== small) {
+      small = !small;
+      if (small) fitLow();
+      else draw();
+      air.go();
+    }
+    if (!air.kind) return;
+    const elements = all.map(({ target, attributeName }) => [target.nodeType === 1 ? target : target.parentElement, attributeName]);
+    // Whoever changed them.
+    if (pending === null && elements.some(([el]) => el?.closest('.big, .sw-sum')) && figures() !== shown) {
+      shown = figures();
+      rolls();
+    }
+    // At another size it does not wait for words to rest, unless the first figures are still to roll in.
+    if (elements.some(([el, name]) => name === 'inert' || el === week || el === budget.sheet || el?.closest(`${WORDS}, ${SHEETS}`))) soon(turned && pending === null ? 250 : undefined);
+  }
+  const watch = new MutationObserver(heard);
   watch.observe(app, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'data-tone'] });
   watch.observe(budget.sheet, { attributeFilter: ['hidden'] });
-  addEventListener('resize', () => soon(250));
-  home.addEventListener('scroll', () => home.scrollTop < 1 && soon(250), { passive: true });
+  addEventListener('resize', () => {
+    turned = true;
+    soon(250);
+  });
+  // A figure set in another size to fit the window has its digits move to their new places.
+  cap.addEventListener('transitionrun', (e) => air.kind && turned && e.propertyName === 'width' && rolls());
+  // A phone turned while a page was open: the new size is there as soon as the page uncovers any of it.
+  budget.pageMoves.on(() => turned && refit());
+  home.addEventListener('scroll', () => soon(250), { passive: true });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', anew);
   document.fonts.ready.then(anew);
   document.fonts.addEventListener('loadingdone', anew);
@@ -1603,18 +1192,19 @@
     const outer = hero.getBoundingClientRect();
     return [e.clientX - outer.left - MARGIN, barY - (e.clientY - outer.top)];
   }
-  const able = () => kind && pending === null && !past() && home.scrollTop < 40 && !budget.stack.length && budget.sheet.hidden;
+  const able = () => air.kind && pending === null && home.scrollTop < 40 && !budget.stack.length && budget.sheet.hidden;
 
   function take(e) {
     if (!able() || !e.isPrimary || e.button || e.target.closest('.pet, .thing, button, a, input, .menu, .notice, .paper')) return;
     const [x, up] = where(e);
-    const onBar = up < 26 && up > -24;
-    if (snow.length && onBar) hand = { does: 'brush' };
-    else if (ball && Math.hypot(x - ball.x, up - 11 - ball.up) < 26) hand = { does: 'ball' };
-    else if (cloud && Math.hypot(x + MARGIN - cloud.x, (barY - up - cloud.y) * 1.4) < 46) hand = { does: 'cloud' };
-    else if (puddle && onBar && Math.abs(x - puddle.x) < puddle.w + 6) hand = { does: 'puddle' };
-    else if (up < 38 && up > -22 && pile.some((l) => Math.abs(l.x - x) < 14)) hand = { does: 'pile' };
-    else if (kind === 'fog' && up < 52 && up > -20) hand = { does: 'fog' };
+    // Only above the top of the bar: a touch on the bar itself opens it or swipes, as without weather.
+    const over = up > -2;
+    if (snow.length && over && up < Math.max(14, groundAt(x) + 8)) hand = { does: 'brush' };
+    else if (ball && over && Math.hypot(x - ball.x, up - 11 - ball.up) < 26) hand = { does: 'ball' };
+    else if (cloud && over && Math.hypot(x + MARGIN - cloud.x, (barY - up - cloud.y) * 1.4) < 46) hand = { does: 'cloud' };
+    else if (puddle && over && up < 26 && Math.abs(x - puddle.x) < puddle.w + 6) hand = { does: 'puddle' };
+    else if (over && pile.some((l) => Math.abs(l.x - x) < 14 && up < l.y + 12)) hand = { does: 'pile' };
+    else if (air.kind === 'fog' && over && up < 52) hand = { does: 'fog' };
     else hand = { does: 'sky' };
     Object.assign(hand, { id: e.pointerId, x, up, x0: x, up0: up, t: e.timeStamp, v: 0, path: 0 });
     if (hand.does === 'sky') return;
@@ -1629,7 +1219,7 @@
       throwUp('spray', x, 7);
       ripple(x);
     }
-    go();
+    air.go();
   }
 
   // Swept along: what is taken away is pushed on ahead, and some of it flies.
@@ -1679,8 +1269,8 @@
     hand.path += Math.hypot(x - hand.x, up - hand.up);
     if (hand.does === 'brush') brush(hand.x, x, hand.v);
     if (hand.does === 'ball') {
-      ball.r += (clamp(x, 11, barW - 11) - ball.x) / 11;
-      Object.assign(ball, { x: clamp(x, 11, barW - 11), up: clamp(up - 11, 0, 30) });
+      ball.r += (clamp(x, ballFrom(), barW - 11) - ball.x) / 11;
+      Object.assign(ball, { x: clamp(x, ballFrom(), barW - 11), up: clamp(up - 11, 0, 30) });
       dirty = true;
     }
     if (hand.does === 'cloud') Object.assign(cloud, { x: clamp(cloud.x + x - hand.x, 34, W - 34), y: clamp(cloud.y - (up - hand.up), barY - 54, barY - 30) });
@@ -1691,15 +1281,18 @@
     if (hand.does === 'fog') part(x + MARGIN, barY - up, 26);
     if (hand.does === 'pile') pushLeaves(hand.x, x, hand.v);
     // Through the open sky: what falls there is blown along.
-    if (hand.does === 'sky' && bits.length) {
-      for (const b of bits) if (Math.hypot(b.x - x - MARGIN, b.y - barY + up) < 46) {
+    if (hand.does === 'sky' && air.falls.length + bits.length) {
+      const blow = (b, left, top) => {
+        if (Math.hypot(b.x - left - x - MARGIN, b.y - top - barY + up) >= 46) return;
         if (b.t === 'flake') b.px = clamp(b.px + hand.v * 0.5, -260, 260);
         if (b.t === 'leaf') b.vx += hand.v * 0.5;
-      }
+      };
+      for (const b of air.falls) blow(b, sky.x, sky.y);
+      for (const b of bits) blow(b, 0, 0);
       if (hand.path > 24) start(2);
     }
     Object.assign(hand, { x, up, t: e.timeStamp });
-    go();
+    air.go();
   }
 
   function drop(e) {
@@ -1711,7 +1304,7 @@
       const way = ball.x > (felt?.x ?? 0) ? -1 : 1;
       if (calm()) {
         // In one step: it lies where it is let go, or a little further on.
-        Object.assign(ball, { held: false, v: 0, vu: 0, up: 0, x: tapped ? clamp(ball.x + way * 60, 11, barW - 11) : ball.x });
+        Object.assign(ball, { held: false, v: 0, vu: 0, up: 0, x: tapped ? clamp(ball.x + way * 60, ballFrom(), barW - 11) : ball.x });
         dirty = true;
       } else {
         Object.assign(ball, { held: false, v: e.timeStamp - was.t > 90 ? 0 : clamp(was.v, -520, 520), vu: 1 });
@@ -1730,14 +1323,14 @@
       if (was.does === 'puddle' && tapped) play(() => pet.splash(puddle.x, 1));
       if (was.does === 'pile' && tapped) play(() => pet.dive(clamp(was.x, 30, barW - 30)));
     }
-    go();
+    air.go();
   }
   // One tap on the blue: it plays again, with a star on a clear night and a light in a storm.
   budget.piggy.blue = () => {
     if (!able() || calm()) return;
     start(AGAIN, true);
-    if (kind === 'sun' && night()) shot ??= 0;
-    if (kind === 'thunder') flicker() && free() && play(() => pet.shelter(true));
+    if (air.kind === 'sun' && air.night) air.shot ??= 0;
+    if (air.kind === 'thunder') air.flicker() && free() && play(() => pet.shelter(true));
   };
   app.addEventListener('pointerdown', (e) => {
     // A second finger takes nothing from the first.
@@ -1755,62 +1348,66 @@
     if (type === 'touchmove' && e.cancelable) e.preventDefault();
   }, { capture: true, passive: false });
 
-  // The weather there is, which the piggy goes by too, on the budget and nowhere else.
+  // The weather there is, which the piggy goes by too.
   budget.sky = {
-    set, plays, shed, flicker,
+    set, plays, over, shed,
+    show: showAll,
+    slide: slides,
+    flicker: air.flicker,
     get kind() {
-      return budget.piggy.visiting ? '' : kind;
+      return air.kind;
     },
     get night() {
-      return night();
+      return air.night;
     },
     // What it dresses for, which in a storm is rain; nobody wears sunglasses in the dark.
     get outfit() {
-      return { thunder: 'rain', sun: night() ? '' : 'sun' }[kind] ?? kind;
+      return { thunder: 'rain', sun: air.night ? '' : 'sun' }[air.kind] ?? air.kind;
     },
     get has() {
-      return !!kind;
+      return !!air.kind;
     },
     get windy() {
-      return windy();
-    },
-    // New figures are about to roll in: what lies on the digits goes, and the words are measured again after.
-    rolls() {
-      const week = $('.week', home);
-      week.classList.add('rolls');
-      setTimeout(() => {
-        week.classList.remove('rolls');
-        recut();
-      }, 1100);
+      return air.windy();
     },
     // The fog about the piggy, blown away.
-    part: (dx, up, r) => felt && (part(felt.x + MARGIN + dx, barY - up, r), go()),
+    part: (dx, up, r) => felt && (part(felt.x + MARGIN + dx, barY - up, r), air.go()),
     star() {
-      if (!calm()) shot ??= 0;
-      go();
+      if (!calm()) air.shot ??= 0;
+      air.go();
     },
     // How deep the snow is that it stands in.
     get deep() {
-      return snow.length && !budget.piggy.visiting ? level * DEEPEST : 0;
+      return snow.length && !budget.stack.length ? depth() : 0;
     },
     get level() {
-      return level;
+      return air.level;
     },
     recut, stats, felt: feel, perform,
     // Something of a pile has come to lie there.
     rests() {
       if (!snow.length) return;
       dirty = true;
-      go();
+      air.go();
     },
     ball: () => ball?.x,
     kick(dir) {
       if (ball) Object.assign(ball, { v: dir * 230, vu: 150 });
-      go();
+      air.go();
     },
     cloud: () => cloud && [cloud.x - MARGIN, cloud.y],
     get state() {
-      return { flash, kind, left, power, bits: bits.length, moving: !!frame };
+      return {
+        flash: air.flash,
+        kind: air.kind,
+        left: air.left,
+        power: air.power,
+        bits: air.falls.length + bits.length,
+        moving: air.moving,
+        pace: air.pace,
+        lying: pile.length, // how many leaves are at rest on the bar
+        places: [...air.places].map((place) => ({ name: place.name, seen: place.seen(), draws: place.draws || 0 })),
+      };
     },
   };
 }

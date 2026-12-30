@@ -17,7 +17,7 @@
     let opening = state === 'asking'; // asked as the app opened, not by a tap here
     const box = h('input.switch', { type: 'checkbox', role: 'switch', onchange: () => (box.checked ? ask() : stop()) });
     const detail = h('small');
-    const row = h('label.alerts-row', h('span.alerts-text', h('span', 'Show it on the home screen'), detail), box);
+    const row = h('label.alerts-row', h('span.alerts-text', h('span', 'Show it on every screen'), detail), box);
     const DETAILS = {
       off: `Asks for this ${phone}’s location`,
       asking: `Asking for this ${phone}’s location…`,

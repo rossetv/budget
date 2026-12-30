@@ -88,10 +88,11 @@ reduced motion set on the device, everything looks the same but stands still.
 ## Weather
 
 Allow the location when Budget first asks on each phone or computer, or switch weather off in Your profile, above
-Alerts. After a no, the same switch turns it back on. Budget shows the weather where you are and the piggy dresses for
-it: it plays on your first visit each day and when you tap the coloured part once, and then stays as a still picture.
-Sweep the snow, splash in the puddle, flick the ball, drag the cloud over the piggy or push the leaves about. What is
-sent is in [Privacy](privacy.md).
+Alerts. After a no, the same switch turns it back on. Budget shows the weather where you are on every screen, and the
+piggy dresses for it. It moves at its fullest for a few seconds as a screen opens, then gently for as long as you look.
+Your first visit each day and one tap on the coloured part of a view on Home play the full show. On those views you can
+sweep the snow, splash in the puddle, flick the ball, drag the cloud over the piggy or push the leaves about. With
+reduced motion set on the device, the weather is a still picture. What is sent is in [Privacy](privacy.md).
 
 ## Doing things
 

@@ -69,13 +69,24 @@ export default async function piggyWeather({ withState, check, open, finished, p
       await finished(page);
     });
 
-    await check('piggy weather: bones keep their hat and scarf in the snow on a feast day, and are bare in the rain', async () => {
+    await check('piggy weather: at night it wears there what it wears without weather', async () => {
       const page = await standing();
       const worn = await page.run(`(() => {
         ${IN({ weather: 'snow' })}
-        // An earlier week has no weather to dress for.
+        const night = new Date(2027, 2, 3, 23);
+        return ['bar', 'trends', 'sheet'].map((place) => PiggyClothes.outfitFor(night, place));
+      })()`);
+      expect(worn.join() === 'pyjamas,pyjamas,reader', `it wears ${worn.join(' then ')}`);
+      await finished(page);
+    });
+
+    await check('piggy weather: bones keep their hat and scarf in the snow wherever they are, and are bare in the rain', async () => {
+      const page = await standing();
+      const worn = await page.run(`(() => {
+        ${IN({ weather: 'snow' })}
+        // It is as cold in an earlier week.
         budget.view.ago = 1;
-        const past = PiggyClothes.outfitFor(new Date(2027, 2, 3, 12), 'bar').startsWith('w-');
+        const past = PiggyClothes.outfitFor(new Date(2027, 2, 3, 12), 'bar');
         budget.view.ago = 0;
         Object.defineProperty(pet, 'bony', { get: () => true });
         const feast = new Date(2027, 11, 25, 12);
@@ -84,7 +95,7 @@ export default async function piggyWeather({ withState, check, open, finished, p
         budget.sky.set({ weather: 'rain', night: '', level: 0.6 });
         return [past, snow, elsewhere, PiggyClothes.outfitFor(feast, 'bar')];
       })()`);
-      expect(worn.join() === 'false,w-bones,bare,bare', `it wears ${worn.join(' then ')}`);
+      expect(worn.join() === 'w-snow,w-bones,w-bones,bare', `it wears ${worn.join(' then ')}`);
       await finished(page);
     });
 
@@ -122,6 +133,77 @@ export default async function piggyWeather({ withState, check, open, finished, p
       })()`);
       expect(held === 1, `it held its hat ${held} times`);
       await finished(page);
+    });
+  });
+
+  await withState('goals-usual', '', async (dev) => {
+    // On the budget, in a weather, on a day that is no feast and an hour that is no night.
+    const under = async (scene) => {
+      const page = await open(dev.address, phone);
+      await page.until(`budget.piggy?.at === 'bar' && !budget.piggy.pet.busy && !budget.piggy.entering`, 'it to stand there');
+      await page.run(`Object.assign(PiggyClothes, { isLate: () => false, feastOn: () => null })`);
+      if (scene) await page.run(`budget.sky.set(${JSON.stringify({ night: '', level: 0.6, ...scene })})`);
+      return page;
+    };
+    const arrive = async (page, way, at) => {
+      await page.run(way);
+      await page.until(`[${at.map((name) => `'${name}'`)}].includes(budget.piggy.at)`, `it at ${at[0]}`);
+    };
+    const toWorth = (page) => arrive(page, `budget.deck.to('worth')`, ['bar']);
+
+    await check('piggy weather: it stays dressed for each kind of weather on every screen it goes to', async () => {
+      const page = await under({ weather: 'snow' });
+      await page.run('budget.piggy.hands.dress()');
+      const KINDS = { snow: 'w-snow', rain: 'w-rain', thunder: 'w-rain', fog: 'w-fog', sun: 'w-sun', leaves: 'w-leaves' };
+      const screens = [
+        ['Budget', `void 0`, ['bar']],
+        ['Net worth', `budget.deck.to('worth')`, ['bar']],
+        ['an account', `kit.api('GET', '/api/accounts').then((all) => budget.push('account', all.accounts[0].id))`, ['line', 'months', 'edge']],
+        ['Goals', `budget.pop(), budget.push('goals')`, ['goals']],
+        ['Trends', `budget.pop(), budget.push('trends')`, ['trends']],
+        ['a purchase', `budget.pop(), budget.deck.to('budget'), document.querySelector('.buy').click()`, ['sheet']],
+      ];
+      const wrong = [];
+      for (const [screen, way, at] of screens) {
+        await arrive(page, way, at);
+        const reads = screen === 'a purchase' ? ' reader' : '';
+        // As it arrives, with nobody dressing it, and then in every other kind.
+        const came = await page.run('budget.piggy.pet.paint(), budget.piggy.pet.outfit');
+        if (came !== `w-snow${reads}`) wrong.push(`${screen}: came in ${came}`);
+        for (const [weather, worn] of Object.entries(KINDS)) {
+          const got = await page.run(`budget.sky.set(${JSON.stringify({ weather, night: '', level: 0.6 })}), budget.piggy.hands.dress(), budget.piggy.pet.outfit`);
+          if (got !== worn + reads) wrong.push(`${screen} in ${weather}: ${got}`);
+        }
+        await page.run(`budget.sky.set({ weather: 'snow', night: '', level: 0.6 }), budget.piggy.hands.dress()`);
+      }
+      expect(!wrong.length, wrong.join('; '));
+      await finished(page);
+    });
+
+    await check('piggy weather: on a feast day with rain it wears the feast on Budget and on Net worth', async () => {
+      const page = await under({ weather: 'rain' });
+      const worn = [await page.run(`PiggyClothes.feastOn = () => 'christmas', budget.piggy.hands.dress(), budget.piggy.pet.outfit`)];
+      await toWorth(page);
+      worn.push(await page.run('budget.piggy.pet.paint(), budget.piggy.pet.outfit'));
+      expect(worn.join() === 'christmas,christmas', `it wears ${worn.join(' then ')}`);
+      await finished(page);
+    });
+
+    await check('piggy weather: what lies on it and the wind go with it to Net worth, where its size and mood stay as without weather', async () => {
+      const onWorth = async (scene) => {
+        const page = await under(scene);
+        if (scene) await page.run(`budget.piggy.pet.load = 0.6, budget.piggy.pet.wind = 0.25`);
+        await toWorth(page);
+        const got = await page.run(`(({ pet }) => {
+          pet.paint();
+          return { size: [pet.build, pet.full, pet.flesh, pet.mood], load: pet.load, wind: pet.wind || 0, lies: pet.laid[0].head.childElementCount > 0 };
+        })(budget.piggy)`);
+        await finished(page);
+        return got;
+      };
+      const [dry, snow] = [await onWorth(null), await onWorth({ weather: 'snow' })];
+      expect(JSON.stringify(dry.size) === JSON.stringify(snow.size), `it is ${snow.size} in the snow, ${dry.size} without`);
+      expect(snow.load === 0.6 && snow.wind === 0.25 && snow.lies, `load ${snow.load}, wind ${snow.wind}, lying on it: ${snow.lies}`);
     });
   });
 }

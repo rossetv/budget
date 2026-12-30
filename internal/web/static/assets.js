@@ -749,6 +749,7 @@
       screen.querySelector('.deck-card').hidden = !found;
       // Nor, on a computer, the column the card stands in.
       screen.style.gridTemplateColumns = found ? '' : '0 1fr';
+      budget.band(screen, !found);
       if (!found) {
         // A question still open names it too.
         if (asset) budget.shut();

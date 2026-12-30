@@ -152,7 +152,7 @@ const REST = `((sizes) => {
   window.cancelAnimationFrame = (which) => frames.delete(which);
   for (const name of ['clearRect', 'drawImage', 'fill', 'fillRect', 'stroke']) {
     const own = CanvasRenderingContext2D.prototype[name];
-    CanvasRenderingContext2D.prototype[name] = function (...given) { painted++; return own.apply(this, given); };
+    CanvasRenderingContext2D.prototype[name] = function (...given) { if (!weathers) painted++; return own.apply(this, given); };
   }
   const paint = pet.paint.bind(pet);
   pet.paint = () => { drawn++; paint(); };
@@ -163,9 +163,17 @@ const REST = `((sizes) => {
     for (let i = 0; i < seconds * 60; i++) {
       now += 1000 / 60;
       for (const [key, [at, f]] of [...timers]) if (at <= now) { timers.delete(key); f(); }
-      for (const [key, f] of [...frames]) { frames.delete(key); if (f !== pet.step) others++; f(now); }
+      for (const [key, f] of [...frames]) {
+        frames.delete(key);
+        weathers = f.name === 'tick';
+        if (f !== pet.step && !weathers) others++;
+        f(now);
+        weathers = false;
+      }
     }
   };
+  // The weather goes on for as long as it is seen: what it asks for and paints is counted apart from the rest.
+  let weathers = false;
   let size = 0, bony = false;
   Object.defineProperty(pet, 'build', { get: () => size, set() {} });
   Object.defineProperty(pet, 'broke', { get: () => bony });
@@ -423,12 +431,15 @@ export default async function piggy(helpers) {
       const resting = (await page.run('frames_')) - from;
       // Half a second is 30 frames, and about 6 drawings.
       expect(resting <= 10, `${resting} frames asked for in half a second of standing still`);
-      await page.until('!!pig_.timer', 'it to rest');
-      const [asked, sleeping] = await page.run(`(() => {
+      // Seen resting and sent in one call: between two, the rest may end and leave a frame booked already.
+      await page.until(`(() => {
+        if (!pig_.timer) return false;
         const before = frames_;
         pig_.now(...pig_.leap(0, 16));
-        return [frames_ - before, !!pig_.timer];
-      })()`);
+        window.sent_ = [frames_ - before, !!pig_.timer];
+        return true;
+      })()`, 'it to rest, and to be sent');
+      const [asked, sleeping] = await page.run('sent_');
       expect(asked === 1 && !sleeping, `sent to jump, it asked for ${asked} frames at once and slept on: ${sleeping}`);
       await page.run('pig_.stop()');
       await finished(page);
