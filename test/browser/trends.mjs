@@ -164,7 +164,7 @@ export default async function trends({
         await ticksAlign(page, 'week');
         await keyClear(page);
         await tap(page, '.segment button', 'Month');
-        await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
+        await page.until(`[1, 2, 3, 4, 5, 6].includes(top_().querySelectorAll('.tr-bar').length)`, 'the months');
         await namedSoFar(page, 'This month');
         await barsFit(page);
         await fits(page);
@@ -203,7 +203,7 @@ export default async function trends({
       await reload(page);
       await fromMenu(page, 'Trends', 'Trends');
       await tap(page, '.segment button', 'Month');
-      await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
+      await page.until(`[1, 2, 3, 4, 5, 6].includes(top_().querySelectorAll('.tr-bar').length)`, 'the months');
       await page.settled();
       const seen = await page.run(`({
         spoken: [...top_().querySelectorAll('.tr-bar')].map((b) => b.getAttribute('aria-label').split(': ')[0]),
