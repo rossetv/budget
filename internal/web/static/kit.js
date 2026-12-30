@@ -736,9 +736,7 @@
   const TIME_TO_READ = 8000;
   let refused = 0; // when a write was last refused as signed out
   let writing = 0; // the writes not answered yet
-  // Goes up as a write is sent and again as it goes through, and back if it does not: what was asked for at
-  // another count may lack what has been written.
-  let written = 0;
+  let written = 0; // the writes that went through: what was asked for before the latest may lack it
 
   // What a load of the page would throw away.
   // A name or a note saves as it is left, so one with the focus counts.
@@ -763,17 +761,12 @@
   // Gives the answer, or throws a Failure with the code the page has words for.
   async function api(method, path, body, headers) {
     if (method === 'GET') return request(method, path, body, headers);
-    // Asking the bank for news writes nothing of anybody's.
-    const counts = path === '/api/refresh' ? 0 : 1;
     writing++;
-    written += counts;
     try {
       const answer = await request(method, path, body, headers);
-      written += counts;
+      // Asking the bank for news writes nothing of anybody's.
+      if (path !== '/api/refresh') written++;
       return answer;
-    } catch (failure) {
-      written -= counts;
-      throw failure;
     } finally {
       writing--;
     }

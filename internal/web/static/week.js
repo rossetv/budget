@@ -1555,22 +1555,27 @@
     start();
   }
 
-  // Draws an answer once the list is still. It may lack what was written since it was asked for, and would put old
-  // words back on a row, so then the figures are asked for again instead.
-  const drawWhenStill = (written, draw) => whenStill(() => (written === kit.written() ? draw() : reread()));
+  // The count of writes the figures were last read at, unless that read failed.
+  let readAt = null;
 
   // Reads what the server has, without the bank.
   async function reread() {
-    const written = kit.written();
+    const written = (readAt = kit.written());
     try {
       const page = await api('GET', '/api/period?ago=0');
       const covered = isCovered();
-      drawWhenStill(written, () => {
+      whenStill(() => {
+        // Without what was written since, it would put old words back on a row. One read is enough for them all.
+        if (written !== kit.written()) {
+          if (readAt !== kit.written()) reread();
+          return;
+        }
         apply(page, covered);
         askBank();
       });
     } catch {
       // The figures stay, and their age goes on counting.
+      readAt = null;
     }
   }
 
@@ -1637,7 +1642,8 @@
       else ringOff();
       setTimeout(() => toY(0, ringOff), isFresh ? 520 : 120);
     }
-    if (page) drawWhenStill(written, () => apply(page, covered));
+    // Where something was written since, a read made meanwhile may lack what the bank brought, so one always follows.
+    if (page) whenStill(() => (written === kit.written() ? apply(page, covered) : reread()));
     else if (before.period) sayAge();
     else placeholder();
     // The pull answers the message that says to reload, which a Home Screen has no button for: a read signs in.
