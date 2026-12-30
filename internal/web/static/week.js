@@ -75,8 +75,8 @@
   // The earlier periods whose last read failed.
   const broken = new Set();
   let answers = 0;
-  // How many times the figures have been asked for anew, as they are after all that the page writes. An answer
-  // asked for before the latest of them could put old words back on a row.
+  // How many reads have followed something written. An answer asked for before the latest of them could put old
+  // words back on a row. A read that follows no save overtakes none: should it fail, what waits is still drawn.
   let reads = 0;
   let tries = 0;
   let stuck = false;
@@ -184,7 +184,7 @@
         // The look-back has become shorter, or older periods are gone: this answer says how far it goes now.
         if (['out-of-reach', 'not-found'].includes(failure.code) && !gone.has(ago)) {
           gone.add(ago);
-          return reread();
+          return reread(true);
         }
         if (known) return;
         broken.add(ago);
@@ -1558,9 +1558,9 @@
     start();
   }
 
-  // Reads what the server has, without the bank.
-  async function reread() {
-    const turn = ++reads;
+  // Reads what the server has, without the bank. unwritten: nothing the page shows has changed since it was read.
+  async function reread(unwritten) {
+    const turn = unwritten === true ? reads : ++reads;
     try {
       const page = await api('GET', '/api/period?ago=0');
       const covered = isCovered();
@@ -1638,14 +1638,14 @@
       setTimeout(() => toY(0, ringOff), isFresh ? 520 : 120);
     }
     // Where something was written since it was asked, what the server now has is read instead.
-    if (page) whenStill(() => (turn === reads ? apply(page, covered) : reread()));
+    if (page) whenStill(() => (turn === reads ? apply(page, covered) : reread(true)));
     else if (before.period) sayAge();
     else placeholder();
     // The pull answers the message that says to reload, which a Home Screen has no button for: a read signs in.
     if (byPerson && failure?.code === 'signed-out') {
       $('#toast').classList.remove('on');
       kit.readNow();
-      await reread();
+      await reread(true);
       // Still here, so something typed holds the page.
       toast(kit.held() ? `Not saved yet. ${words(failure)}` : words(failure));
     }
@@ -1715,7 +1715,7 @@
     if (!view.page || Date.now() - came < 1000) return;
     came = Date.now();
     // Not the reread of this file: what is open over the list adds its own to budget's.
-    budget.reread();
+    budget.reread(true);
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) left = Date.now();
