@@ -323,6 +323,13 @@
     }
     dirty = true;
   }
+  // One that has come down lies on top of the others, and goes there from where it is.
+  function settle({ y, r, s, k }, x) {
+    const l = { x, y: Infinity, r, s, k };
+    pile.push(l);
+    restack();
+    l.y = barY - y;
+  }
   const leaf = (x, r = Math.random) => ({ x, y: 40, r: r() * TAU, s: Math.floor(r() * 15), k: 0.8 + r() * 0.3 });
 
   // What lies there keeps its shape as the words over it come lower or go higher.
@@ -605,9 +612,7 @@
       Object.assign(b, { x: b.x0 + (b.x1 - b.x0) * on + MARGIN, y: barY - (b.y0 + (8 - b.y0) * u + b.high * Math.sin(Math.PI * u) * (1 + 0.25 * Math.sin(u * 17 + b.p))) });
       b.r += dt * 7 * air.side;
       if (u < 1) return true;
-      pile.push({ x: b.x1, y: 60, r: b.r, s: b.s, k: b.k });
-      restack();
-      pile.at(-1).y = Math.min(pile.at(-1).y, 14);
+      settle(b, b.x1);
       return false;
     }
     // Melted, it drips.
@@ -620,8 +625,7 @@
       air.flutter(b, dt);
       if (!b.gone && b.vy > 0 && b.y > barY - 3) {
         if (overBar(x) && pile.length < leafCount(air.scene.level || 0) && (b.kicked || Math.random() < 0.35)) {
-          pile.push({ x, y: 50, r: b.r, s: b.s, k: b.k });
-          restack();
+          settle(b, x);
           return false;
         }
         b.z = 0;

@@ -395,6 +395,23 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather a leaf that comes down on the bar stays down', async () => {
+      const page = await home(dev);
+      await byHand(page, scene('leaves', { level: 0.05 }));
+      const [before, laid, after] = await page.run(`(() => {
+        // Few lie there, and there is room for many more.
+        budget.air.scene.level = 0.9;
+        budget.air.start(1e4);
+        const lying = () => budget.sky.state.lying;
+        const [was, before] = [lying(), ${HEIGHT}];
+        for (let i = 0; i < 6000 && lying() === was; i++) budget.air.run(1 / 60);
+        return [before, lying() - was, ${HEIGHT}];
+      })()`);
+      expect(laid > 0, 'no leaf came to lie');
+      expect(after < before + 10, `the leaves were ${before} high, and are ${after} as one is laid`);
+      await finished(page);
+    });
+
     await check('weather leaves fly off the bar as the sky turns dry', async () => {
       const page = await home(dev);
       await page.run(`budget.sky.set(${scene('leaves')})`);
