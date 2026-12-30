@@ -1069,6 +1069,23 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather scrolled down and back, a figure has its snow again only once its digits rest', async () => {
+      const page = await home(dev);
+      await page.run(`budget.roll(document.querySelector('.big'), '€1,234,567.89', true)`);
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      const still = `!document.querySelector('.week').matches('.rolls') && !document.querySelector('.big').getAnimations({ subtree: true }).length`;
+      await page.until(still, 'the figure to rest');
+      await page.run('void (budget.home.scrollTop = 200)');
+      await page.until(`+document.querySelector('.cap').style.getPropertyValue('--p') > 0.5 && ${still}`, 'the figure to rest in the smaller size');
+      const bare = await page.run(`new Promise((done) => {
+        document.addEventListener('transitionrun', (e) => e.propertyName === 'width' && e.target.closest('.big') && done(getComputedStyle(document.querySelector('.wx-caps')).opacity === '0'));
+        budget.home.scrollTop = 0;
+      })`);
+      expect(bare, 'snow lies on digits that still move');
+      await page.until(`getComputedStyle(document.querySelector('.wx-caps')).opacity === '1'`, 'the snow to lie on the figure again');
+      await finished(page);
+    });
+
     await check('weather a phone turned under a page has the sky at its new width as the page goes', async () => {
       const page = await home(dev);
       await page.run('budget.askHouse()');

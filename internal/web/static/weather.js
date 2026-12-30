@@ -147,6 +147,7 @@
     });
     layCaps();
     shown = figures();
+    other = false;
     drawn = shape();
   }
 
@@ -1090,16 +1091,19 @@
 
   // Figures are about to roll in: what lies on the digits goes, and the words are measured again after.
   let rolling = 0;
+  let rests = 0; // when the digits will have come to rest
   let shown = ''; // the figures as last seen
-  function rolls() {
+  let other = false; // whether they are others than it was cut to
+  function rolls(takes = 1100) {
     week.classList.add('rolls');
+    rests = Math.max(rests, performance.now() + takes);
     clearTimeout(rolling);
     rolling = setTimeout(() => {
       week.classList.remove('rolls');
-      // Not yet laid anew at another size, as under a page, it is as soon as it can be.
-      if (turned) refit();
-      else recut();
-    }, 1100);
+      // Not yet laid anew at another size, as under a page, or while scrolled, it is as soon as it can be.
+      if (other && !turned && home.scrollTop < 1) recut();
+      else refit();
+    }, rests - performance.now());
   }
 
   // Words, digits, width, colour and fonts change under it: once they have come to rest it is cut to them anew, if
@@ -1163,6 +1167,7 @@
     // Whoever changed them.
     if (pending === null && elements.some(([el]) => el?.closest('.big, .sw-sum')) && figures() !== shown) {
       shown = figures();
+      other = true;
       rolls();
     }
     // At another size it does not wait for words to rest, unless the first figures are still to roll in.
@@ -1175,8 +1180,8 @@
     turned = true;
     soon(250);
   });
-  // A figure set in another size to fit the window has its digits move to their new places.
-  cap.addEventListener('transitionrun', (e) => air.kind && turned && e.propertyName === 'width' && rolls());
+  // Digits set in another size, as the window turns or the page is scrolled, move to their new places.
+  cap.addEventListener('transitionrun', (e) => air.kind && e.propertyName === 'width' && rolls(600));
   // A phone turned while a page was open: the new size is there as soon as the page uncovers any of it.
   budget.pageMoves.on(() => turned && refit());
   home.addEventListener('scroll', () => soon(250), { passive: true });
