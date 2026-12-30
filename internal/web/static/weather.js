@@ -47,7 +47,6 @@
   let pending = null; // there are no figures to cut it to yet: whether it is to play when there are
   let drawn = ''; // what it was cut to
   let bits = []; // whatever falls or flies here and nowhere else, by where it is in this sky
-  let begins = false; // whether it stands as its scene begins, which is still to play
   let dirty = false; // what lies on the bar has changed
 
   let face = null; // the picture: { x, y, r }
@@ -944,10 +943,10 @@
   // begin: it is to play soon, and lies there until then as it does at the start of that.
   function set(next, begin = false) {
     const [first, was, had] = [!air.kind, air.kind, air.lying()];
-    const [dark, level, waits] = [air.night, air.level, begins];
-    begins = begin && !calm();
-    const again = !!was && next?.weather === was && (!begins || waits);
-    air.set(next, begins, waits);
+    const [dark, level] = [air.night, air.level];
+    const begins = begin && !calm();
+    const again = !!was && next?.weather === was && (!begins || air.waits > 0);
+    air.set(next, begins);
     if (!air.kind) return clear();
     mount();
     const opens = !came && !begins;
@@ -984,8 +983,8 @@
     if (pending !== null) {
       pending = true;
       air.set(air.scene, true);
-    } else if (seconds === undefined && begins) {
-      begins = false;
+    } else if (seconds === undefined && air.waits) {
+      air.waits = 0;
       start(PLAYS[air.kind]);
       perform();
     } else if (seconds === undefined) {
@@ -999,14 +998,14 @@
   function showAll() {
     if (!air.kind || calm()) return;
     if (pending !== null) return void (owes = true);
-    begins = false;
+    air.waits = 0;
     start(PLAYS[air.kind], true);
   }
 
   // The show that was still to come plays on a page over this: what lies here is as after it.
   function over() {
-    if (!begins) return;
-    begins = false;
+    if (!air.waits) return;
+    air.waits = 0;
     if (pending === null) lay(true);
   }
 
@@ -1057,8 +1056,8 @@
     pet.laden = '';
     // What stood there goes over into the new picture; without it, both would be gone for a moment.
     if (!first && !calm()) [...layers, ...others.map((one) => one.canvas)].forEach(fades);
-    if (playing) begins = false;
-    redraw(calm() || !(playing || begins));
+    if (playing) air.waits = 0;
+    redraw(calm() || !(playing || air.waits));
     draw();
     fitLow();
     // Only now that it is laid out is it in sight, and goes on.
@@ -1155,7 +1154,7 @@
   // On another width what lies there is laid again.
   function takeSize() {
     if (!otherWidth()) return recut();
-    redraw(!begins);
+    redraw(!air.waits);
     draw();
   }
   const anew = () => {

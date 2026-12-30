@@ -26,6 +26,7 @@
   // opens; each time it plays, there is a little more.
   const GROWS = 0.009; // a second
   const MELTS = 8; // seconds, for all of it
+  const PATIENCE = 60; // seconds that the sun leaves it be for a show still to come
   const SLANT = 0.22; // how far rain goes to the left for each pixel down
   // A light swells and sinks.
   const SWELLS = 0.5;
@@ -150,6 +151,8 @@
     const { kind, wet, power } = air;
     if (kind === 'sun') {
       if (air.night || !wet || air.level <= thaw || !(power > 0)) return;
+      // Its show is to melt it. One that does not come, as with the piggy elsewhere, is not waited for without end.
+      if (air.waits > 0) return void (air.waits = Math.max(0, air.waits - dt));
       air.level = Math.max(thaw, air.level - (dt * power * Math.max(0.3, wet.level)) / MELTS);
       if (air.level < 0.03) air.level = 0;
     } else if (kind === 'fog' ? power > 0 : MAKES[kind] && falling()) {
@@ -262,7 +265,10 @@
   app.addEventListener('scroll', () => booked() || setTimeout(go), { capture: true, passive: true });
   // So may the receipt photo, as it closes.
   new MutationObserver(go).observe(budget.sheet, { subtree: true, childList: true, attributeFilter: ['inert'] });
-  matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', go);
+  matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
+    if (calm()) air.waits = 0; // no show comes now
+    go();
+  });
   addEventListener('resize', measure);
   // What a page uncovers as it slides may have stood still.
   budget.pageMoves?.on((what) => what !== 'opened' && go());
@@ -310,13 +316,13 @@
   }
 
   // The weather there is, or none. begin: it is to play soon, and lies there until then as it does at the start of that.
-  // Told again, it keeps what falls and what lies, and how deep it is goes on from there. waits: that play was already
-  // to come.
-  function set(next, begin = false, waits = false) {
+  // Told again, it keeps what falls and what lies, and how deep it is goes on from there.
+  function set(next, begin = false) {
     // What the sun took says nothing of another place, nor of a day that no answer told of.
     const left = dry() && air.scene.run === next?.run ? air.wet : null;
     const [first, was, lay] = [!air.kind, air.kind, lying()];
-    const again = !!was && next?.weather === was && (!begin || waits);
+    const again = !!was && next?.weather === was && (!begin || air.waits > 0);
+    air.waits = begin ? (again && air.waits) || PATIENCE : 0;
     air.scene = next || {};
     const { weather: kind = '', wet, level = 0 } = air.scene;
     // A dry sky finds what the last weather left.
@@ -376,6 +382,7 @@
     places: new Set(),
     time: 0,
     left: 0, // seconds still to play
+    waits: 0, // above 0 while it stands as its show begins, which is still to come: for how many seconds more
     power: 0, // 1 while it moves, from nothing as it sets off
     eased: 1, // how far full motion has eased to gentle, 0 to 1
     glint: 0, // the clock the stars glint by

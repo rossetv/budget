@@ -1067,6 +1067,35 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather the sun melts nothing while its show waits to play, and does without one that never comes', async () => {
+      const page = await home(dev);
+      const waiting = `${scene('sun', { wet: { kind: 'snow', level: 0.6 }, thaw: 0.15 })}, true`;
+      const after = (seconds, act = '0') => page.run(`(${act}, budget.air.run(${seconds}), budget.air.level)`);
+      await byHand(page, waiting);
+      // As another view opens meanwhile it moves in full, which is not the show.
+      const kept = [await after(12), await after(8, 'budget.air.opens()')];
+      expect(kept.every((level) => level === 0.6), `of 0.6 there is ${kept} as it waits`);
+      const played = await after(12, 'budget.sky.plays()');
+      expect(played < 0.1, `its show leaves ${played}`);
+
+      await byHand(page, 'null');
+      await byHand(page, waiting);
+      const alone = await after(120);
+      expect(alone < 0.1, `with no show there is still ${alone}`);
+      const late = await after(0, 'budget.sky.plays()');
+      expect(late === 0.6, `a show that comes after all begins with ${late}`);
+
+      await byHand(page, 'null');
+      await byHand(page, waiting);
+      for (const value of ['reduce', '']) {
+        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+        await page.run(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))`);
+      }
+      const back = await after(12, 'budget.air.hold()');
+      expect(back < 0.1, `once less motion was asked for there is still ${back}`);
+      await finished(page);
+    });
+
     await check('weather the wind that drops under the same sky leaves the piggy’s ears', async () => {
       const page = await home(dev);
       await byHand(page, scene('sun', { windy: true }));
