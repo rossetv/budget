@@ -22,6 +22,12 @@ export default async function purchase({
   const toasts = (page, words) => page.until(`document.getElementById('toast').textContent.includes(${quoted(words)})`, `the message "${words}"`);
   const listed = async (page) => (await asJson(page, '/api/period?ago=0')).period.days.flatMap((d) => d.purchases);
   const named = async (page, name) => (await listed(page)).find((p) => p.name === name);
+  // Try again folds its line away as it starts, so what it stores is waited for at the server.
+  const noteSaved = (page, words) =>
+    page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === ${quoted(words)})))`,
+      'the note to be saved',
+    );
 
   // Answers chosen requests in the page's place until they are let through, and keeps what was sent.
   const STUB = `
@@ -74,7 +80,7 @@ export default async function purchase({
       await says(page, '#sheet .unsaved', 'Not saved');
       await letThrough(page);
       await press(page, '#sheet .unsaved button', 'Try again');
-      await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+      await noteSaved(page, 'Milk for Sunday');
       expect((await named(page, 'Corner Grocer')).note === 'Milk for Sunday', 'the note was not stored');
       await finished(page);
     });
@@ -137,7 +143,7 @@ export default async function purchase({
       await says(page, '#sheet .unsaved', 'Not saved');
       await letThrough(page);
       await press(page, '#sheet .unsaved button', 'Try again');
-      await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+      await page.until(`fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.categories.some((c) => c.name === 'Getting about'))`, 'the name to be saved');
       const { categories } = await asJson(page, '/api/period?ago=0');
       expect(categories.some((c) => c.name === 'Getting about'), 'the name was not stored');
       await finished(page);
@@ -177,7 +183,7 @@ export default async function purchase({
       expect((await value(page, NOTE)) === 'Mine', 'the field lost what was typed');
       expect((await named(page, 'Corner Grocer')).note === 'From the other phone', 'the other note was overwritten');
       await press(page, '#sheet .unsaved button', 'Keep mine');
-      await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+      await noteSaved(page, 'Mine');
       expect((await named(page, 'Corner Grocer')).note === 'Mine', 'mine was not stored');
 
       expect((await ask(page, 'PUT', note, { note: 'Theirs again' }))[0] === 204, 'the other write failed');
@@ -480,12 +486,6 @@ export default async function purchase({
     );
     await finished(page);
   });
-
-  const noteSaved = (page, words) =>
-    page.until(
-      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === ${quoted(words)})))`,
-      'the note to be saved after signing in',
-    );
 
   await alone('one press of Try again leads to the sign-in from a note still being typed in', async (dev) => {
     const page = await up(dev, 'Corner Grocer');
@@ -877,7 +877,7 @@ export default async function purchase({
     await openPurchaseSheet(page, 'Corner Grocer');
     expect((await value(page, NOTE)) === 'Mine alone', 'the note is gone');
     await press(page, '#sheet .edits > .unsaved button', 'Try again');
-    await page.until(`!document.querySelector('#sheet .unsaved:not([hidden])')`, 'the line to go');
+    await noteSaved(page, 'Mine alone');
     expect((await named(page, 'Corner Grocer')).note === 'Mine alone', 'the note was not stored');
     // Read for a member, the page is refused what is the admin's.
     await finished(page, ['403']);
@@ -953,6 +953,16 @@ export default async function purchase({
     };
     return { page, fields, typing };
   }
+  // Waits for the server to hold the words, then says what it holds where it never does.
+  async function comesToHold(stored, words, said) {
+    const end = Date.now() + 10_000;
+    let held = await stored();
+    while (held !== words && Date.now() < end) {
+      await pause(50);
+      held = await stored();
+    }
+    expect(held === words, `${said}, it is stored as “${held}”`);
+  }
 
   await alone('Escape after a lost answer puts the old text back on the server too', async (dev) => {
     const { page, fields, typing } = await written(dev);
@@ -962,8 +972,7 @@ export default async function purchase({
       await type(lost, 'lost');
       await page.run(`window.net_ = ''; document.querySelector(${quoted(field)}).focus()`);
       await pressKey(page, 'Escape');
-      await pause(800);
-      expect((await stored()) === was, `“${lost}” taken back with Escape, it is stored as “${await stored()}”`);
+      await comesToHold(stored, was, `“${lost}” taken back with Escape`);
     }
     await finished(page, ['409']);
   });
@@ -980,8 +989,7 @@ export default async function purchase({
       await page.run(`window.net_ = ''`);
       await openPurchaseSheet(page, 'Corner');
       await close(page);
-      await pause(800);
-      expect((await stored()) === was, `taken back to “${was}”, it is stored as “${await stored()}”`);
+      await comesToHold(stored, was, `taken back to “${was}”`);
     }
     await finished(page, ['409']);
   });
