@@ -50,12 +50,14 @@
   // It falls over the whole of the app's box, and as thick as it does above the home's bar, which is `over` wide and deep.
   let box = { W: 390, H: 844 };
   let over = { W: 390, H: 320 };
+  let angle;
   function measure() {
-    const was = box;
+    const [was, stood] = [box, angle];
     box = { W: app.clientWidth, H: app.clientHeight };
-    // On quite another width, as of a phone that is turned, what is in the air is spread over all of it, or the new part
+    angle = screen.orientation?.angle;
+    // On a screen that is turned, or quite another width, what is in the air is spread over all of it, or the new part
     // would be bare for as long as a flake takes to come down. A window that is dragged leaves it where it is.
-    if (box.W && was.W && Math.max(box.W / was.W, was.W / box.W) > 1.25) {
+    if (box.W && was.W && (angle !== stood || Math.max(box.W / was.W, was.W / box.W) > 1.25)) {
       for (const b of air.falls) {
         b.x *= box.W / was.W;
         b.y *= box.H / was.H;

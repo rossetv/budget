@@ -754,9 +754,10 @@ export default async function weatherPages({ withState, check, open, finished, e
       await byHand(page, scene('snow'));
       await run(page, 2);
       const where = () => page.run(`budget.air.falls.map(({ x, y }) => x + ' ' + y).join()`);
-      const turn = async (width, height) => {
-        await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
-        await page.until(`budget.app.clientWidth === ${width} && budget.app.clientHeight === ${height}`, 'the new size');
+      const turn = async (width, height, angle = 0) => {
+        const screenOrientation = { type: angle ? 'landscapePrimary' : 'portraitPrimary', angle };
+        await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true, screenOrientation });
+        await page.until(`innerWidth === ${width} && innerHeight === ${height}`, 'the new size');
         // The page is told of it with the next frame.
         await page.run('new Promise((done) => requestAnimationFrame(() => setTimeout(done)))');
       };
@@ -767,12 +768,17 @@ export default async function weatherPages({ withState, check, open, finished, e
       await turn(390, 844);
       await push(page, 'trends');
       expect(before && (await where()) === before, 'they jump as a page opens');
-      await turn(844, 390);
+      await turn(844, 390, 90);
       const halves = await page.run(`[0, 422].map((from) => budget.air.falls.filter(({ x, y }) => x >= from && x < from + 422 && y >= 0 && y < 390).length)`);
       expect(halves[0] > 25 && halves[1] > halves[0] / 2 && halves[0] > halves[1] / 2, `there are ${halves} on its two halves`);
       const turned = await where();
       await page.run('budget.pop(0, true)');
       expect((await where()) === turned, 'they jump as the page goes');
+      // A folding phone's inner screen is nearly square.
+      await turn(673, 841);
+      await turn(841, 673, 90);
+      const strip = await page.run('budget.air.falls.filter(({ x }) => x > 720 && x < 801).length');
+      expect(strip > 15, `there are ${strip} on what a nearly square screen gains as it is turned`);
       await finished(page);
     });
 
@@ -782,9 +788,10 @@ export default async function weatherPages({ withState, check, open, finished, e
       await run(page, 2);
       const where = () => page.run(`budget.air.falls.map(({ x, y }) => x + ' ' + y).join()`);
       const before = await where();
-      for (const width of [1300, 1330, 1290]) {
-        await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
-        await page.until(`innerWidth === ${width}`, 'the new size');
+      // The last two by a corner, wider as it gets lower.
+      for (const [width, height] of [[1300, 800], [1330, 800], [1290, 800], [1400, 720], [1290, 800]]) {
+        await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        await page.until(`innerWidth === ${width} && innerHeight === ${height}`, 'the new size');
         // The page is told of it with the next frame.
         await page.run('new Promise((done) => requestAnimationFrame(() => setTimeout(done)))');
         expect(before && (await where()) === before, `they jump as the window is made ${width} wide`);
