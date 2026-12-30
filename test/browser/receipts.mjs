@@ -1176,12 +1176,13 @@ export default async function receipts(helpers) {
     await check('receipts an upload that hangs ends in “Not added”, with the file kept and Try again', async () => {
       const { page, before } = await wired('held');
       // The limit on an upload, gone by at once.
-      await page.run(`{ const wait = window.setTimeout; window.setTimeout = (act, ms, ...rest) => wait(act, ms === 180000 ? 300 : ms, ...rest); }`);
+      await page.run(`{ const wait = window.wait_ = window.setTimeout; window.setTimeout = (act, ms, ...rest) => wait(act, ms === 180000 ? 300 : ms, ...rest); }`);
       await pick(page, 'n.pdf', 'application/pdf', pdf('hangs'));
       await lineSays(page, 'Not added');
       expect(await page.run(`${addRow}.getAttribute('aria-busy') !== 'true' && ${line}.textContent.includes('Discard')`), 'it still says it is adding');
       await waitsOnDevice(page, 1);
-      await page.run(`net_ = ''`);
+      // The next one has the whole limit.
+      await page.run(`net_ = ''; window.setTimeout = window.wait_`);
       await inLine(page, 'Try again');
       await stored(page, before + 1);
       await finished(page);
