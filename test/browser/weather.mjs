@@ -955,7 +955,7 @@ export default async function weather(helpers) {
 
     await check('weather told again under a dry sky, what fell since reaches the bar, and what was swept away stays away', async () => {
       const page = await home(dev);
-      const cloudy = (kind, level, more) => scene('cloud', { wet: { kind, level }, ...more });
+      const cloudy = (kind, level, fell = 0, more) => scene('cloud', { wet: { kind, level, fell }, ...more });
       const high = (weather) => page.run(`(budget.sky.set(${weather}), budget.air.run(0.1), ${HEIGHT})`);
       for (const kind of ['snow', 'rain']) {
         await byHand(page, 'null');
@@ -964,23 +964,20 @@ export default async function weather(helpers) {
         const fresh = await page.run(HEIGHT);
         await page.run('budget.sky.set(null)');
         const before = await high(cloudy(kind, 0.1));
-        const after = await high(cloudy(kind, 0.8));
+        const after = await high(cloudy(kind, 0.8, 1));
         expect(before < fresh / 2 && after > fresh * 0.8, `${kind} stood ${before} high, then ${after}, and laid afresh ${fresh}`);
       }
       // What the sun has taken does not come back with the cloud or the night, for as long as nothing falls.
-      const wet = { kind: 'snow', level: 0.6 };
+      const wet = { kind: 'snow', level: 0.6, fell: 0 };
       for (const next of [cloudy('snow', 0.6), scene('sun', { wet, night: '1' }), scene('sun', { wet, thaw: 0.8 })]) {
         await byHand(page, 'null');
         await byHand(page, scene('sun', { wet, thaw: 0.25 }));
         const [left, then] = await page.run(`[${JSON.stringify(scene('sun', { wet, thaw: 0.25 }))}, ${JSON.stringify(next)}].map((weather) => (budget.sky.set(JSON.parse(weather)), budget.air.level))`);
         expect(left > 0.1 && left < 0.2 && then === left, `of ${left} there is ${then} under ${next}`);
       }
-      // Opened under them, it lies there whole; and once more has fallen, that is there.
+      // Opened under them, it lies there whole.
       await byHand(page, 'null');
       expect((await page.run(`(budget.sky.set(${cloudy('snow', 0.6)}), budget.air.level)`)) === 0.6, 'the app opens on less than lies there');
-      await page.run(`budget.sky.set(${scene('sun', { wet, thaw: 0 })})`);
-      expect((await page.run(`(budget.sky.set(${cloudy('snow', 0.7)}), budget.air.level)`)) === 0.7, 'what fell since is not there');
-
       await byHand(page, 'null');
       await high(cloudy('snow', 0.6));
       const whole = await inked(page);
@@ -989,9 +986,55 @@ export default async function weather(helpers) {
       await page.run('budget.air.run(2)');
       const swept = await inked(page);
       expect(swept < whole * 0.7, `of ${whole} there is ${swept} after sweeping`);
-      await high(cloudy('snow', 0.6, { windy: true }));
+      await high(cloudy('snow', 0.6, 0, { windy: true }));
       await page.run('budget.air.run(2)');
       expect((await inked(page)) < swept * 1.1, `told again, ${swept} became ${await inked(page)}`);
+      await finished(page);
+    });
+
+    await check('weather what fell while nobody looked lies there whole, however little, and nothing comes back where none fell', async () => {
+      const page = await home(dev);
+      for (const [kind, names] of [['snow', ['snowfall']], ['rain', ['rain', 'showers']]]) {
+        for (const name of names) {
+          // How deep it lies after each answer. Each: its hour, the sky's code, and how much fell in which hours.
+          const after = (answers) =>
+            page.run(`(budget.sky.set(null), ${JSON.stringify(answers)}.map(([hour, code, falls]) => {
+              const hours = (value) => Array.from({ length: 24 }, (_, i) => value(hour - 24 + i));
+              const none = hours(() => 0);
+              const hourly = { weather_code: hours(() => 3), rain: none, showers: none, snowfall: none, snow_depth: none, wind_speed_10m: none };
+              hourly.${name} = hours((at) => falls[at] || 0);
+              const current = { time: hour * 3600 + 900, weather_code: code, is_day: 1, temperature_2m: 5, wind_speed_10m: 0, wind_gusts_10m: 0 };
+              budget.sky.set(budget.sceneOf({ current, hourly }, 50));
+              return budget.air.level;
+            }))`);
+          const early = { 95: 6 };
+          const [melted, kept, fallen] = await after([[100, 0, early], [101, 3, early], [105, 3, { 103: 4 }]]);
+          expect(melted > 0 && melted < 0.1 && kept === melted, `${name}: of ${melted} there is ${kept}, with none fallen`);
+          expect(fallen > 0.3, `${name}: with more ${kind} fallen there is ${fallen}`);
+        }
+      }
+      await finished(page);
+    });
+
+    await check('weather the show of the sun begins with all that lay there, each time it plays, and one under a cloud brings none back', async () => {
+      const page = await home(dev);
+      const wet = { kind: 'snow', level: 0.6 };
+      const sunny = scene('sun', { wet, thaw: 0.15 });
+      await byHand(page, sunny);
+      const level = (act) => page.run(`(${act}, budget.air.level)`);
+      const melted = await level('0');
+      expect(melted < 0.1, `the sun left ${melted}`);
+      const again = await level('budget.sky.plays()');
+      expect(again === 0.6, `played again it begins with ${again}`);
+      await byHand(page, 'null');
+      await byHand(page, sunny);
+      const next = await level(`budget.sky.set(${scene('sun', { wet, thaw: 0.2 })}, true)`);
+      expect(next === 0.6, `the show of a later answer begins with ${next}`);
+      await byHand(page, 'null');
+      await byHand(page, sunny);
+      await page.run(`budget.sky.set(${scene('cloud', { wet })})`);
+      const cloudy = await level('budget.sky.plays()');
+      expect(cloudy === melted, `of ${melted} the show of a cloud makes ${cloudy}`);
       await finished(page);
     });
 

@@ -323,13 +323,14 @@
     if (!kind) air.wet = null;
     if (dry()) {
       const [there, lies] = [air.wet?.level || 0, air.level];
-      thaw = there * (kind === 'sun' && !air.night ? (air.scene.thaw ?? 0) : 1);
+      const sunny = kind === 'sun' && !air.night;
+      thaw = there * (sunny ? (air.scene.thaw ?? 0) : 1);
       // Seen standing still, it has melted already.
       const melted = thaw < 0.03 ? 0 : thaw;
-      if (again) air.level = kind === 'sun' && !air.night && !calm() ? Math.max(air.level, melted) : melted;
-      else air.level = calm() || !begin ? melted : there;
-      // From one dry sky to another nothing has fallen, and what the sun took stays away.
-      if (left?.kind === air.wet?.kind && there <= left?.level) air.level = Math.min(air.level, lies);
+      air.level = again && sunny && !calm() ? Math.max(lies, melted) : melted;
+      // The show of the sun melts it all over again. Else what the sun took stays away until more falls.
+      if (begin && sunny && !calm()) air.level = there;
+      else if (left?.kind === air.wet?.kind && !(air.wet?.fell > left?.fell)) air.level = Math.min(air.level, lies);
     } else {
       thaw = 0;
       // Standing still it is as deep as it gets. A show starts a little short of that, and gets there as it plays.
@@ -362,7 +363,7 @@
     },
     side: 1, // the end of the home's bar where leaves are heaped, and so where the wind goes
     level: 0,
-    wet: null, // what lay there before the sun came out: { kind, level }
+    wet: null, // what lay there before the sun came out: { kind, level, fell }
     falls: [],
     places: new Set(),
     time: 0,
