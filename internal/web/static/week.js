@@ -75,6 +75,9 @@
   // The earlier periods whose last read failed.
   const broken = new Set();
   let answers = 0;
+  // How many times the figures have been asked for anew, as they are after all that the page writes. An answer
+  // asked for before the latest of them could put old words back on a row.
+  let reads = 0;
   let tries = 0;
   let stuck = false;
   let heard = { steady: 0, clock: 0 };
@@ -163,9 +166,11 @@
     if (ago < 1 || ago > view.page.oldest || (known && !known.old && !known.rate?.why)) return;
     const key = `${answers}/${ago}`;
     if (asking.has(key)) return;
+    const turn = reads;
     const asked = api('GET', `/api/period?ago=${ago}`)
       .then((answer) => {
-        if (!key.startsWith(`${answers}/`)) return;
+        // The copy there is stays, to be read again, where this one was asked before something was written.
+        if (!key.startsWith(`${answers}/`) || (known && turn !== reads)) return;
         if (!answer.period) throw new kit.Failure('internal');
         broken.delete(ago);
         const changed =
@@ -1555,10 +1560,12 @@
 
   // Reads what the server has, without the bank.
   async function reread() {
+    const turn = ++reads;
     try {
       const page = await api('GET', '/api/period?ago=0');
       const covered = isCovered();
       whenStill(() => {
+        if (turn !== reads) return;
         apply(page, covered);
         askBank();
       });
@@ -1602,6 +1609,7 @@
     let page;
     let failure;
     let covered;
+    const turn = reads;
     const asked = api('POST', '/api/refresh').then(
       (answer) => {
         page = answer;
@@ -1629,7 +1637,8 @@
       else ringOff();
       setTimeout(() => toY(0, ringOff), isFresh ? 520 : 120);
     }
-    if (page) whenStill(() => apply(page, covered));
+    // Where something was written since it was asked, what the server now has is read instead.
+    if (page) whenStill(() => (turn === reads ? apply(page, covered) : reread()));
     else if (before.period) sayAge();
     else placeholder();
     // The pull answers the message that says to reload, which a Home Screen has no button for: a read signs in.
