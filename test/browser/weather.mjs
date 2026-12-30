@@ -827,16 +827,32 @@ export default async function weather(helpers) {
           const { top, height } = document.querySelector(selector).getBoundingClientRect();
           return [-2, 2].map((by) => document.elementsFromPoint(x + by, top + height / 2).some((el) => el.closest(selector)));
         };
-        const shows = (selector) => +getComputedStyle(document.querySelector(selector)).opacity;
-        const [snow] = document.querySelectorAll('.wx-caps:not(.wx-face)');
-        return { left: about('.cap .big', hero.left), right: about('.sw-sum', hero.right), figure: shows('.cap .big'), snow: +getComputedStyle(snow).opacity };
+        return { left: about('.cap .big', hero.left), right: about('.sw-sum', hero.right) };
       })()`);
       const { left, right } = await held(0.4);
       expect(left.join() === 'false,true' && right.join() === 'true,false', `at the edges the figures show ${left} and ${right}`);
-      const { figure, snow } = await held(0.8);
-      expect(figure === 0 && snow === 0, `the figure shows ${figure} and its snow ${snow}`);
       await page.run('budget.deck.drop(0)');
       await finished(page);
+    });
+
+    await check('weather snow on a figure fades with it as the views slide', async () => {
+      for (const size of [phone, computer]) {
+        const page = await home(dev, { size });
+        await page.until(`budget.deck.on && !!document.querySelector('.sw-sum .num s')`, 'the views');
+        await byHand(page, scene('snow'));
+        for (const part of [0.3, 0.6, 0.8]) {
+          const shown = await page.run(`(() => {
+            budget.deck.start();
+            budget.deck.drag(-document.querySelector('.hero').clientWidth * ${part});
+            return ['.cap .big', '.wx-caps:not(.wx-face)', '.sw-face', '.wx-caps:not(.wx-face) ~ .wx-caps:not(.wx-face)'].map((at) => +getComputedStyle(document.querySelector(at)).opacity);
+          })()`);
+          const [figure, snow, coming, its] = shown;
+          expect(figure < 1 && snow === figure && its === coming, `${part} of the way at ${size.width}, the figures show ${figure} and ${coming}, their snow ${snow} and ${its}`);
+          await page.run('budget.deck.drop(0)');
+          await page.until('!budget.deck.moving', 'the views to rest');
+        }
+        await finished(page);
+      }
     });
 
     await check('weather it plays as another view opens, and a full show plays on any of them', async () => {

@@ -16,10 +16,10 @@
 .wx-edge {
   top: -24px;
 }
-/* over the figures' upper edge and the picture's; the small header and the menu have none of it */
+/* over the figures' upper edge and the picture's, fading with its figure as the views slide; the small header and the menu have none of it */
 .wx.wx-caps {
   top: 0;
-  opacity: calc(1 - 8 * var(--p));
+  opacity: calc((1 - 8 * var(--p)) * var(--fade, 1));
   transform: translateY(var(--y));
 }
 .cap:has(.menu:not([hidden])) .wx.wx-caps,
@@ -30,10 +30,6 @@
 @container app (min-width:760px) and (min-height:560px) {
   .wx-edge {
     display: none;
-  }
-  /* seen beside the list, it fades with its figure as the views slide */
-  .wx.wx-caps {
-    opacity: var(--fade, 1);
   }
 }
 /* pulled down for fresh figures, the words are no longer where the sky was cut for them */
