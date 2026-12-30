@@ -338,7 +338,9 @@ async function pagesAndCards({
       const page = await open(dev.address, phone);
       await inProfile(page);
       const wanted = `${new URL(dev.address).origin}/mcp`;
-      const copy = `top_().querySelector('[aria-label="Copy the address for Claude"]').click()`;
+      const button = `top_().querySelector('[aria-label="Copy the address for Claude"]')`;
+      const copy = `${button}.click()`;
+      await page.until(`!!${button}`, 'the Copy button');
       await page.run(`navigator.clipboard.writeText = async (text) => void (window.copied_ = text)`);
       await page.run(copy);
       await page.until(`document.getElementById('toast').textContent.includes('Address copied')`, 'the word that it is copied');
