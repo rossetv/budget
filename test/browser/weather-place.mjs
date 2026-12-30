@@ -419,6 +419,28 @@ export default async function weatherPlace(helpers) {
   };
 
   await withState('usual', '', async (dev) => {
+    await check('weather asked for at another place lies as deep as it does there, whatever the sun has taken here', async () => {
+      const page = await open(dev.address, narrow, false, async (p) => {
+        await p.send('Page.addScriptToEvaluateOnNewDocument', { source: OFF + DEVICE });
+        // No show, and it has melted at once.
+        await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      });
+      await page.until(`!!document.querySelector('.week:not(.blank)')`, 'the figures');
+      const lies = (longitude, weather) =>
+        page.run(`(async () => {
+          localStorage.weather = JSON.stringify({ latitude: 50, longitude: ${longitude} });
+          budget.sceneOf = () => ({ weather: '${weather}', night: '', wet: { kind: 'snow', level: 0.6, fell: 9 }, thaw: 0.25 });
+          await budget.whereabouts.look();
+          return budget.air.level;
+        })()`);
+      const melted = await lies(-35, 'sun');
+      const here = await lies(-35, 'cloud');
+      expect(melted < 0.2 && here === melted, `of ${melted} there is ${here} at the same place`);
+      const there = await lies(-33, 'cloud');
+      expect(there === 0.6, `at another place there is ${there}`);
+      await finished(page);
+    });
+
     await check('weather plays its first show of the day on the page the app opened at, and not again on the budget', async () => {
       const page = await device(dev, SHOWS);
       await due(page, '#/settings');

@@ -312,7 +312,9 @@
   // The weather there is, or none. begin: it is to play soon, and lies there until then as it does at the start of that.
   // Told again, it keeps what falls and what lies, and how deep it is goes on from there.
   function set(next, begin = false) {
-    const [first, was, lay, left] = [!air.kind, air.kind, lying(), dry() ? air.wet : null];
+    // What the sun took at one place says nothing of another.
+    const left = dry() && air.scene.place === next?.place ? air.wet : null;
+    const [first, was, lay] = [!air.kind, air.kind, lying()];
     const again = !!was && next?.weather === was && !begin;
     air.scene = next || {};
     const { weather: kind = '', wet, level = 0 } = air.scene;

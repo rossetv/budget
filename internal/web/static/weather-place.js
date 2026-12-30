@@ -108,7 +108,7 @@
     late = setTimeout(() => ends(unanswered(), missed), LATE);
     let scene = null;
     try {
-      scene = budget.sceneOf(await api('POST', '/api/weather', place), place.latitude);
+      scene = { ...budget.sceneOf(await api('POST', '/api/weather', place), place.latitude), place: `${place.latitude} ${place.longitude}` };
       missed = false;
     } catch (failure) {
       scene = unanswered();
