@@ -312,8 +312,8 @@
   // The weather there is, or none. begin: it is to play soon, and lies there until then as it does at the start of that.
   // Told again, it keeps what falls and what lies, and how deep it is goes on from there.
   function set(next, begin = false) {
-    // What the sun took at one place says nothing of another.
-    const left = dry() && air.scene.place === next?.place ? air.wet : null;
+    // What the sun took says nothing of another place, nor of a day that no answer told of.
+    const left = dry() && air.scene.run === next?.run ? air.wet : null;
     const [first, was, lay] = [!air.kind, air.kind, lying()];
     const again = !!was && next?.weather === was && !begin;
     air.scene = next || {};
@@ -326,13 +326,18 @@
     if (dry()) {
       const [there, lies] = [air.wet?.level || 0, air.level];
       const sunny = kind === 'sun' && !air.night;
+      const melts = sunny && !calm(); // by the second
       thaw = there * (sunny ? (air.scene.thaw ?? 0) : 1);
       // Seen standing still, it has melted already.
       const melted = thaw < 0.03 ? 0 : thaw;
-      air.level = again && sunny && !calm() ? Math.max(lies, melted) : melted;
-      // The show of the sun melts it all over again. Else what the sun took stays away until more falls.
-      if (begin && sunny && !calm()) air.level = there;
-      else if (left?.kind === air.wet?.kind && !(air.wet?.fell > left?.fell)) air.level = Math.min(air.level, lies);
+      air.level = melted;
+      // The show of the sun melts it all over again.
+      if (begin && melts) air.level = there;
+      else if (left && left.kind === air.wet?.kind) {
+        if (again && melts) air.level = Math.max(lies, melted);
+        // What the sun took stays away until more falls.
+        if (!(air.wet.fell > left.fell)) air.level = Math.min(air.level, lies);
+      }
     } else {
       thaw = 0;
       // Standing still it is as deep as it gets. A show starts a little short of that, and gets there as it plays.
