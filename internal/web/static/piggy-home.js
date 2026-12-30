@@ -526,14 +526,27 @@
     }
     // A host drawn anew is still the same place: it is put back there, whatever it was doing.
     const same = here?.host && here.name === at.name && here.page === at.page && (at.host === here.host || !here.host.isConnected);
+    at.width = at.host.clientWidth;
     if (same) {
       const moved = Math.abs(at.x - here.x) > 0.5 || Math.abs(at.y - here.y) > 0.5 || String(at.area) !== String(here.area);
-      if (moved || at.host !== here.host || !holder.isConnected) put(at);
+      // A place of another width, as after a turn of the phone, is not walked across: the old spot can be off the screen.
+      let turned = here.width !== undefined && here.width !== at.width;
+      // Its way in, or a scene, is over first.
+      if (turned && (entering || playing)) {
+        at.width = here.width;
+        turned = false;
+      }
+      if (moved || turned || at.host !== here.host || !holder.isConnected) put(at);
       if (moved) {
         still = time;
         chase();
       }
       here = at;
+      if (turned && Math.abs(pet.x - at.x) > 1.5) {
+        if (pet.busy) pet.now();
+        pet.x = at.x;
+        pet.wake();
+      }
       if (calm()) {
         if (moved || pet.x !== at.x || [pet.full, pet.build].join() !== looked) {
           pet.x = at.x;

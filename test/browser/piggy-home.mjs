@@ -176,6 +176,35 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    await check('piggy-home turned on its side and back, it is there at once with no walk across the screen', async () => {
+      const page = await visited(dev);
+      // With its clock stopped a walk gets nowhere: only being put there brings it to the end of the bar.
+      await page.run('void budget.piggy.pet.stop()');
+      const turn = async ({ width, height }) => {
+        await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+        await page.until(`innerWidth === ${width}`, `the phone ${width} wide`);
+      };
+      const side = { width: phone.height, height: phone.width };
+      // The bar itself may still be on its way to new figures.
+      const there = (what) => page.until(AT_END, `the piggy at the end of the bar, ${what}`);
+      await turn(side);
+      await there('on its side');
+      await turn(phone);
+      await there('upright again');
+      // Turned as it walks.
+      await figures(page, 'next.period.spent += n.budgetLeft / 2; n.balance -= n.budgetLeft / 2; n.budgetLeft /= 2');
+      await page.until(`budget.piggy.pet.busy`, 'it to set off');
+      await turn(side);
+      await there('turned as it walks');
+      // Turned during a scene, which goes on: it is put in its place once that is over.
+      await page.run(`budget.piggy.play((pet) => [pet.wait(1)])`);
+      await turn(phone);
+      expect(await page.run('(budget.piggy.at, budget.piggy.pet.busy)'), 'turning cut the scene short');
+      await page.run('pass_()');
+      await there('after a scene it was turned during');
+      await finished(page);
+    });
+
     await check('piggy-home there is one piggy, landed, wherever the person goes, however fast', async () => {
       const page = await standing(dev);
       await page.run('budget.home.scrollTo(0, 600)');
