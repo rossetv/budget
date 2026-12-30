@@ -164,10 +164,13 @@
     const key = `${answers}/${ago}`;
     if (asking.has(key)) return;
     const written = kit.written();
+    let overtaken = false;
     const asked = api('GET', `/api/period?ago=${ago}`)
       .then((answer) => {
-        // The copy there is stays, to be read again, where this one was asked before something was written.
-        if (!key.startsWith(`${answers}/`) || (known && written !== kit.written())) return;
+        if (!key.startsWith(`${answers}/`)) return;
+        // The copy there is stays until it is read again, where this one was asked before something was written.
+        overtaken = known && written !== kit.written();
+        if (overtaken) return;
         if (!answer.period) throw new kit.Failure('internal');
         broken.delete(ago);
         const changed =
@@ -188,7 +191,10 @@
         for (const list of listsOf(ago)) list.replaceChildren(failed(ago));
         if (ago === view.ago) paint();
       })
-      .finally(() => asking.delete(key));
+      .finally(() => {
+        asking.delete(key);
+        if (overtaken) load(ago);
+      });
     asking.set(key, asked);
   }
   const listsOf = (ago) => $$(':scope>.list', pager).filter((list) => list.ago === ago);
@@ -1466,6 +1472,7 @@
   function apply(page, covered = isCovered()) {
     const before = view.page;
     const news = !covered && !view.ago && newRows(before, page);
+    skipped = false;
     take(page);
     budget.forgetHouse();
     budget.piggy?.figures?.(before, page, covered);
@@ -1557,6 +1564,8 @@
 
   // The count of writes the figures were last read at, unless that read failed.
   let readAt = null;
+  // Whether an answer was passed over for a later read, with nothing drawn since.
+  let skipped = false;
 
   // Reads what the server has, without the bank.
   async function reread() {
@@ -1568,6 +1577,7 @@
         // Without what was written since, it would put old words back on a row. One read is enough for them all.
         if (written !== kit.written()) {
           if (readAt !== kit.written()) reread();
+          else skipped = true;
           return;
         }
         apply(page, covered);
@@ -1576,6 +1586,11 @@
     } catch {
       // The figures stay, and their age goes on counting.
       readAt = null;
+      // The answer passed over is gone, so one more read is made for it, and no more should that fail too.
+      if (skipped) {
+        skipped = false;
+        reread();
+      }
     }
   }
 

@@ -1060,11 +1060,15 @@ export default async function purchase({
         const reads = app && String(url) === '/api/period?ago=0';
         if (reads) window.reads_++;
         // The app's read of the figures after a save, which never lands.
-        if (app && window.unread_ && String(url).startsWith('/api/period')) throw new TypeError('offline');
+        if (app && window.unread_ && String(url).startsWith('/api/period')) {
+          // One asked for without end would hang the page, and the check with it.
+          if (window.reads_ > 20) await new Promise(() => {});
+          throw new TypeError('offline');
+        }
         // A request held before it reaches the server.
         if (app && window.stall_ && String(url).startsWith(window.stall_)) {
           window.stall_ = '';
-          await new Promise((done) => (window.send_ = done));
+          await new Promise((done, lose) => Object.assign(window, { send_: done, lose_: () => lose(new TypeError('offline')) }));
         }
         // One asked before the hold was set goes by.
         const holds = app && window.hold_ && String(url).startsWith(window.hold_);
@@ -1308,6 +1312,58 @@ export default async function purchase({
     await openPurchaseSheet(page, bought);
     const title = await text(page, '#sheet-title');
     expect(title === 'Renamed', `reopened, it is called ${title}`);
+    await finished(page);
+  });
+
+  await alone('a week before, overtaken by a write that nothing is read after, is read again', async (dev) => {
+    const page = await up(dev);
+    await held(page);
+    await page.run(`budget.turn(1)`);
+    await page.until(`budget.view.ago === 1 && !budget.view.settle && !!budget.periodAt(1)`, 'the week before');
+    await page.settled();
+    const { merchant } = await page.run(`budget.periodAt(1).days.flatMap((d) => d.purchases).find((p) => p.merchant && p.name === p.merchant && !p.private && p.as !== 'income')`);
+    expect((await ask(page, 'PATCH', '/api/merchants', { merchant, name: 'Renamed' }))[0] === 204, 'the other write failed');
+    await page.run(`window.hold_ = '/api/period?ago=1'; budget.reread()`);
+    await page.until(`!!window.answer_`, 'the week before to have been answered');
+    // As the profile asks when it opens.
+    await page.run(`kit.api('POST', '/api/push/check', { endpoint: 'https://push.example/1' })`);
+    await page.run(`window.answer_()`);
+    await page.until(
+      `[...document.querySelectorAll('.list')].some((list) => list.ago === 1 && list.textContent.includes('Renamed'))`,
+      'the week before to hold the new name',
+    );
+    await finished(page);
+  });
+
+  // The name's read is answered late, and passed over for the read of Ignore, which is on its way and then lost.
+  async function loseTheLast(dev) {
+    const page = await up(dev, 'Corner Grocer');
+    await held(page);
+    await page.run(`window.hold_ = '/api/period?ago=0'`);
+    await rename(page);
+    await page.until(`!!window.answer_`, 'the name to have been read');
+    await page.run(`window.stall_ = '/api/period?ago=0'; document.querySelector('#exclude-switch').click()`);
+    await page.until(`!!window.lose_`, 'the read of Ignore to be on its way');
+    await close(page);
+    await page.run(`window.answer_()`);
+    await page.until(`!!window.landed_`, 'the late answer');
+    return page;
+  }
+
+  await alone('a read passed over for a later one that is lost is asked for again', async (dev) => {
+    const page = await loseTheLast(dev);
+    await page.run(`window.lose_()`);
+    await listHolds(page, 'Corner Shop');
+    await finished(page);
+  });
+
+  await alone('a read passed over is asked for once more and no longer with no signal', async (dev) => {
+    const page = await loseTheLast(dev);
+    await page.run(`window.unread_ = true; window.lose_()`);
+    await page.until(`window.reads_ >= 3`, 'the read to be asked for again');
+    // By the next task a read asked for again and again would have been.
+    const reads = await page.run(`new Promise((done) => setTimeout(() => done(window.reads_)))`);
+    expect(reads === 3, `it was asked for ${reads - 2} times`);
     await finished(page);
   });
 
