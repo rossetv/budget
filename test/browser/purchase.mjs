@@ -915,7 +915,7 @@ export default async function purchase({
     const own = await page.run('budget.view.page.me');
     await page.run('window.other_ = true');
     await page.run(`dispatchEvent(new Event('online'))`);
-    await pause(800);
+    await page.settled();
     expect((await sent(page, 'PUT', '/note')) === 1, 'it was sent as whoever is in now');
     // Once the page has been read for them, the field is as the server has it.
     await close(page);
