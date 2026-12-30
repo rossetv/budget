@@ -75,9 +75,6 @@
   // The earlier periods whose last read failed.
   const broken = new Set();
   let answers = 0;
-  // How many reads have followed something written. An answer asked for before the latest of them could put old
-  // words back on a row. A read that follows no save overtakes none: should it fail, what waits is still drawn.
-  let reads = 0;
   let tries = 0;
   let stuck = false;
   let heard = { steady: 0, clock: 0 };
@@ -166,11 +163,11 @@
     if (ago < 1 || ago > view.page.oldest || (known && !known.old && !known.rate?.why)) return;
     const key = `${answers}/${ago}`;
     if (asking.has(key)) return;
-    const turn = reads;
+    const written = kit.written();
     const asked = api('GET', `/api/period?ago=${ago}`)
       .then((answer) => {
         // The copy there is stays, to be read again, where this one was asked before something was written.
-        if (!key.startsWith(`${answers}/`) || (known && turn !== reads)) return;
+        if (!key.startsWith(`${answers}/`) || (known && written !== kit.written())) return;
         if (!answer.period) throw new kit.Failure('internal');
         broken.delete(ago);
         const changed =
@@ -184,7 +181,7 @@
         // The look-back has become shorter, or older periods are gone: this answer says how far it goes now.
         if (['out-of-reach', 'not-found'].includes(failure.code) && !gone.has(ago)) {
           gone.add(ago);
-          return reread(true);
+          return reread();
         }
         if (known) return;
         broken.add(ago);
@@ -1558,14 +1555,17 @@
     start();
   }
 
-  // Reads what the server has, without the bank. unwritten: nothing the page shows has changed since it was read.
-  async function reread(unwritten) {
-    const turn = unwritten === true ? reads : ++reads;
+  // Draws an answer once the list is still. It may lack what was written since it was asked for, and would put old
+  // words back on a row, so then the figures are asked for again instead.
+  const drawWhenStill = (written, draw) => whenStill(() => (written === kit.written() ? draw() : reread()));
+
+  // Reads what the server has, without the bank.
+  async function reread() {
+    const written = kit.written();
     try {
       const page = await api('GET', '/api/period?ago=0');
       const covered = isCovered();
-      whenStill(() => {
-        if (turn !== reads) return;
+      drawWhenStill(written, () => {
         apply(page, covered);
         askBank();
       });
@@ -1609,7 +1609,7 @@
     let page;
     let failure;
     let covered;
-    const turn = reads;
+    const written = kit.written();
     const asked = api('POST', '/api/refresh').then(
       (answer) => {
         page = answer;
@@ -1637,15 +1637,14 @@
       else ringOff();
       setTimeout(() => toY(0, ringOff), isFresh ? 520 : 120);
     }
-    // Where something was written since it was asked, what the server now has is read instead.
-    if (page) whenStill(() => (turn === reads ? apply(page, covered) : reread(true)));
+    if (page) drawWhenStill(written, () => apply(page, covered));
     else if (before.period) sayAge();
     else placeholder();
     // The pull answers the message that says to reload, which a Home Screen has no button for: a read signs in.
     if (byPerson && failure?.code === 'signed-out') {
       $('#toast').classList.remove('on');
       kit.readNow();
-      await reread(true);
+      await reread();
       // Still here, so something typed holds the page.
       toast(kit.held() ? `Not saved yet. ${words(failure)}` : words(failure));
     }
@@ -1715,7 +1714,7 @@
     if (!view.page || Date.now() - came < 1000) return;
     came = Date.now();
     // Not the reread of this file: what is open over the list adds its own to budget's.
-    budget.reread(true);
+    budget.reread();
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) left = Date.now();

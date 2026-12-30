@@ -1057,6 +1057,11 @@ export default async function purchase({
         const app = options?.headers?.['X-Time-Zone'];
         // The app's read of the figures after a save, which never lands.
         if (app && window.unread_ && String(url).startsWith('/api/period')) throw new TypeError('offline');
+        // A request held before it reaches the server.
+        if (app && window.stall_ && String(url).startsWith(window.stall_)) {
+          window.stall_ = '';
+          await new Promise((done) => (window.send_ = done));
+        }
         const answer = await send(url, options);
         // An answer the server has given, held on its way. landed_: the app has taken it in.
         if (app && window.hold_ && String(url).startsWith(window.hold_)) {
@@ -1145,7 +1150,9 @@ export default async function purchase({
     await finished(page);
   });
 
-  await alone('a read that follows no save, and fails, leaves the read that waits to be drawn', async (dev) => {
+  // A name and Ignore are saved and their read waits behind the sheet, then something else happens to the page
+  // before the sheet is closed.
+  async function stillDrawn(dev, then) {
     const page = await up(dev, 'Corner Grocer');
     await held(page);
     const left = () => page.run(`[...document.querySelectorAll('.foot [role=img]')].map((e) => e.value).join()`);
@@ -1153,13 +1160,63 @@ export default async function purchase({
     await rename(page);
     await says(page, '#sheet-title', 'Corner Shop');
     await waits(page, () => page.run(`document.querySelector('#exclude-switch').click()`));
-    // The page is come back to with no signal.
-    await page.run(`window.unread_ = true; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
-    await close(page);
+    await then(page);
+    await page.run(`document.querySelector('#sheet button.shut').click()`);
+    // The list is drawn as the purchase closes. A file that was not added then comes up in a sheet of its own.
+    await page.until(`!document.querySelector('#sheet .edits')`, 'the purchase to close');
     const listed = await rows(page);
     expect(listed.includes('Corner Shop'), `the list holds ${listed}`);
     const after = await left();
     expect(after !== before, `what is left is still ${after}`);
+    await finished(page);
+  }
+
+  await alone('a read that follows no save, and fails, leaves the read that waits to be drawn', (dev) =>
+    // The page is come back to with no signal.
+    stillDrawn(dev, (page) => page.run(`window.unread_ = true; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`)));
+
+  await alone('a receipt that is refused, and the read after it lost, leave the read that waits to be drawn', (dev) =>
+    stillDrawn(dev, async (page) => {
+      await answer(page, 'POST', '/receipts$', 404, { code: 'not-found' });
+      await page.run(`(() => {
+        window.unread_ = true;
+        const files = new DataTransfer();
+        files.items.add(new File(['%PDF-1.4\\n%%EOF\\n'], 'receipt.pdf', { type: 'application/pdf' }));
+        const input = document.querySelector('#sheet input[type=file]');
+        input.files = files.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await toasts(page, 'is not added');
+    }));
+
+  await alone('a read asked while a save is on its way is not drawn over it', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await held(page);
+    await elsewhere(page);
+    await page.run(`window.stall_ = '/api/merchants'`);
+    await rename(page);
+    await page.until(`!!window.send_`, 'the name to be on its way');
+    // The server answers it before it has the name, and nothing is read once it has.
+    await page.run(`budget.reread().then(() => { window.unread_ = true; window.send_(); })`);
+    await says(page, '#sheet-title', 'Corner Shop');
+    await close(page);
+    await openPurchaseSheet(page, 'Corner');
+    const title = await text(page, '#sheet-title');
+    expect(title === 'Corner Shop', `reopened, it is called ${title}`);
+    await finished(page);
+  });
+
+  await alone('a read that waits is not drawn over a save still on its way as the sheet closes', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await held(page);
+    await elsewhere(page);
+    await page.run(`budget.reread()`);
+    await page.run(`window.hold_ = '/api/merchants'`);
+    await rename(page);
+    await page.until(`!!window.answer_`, 'the server to have the name');
+    await close(page);
+    await page.until(`[...document.querySelectorAll('.list button.buy')].some((b) => b.textContent.includes('Corner Shop'))`, 'the list to hold the new name');
+    await page.run(`window.answer_()`);
     await finished(page);
   });
 

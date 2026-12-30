@@ -504,7 +504,7 @@
         }
       } catch (failure) {
         d.sending = null;
-        if (failure.code === 'another-person') budget.reread(true);
+        if (failure.code === 'another-person') budget.reread();
         else if (failure.code !== 'changed') (d.unanswered ||= new Set()).add(text);
         return (await unstored(d, failure)) === true;
       }
@@ -1703,7 +1703,7 @@
   // A change to a purchase that has left this person's sight reads the pages again, which closes it.
   function refused(failure, lead = 'Not saved.') {
     const gone = goneCodes.includes(failure.code);
-    if (gone) budget.reread(true);
+    if (gone) budget.reread();
     kit.toast(`${lead} ${gone ? 'It was removed, or isn’t shared with you any more.' : kit.words(failure)}`);
   }
 
