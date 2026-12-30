@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const WAIT = 15000;
@@ -300,7 +300,9 @@ export async function startDev(binary, root, state, as, day) {
   if (as) args.push('-as', as);
   if (day) args.push('-day', day);
   // Asked rather than killed, so that it removes its own folder.
-  const dev = start(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }, 'SIGINT');
+  // Its own folder goes beside the program, so that it goes with the run's even where the program dies unasked.
+  const env = { ...process.env, TMPDIR: dirname(binary) };
+  const dev = start(binary, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] }, 'SIGINT');
   let log = '';
   dev.stderr.on('data', (d) => (log += d));
   const [, address] = await lineMatching(dev.stdout, /^\s+(http:\/\/127\.0\.0\.1:\d+\S*)/, `the address of ${state}`, START).catch(
