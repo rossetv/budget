@@ -1262,7 +1262,8 @@
     bar.classList.remove('shine');
     bar.offsetWidth;
     bar.classList.add('shine');
-    [title, age, say, bar, split].forEach((el, i) =>
+    // The words of the title and the age, not the lines themselves, which the home's views may hide meanwhile.
+    [...$$(':scope > :is(h1, .sync) > span:not(.was)', cap), say, bar, split].forEach((el, i) =>
       move(el, [{ opacity: 0, translate: '0 14px' }, { translate: '0 0' }], { duration: 700, delay: i * 55 }),
     );
     move(

@@ -94,6 +94,22 @@ async function swiping(helpers) {
       await finished(page);
     });
 
+    await check('deck as the app opens no fade brings back a title that the views hide', async () => {
+      // The browser draws a fade on to the end it had as it began, whatever hides the title meanwhile.
+      const page = await home(dev.address, phone, onNew(`(() => {
+        const { animate } = Element.prototype;
+        window.faded_ = [];
+        Element.prototype.animate = function (frames, options) {
+          if (this.closest('.cap') && [frames].flat().some((frame) => 'opacity' in frame)) window.faded_.push(this);
+          return animate.call(this, frames, options);
+        };
+      })()`));
+      await page.until('budget.deck.on', 'the views');
+      const [came, hidden] = await page.run(`[faded_.some((el) => el.closest('.cap h1')), faded_.filter((el) => el.matches('h1, .sync')).map((el) => el.textContent)]`);
+      expect(came && !hidden.length, came ? `it brings back ${hidden}` : 'the title does not fade in');
+      await finished(page);
+    });
+
     await check('deck the list turns the week and keeps the view, the blue moves the view and keeps the week', async () => {
       const page = await home(dev.address, phone);
       await page.until(`!!document.querySelector('.sw-list button')`, 'the names');
