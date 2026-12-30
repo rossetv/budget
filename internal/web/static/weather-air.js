@@ -312,7 +312,7 @@
   // The weather there is, or none. begin: it is to play soon, and lies there until then as it does at the start of that.
   // Told again, it keeps what falls and what lies, and how deep it is goes on from there.
   function set(next, begin = false) {
-    const [first, was, lay] = [!air.kind, air.kind, lying()];
+    const [first, was, lay, left] = [!air.kind, air.kind, lying(), dry() ? air.wet : null];
     const again = !!was && next?.weather === was && !begin;
     air.scene = next || {};
     const { weather: kind = '', wet, level = 0 } = air.scene;
@@ -322,12 +322,14 @@
     air.kind = kind;
     if (!kind) air.wet = null;
     if (dry()) {
-      const there = air.wet?.level || 0;
+      const [there, lies] = [air.wet?.level || 0, air.level];
       thaw = there * (kind === 'sun' && !air.night ? (air.scene.thaw ?? 0) : 1);
       // Seen standing still, it has melted already.
       const melted = thaw < 0.03 ? 0 : thaw;
       if (again) air.level = kind === 'sun' && !air.night && !calm() ? Math.max(air.level, melted) : melted;
       else air.level = calm() || !begin ? melted : there;
+      // From one dry sky to another nothing has fallen, and what the sun took stays away.
+      if (left?.kind === air.wet?.kind && there <= left?.level) air.level = Math.min(air.level, lies);
     } else {
       thaw = 0;
       // Standing still it is as deep as it gets. A show starts a little short of that, and gets there as it plays.

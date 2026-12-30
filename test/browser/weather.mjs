@@ -950,10 +950,21 @@ export default async function weather(helpers) {
         const after = await high(cloudy(kind, 0.8));
         expect(before < fresh / 2 && after > fresh * 0.8, `${kind} stood ${before} high, then ${after}, and laid afresh ${fresh}`);
       }
-      // None was left by day.
-      await high(scene('sun', { wet: { kind: 'snow', level: 0.6 }, thaw: 0 }));
-      expect((await high(scene('sun', { wet: { kind: 'snow', level: 0.6 }, thaw: 0, night: '1' }))) > 8, 'snow on a bar that had none');
+      // What the sun has taken does not come back with the cloud or the night, for as long as nothing falls.
+      const wet = { kind: 'snow', level: 0.6 };
+      for (const next of [cloudy('snow', 0.6), scene('sun', { wet, night: '1' }), scene('sun', { wet, thaw: 0.8 })]) {
+        await byHand(page, 'null');
+        await byHand(page, scene('sun', { wet, thaw: 0.25 }));
+        const [left, then] = await page.run(`[${JSON.stringify(scene('sun', { wet, thaw: 0.25 }))}, ${JSON.stringify(next)}].map((weather) => (budget.sky.set(JSON.parse(weather)), budget.air.level))`);
+        expect(left > 0.1 && left < 0.2 && then === left, `of ${left} there is ${then} under ${next}`);
+      }
+      // Opened under them, it lies there whole; and once more has fallen, that is there.
+      await byHand(page, 'null');
+      expect((await page.run(`(budget.sky.set(${cloudy('snow', 0.6)}), budget.air.level)`)) === 0.6, 'the app opens on less than lies there');
+      await page.run(`budget.sky.set(${scene('sun', { wet, thaw: 0 })})`);
+      expect((await page.run(`(budget.sky.set(${cloudy('snow', 0.7)}), budget.air.level)`)) === 0.7, 'what fell since is not there');
 
+      await byHand(page, 'null');
       await high(cloudy('snow', 0.6));
       const whole = await inked(page);
       const bar = await page.run(`(({ left, right, top }) => ({ left, right, y: top - 5 }))(document.querySelector('.bar').getBoundingClientRect())`);
