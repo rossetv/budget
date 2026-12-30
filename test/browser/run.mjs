@@ -5,7 +5,7 @@
 // SHARD=0/4 runs the first of four parts of them, SHARD=3/4 the last; together the parts run each check once.
 // JOBS=7 builds the program once and runs that many shards side by side, each with its own Chrome.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { linkSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -120,7 +120,9 @@ if (!chromePath) {
 }
 
 const scratch = tempFolder('budget-browser-');
-const binary = prebuilt ?? join(scratch, 'dev');
+const binary = join(scratch, 'dev');
+// A link of its own, which outlives the folder of a parent that was killed and whose folder a later run clears.
+if (prebuilt) linkSync(prebuilt, binary);
 if (!prebuilt && spawnSync('go', ['build', '-o', binary, './cmd/dev'], { cwd: root, stdio: 'inherit' }).status !== 0) {
   removeFolder(scratch);
   process.exit(1);
