@@ -310,12 +310,13 @@
   }
 
   // The weather there is, or none. begin: it is to play soon, and lies there until then as it does at the start of that.
-  // Told again, it keeps what falls and what lies, and how deep it is goes on from there.
-  function set(next, begin = false) {
+  // Told again, it keeps what falls and what lies, and how deep it is goes on from there. waits: that play was already
+  // to come.
+  function set(next, begin = false, waits = false) {
     // What the sun took says nothing of another place, nor of a day that no answer told of.
     const left = dry() && air.scene.run === next?.run ? air.wet : null;
     const [first, was, lay] = [!air.kind, air.kind, lying()];
-    const again = !!was && next?.weather === was && !begin;
+    const again = !!was && next?.weather === was && (!begin || waits);
     air.scene = next || {};
     const { weather: kind = '', wet, level = 0 } = air.scene;
     // A dry sky finds what the last weather left.

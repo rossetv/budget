@@ -1046,6 +1046,19 @@ export default async function weather(helpers) {
       await byHand(page, sunny);
       const next = await level(`budget.sky.set(${scene('sun', { wet, thaw: 0.2 })}, true)`);
       expect(next === 0.6, `the show of a later answer begins with ${next}`);
+      // While it waits to play: an answer of another run, of another kind lying, and with less or more of the same.
+      const waiting = scene('sun', { wet: { kind: 'rain', level: 0.4, fell: 1 }, thaw: 0.15, run: 'a' });
+      const answers = [[{ kind: 'rain', level: 0.6, fell: 1 }, 'b'], [{ kind: 'snow', level: 0.6, fell: 1 }, 'a'], [{ kind: 'rain', level: 0.3, fell: 1 }, 'a'], [{ kind: 'rain', level: 0.6, fell: 2 }, 'a']];
+      for (const [wet, run] of answers) {
+        await byHand(page, 'null');
+        const { level, begun } = await page.run(`(() => {
+          budget.sky.set(${waiting}, true);
+          const { begun } = budget.air;
+          budget.sky.set(${scene('sun', { wet, thaw: 0.15, run })}, true);
+          return { level: budget.air.level, begun: budget.air.begun - begun };
+        })()`);
+        expect(level === wet.level && begun === 0, `of ${wet.level} of ${wet.kind} the waiting show begins with ${level}, and the weather began ${begun} times more`);
+      }
       await byHand(page, 'null');
       await byHand(page, sunny);
       await page.run(`budget.sky.set(${scene('cloud', { wet })})`);

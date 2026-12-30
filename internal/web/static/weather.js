@@ -947,7 +947,7 @@
     const [dark, level, waits] = [air.night, air.level, begins];
     begins = begin && !calm();
     const again = !!was && next?.weather === was && (!begins || waits);
-    air.set(next, begins && !again);
+    air.set(next, begins, waits);
     if (!air.kind) return clear();
     mount();
     const opens = !came && !begins;
