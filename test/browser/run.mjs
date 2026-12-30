@@ -3126,6 +3126,10 @@ try {
   await browser?.close();
   removeFolder(scratch);
 }
+if (shard === undefined && process.env.ONLY && !checks) {
+  console.log(`\nONLY=${process.env.ONLY} matches no check`);
+  process.exit(1);
+}
 if (shard !== undefined) {
   console.log(`\nshard ${shard} ran ${checks} of ${found} checks`);
   // Side by side, a narrowed run can leave some shards without a check.
