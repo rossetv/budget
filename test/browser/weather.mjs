@@ -114,6 +114,12 @@ export default async function weather(helpers) {
     await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   }
 
+  // A view of the deck at rest, with the piggy stood where it goes.
+  async function toView(page, id) {
+    await page.run(`budget.deck.to('${id}')`);
+    await page.until(`budget.deck.id === '${id}' && !budget.deck.moving && !budget.piggy.pet.act && !budget.piggy.pet.queue.length`, `the ${id} view`);
+  }
+
   await withState('pace', '', async (dev) => {
     await check('weather it plays at full as long as each was drawn, and is gentle until then', async () => {
       const page = await home(dev);
@@ -386,6 +392,23 @@ export default async function weather(helpers) {
       expect((await load(true)) > 0.5, 'it shakes all off as it comes in');
       await page.run(`budget.sky.set(null)`);
       expect((await load(false)) === 0, 'it keeps it on as it walks');
+      await finished(page);
+    });
+
+    await check('weather a leaf that comes down on the bar stays down', async () => {
+      const page = await home(dev);
+      await byHand(page, scene('leaves', { level: 0.05 }));
+      const [before, laid, after] = await page.run(`(() => {
+        // Few lie there, and there is room for many more.
+        budget.air.scene.level = 0.9;
+        budget.air.start(1e4);
+        const lying = () => budget.sky.state.lying;
+        const [was, before] = [lying(), ${HEIGHT}];
+        for (let i = 0; i < 6000 && lying() === was; i++) budget.air.run(1 / 60);
+        return [before, lying() - was, ${HEIGHT}];
+      })()`);
+      expect(laid > 0, 'no leaf came to lie');
+      expect(after < before + 10, `the leaves were ${before} high, and are ${after} as one is laid`);
       await finished(page);
     });
 
@@ -734,11 +757,6 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
-    // A view of the deck at rest, with the piggy stood where it goes.
-    async function toView(page, id) {
-      await page.run(`budget.deck.to('${id}')`);
-      await page.until(`budget.deck.id === '${id}' && !budget.deck.moving && !budget.piggy.pet.act && !budget.piggy.pet.queue.length`, `the ${id} view`);
-    }
     // How much of the mask covers what is on show, at its least, near each end and in the middle: 255 is all of it,
     // so that nothing falls there.
     const cleared = (name, selector) => `(() => {
@@ -794,6 +812,47 @@ export default async function weather(helpers) {
       expect(figure.length === 3 && figure.slice(0, 2).every((x, i) => Math.abs(x - snow[i]) < 1), `the figures are at ${figure}, their snow at ${snow}`);
       await page.run('budget.deck.drop(0)');
       await finished(page);
+    });
+
+    await check('weather on a computer a figure slides under the edges of the colour, and its snow goes with it', async () => {
+      const page = await home(dev, { size: computer });
+      await page.until(`budget.deck.on && !!document.querySelector('.sw-sum .num s')`, 'the views');
+      await byHand(page, scene('snow'));
+      const held = (part) => page.run(`(() => {
+        const hero = document.querySelector('.hero').getBoundingClientRect();
+        budget.deck.start();
+        budget.deck.drag(-hero.width * ${part});
+        // What of a figure is on show two pixels to the left of a place and two to the right of it.
+        const about = (selector, x) => {
+          const { top, height } = document.querySelector(selector).getBoundingClientRect();
+          return [-2, 2].map((by) => document.elementsFromPoint(x + by, top + height / 2).some((el) => el.closest(selector)));
+        };
+        return { left: about('.cap .big', hero.left), right: about('.sw-sum', hero.right) };
+      })()`);
+      const { left, right } = await held(0.4);
+      expect(left.join() === 'false,true' && right.join() === 'true,false', `at the edges the figures show ${left} and ${right}`);
+      await page.run('budget.deck.drop(0)');
+      await finished(page);
+    });
+
+    await check('weather snow on a figure fades with it as the views slide', async () => {
+      for (const size of [phone, computer]) {
+        const page = await home(dev, { size });
+        await page.until(`budget.deck.on && !!document.querySelector('.sw-sum .num s')`, 'the views');
+        await byHand(page, scene('snow'));
+        for (const part of [0.3, 0.6, 0.8]) {
+          const shown = await page.run(`(() => {
+            budget.deck.start();
+            budget.deck.drag(-document.querySelector('.hero').clientWidth * ${part});
+            return ['.cap .big', '.wx-caps:not(.wx-face)', '.sw-face', '.wx-caps:not(.wx-face) ~ .wx-caps:not(.wx-face)'].map((at) => +getComputedStyle(document.querySelector(at)).opacity);
+          })()`);
+          const [figure, snow, coming, its] = shown;
+          expect(figure < 1 && snow === figure && its === coming, `${part} of the way at ${size.width}, the figures show ${figure} and ${coming}, their snow ${snow} and ${its}`);
+          await page.run('budget.deck.drop(0)');
+          await page.until('!budget.deck.moving', 'the views to rest');
+        }
+        await finished(page);
+      }
     });
 
     await check('weather it plays as another view opens, and a full show plays on any of them', async () => {
@@ -912,7 +971,7 @@ export default async function weather(helpers) {
 
     await check('weather told again under a dry sky, what fell since reaches the bar, and what was swept away stays away', async () => {
       const page = await home(dev);
-      const cloudy = (kind, level, more) => scene('cloud', { wet: { kind, level }, ...more });
+      const cloudy = (kind, level, fell = 0, more) => scene('cloud', { wet: { kind, level, fell }, ...more });
       const high = (weather) => page.run(`(budget.sky.set(${weather}), budget.air.run(0.1), ${HEIGHT})`);
       for (const kind of ['snow', 'rain']) {
         await byHand(page, 'null');
@@ -921,13 +980,21 @@ export default async function weather(helpers) {
         const fresh = await page.run(HEIGHT);
         await page.run('budget.sky.set(null)');
         const before = await high(cloudy(kind, 0.1));
-        const after = await high(cloudy(kind, 0.8));
+        const after = await high(cloudy(kind, 0.8, 1));
         expect(before < fresh / 2 && after > fresh * 0.8, `${kind} stood ${before} high, then ${after}, and laid afresh ${fresh}`);
       }
-      // None was left by day.
-      await high(scene('sun', { wet: { kind: 'snow', level: 0.6 }, thaw: 0 }));
-      expect((await high(scene('sun', { wet: { kind: 'snow', level: 0.6 }, thaw: 0, night: '1' }))) > 8, 'snow on a bar that had none');
-
+      // What the sun has taken does not come back with the cloud or the night, for as long as nothing falls.
+      const wet = { kind: 'snow', level: 0.6, fell: 0 };
+      for (const next of [cloudy('snow', 0.6), scene('sun', { wet, night: '1' }), scene('sun', { wet, thaw: 0.8 })]) {
+        await byHand(page, 'null');
+        await byHand(page, scene('sun', { wet, thaw: 0.25 }));
+        const [left, then] = await page.run(`[${JSON.stringify(scene('sun', { wet, thaw: 0.25 }))}, ${JSON.stringify(next)}].map((weather) => (budget.sky.set(JSON.parse(weather)), budget.air.level))`);
+        expect(left > 0.1 && left < 0.2 && then === left, `of ${left} there is ${then} under ${next}`);
+      }
+      // Opened under them, it lies there whole.
+      await byHand(page, 'null');
+      expect((await page.run(`(budget.sky.set(${cloudy('snow', 0.6)}), budget.air.level)`)) === 0.6, 'the app opens on less than lies there');
+      await byHand(page, 'null');
       await high(cloudy('snow', 0.6));
       const whole = await inked(page);
       const bar = await page.run(`(({ left, right, top }) => ({ left, right, y: top - 5 }))(document.querySelector('.bar').getBoundingClientRect())`);
@@ -935,9 +1002,97 @@ export default async function weather(helpers) {
       await page.run('budget.air.run(2)');
       const swept = await inked(page);
       expect(swept < whole * 0.7, `of ${whole} there is ${swept} after sweeping`);
-      await high(cloudy('snow', 0.6, { windy: true }));
+      await high(cloudy('snow', 0.6, 0, { windy: true }));
       await page.run('budget.air.run(2)');
       expect((await inked(page)) < swept * 1.1, `told again, ${swept} became ${await inked(page)}`);
+      await finished(page);
+    });
+
+    await check('weather what fell while nobody looked lies there whole, however little, and nothing comes back where none fell', async () => {
+      const page = await home(dev);
+      for (const [kind, names] of [['snow', ['snowfall']], ['rain', ['rain', 'showers']]]) {
+        for (const name of names) {
+          // How deep it lies after each answer. Each: its hour, the sky's code, and how much fell in which hours.
+          const after = (answers) =>
+            page.run(`(budget.sky.set(null), ${JSON.stringify(answers)}.map(([hour, code, falls]) => {
+              const hours = (value) => Array.from({ length: 24 }, (_, i) => value(hour - 24 + i));
+              const none = hours(() => 0);
+              const hourly = { weather_code: hours(() => 3), rain: none, showers: none, snowfall: none, snow_depth: none, wind_speed_10m: none };
+              hourly.${name} = hours((at) => falls[at] || 0);
+              const current = { time: hour * 3600 + 900, weather_code: code, is_day: 1, temperature_2m: 5, wind_speed_10m: 0, wind_gusts_10m: 0 };
+              budget.sky.set(budget.sceneOf({ current, hourly }, 50));
+              return budget.air.level;
+            }))`);
+          const early = { 95: 6 };
+          const [melted, kept, fallen] = await after([[100, 0, early], [101, 3, early], [105, 3, { 103: 4 }]]);
+          expect(melted > 0 && melted < 0.1 && kept === melted, `${name}: of ${melted} there is ${kept}, with none fallen`);
+          expect(fallen > 0.3, `${name}: with more ${kind} fallen there is ${fallen}`);
+        }
+      }
+      await finished(page);
+    });
+
+    await check('weather the show of the sun begins with all that lay there, each time it plays, and one under a cloud brings none back', async () => {
+      const page = await home(dev);
+      const wet = { kind: 'snow', level: 0.6 };
+      const sunny = scene('sun', { wet, thaw: 0.15 });
+      await byHand(page, sunny);
+      const level = (act) => page.run(`(${act}, budget.air.level)`);
+      const melted = await level('0');
+      expect(melted < 0.1, `the sun left ${melted}`);
+      const again = await level('budget.sky.plays()');
+      expect(again === 0.6, `played again it begins with ${again}`);
+      await byHand(page, 'null');
+      await byHand(page, sunny);
+      const next = await level(`budget.sky.set(${scene('sun', { wet, thaw: 0.2 })}, true)`);
+      expect(next === 0.6, `the show of a later answer begins with ${next}`);
+      // While it waits to play: an answer of another run, of another kind lying, and with less or more of the same.
+      const waiting = scene('sun', { wet: { kind: 'rain', level: 0.4, fell: 1 }, thaw: 0.15, run: 'a' });
+      const answers = [[{ kind: 'rain', level: 0.6, fell: 1 }, 'b'], [{ kind: 'snow', level: 0.6, fell: 1 }, 'a'], [{ kind: 'rain', level: 0.3, fell: 1 }, 'a'], [{ kind: 'rain', level: 0.6, fell: 2 }, 'a']];
+      for (const [wet, run] of answers) {
+        await byHand(page, 'null');
+        const { level, begun } = await page.run(`(() => {
+          budget.sky.set(${waiting}, true);
+          const { begun } = budget.air;
+          budget.sky.set(${scene('sun', { wet, thaw: 0.15, run })}, true);
+          return { level: budget.air.level, begun: budget.air.begun - begun };
+        })()`);
+        expect(level === wet.level && begun === 0, `of ${wet.level} of ${wet.kind} the waiting show begins with ${level}, and the weather began ${begun} times more`);
+      }
+      await byHand(page, 'null');
+      await byHand(page, sunny);
+      await page.run(`budget.sky.set(${scene('cloud', { wet })})`);
+      const cloudy = await level('budget.sky.plays()');
+      expect(cloudy === melted, `of ${melted} the show of a cloud makes ${cloudy}`);
+      await finished(page);
+    });
+
+    await check('weather the sun melts nothing while its show waits to play, and does without one that never comes', async () => {
+      const page = await home(dev);
+      const waiting = `${scene('sun', { wet: { kind: 'snow', level: 0.6 }, thaw: 0.15 })}, true`;
+      const after = (seconds, act = '0') => page.run(`(${act}, budget.air.run(${seconds}), budget.air.level)`);
+      await byHand(page, waiting);
+      // As another view opens meanwhile it moves in full, which is not the show.
+      const kept = [await after(12), await after(8, 'budget.air.opens()')];
+      expect(kept.every((level) => level === 0.6), `of 0.6 there is ${kept} as it waits`);
+      const played = await after(12, 'budget.sky.plays()');
+      expect(played < 0.1, `its show leaves ${played}`);
+
+      await byHand(page, 'null');
+      await byHand(page, waiting);
+      const alone = await after(120);
+      expect(alone < 0.1, `with no show there is still ${alone}`);
+      const late = await after(0, 'budget.sky.plays()');
+      expect(late === 0.6, `a show that comes after all begins with ${late}`);
+
+      await byHand(page, 'null');
+      await byHand(page, waiting);
+      for (const value of ['reduce', '']) {
+        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+        await page.run(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))`);
+      }
+      const back = await after(12, 'budget.air.hold()');
+      expect(back < 0.1, `once less motion was asked for there is still ${back}`);
       await finished(page);
     });
 
@@ -1041,6 +1196,23 @@ export default async function weather(helpers) {
         expect(bare, `turned to ${size[0]}, snow lies on digits that still move`);
         await page.until(`getComputedStyle(document.querySelector('.wx-caps')).opacity === '1'`, 'the snow to lie on the figure again');
       }
+      await finished(page);
+    });
+
+    await check('weather scrolled down and back, a figure has its snow again only once its digits rest', async () => {
+      const page = await home(dev);
+      await page.run(`budget.roll(document.querySelector('.big'), '€1,234,567.89', true)`);
+      await page.run(`budget.sky.set(${scene('snow')})`);
+      const still = `!document.querySelector('.week').matches('.rolls') && !document.querySelector('.big').getAnimations({ subtree: true }).length`;
+      await page.until(still, 'the figure to rest');
+      await page.run('void (budget.home.scrollTop = 200)');
+      await page.until(`+document.querySelector('.cap').style.getPropertyValue('--p') > 0.5 && ${still}`, 'the figure to rest in the smaller size');
+      const bare = await page.run(`new Promise((done) => {
+        document.addEventListener('transitionrun', (e) => e.propertyName === 'width' && e.target.closest('.big') && done(getComputedStyle(document.querySelector('.wx-caps')).opacity === '0'));
+        budget.home.scrollTop = 0;
+      })`);
+      expect(bare, 'snow lies on digits that still move');
+      await page.until(`getComputedStyle(document.querySelector('.wx-caps')).opacity === '1'`, 'the snow to lie on the figure again');
       await finished(page);
     });
 
@@ -1172,6 +1344,29 @@ export default async function weather(helpers) {
         budget.apply(next, false);
       })()`);
       await page.until(`${HEIGHT} > 22`, 'the snow to rise');
+      await finished(page);
+    });
+  }, '2027-02-24');
+
+  await withState('swipe-edges', '', async (dev) => {
+    await check('weather a third line under the net worth stands over the bar and the snow on it, as deep as ever', async () => {
+      const page = await home(dev);
+      await page.until(`budget.deck.on && !!document.querySelector('.sw-out')`, 'the views');
+      await byHand(page, scene('snow', { level: 1 }));
+      const bar = () => page.run(`document.querySelector('.week .bar').getBoundingClientRect().top`);
+      const stood = await bar();
+      for (const id of ['worth', 'savings', 'budget']) {
+        await toView(page, id);
+        if (id === 'worth') {
+          const line = await page.run(`document.querySelector('.sw-say:not([hidden]) .sw-out').getBoundingClientRect().bottom`);
+          expect(line < (await bar()) - 20, `the line ends at ${line}, and the bar begins at ${await bar()}`);
+        }
+        // What the piggy throws up as it goes comes down again.
+        await page.run('budget.air.run(3)');
+        const [high, over] = [await page.run(HEIGHT), await page.run(COVERED)];
+        expect(high > 20 && over === 0, `on ${id} the snow is ${high} high, over ${over} dots of the words`);
+      }
+      expect((await bar()) === stood, 'on the budget the bar stands elsewhere than before');
       await finished(page);
     });
   }, '2027-02-24');

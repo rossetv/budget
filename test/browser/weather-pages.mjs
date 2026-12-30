@@ -813,7 +813,7 @@ export default async function weatherPages({ withState, check, open, finished, e
     await check('weather-pages a little snow that the sun has melted stays gone as the weather is told again', async () => {
       const page = await ready(dev);
       const sunny = `{ weather: 'sun', night: '', wet: { kind: 'snow', level: 0.1 }, thaw: 0.15 }`;
-      await page.run(`(budget.air.hold(), budget.sky.set(${sunny}, true), budget.air.start(1e4))`);
+      await page.run(`(budget.air.hold(), budget.sky.set(${sunny}, true), budget.sky.show())`);
       expect((await page.run('budget.air.level')) === 0.1, 'no snow lies as the sun comes out');
       await run(page, 5);
       expect((await page.run('budget.air.level')) === 0, 'the sun does not melt it');

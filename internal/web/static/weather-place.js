@@ -6,6 +6,7 @@
   const KEPT = 'weather'; // the place, or OFF; with neither, weather is on and has no place yet
   const OFF = 'off';
   const AWAY = 30 * 60000; // hidden this long, what stands may be out of date
+  const REACH = 24 * 3600e3; // how far back an answer looks
   const LATE = 20 * 1000; // an answer that takes longer is no longer waited for
 
   // About 10 km each way, the longitude's step widening towards the poles. The server refuses anything finer.
@@ -72,6 +73,8 @@
   const today = () => new Date(Date.now()).toDateString();
   // What a look that brought nothing puts there: today's weather stays, an earlier day's goes.
   const unanswered = () => (shownOn === today() ? undefined : null);
+  let heard = 0; // when the latest answer came
+  let since = 0; // and the first of those that leave no hour out between them
   let turn = 0; // what was asked before the latest look no longer counts
   let asking = false; // while it is, what is on show may be yesterday's, and is not to play
   let finding = false; // the device is being asked for its first place
@@ -109,6 +112,9 @@
     let scene = null;
     try {
       scene = budget.sceneOf(await api('POST', '/api/weather', place), place.latitude);
+      if (Date.now() - heard > REACH) since = Date.now();
+      heard = Date.now();
+      scene = { ...scene, run: `${place.latitude} ${place.longitude} ${since}` };
       missed = false;
     } catch (failure) {
       scene = unanswered();

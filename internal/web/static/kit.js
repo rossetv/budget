@@ -736,6 +736,7 @@
   const TIME_TO_READ = 8000;
   let refused = 0; // when a write was last refused as signed out
   let writing = 0; // the writes not answered yet
+  let written = 0; // the writes that went through: what was asked for before the latest may lack it
 
   // What a load of the page would throw away.
   // A name or a note saves as it is left, so one with the focus counts.
@@ -762,7 +763,10 @@
     if (method === 'GET') return request(method, path, body, headers);
     writing++;
     try {
-      return await request(method, path, body, headers);
+      const answer = await request(method, path, body, headers);
+      // Asking the bank for news writes nothing of anybody's.
+      if (path !== '/api/refresh') written++;
+      return answer;
     } finally {
       writing--;
     }
@@ -1260,6 +1264,7 @@
     shrink,
     Failure,
     api,
+    written: () => written,
     // For a press that answers the message: the next read loads the page at once.
     readNow: () => (refused = 0),
     words,

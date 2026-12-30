@@ -1,9 +1,9 @@
 // Drives an installed Chrome through the DevTools protocol, and starts the development program, with
 // nothing but Node itself.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const WAIT = 15000;
@@ -14,9 +14,10 @@ const START = 60000;
 const children = new Map(); // each with the signal it is sent if the run dies before ending it
 const folders = new Set();
 
-// tempFolder makes a folder that is removed with removeFolder, or else as the run ends.
+// tempFolder makes a folder that is removed with removeFolder, or else as the run ends. Its name says which
+// process made it, so that a later run can tell one left behind. A new prefix joins LEFT_BEHIND.
 export function tempFolder(prefix) {
-  const folder = mkdtempSync(join(tmpdir(), prefix));
+  const folder = mkdtempSync(join(tmpdir(), `${prefix}${process.pid}-`));
   folders.add(folder);
   return folder;
 }
@@ -34,6 +35,29 @@ export function removeFolder(folder) {
       // Waits without giving up the turn, as nothing else runs while the program is ending.
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     }
+  }
+}
+
+// A run that is killed outright removes nothing, so each run removes what the dead ones left.
+const LEFT_BEHIND = /^budget-(?:browser|chrome)-(\d+)-\w{6}$/;
+for (const name of readdirSync(tmpdir())) {
+  const owner = name.match(LEFT_BEHIND)?.[1];
+  if (!owner || !gone(Number(owner))) continue;
+  const folder = join(tmpdir(), name);
+  // What a killed run started goes on running, and its Chrome would write the folder again.
+  spawnSync('pkill', ['-KILL', '-f', '--', `--user-data-dir=${folder}`]);
+  // Asked rather than killed, so that it removes its own folder.
+  spawnSync('pkill', ['-INT', '-f', '--', `^${folder}/dev `]);
+  removeFolder(folder);
+}
+
+// gone says that no process has this id. One that is another user's answers too, and is not gone.
+function gone(pid) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (err) {
+    return err.code === 'ESRCH';
   }
 }
 
@@ -276,7 +300,9 @@ export async function startDev(binary, root, state, as, day) {
   if (as) args.push('-as', as);
   if (day) args.push('-day', day);
   // Asked rather than killed, so that it removes its own folder.
-  const dev = start(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }, 'SIGINT');
+  // Its own folder goes beside the program, so that it goes with the run's even where the program dies unasked.
+  const env = { ...process.env, TMPDIR: dirname(binary) };
+  const dev = start(binary, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] }, 'SIGINT');
   let log = '';
   dev.stderr.on('data', (d) => (log += d));
   const [, address] = await lineMatching(dev.stdout, /^\s+(http:\/\/127\.0\.0\.1:\d+\S*)/, `the address of ${state}`, START).catch(

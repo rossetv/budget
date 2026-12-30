@@ -419,6 +419,42 @@ export default async function weatherPlace(helpers) {
   };
 
   await withState('usual', '', async (dev) => {
+    await check('weather asked for at another place or more than a day later, lies as deep as the answer says, whatever the sun had taken', async () => {
+      const page = await open(dev.address, narrow, false, async (p) => {
+        await p.send('Page.addScriptToEvaluateOnNewDocument', { source: OFF + DEVICE });
+        // No show, and it has melted at once.
+        await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      });
+      await page.until(`!!document.querySelector('.week:not(.blank)')`, 'the figures');
+      const lies = (longitude, weather, { level = 0.6, thaw = 0.25, days = 0 } = {}) =>
+        page.run(`(async () => {
+          localStorage.weather = JSON.stringify({ latitude: 50, longitude: ${longitude} });
+          budget.sceneOf = () => ({ weather: '${weather}', night: '', wet: { kind: 'snow', level: ${level}, fell: 9 }, thaw: ${thaw} });
+          const now = Date.now;
+          Date.now = () => now() + ${days} * 24 * 3600e3;
+          await budget.whereabouts.look();
+          Date.now = now;
+          return budget.air.level;
+        })()`);
+      const melted = await lies(-35, 'sun');
+      const here = await lies(-35, 'cloud');
+      expect(melted < 0.2 && here === melted, `of ${melted} there is ${here} at the same place`);
+      const there = await lies(-33, 'cloud');
+      expect(there === 0.6, `at another place there is ${there}`);
+      await lies(-33, 'sun');
+      const soon = await lies(-33, 'cloud', { days: 0.9 });
+      expect(soon === melted, `of ${melted} there is ${soon} within the day`);
+      const later = await lies(-33, 'cloud', { days: 2 });
+      expect(later === 0.6, `more than a day later there is ${later}`);
+      // In motion it melts by the second, but only what lay at that place.
+      await page.send('Emulation.setEmulatedMedia', { features: [] });
+      await page.run('budget.air.hold(), budget.piggy.skyDue = () => false, void (budget.sky.plays = () => {})');
+      const frosty = await lies(-35, 'sun', { level: 0.9, thaw: 1, days: 2 });
+      const warm = await lies(-33, 'sun', { level: 0.6, thaw: 0.1, days: 2 });
+      expect(frosty === 0.9 && warm < 0.1, `from ${frosty} under the sun of one place there is ${warm} under that of another`);
+      await finished(page);
+    });
+
     await check('weather plays its first show of the day on the page the app opened at, and not again on the budget', async () => {
       const page = await device(dev, SHOWS);
       await due(page, '#/settings');

@@ -79,15 +79,16 @@ export default async function piggyWhole(helpers) {
       await page.until(`budget.piggy.at === 'bar' && !budget.piggy.entering && !budget.piggy.pet.busy`, 'the piggy on the bar');
       const snow = `budget.sky.set({ weather: 'snow', night: '', level: 1 })`;
       const pile = `budget.piggy.pile.lies('eating', 2)`;
+      // Frames are taken by hand here, so that what lies there is drawn anew before it is read.
+      await page.run('budget.air.hold()');
       for (const [first, then] of [[snow, pile], [pile, snow]]) {
-        const [things, under] = await page.run(`(async () => {
+        const [things, under] = await page.run(`(() => {
           budget.sky.set(null);
           budget.piggy.pile.goes();
-          const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
           ${first};
-          await frame();
+          budget.air.run(0.1);
           ${then};
-          await frame();
+          budget.air.run(0.1);
           const canvas = document.querySelector('.wx-ground');
           const outer = canvas.getBoundingClientRect();
           const k = canvas.width / outer.width;
@@ -110,6 +111,8 @@ export default async function piggyWhole(helpers) {
       const lies = await page.run(`(() => {
         const ground = document.querySelector('.foot');
         const bar = ground.querySelector('.bar').getBoundingClientRect();
+        // Frames are taken by hand, so that what lies there is drawn anew before each reading.
+        budget.air.hold();
         budget.sky.set({ weather: 'sun', night: '', level: 0, wet: { kind: 'snow', level: 0.6 }, thaw: 0 }, true);
         const before = budget.sky.level;
         // How much is drawn over the left end of the bar.
@@ -120,18 +123,16 @@ export default async function piggyWhole(helpers) {
           return data.filter((a, i) => i % 4 === 3 && a > 200).length;
         };
         const fire = (type, x) => ground.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: bar.top - 4 }));
-        const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-        return frame().then(async () => {
-          const full = snow_();
-          fire('pointerdown', bar.left + 4);
-          for (let x = 10; x < 110; x += 10) fire('pointermove', bar.left + x);
-          fire('pointerup', bar.left + 110);
-          await frame();
-          const swept = snow_();
-          budget.sky.plays();
-          await frame();
-          return { before, full, swept, playing: snow_() };
-        });
+        budget.air.run(0.1);
+        const full = snow_();
+        fire('pointerdown', bar.left + 4);
+        for (let x = 10; x < 110; x += 10) fire('pointermove', bar.left + x);
+        fire('pointerup', bar.left + 110);
+        budget.air.run(0.1);
+        const swept = snow_();
+        budget.sky.plays();
+        budget.air.run(0.1);
+        return { before, full, swept, playing: snow_() };
       })()`);
       expect(lies.before === 0.6 && lies.full > 0, `it lies there as ${JSON.stringify(lies)}`);
       expect(lies.swept < lies.full / 2 && lies.playing < lies.full / 2, `swept, it lies there as ${JSON.stringify(lies)}`);

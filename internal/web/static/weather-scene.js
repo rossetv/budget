@@ -26,6 +26,13 @@
       return end < 0 ? back.length : end;
     };
 
+    // The hour in which some of it last fell, counted from 1970, or 0 for none in all these hours.
+    const fell = (...names) => {
+      const { length } = hourly.weather_code;
+      const i = hourly.weather_code.findLastIndex((_, i) => names.some((name) => hourly[name][i] > 0));
+      return i < 0 ? 0 : Math.floor(current.time / 3600) - length + i;
+    };
+
     const snow = Math.max(sum(last('snowfall', 24)) / FULL.snow, ((hourly.snow_depth.at(-1) || 0) * 100) / FULL.depth);
     const rain = (sum(last('rain', 12)) + sum(last('showers', 12))) / FULL.rain;
     const night = current.is_day ? '' : '1';
@@ -38,7 +45,7 @@
       return { weather: 'leaves', night, level: deep(run((i) => windy(hourly.wind_speed_10m[i], 0)), FULL.leaves) };
     }
     // Dry: what fell before still lies there, and the sun takes it away if it does not freeze.
-    const wet = snow > 0.04 ? { kind: 'snow', level: deep(snow, 1) } : rain > 0.04 ? { kind: 'rain', level: deep(rain, 1) } : null;
+    const wet = snow > 0.04 ? { kind: 'snow', level: deep(snow, 1), fell: fell('snowfall') } : rain > 0.04 ? { kind: 'rain', level: deep(rain, 1), fell: fell('rain', 'showers') } : null;
     const warm = current.temperature_2m > 0;
     // Outside autumn a wind takes no leaves: it shows in the clouds, the ears and the hat.
     return { weather: code <= 1 ? 'sun' : 'cloud', night, wet, thaw: warm ? 0.15 : 1, windy: windy(current.wind_speed_10m, current.wind_gusts_10m) };

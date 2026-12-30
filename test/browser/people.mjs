@@ -122,8 +122,15 @@ async function pagesAndCards({
       await server(page, 'gave 1111 to Sam', async () => (await ways(page))['1111'] === sam);
       await finished(page);
     });
+  });
 
+  await withState('usual', '', async (dev) => {
     await check('people the group over a page’s own cards keeps its name when one is unticked', async () => {
+      // With one member to get it, the admin's own card can be unticked on their page.
+      const first = await open(dev.address, phone);
+      const jamie = await idOf(first, 'Jamie');
+      expect((await ask(first, 'DELETE', `/api/people/${jamie}`))[0] === 204, 'Jamie was not removed');
+      await finished(first);
       const page = await open(dev.address, phone);
       const heading = () => page.run(`top_().querySelector('h2.lab').textContent`);
       await cardsOf(page, 'Sam');
@@ -135,6 +142,11 @@ async function pagesAndCards({
       await own.until(`heading_() === 'Your cards' && !!${box('1111')}`, 'your cards');
       const mine = () => own.run(`top_().querySelector('h2.lab').textContent`);
       expect((await mine()) === 'Yours', `over your own it reads ${await mine()}`);
+      await own.run(`${box('1111')}.click()`);
+      await press(own, 'Move it');
+      const sam = await idOf(own, 'Sam');
+      await server(own, 'gave 1111 to Sam', async () => (await ways(own))['1111'] === sam);
+      expect((await mine()) === 'Yours', `with one unticked it reads ${await mine()}`);
       await finished(own);
     });
   });
@@ -326,7 +338,9 @@ async function pagesAndCards({
       const page = await open(dev.address, phone);
       await inProfile(page);
       const wanted = `${new URL(dev.address).origin}/mcp`;
-      const copy = `top_().querySelector('[aria-label="Copy the address for Claude"]').click()`;
+      const button = `top_().querySelector('[aria-label="Copy the address for Claude"]')`;
+      const copy = `${button}.click()`;
+      await page.until(`!!${button}`, 'the Copy button');
       await page.run(`navigator.clipboard.writeText = async (text) => void (window.copied_ = text)`);
       await page.run(copy);
       await page.until(`document.getElementById('toast').textContent.includes('Address copied')`, 'the word that it is copied');

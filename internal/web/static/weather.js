@@ -47,7 +47,6 @@
   let pending = null; // there are no figures to cut it to yet: whether it is to play when there are
   let drawn = ''; // what it was cut to
   let bits = []; // whatever falls or flies here and nowhere else, by where it is in this sky
-  let begins = false; // whether it stands as its scene begins, which is still to play
   let dirty = false; // what lies on the bar has changed
 
   let face = null; // the picture: { x, y, r }
@@ -66,6 +65,8 @@
   const fit = (canvas, w, hh) => (canvas.style.width === `${w}px` && canvas.style.height === `${hh}px`) || size(canvas, w, hh);
   // From the corner of what a sky is in.
   const from = (outer, boxes) => boxes.map(({ left, right, top, width, height }) => ({ left: left - outer.left, right: right - outer.left, top: top - outer.top, width, height }));
+  // Words by the height that the bar has on their view.
+  const above = (stands, boxes) => boxes.map((box) => ({ ...box, stands }));
   const budgetWords = () => skyArt.words(week, WORDS);
   const names = () => skyArt.words(cap, '.sw-names');
   const sheetWords = ({ name, face: title, say }) => [
@@ -108,7 +109,7 @@
     const outer = hero.getBoundingClientRect();
     cuts = standing((sheets) => {
       const stays = from(outer, names());
-      const views = [words, ...sheets.map((sheet) => from(outer, sheetWords(sheet)))];
+      const views = [words, ...sheets.map((sheet) => above(barY + budget.deck.sinks, from(outer, sheetWords(sheet))))];
       // All that is written on any view and the picture, for what stands still and must keep clear of all of it.
       const me = $('.me', cap);
       sky.words = [...stays, ...views.flat(), ...(me ? from(outer, [me.getBoundingClientRect()]) : [])];
@@ -131,11 +132,11 @@
     fit(pictured, W, H);
     ground.style.top = `${bar.offsetTop - UP}px`;
     // While another view is on, the budget's own things are pushed about.
-    if (!own || own.W !== W || (!budget.deck?.away && !budget.deck?.moving)) own = { W, lines: from(outer, budgetWords()), tops: skyArt.tops(digits(), outer) };
+    if (!own || own.W !== W || (!budget.deck?.away && !budget.deck?.moving)) own = { W, lines: above(barY, from(outer, budgetWords())), tops: skyArt.tops(digits(), outer) };
     const me = $('.me', cap)?.getBoundingClientRect();
     face = me && { x: me.left - outer.left + me.width / 2, y: me.top - outer.top + me.height / 2, r: me.width / 2 };
     lastLine = 0;
-    for (const { top, right } of own.lines) if (top < barY && top > barY - 90) lastLine = right;
+    for (const { top, right, stands } of own.lines) if (top < stands && top > stands - 90) lastLine = right;
     cutSky(own.lines);
     makeRoom();
     const tops = standing((sheets) => sheets.map((sheet) => skyArt.tops(digits(sheet), outer)));
@@ -147,17 +148,18 @@
     });
     layCaps();
     shown = figures();
+    other = false;
     drawn = shape();
   }
 
   // What lies on the figures goes with them.
   function layCaps() {
     const p = budget.deck?.where || 0;
+    const heads = [$('.big', cap), ...(budget.deck?.sheets || []).map((sheet) => sheet.face)];
     [caps, ...others.map((one) => one.canvas)].forEach((canvas, n) => {
       const by = (n - p) * W;
       canvas.style.translate = by ? `${by.toFixed(1)}px 0` : '';
-      // Nothing of it goes beyond the colour: on a computer the list stands beside that.
-      canvas.style.clipPath = by ? `inset(0 ${Math.max(0, by).toFixed(1)}px 0 ${Math.max(0, -by).toFixed(1)}px)` : '';
+      vars(canvas, { '--fade': heads[n]?.style.opacity || 1 });
       canvas.style.visibility = Math.abs(n - p) < 1 ? '' : 'hidden';
     });
   }
@@ -203,6 +205,11 @@
   // A view slides to another: the sky and the ground stand still, and what is cut out and what lies on figures go by.
   function slides() {
     const p = budget.deck?.where || 0;
+    // Come to rest with the bar at another height, the hills go over to there.
+    if (cuts && !budget.deck?.moving && Math.abs(bar.getBoundingClientRect().top - hero.getBoundingClientRect().top - barY) >= 0.5) {
+      if (!calm()) fades(sky.still);
+      refit();
+    }
     if (p === at) return;
     at = p;
     if (!air.kind || pending !== null || !cuts) return;
@@ -315,13 +322,20 @@
     }
     dirty = true;
   }
+  // One that has come down lies on top of the others, and goes there from where it is.
+  function settle({ y, r, s, k }, x) {
+    const l = { x, y: Infinity, r, s, k };
+    pile.push(l);
+    restack();
+    l.y = barY - y;
+  }
   const leaf = (x, r = Math.random) => ({ x, y: 40, r: r() * TAU, s: Math.floor(r() * 15), k: 0.8 + r() * 0.3 });
 
   // What lies there keeps its shape as the words over it come lower or go higher.
   function makeRoom() {
     // While it is scrolled they are not where they stand.
     if (cap.style.getPropertyValue('--p') > 0) return;
-    const over = sky.words.filter(({ top }) => top < barY).map((r) => ({ up: barY - r.top - r.height, right: r.right - MARGIN }));
+    const over = sky.words.filter(({ top, stands = barY }) => top < stands).map((r) => ({ up: (r.stands ?? barY) - r.top - r.height, right: r.right - MARGIN }));
     under = Math.max(0, ...over.filter(({ up }) => up < 24).map(({ right }) => right));
     if (ball) ball.x = Math.max(ball.x, ballFrom());
     const [now, was] = [Math.min(HIGHEST + 10, ...over.map(({ up }) => up)), depth()];
@@ -597,9 +611,7 @@
       Object.assign(b, { x: b.x0 + (b.x1 - b.x0) * on + MARGIN, y: barY - (b.y0 + (8 - b.y0) * u + b.high * Math.sin(Math.PI * u) * (1 + 0.25 * Math.sin(u * 17 + b.p))) });
       b.r += dt * 7 * air.side;
       if (u < 1) return true;
-      pile.push({ x: b.x1, y: 60, r: b.r, s: b.s, k: b.k });
-      restack();
-      pile.at(-1).y = Math.min(pile.at(-1).y, 14);
+      settle(b, b.x1);
       return false;
     }
     // Melted, it drips.
@@ -612,8 +624,7 @@
       air.flutter(b, dt);
       if (!b.gone && b.vy > 0 && b.y > barY - 3) {
         if (overBar(x) && pile.length < leafCount(air.scene.level || 0) && (b.kicked || Math.random() < 0.35)) {
-          pile.push({ x, y: 50, r: b.r, s: b.s, k: b.k });
-          restack();
+          settle(b, x);
           return false;
         }
         b.z = 0;
@@ -932,10 +943,10 @@
   // begin: it is to play soon, and lies there until then as it does at the start of that.
   function set(next, begin = false) {
     const [first, was, had] = [!air.kind, air.kind, air.lying()];
-    const [dark, level, waits] = [air.night, air.level, begins];
-    begins = begin && !calm();
-    const again = !!was && next?.weather === was && (!begins || waits);
-    air.set(next, begins && !again);
+    const [dark, level] = [air.night, air.level];
+    const begins = begin && !calm();
+    const again = !!was && next?.weather === was && (!begins || air.waits > 0);
+    air.set(next, begins);
     if (!air.kind) return clear();
     mount();
     const opens = !came && !begins;
@@ -972,8 +983,8 @@
     if (pending !== null) {
       pending = true;
       air.set(air.scene, true);
-    } else if (seconds === undefined && begins) {
-      begins = false;
+    } else if (seconds === undefined && air.waits) {
+      air.waits = 0;
       start(PLAYS[air.kind]);
       perform();
     } else if (seconds === undefined) {
@@ -987,14 +998,14 @@
   function showAll() {
     if (!air.kind || calm()) return;
     if (pending !== null) return void (owes = true);
-    begins = false;
+    air.waits = 0;
     start(PLAYS[air.kind], true);
   }
 
   // The show that was still to come plays on a page over this: what lies here is as after it.
   function over() {
-    if (!begins) return;
-    begins = false;
+    if (!air.waits) return;
+    air.waits = 0;
     if (pending === null) lay(true);
   }
 
@@ -1045,8 +1056,8 @@
     pet.laden = '';
     // What stood there goes over into the new picture; without it, both would be gone for a moment.
     if (!first && !calm()) [...layers, ...others.map((one) => one.canvas)].forEach(fades);
-    if (playing) begins = false;
-    redraw(calm() || !(playing || begins));
+    if (playing) air.waits = 0;
+    redraw(calm() || !(playing || air.waits));
     draw();
     fitLow();
     // Only now that it is laid out is it in sight, and goes on.
@@ -1090,16 +1101,19 @@
 
   // Figures are about to roll in: what lies on the digits goes, and the words are measured again after.
   let rolling = 0;
+  let rests = 0; // when the digits will have come to rest
   let shown = ''; // the figures as last seen
-  function rolls() {
+  let other = false; // whether they are others than it was cut to
+  function rolls(takes = 1100) {
     week.classList.add('rolls');
+    rests = Math.max(rests, performance.now() + takes);
     clearTimeout(rolling);
     rolling = setTimeout(() => {
       week.classList.remove('rolls');
-      // Not yet laid anew at another size, as under a page, it is as soon as it can be.
-      if (turned) refit();
-      else recut();
-    }, 1100);
+      // Not yet laid anew at another size, as under a page, or while scrolled, it is as soon as it can be.
+      if (other && !turned && home.scrollTop < 1) recut();
+      else refit();
+    }, rests - performance.now());
   }
 
   // Words, digits, width, colour and fonts change under it: once they have come to rest it is cut to them anew, if
@@ -1140,7 +1154,7 @@
   // On another width what lies there is laid again.
   function takeSize() {
     if (!otherWidth()) return recut();
-    redraw(!begins);
+    redraw(!air.waits);
     draw();
   }
   const anew = () => {
@@ -1163,6 +1177,7 @@
     // Whoever changed them.
     if (pending === null && elements.some(([el]) => el?.closest('.big, .sw-sum')) && figures() !== shown) {
       shown = figures();
+      other = true;
       rolls();
     }
     // At another size it does not wait for words to rest, unless the first figures are still to roll in.
@@ -1175,8 +1190,8 @@
     turned = true;
     soon(250);
   });
-  // A figure set in another size to fit the window has its digits move to their new places.
-  cap.addEventListener('transitionrun', (e) => air.kind && turned && e.propertyName === 'width' && rolls());
+  // Digits set in another size, as the window turns or the page is scrolled, move to their new places.
+  cap.addEventListener('transitionrun', (e) => air.kind && e.propertyName === 'width' && rolls(600));
   // A phone turned while a page was open: the new size is there as soon as the page uncovers any of it.
   budget.pageMoves.on(() => turned && refit());
   home.addEventListener('scroll', () => soon(250), { passive: true });

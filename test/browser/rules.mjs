@@ -244,6 +244,8 @@ async function savingAndWaiting({
     await check('rules move without a glide while one is open', async () => {
       const page = await onRules(dev);
       await openRule(page, 0);
+      // Its past purchases are asked for a moment after it opens, and their unfolding would count as a glide.
+      await page.until(`!!top_().querySelector('.rl-fold .rl-hit') && !top_().querySelector('.rl-fold.folding')`, 'its past purchases');
       await page.run(`(() => {
         window.glided_ = 0;
         const real = Element.prototype.animate;
