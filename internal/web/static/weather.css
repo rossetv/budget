@@ -31,6 +31,10 @@
   .wx-edge {
     display: none;
   }
+  /* seen beside the list, it fades with its figure as the views slide */
+  .wx.wx-caps {
+    opacity: var(--fade, 1);
+  }
 }
 /* pulled down for fresh figures, the words are no longer where the sky was cut for them */
 .pulled :is(.wx-still, .wx-moving) {

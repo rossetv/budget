@@ -796,6 +796,31 @@ export default async function weather(helpers) {
       await finished(page);
     });
 
+    await check('weather on a computer a figure slides under the edges of the colour, and its snow goes with it', async () => {
+      const page = await home(dev, { size: computer });
+      await page.until(`budget.deck.on && !!document.querySelector('.sw-sum .num s')`, 'the views');
+      await byHand(page, scene('snow'));
+      const held = (part) => page.run(`(() => {
+        const hero = document.querySelector('.hero').getBoundingClientRect();
+        budget.deck.start();
+        budget.deck.drag(-hero.width * ${part});
+        // What of a figure is on show two pixels to the left of a place and two to the right of it.
+        const about = (selector, x) => {
+          const { top, height } = document.querySelector(selector).getBoundingClientRect();
+          return [-2, 2].map((by) => document.elementsFromPoint(x + by, top + height / 2).some((el) => el.closest(selector)));
+        };
+        const shows = (selector) => +getComputedStyle(document.querySelector(selector)).opacity;
+        const [snow] = document.querySelectorAll('.wx-caps:not(.wx-face)');
+        return { left: about('.cap .big', hero.left), right: about('.sw-sum', hero.right), figure: shows('.cap .big'), snow: +getComputedStyle(snow).opacity };
+      })()`);
+      const { left, right } = await held(0.4);
+      expect(left.join() === 'false,true' && right.join() === 'true,false', `at the edges the figures show ${left} and ${right}`);
+      const { figure, snow } = await held(0.8);
+      expect(figure === 0 && snow === 0, `the figure shows ${figure} and its snow ${snow}`);
+      await page.run('budget.deck.drop(0)');
+      await finished(page);
+    });
+
     await check('weather it plays as another view opens, and a full show plays on any of them', async () => {
       const page = await home(dev);
       await page.until('budget.deck.on', 'the views');

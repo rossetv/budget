@@ -567,6 +567,10 @@
   .sw-lists {
     inset: 24px 48px auto;
   }
+  /* The figures slide under the edges of the colour, which is 14 pixels wider than what they stand in. */
+  .sw-moving .cap {
+    clip-path: inset(-100vh -14px -100vh 0);
+  }
 }
 
 /* ---- the piggy on the page of an account or a holding */

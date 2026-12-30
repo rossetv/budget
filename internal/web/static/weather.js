@@ -153,11 +153,11 @@
   // What lies on the figures goes with them.
   function layCaps() {
     const p = budget.deck?.where || 0;
+    const heads = [$('.big', cap), ...(budget.deck?.sheets || []).map((sheet) => sheet.face)];
     [caps, ...others.map((one) => one.canvas)].forEach((canvas, n) => {
       const by = (n - p) * W;
       canvas.style.translate = by ? `${by.toFixed(1)}px 0` : '';
-      // Nothing of it goes beyond the colour: on a computer the list stands beside that.
-      canvas.style.clipPath = by ? `inset(0 ${Math.max(0, by).toFixed(1)}px 0 ${Math.max(0, -by).toFixed(1)}px)` : '';
+      vars(canvas, { '--fade': heads[n]?.style.opacity || 1 });
       canvas.style.visibility = Math.abs(n - p) < 1 ? '' : 'hidden';
     });
   }
