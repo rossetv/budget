@@ -16,13 +16,16 @@ var _ model.GoalStore = (*Store)(nil)
 
 func (s *Store) ReadGoals(ctx context.Context) (l model.Ledger, g model.GoalLedger, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		if l, err = s.ledger(ctx, tx); err != nil {
+		if l, err = s.unchanged(ctx, tx); err != nil {
 			return err
 		}
 		g, err = goalLedger(ctx, tx)
 		return err
 	})
-	return l, g, err
+	if err != nil {
+		return model.Ledger{}, model.GoalLedger{}, err
+	}
+	return cloneLedger(l), g, nil
 }
 
 func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (added int64, err error) {
