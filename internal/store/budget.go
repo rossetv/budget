@@ -10,10 +10,14 @@ import (
 
 func (s *Store) Ledger(ctx context.Context) (l model.Ledger, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		l, err = s.ledger(ctx, tx)
+		l, err = s.unchanged(ctx, tx)
 		return err
 	})
-	return l, err
+	if err != nil {
+		return model.Ledger{}, err
+	}
+	// Copied once the connection is free for the next one.
+	return cloneLedger(l), nil
 }
 
 func (s *Store) ledger(ctx context.Context, tx *sql.Tx) (l model.Ledger, err error) {

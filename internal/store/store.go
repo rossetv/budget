@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -30,6 +31,9 @@ type Store struct {
 	due    func(time.Time, model.Ledger, model.GoalLedger) model.GoalWrites
 	// followed is where the ids of purchases that booked went.
 	followed successions
+	// connections counts the connections of db, and last is the ledger as last read.
+	connections *connector
+	last        atomic.Pointer[snapshot]
 }
 
 var _ model.Store = (*Store)(nil)
@@ -55,13 +59,13 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 		// stay readable in the file.
 		"_pragma": {"busy_timeout(10000)", "foreign_keys(1)", "temp_store(memory)", "secure_delete(1)"},
 	}
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}).String())
+	db, connections, err := openDatabase((&url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}).String())
 	if err != nil {
 		return nil, err
 	}
 	// One connection makes callers queue, where several would poll for SQLite's lock.
 	db.SetMaxOpenConns(1)
-	s := &Store{dir: dir, db: db, now: time.Now}
+	s := &Store{dir: dir, db: db, now: time.Now, connections: connections}
 	if err := s.backUpBeforeUpdate(ctx, versions); err != nil {
 		return nil, errors.Join(fmt.Errorf("the database is not updated, as its copy could not be made: %w", err), db.Close())
 	}
