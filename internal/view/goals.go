@@ -1108,7 +1108,17 @@ func (v *View) GoalPurchases(ctx context.Context, p model.Person, id int64) (mod
 	for _, b := range found {
 		list.Purchases = append(list.Purchases, s.purchase(b))
 	}
-	return list, s.translate(ctx, &list)
+	if err := s.translate(ctx, &list); err != nil {
+		return model.PurchaseList{}, err
+	}
+	if goal.Purchase == "" || slices.ContainsFunc(found, func(b model.Spending) bool { return b.ID() == goal.Purchase }) {
+		return list, nil
+	}
+	// Its account counts no more, so the budget's own purchases do not hold it.
+	private := func(a seenAccount) bool { return !a.Counts }
+	own, _, err := v.beyond(ctx, s.sight, list.Currency, private, func(e model.Entry) bool { return e.ID() == goal.Purchase })
+	list.Purchases = append(list.Purchases, own...)
+	return list, err
 }
 
 func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, in model.GoalBoughtInput) (model.GoalChange, error) {

@@ -1078,6 +1078,17 @@ func TestGoalsAPurchaseOnAnAccountSharedByNameIsHiddenOnlyPastTheLookBack(t *tes
 			if row := h.goals(h.sam).Goals[0]; row.PurchaseHidden != c.hidden || (row.Purchase == mine) == c.hidden {
 				t.Errorf("Sam is told of %q, hidden %v", row.Purchase, row.PurchaseHidden)
 			}
+			for _, who := range []model.Person{h.alex, h.sam} {
+				if who.ID == h.sam.ID && c.hidden {
+					continue
+				}
+				list, err := h.GoalPurchases(ctx, who, bike)
+				h.must(err)
+				i := slices.IndexFunc(list.Purchases, func(p model.Purchase) bool { return p.ID == mine })
+				if i < 0 || list.Purchases[i].Amount != 700 || len(list.Purchases) < 2 {
+					t.Errorf("%s picks from %+v, without the one it has", who.Name, list.Purchases)
+				}
+			}
 			if _, err := h.MarkGoalBought(ctx, h.sam, bike, model.GoalBoughtInput{Purchase: h.purchaseOf(3000)}); errors.Is(err, model.ErrPurchaseHidden) != c.hidden || err != nil && !c.hidden {
 				t.Errorf("Sam picking another gave %v", err)
 			}
